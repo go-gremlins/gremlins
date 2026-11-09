@@ -38,6 +38,22 @@ type fingerprint struct {
 	Tree     string `json:"tree"`
 	Settings string `json:"settings"`
 	Elapsed  string `json:"elapsed,omitempty"`
+	// Packages is each tested package's own test run time.
+	Packages map[string]string `json:"packages,omitempty"`
+}
+
+// packageElapsed reads back the package times saveProfile recorded.
+func (fp fingerprint) packageElapsed() (map[string]time.Duration, error) {
+	elapsed := make(map[string]time.Duration, len(fp.Packages))
+	for pkg, s := range fp.Packages {
+		d, err := time.ParseDuration(s)
+		if err != nil {
+			return nil, fmt.Errorf("the test run time of %s: %w", pkg, err)
+		}
+		elapsed[pkg] = d
+	}
+
+	return elapsed, nil
 }
 
 func fingerprintPath(profile string) string {
@@ -104,7 +120,7 @@ func hashed(rel string) bool {
 
 // saveProfile keeps the profile of a green coverage run at c.profileOut, with
 // the fingerprint that later runs check it against.
-func (c *Coverage) saveProfile(elapsed time.Duration) error {
+func (c *Coverage) saveProfile(elapsed time.Duration, pkgElapsed map[string]time.Duration) error {
 	data, err := os.ReadFile(c.filePath())
 	if err != nil {
 		return err
@@ -114,6 +130,10 @@ func (c *Coverage) saveProfile(elapsed time.Duration) error {
 		return err
 	}
 	fp.Elapsed = elapsed.String()
+	fp.Packages = make(map[string]string, len(pkgElapsed))
+	for pkg, d := range pkgElapsed {
+		fp.Packages[pkg] = d.String()
+	}
 	meta, _ := json.Marshal(fp)
 	//nolint:gosec // G703: the path the user named on --coverage-profile-out
 	if err := os.WriteFile(c.profileOut, data, 0o600); err != nil {

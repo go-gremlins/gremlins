@@ -476,7 +476,7 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 	defer wdDealer.Clean()
 
 	p := report.NewProgress(time.Now)
-	opts = append(opts, engine.WithTestRunProgress(p))
+	opts = append(opts, engine.WithTestRunProgress(p), engine.WithPackageElapsed(cProfile.PackageElapsed))
 	engineOpts = append(engineOpts, engine.WithProgress(p))
 	jDealer := engine.NewExecutorDealer(ctx, mod, wdDealer, cProfile.Elapsed, opts...)
 

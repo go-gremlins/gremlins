@@ -88,6 +88,19 @@ func TestProgressLine(t *testing.T) {
 			want: "0/2 · 1m12s · killed 0 · lived 0 · timed out 0 · errored 0 · slowest 1m12s/2m40s old.go:3:7",
 		},
 		{
+			name: "slowest is the run closest to its own deadline",
+			setup: func(p *report.Progress, c *fakeClock) {
+				long, short := progressMutant("long", mutator.Runnable), progressMutant("short", mutator.Runnable)
+				p.Found(long)
+				p.Found(short)
+				p.TestStarted(long, 12*time.Minute)
+				c.advance(time.Second)
+				p.TestStarted(short, 2*time.Minute+5*time.Second)
+				c.advance(99 * time.Second)
+			},
+			want: "0/2 · 1m40s · killed 0 · lived 0 · timed out 0 · errored 0 · slowest 1m39s/2m05s short.go:3:7",
+		},
+		{
 			name: "judged but never found changes nothing",
 			setup: func(p *report.Progress, _ *fakeClock) {
 				p.Judged(progressMutant("ghost", mutator.NotCovered))

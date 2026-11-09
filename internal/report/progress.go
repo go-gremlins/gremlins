@@ -172,17 +172,20 @@ func (p *Progress) segments() []segment {
 	return segs
 }
 
+// slowest is the run that has used the largest share of its deadline, since
+// the runs' deadlines differ with the timeouts of their packages.
 func (p *Progress) slowest() (testRun, bool) {
-	var oldest testRun
-	found := false
+	var slowest testRun
+	share := -1.0
 
+	now := p.now()
 	for _, r := range p.running {
-		if !found || r.started.Before(oldest.started) {
-			oldest, found = r, true
+		if s := float64(now.Sub(r.started)) / float64(r.deadline); s > share { //nomutant:conditionals-boundary two runs with one share are as close to their deadlines
+			slowest, share = r, s
 		}
 	}
 
-	return oldest, found
+	return slowest, len(p.running) > 0
 }
 
 func truncate(segs []segment, width int) []segment {
