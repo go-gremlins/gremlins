@@ -50,6 +50,7 @@ const (
 	UnleashThresholdEfficacyKey  = "unleash.threshold.efficacy"
 	UnleashThresholdMCoverageKey = "unleash.threshold.mutant-coverage"
 	UnleashOutputDiffStatusesKey = "unleash.output-diff-statuses"
+	UnleashMapWorkersKey         = "unleash.map-workers"
 )
 
 const (
