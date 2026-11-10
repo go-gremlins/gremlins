@@ -323,7 +323,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramTimeoutCoefficient, CfgKey: configuration.UnleashTimeoutCoefficientKey, DefaultV: 0, Usage: "the coefficient by which the timeout is increased"},
 		{Name: paramTestSelection, CfgKey: configuration.UnleashTestSelectionKey, DefaultV: false, Usage: "run only the tests of the mutated package that execute the mutated line"},
 		{Name: paramCrossPackage, CfgKey: configuration.UnleashCrossPackageKey, DefaultV: false, Usage: "also test the mutated package's dependents, so a mutation is judged by what it could break"},
-		{Name: paramMapWorkers, CfgKey: configuration.UnleashMapWorkersKey, DefaultV: 1, Usage: "how many of a test binary's tests a cold test map (--test-selection) runs at once; 1 runs them one at a time. Above 1, a test that fails or skips beside others is re-run alone, and what it does alone is what is recorded (so a test that fails at random also gets that second run). Each test still runs in its own process, so this multiplies the memory and database connections the tests use"},
+		{Name: paramMapWorkers, CfgKey: configuration.UnleashMapWorkersKey, DefaultV: 1, Usage: "how many of a test binary's tests a cold test map (--test-selection) runs at once; 1 runs them one at a time. Above 1, a test that fails or skips beside others is re-run alone, and what it does alone is what is recorded (so a test that fails at random also gets that second run, and one that always skips always runs twice). Each test still runs in its own process, so this multiplies the memory and database connections the tests use"},
 	}
 
 	for _, f := range fls {
