@@ -110,6 +110,9 @@ func (idx *directiveIndex) addBlock(set *token.FileSet, node ast.Node, scope dir
 // buildDirectiveIndex finds the file's //nomutant directives and classifies
 // each as file, end-of-line or own-line scope. Bad ones are logged.
 func buildDirectiveIndex(set *token.FileSet, file *ast.File) *directiveIndex {
+	if !mentionsNomutant(file) {
+		return nil
+	}
 	idx := &directiveIndex{byLine: map[int]directiveScope{}}
 
 	tokenLines := collectTokenLines(set, file)
@@ -151,6 +154,20 @@ func buildDirectiveIndex(set *token.FileSet, file *ast.File) *directiveIndex {
 	}
 
 	return idx
+}
+
+// mentionsNomutant reports whether any comment could be a directive, so
+// files without one skip the AST walks.
+func mentionsNomutant(file *ast.File) bool {
+	for _, cg := range file.Comments {
+		for _, c := range cg.List {
+			if strings.Contains(c.Text, "nomutant") {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 // parseDirective recognises "//nomutant:all" and "//nomutant:t1,t2", each

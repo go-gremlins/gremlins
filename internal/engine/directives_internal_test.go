@@ -701,3 +701,17 @@ func TestBuildDirectiveIndex_BareFormWarnsAndSuppressesNothing(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildDirectiveIndex_NoDirectiveSkipsTheWalk(t *testing.T) {
+	set, file := parseSrc(t, `package p
+
+// an ordinary comment
+func f(a int) int {
+	return a + 1 // another one
+}
+`)
+
+	if idx := buildDirectiveIndex(set, file); idx != nil {
+		t.Errorf("a file without a nomutant comment must return a nil index, got %+v", idx)
+	}
+}
