@@ -92,7 +92,8 @@ mutants:
 3. By default `0`, which means a default coefficient of `5` will be enforced.
 4. By default `0s`, which means no floor. A value needs a unit, such as `30s`.
 5. Thresholds are set by default to `0`, which means they are not enforced.
-6. Excluded files are set by default to empty list, which means no files skipped except tests.
+6. Excluded files are set by default to empty list, which means no files
+   skipped except tests.
 
 For further information check the specific command documentation.
 
