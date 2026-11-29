@@ -18,6 +18,7 @@ package flags
 
 import (
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -177,6 +178,24 @@ func TestSet(t *testing.T) {
 				CfgKey:    "test.cfg",
 				Shorthand: "t",
 				DefaultV:  []string{},
+				Usage:     "test usage",
+			},
+		},
+		{
+			flag: Flag{
+				Name:      "duration-flag-no-sh",
+				CfgKey:    "test.cfg",
+				Shorthand: "",
+				DefaultV:  time.Duration(0),
+				Usage:     "test usage",
+			},
+		},
+		{
+			flag: Flag{
+				Name:      "duration-flag-sh",
+				CfgKey:    "test.cfg",
+				Shorthand: "t",
+				DefaultV:  time.Duration(0),
 				Usage:     "test usage",
 			},
 		},

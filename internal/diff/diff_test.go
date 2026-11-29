@@ -3,6 +3,7 @@ package diff
 import (
 	"go/token"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/bluekeyes/go-gitdiff/gitdiff"
@@ -221,4 +222,47 @@ func opLines(op gitdiff.LineOp, count int) []gitdiff.Line {
 	}
 
 	return result
+}
+
+// Real `git diff` output: lines 4 and 5 are added and line 7 is modified, all
+// in one fragment, so line 6 between them is context.
+func TestNewDiff_RealGitDiffWithTwoAddedBlocks(t *testing.T) {
+	const patch = `diff --git a/x.go b/x.go
+index 1986b66..840352b 100644
+--- a/x.go
++++ b/x.go
+@@ -1,6 +1,8 @@
+ ctxA
+ ctxB
+ ctxC
++added1
++added2
+ ctxD
+-old line
++new line
+ ctxE
+`
+
+	files, _, err := gitdiff.Parse(strings.NewReader(patch))
+	if err != nil {
+		t.Fatalf("parse patch: %v", err)
+	}
+
+	got := newDiff(files)
+
+	for _, tc := range []struct {
+		line int
+		want bool
+	}{
+		{3, false},
+		{4, true},
+		{5, true},
+		{6, false},
+		{7, true},
+		{8, false},
+	} {
+		if changed := got.IsChanged(token.Position{Filename: "x.go", Line: tc.line}); changed != tc.want {
+			t.Errorf("IsChanged(line %d) = %v, want %v", tc.line, changed, tc.want)
+		}
+	}
 }

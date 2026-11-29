@@ -484,6 +484,21 @@ coefficient. For example:
 gremlins unleash --timeout-coefficient=10
 ```
 
+### Timeout min
+
+:material-flag: `--timeout-min` · :material-sign-direction: Default: `0s`
+
+A floor under each mutant's timeout:
+`timeout = max(coverage time × coefficient, timeout-min)`. Use it when a fast
+suite gives a bound too tight for mutants that hit slower failure paths.
+
+The value needs a unit, such as `30s` or `2m`. Gremlins rejects a bare number
+like `30`, and `0` (the default) means no floor.
+
+```shell
+gremlins unleash --timeout-min=30s
+```
+
 [//]: # (@formatter:off)
 !!! note "Result Consistency"
     You may observe small fluctuations in the number of
