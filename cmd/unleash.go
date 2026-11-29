@@ -159,7 +159,7 @@ func cleanUp(wd string) {
 }
 
 func run(ctx context.Context, mod gomodule.GoModule, workDir string) (report.Results, error) {
-	fDiff, err := diff.New(mod.CallingDir)
+	fDiff, err := diff.New(mod)
 	if err != nil {
 		return report.Results{}, err
 	}

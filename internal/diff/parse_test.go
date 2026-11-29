@@ -2,19 +2,23 @@ package diff
 
 import (
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/spf13/viper"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
+	"github.com/go-gremlins/gremlins/internal/gomodule"
 )
 
 func TestNewWithCmd(t *testing.T) {
 	t.Run("must return nil on empty flag", func(t *testing.T) {
 		m := &mock{}
 
-		d, err := NewWithCmd(m.call, ".")
+		d, err := NewWithCmd(m.call, gomodule.GoModule{Root: ".", CallingDir: "."})
 
 		if d != nil && err != nil {
 			t.Fatal("incorrect result")
@@ -28,7 +32,7 @@ func TestNewWithCmd(t *testing.T) {
 			outputErr: errors.New("test"),
 		}
 
-		_, err := NewWithCmd(m.call, ".")
+		_, err := NewWithCmd(m.call, gomodule.GoModule{Root: "/repo/mod", CallingDir: "internal"})
 		if err == nil {
 			t.Error("must return error")
 		}
@@ -37,12 +41,7 @@ func TestNewWithCmd(t *testing.T) {
 			t.Fatal("cmd not called")
 		}
 
-		// --relative is load-bearing, not cosmetic: without it git
-		// reports paths relative to the repository root while gremlins
-		// reports mutant positions relative to the module, so for a
-		// module in a subdirectory every lookup in Diff.IsChanged
-		// misses and every mutant is SKIPPED. That reads as a pass.
-		expectedArgs := []string{"-C", ".", "diff", "--relative", "--merge-base", "test"}
+		expectedArgs := []string{"-C", filepath.Join("/repo/mod", "internal"), "diff", "--relative", "--merge-base", "test"}
 
 		if m.callName != "git" || !reflect.DeepEqual(m.callArgs, expectedArgs) {
 			t.Log("name", m.callName)
@@ -58,7 +57,7 @@ func TestNewWithCmd(t *testing.T) {
 			output: []byte(testErrDiff),
 		}
 
-		_, err := NewWithCmd(m.call, ".")
+		_, err := NewWithCmd(m.call, gomodule.GoModule{Root: ".", CallingDir: "."})
 		if err == nil {
 			t.Error("must return error")
 		}
@@ -75,7 +74,7 @@ func TestNewWithCmd(t *testing.T) {
 			"test/test": {{StartLine: 44, EndLine: 44}},
 		}
 
-		result, err := NewWithCmd(m.call, ".")
+		result, err := NewWithCmd(m.call, gomodule.GoModule{Root: ".", CallingDir: "."})
 
 		if err != nil || !reflect.DeepEqual(result, expected) {
 			t.Log("err", err)
@@ -83,6 +82,53 @@ func TestNewWithCmd(t *testing.T) {
 			t.Error("unexpected result")
 		}
 	})
+}
+
+func TestNew_ModuleInRepoSubdirectory(t *testing.T) {
+	repo := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		p := filepath.Join(repo, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git := func(args ...string) {
+		t.Helper()
+		//nolint:gosec // G204: the test passes fixed git arguments
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	write("README.md", "readme\n")
+	write("mod/go.mod", "module example.com/mod\n")
+	write("mod/pkg/a.go", "package pkg\n\nvar a = 1\n")
+	git("init", "-q")
+	git("add", ".")
+	git("commit", "-q", "-m", "init")
+	git("tag", "base")
+	write("mod/pkg/a.go", "package pkg\n\nvar a = 1\nvar b = 2\n")
+	write("README.md", "changed\n")
+
+	viper.Set(configuration.UnleashDiffRef, "base")
+	defer viper.Reset()
+
+	// The test runs from this package's directory, outside the repository,
+	// so the diff only resolves if it runs in Root joined with CallingDir.
+	got, err := New(gomodule.GoModule{Root: filepath.Join(repo, "mod"), CallingDir: "."})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := Diff{"pkg/a.go": {{StartLine: 4, EndLine: 4}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
 }
 
 type mock struct {
