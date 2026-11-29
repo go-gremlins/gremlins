@@ -190,7 +190,7 @@ internal/
 
 ## Quality Standards
 
-- Go 1.21+ required
+- Go 1.27+ required
 - Comprehensive linter configuration (`.golangci.yml`) with 30+
   enabled rules
 - Test coverage tracked (Codecov integration)
