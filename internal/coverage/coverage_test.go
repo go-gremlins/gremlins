@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -184,6 +185,36 @@ func TestCoverageParsesDirNamedAsModule(t *testing.T) {
 	cov := coverage.NewWithCmd(fakeExecCommandSuccess(nil), "testdata/module_dir", mod)
 	want := coverage.Profile{
 		"main.go": {
+			{
+				StartLine: 47,
+				StartCol:  2,
+				EndLine:   48,
+				EndCol:    16,
+			},
+		},
+	}
+
+	got, err := cov.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !cmp.Equal(got.Profile, want) {
+		t.Error(cmp.Diff(got.Profile, want))
+	}
+}
+
+func TestCoverageParsesBackslashCallingDirOnWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("backslash is a path separator only on Windows")
+	}
+	mod := gomodule.GoModule{
+		Name:       "example",
+		CallingDir: `cmd\example`,
+	}
+	cov := coverage.NewWithCmd(fakeExecCommandSuccess(nil), "testdata/nested_dir", mod)
+	want := coverage.Profile{
+		"sub/main.go": {
 			{
 				StartLine: 47,
 				StartCol:  2,

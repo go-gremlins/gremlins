@@ -1,0 +1,2 @@
+mode: set
+example/cmd/example/sub/main.go:47.2,48.16 2 1
