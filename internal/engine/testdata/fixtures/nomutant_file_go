@@ -1,4 +1,4 @@
-//nomutant
+//nomutant:all
 package main
 
 func main() {

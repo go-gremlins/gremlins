@@ -57,7 +57,7 @@ func TestNomutantDirective(t *testing.T) {
 			name:    "end-of-line untyped suppresses every mutator on that line",
 			fixture: "testdata/fixtures/nomutant_eol_go",
 			expects: []expect{
-				// Line 4 (`a := 1 + 2 //nomutant`): suppressed.
+				// Line 4 (`a := 1 + 2 //nomutant:all`): suppressed.
 				{line: 4, mType: mutator.ArithmeticBase, status: mutator.Skipped},
 				// Line 5 (`b := 3 + 4`): not suppressed.
 				{line: 5, mType: mutator.ArithmeticBase, status: mutator.Runnable},
@@ -242,7 +242,7 @@ func TestNomutantDirective_EndOfLineMultipleTokens(t *testing.T) {
 	mut := engine.New(mod, engine.CodeData{Cov: cov.Profile}, newJobDealerStub(t), engine.WithDirFs(mapFS))
 	res := mut.Run(context.Background())
 
-	// Line 4 ('1 + 2 * 3 //nomutant') has both '+' and '*' — both must be Skipped.
+	// Line 4 ('1 + 2 * 3 //nomutant:all') has both '+' and '*' — both must be Skipped.
 	// Line 5 ('4 + 5') has '+' — must be Runnable.
 	var line4Mutants, line5Mutants []mutator.Mutator
 	for _, m := range res.Mutants {
@@ -276,7 +276,7 @@ func TestNomutantDirective_EndOfLineMultipleTokens(t *testing.T) {
 	}
 }
 
-// TestNomutantDirective_OverridesNotCovered verifies that a //nomutant
+// TestNomutantDirective_OverridesNotCovered verifies that a //nomutant:all
 // directive on an uncovered line still produces a Skipped mutant. The
 // directive is evaluated before the coverage-derived status, so an
 // explicit "do not test this" wins over an implicit "we couldn't test

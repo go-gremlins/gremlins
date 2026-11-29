@@ -26,11 +26,13 @@ import (
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
-const directivePrefix = "//nomutant"
+const (
+	directivePrefix = "//nomutant:"
+	directiveAll    = "all"
+)
 
-// directiveScope describes the set of mutator types a //nomutant directive
-// suppresses. all=true means "every type"; otherwise types is the explicit
-// allow-list parsed from the ":type1,type2,..." suffix.
+// directiveScope is the set of mutator types a directive suppresses;
+// all=true means every type.
 type directiveScope struct {
 	types map[mutator.Type]struct{}
 	all   bool
@@ -45,19 +47,32 @@ func (s directiveScope) matches(mt mutator.Type) bool {
 	return ok
 }
 
-// blockDirective binds a directiveScope to a byte-offset range
-// [startOffset, endOffset]. Smaller ranges win over larger when they
-// overlap. We store byte offsets (not token.Pos) so containment checks
-// in isSuppressed need only the token.Position the caller already has.
+// union returns a scope suppressing every type either s or o suppresses.
+func (s directiveScope) union(o directiveScope) directiveScope {
+	if s.all || o.all {
+		return directiveScope{all: true}
+	}
+	types := map[mutator.Type]struct{}{}
+	for mt := range s.types {
+		types[mt] = struct{}{}
+	}
+	for mt := range o.types {
+		types[mt] = struct{}{}
+	}
+
+	return directiveScope{types: types}
+}
+
+// blockDirective binds a directiveScope to the byte-offset range
+// [startOffset, endOffset].
 type blockDirective struct {
 	scope       directiveScope
 	startOffset int
 	endOffset   int
 }
 
-// directiveIndex resolves whether a (position, mutator type) pair is
-// suppressed by an inline //nomutant directive. It is built once per file
-// before the AST walk.
+// directiveIndex answers whether a (position, mutator type) pair is
+// suppressed by a //nomutant directive. It is built once per file.
 type directiveIndex struct {
 	fileScope *directiveScope
 	byLine    map[int]directiveScope
@@ -71,10 +86,7 @@ func (idx *directiveIndex) isSuppressed(pos token.Position, mt mutator.Type) boo
 	if idx.fileScope != nil && idx.fileScope.matches(mt) {
 		return true
 	}
-	// Block scopes compose additively: if any enclosing block suppresses
-	// the type, the mutant is suppressed. This lets an inner directive
-	// add to (rather than replace) an outer one, which is the natural
-	// reading of nested //nomutant comments.
+	// Scopes add up: any enclosing directive that names the type wins.
 	for _, b := range idx.blocks {
 		if pos.Offset >= b.startOffset && pos.Offset <= b.endOffset && b.scope.matches(mt) {
 			return true
@@ -87,20 +99,23 @@ func (idx *directiveIndex) isSuppressed(pos token.Position, mt mutator.Type) boo
 	return false
 }
 
-// buildDirectiveIndex scans file.Comments and decl-attached doc comments
-// for //nomutant directives and classifies each by scope (file / block /
-// end-of-line). Malformed directives are logged and ignored.
+func (idx *directiveIndex) addBlock(set *token.FileSet, node ast.Node, scope directiveScope) {
+	idx.blocks = append(idx.blocks, blockDirective{
+		scope:       scope,
+		startOffset: set.Position(node.Pos()).Offset,
+		endOffset:   set.Position(node.End()).Offset,
+	})
+}
+
+// buildDirectiveIndex finds the file's //nomutant directives and classifies
+// each as file, end-of-line or own-line scope. Bad ones are logged.
 func buildDirectiveIndex(set *token.FileSet, file *ast.File) *directiveIndex {
 	idx := &directiveIndex{byLine: map[int]directiveScope{}}
 
 	tokenLines := collectTokenLines(set, file)
 	packageLine := set.Position(file.Package).Line
 
-	// All comment groups: the parser attaches some to file.Doc / decl.Doc
-	// rather than leaving them in file.Comments, so we need both sources.
-	groups := collectAllCommentGroups(file)
-
-	for _, cg := range groups {
+	for _, cg := range file.Comments {
 		for _, c := range cg.List {
 			scope, ok := parseDirective(set, c)
 			if !ok {
@@ -108,88 +123,64 @@ func buildDirectiveIndex(set *token.FileSet, file *ast.File) *directiveIndex {
 			}
 			line := set.Position(c.Pos()).Line
 
-			// File-scope: directive is on, or above, the package clause.
-			// We treat any directive at or before the package line as file-scope.
-			if line <= packageLine {
+			switch {
+			case line <= packageLine:
 				fs := scope
+				if idx.fileScope != nil {
+					fs = idx.fileScope.union(scope)
+				}
 				idx.fileScope = &fs
-
-				continue
-			}
-
-			// End-of-line: directive shares its line with a non-comment token.
-			if tokenLines[line] {
+			case tokenLines[line]:
+				// End-of-line: the line, plus the statement it ends.
 				idx.byLine[line] = scope
+				if node, found := outermostStmtEndingAtLine(set, file, line); found {
+					idx.addBlock(set, node, scope)
+				}
+			default:
+				// Own line: the node that starts on the next line.
+				node, found := largestNodeStartingAtLine(set, file, line+1)
+				if !found {
+					log.Errorf("ignoring //nomutant directive at %s: it applies to nothing; "+
+						"put it directly above a statement or declaration\n", set.Position(c.Pos()))
 
-				continue
+					continue
+				}
+				idx.addBlock(set, node, scope)
 			}
-
-			// Block-scope: directive is on its own line; bind it to the
-			// smallest AST node starting on line+1.
-			if node, found := largestNodeStartingAtLine(set, file, line+1); found {
-				idx.blocks = append(idx.blocks, blockDirective{
-					scope:       scope,
-					startOffset: set.Position(node.Pos()).Offset,
-					endOffset:   set.Position(node.End()).Offset,
-				})
-
-				continue
-			}
-			// Otherwise: no-op directive (no following AST node, no token on line).
 		}
 	}
 
 	return idx
 }
 
-// parseDirective recognizes "//nomutant" and "//nomutant:t1,t2,..." comments.
-// It returns ok=false if the comment is not a directive at all, and logs +
-// returns ok=false if the directive is malformed (empty type list or all
-// types unknown).
+// parseDirective recognises "//nomutant:all" and "//nomutant:t1,t2", each
+// optionally followed by a reason. Bad or legacy forms are logged.
 func parseDirective(set *token.FileSet, c *ast.Comment) (directiveScope, bool) {
 	text := strings.TrimSpace(c.Text)
+	if !strings.HasPrefix(text, directivePrefix) {
+		if isLegacyDirective(text) {
+			log.Errorf("ignoring //nomutant directive at %s: write //nomutant:all "+
+				"(no space) to suppress every mutator\n", set.Position(c.Pos()))
+		}
 
-	// Both forms admit a trailing free-text reason, separated from the
-	// directive by whitespace: `//nomutant why this is equivalent` and
-	// `//nomutant:conditionals-negation why this is equivalent`.
-	//
-	// Requiring the comment to be EXACTLY the directive made the natural
-	// thing to write — a directive plus the reason for it — silently void
-	// the suppression. The bare form fell through the equality check and
-	// was not recognized as a directive at all; the typed form parsed the
-	// whole remainder as one comma-separated type list, so the reason
-	// became a bogus type name and every type was dropped. Documentation
-	// that tells authors to justify a suppression therefore steered them
-	// into the one spelling that does not work.
-	if text == directivePrefix {
-		return directiveScope{all: true}, true
-	}
-	if rest, ok := cutDirectiveWord(text, directivePrefix); ok {
-		// Bare directive followed by a reason. A ":" here would have been
-		// caught by the typed branch below, so `rest` is pure prose.
-		_ = rest
-
-		return directiveScope{all: true}, true
-	}
-	if !strings.HasPrefix(text, directivePrefix+":") {
 		return directiveScope{}, false
 	}
-	rest := strings.TrimPrefix(text, directivePrefix+":")
-	rest = strings.TrimSpace(rest)
 	pos := set.Position(c.Pos())
-	if rest == "" {
+	typeList, _ := splitTypeListAndReason(text[len(directivePrefix):])
+	if typeList == "" {
 		log.Errorf("ignoring malformed //nomutant directive at %s: empty type list\n", pos)
 
 		return directiveScope{}, false
 	}
-
-	typeList, _ := splitTypeListAndReason(rest)
 
 	types := map[mutator.Type]struct{}{}
 	for _, name := range strings.Split(typeList, ",") {
 		name = strings.TrimSpace(name)
 		if name == "" {
 			continue
+		}
+		if name == directiveAll {
+			return directiveScope{all: true}, true
 		}
 		mt, ok := mutatorTypeByConfigKey(name)
 		if !ok {
@@ -206,40 +197,26 @@ func parseDirective(set *token.FileSet, c *ast.Comment) (directiveScope, bool) {
 	return directiveScope{types: types}, true
 }
 
-// cutDirectiveWord reports whether text begins with the whole word prefix
-// followed by whitespace, returning what follows. It is word-aware so that
-// an unrelated comment such as "//nomutantsomething" is not mistaken for a
-// directive with a reason.
-func cutDirectiveWord(text, prefix string) (string, bool) {
-	if !strings.HasPrefix(text, prefix) {
-		return "", false
+// isLegacyDirective reports the bare "//nomutant" form and the "// nomutant"
+// spelling gofmt turns a directive into; neither suppresses anything.
+func isLegacyDirective(text string) bool {
+	rest := strings.TrimLeft(strings.TrimPrefix(text, "//"), " \t")
+	if !strings.HasPrefix(rest, "nomutant") {
+		return false
 	}
-	rest := text[len(prefix):]
-	if rest == "" {
-		return "", false
-	}
-	if !unicode.IsSpace(rune(rest[0])) {
-		return "", false
-	}
+	rest = rest[len("nomutant"):]
 
-	return strings.TrimSpace(rest), true
+	return rest == "" || rest[0] == ':' || unicode.IsSpace(rune(rest[0]))
 }
 
-// splitTypeListAndReason separates the comma-separated mutator-type list
-// from an optional trailing reason. The list ends at the first whitespace
-// that is not inside the separator run between two types, so both
-// "a-b,c-d reason" and "a-b, c-d reason" yield the list "a-b, c-d".
-//
-// A reason is free text and may contain commas, so the split must happen
-// before the comma split rather than after it.
+// splitTypeListAndReason splits "a-b, c-d reason" into the type list and
+// the free-text reason, which may itself contain commas.
 func splitTypeListAndReason(rest string) (string, string) {
 	for i := 0; i < len(rest); i++ {
 		if !unicode.IsSpace(rune(rest[i])) {
 			continue
 		}
-		// Whitespace continues the list only when the next non-space rune
-		// resumes it — i.e. we are sitting on the space in "a, b" (the
-		// comma already consumed) or on the space before a comma in "a ,b".
+		// Whitespace next to a comma is still inside the list.
 		j := i
 		for j < len(rest) && unicode.IsSpace(rune(rest[j])) {
 			j++
@@ -256,9 +233,8 @@ func splitTypeListAndReason(rest string) (string, string) {
 	return strings.TrimSpace(rest), ""
 }
 
-// mutatorTypeByConfigKey maps a config-style mutator key (e.g.
-// "arithmetic-base") to its mutator.Type. It uses the same derivation as
-// configuration.MutantTypeEnabledKey: lowercase Type.String() with "_"→"-".
+// mutatorTypeByConfigKey maps a configuration key such as "arithmetic-base"
+// to its mutator.Type.
 func mutatorTypeByConfigKey(name string) (mutator.Type, bool) {
 	for _, mt := range mutator.Types {
 		if configKeyForType(mt) == name {
@@ -275,10 +251,8 @@ func configKeyForType(mt mutator.Type) string {
 	return strings.ToLower(s)
 }
 
-// collectTokenLines returns the set of source lines that contain at least
-// one non-comment AST node, used to distinguish end-of-line directives from
-// own-line ones. Returning false on *ast.CommentGroup stops the walk before
-// it reaches the *ast.Comment children, so no Comment guard is needed.
+// collectTokenLines returns the lines on which a node starts or ends, so a
+// comment after a closing "}" or ")" counts as end-of-line.
 func collectTokenLines(set *token.FileSet, file *ast.File) map[int]bool {
 	lines := map[int]bool{}
 	ast.Inspect(file, func(n ast.Node) bool {
@@ -289,6 +263,7 @@ func collectTokenLines(set *token.FileSet, file *ast.File) map[int]bool {
 			return false
 		}
 		lines[set.Position(n.Pos()).Line] = true
+		lines[set.Position(n.End()).Line] = true
 
 		return true
 	})
@@ -296,34 +271,8 @@ func collectTokenLines(set *token.FileSet, file *ast.File) map[int]bool {
 	return lines
 }
 
-// collectAllCommentGroups gathers every *ast.CommentGroup reachable from
-// the file: free-floating ones in file.Comments, plus those attached as
-// Doc fields on declarations and the file itself.
-func collectAllCommentGroups(file *ast.File) []*ast.CommentGroup {
-	groups := append([]*ast.CommentGroup(nil), file.Comments...)
-	if file.Doc != nil {
-		groups = append(groups, file.Doc)
-	}
-	// file.Comments already includes all comment groups in the file in
-	// position order — including those the parser also referenced as
-	// .Doc on decls. Dedup by pointer.
-	seen := map[*ast.CommentGroup]bool{}
-	out := groups[:0]
-	for _, g := range groups {
-		if g == nil || seen[g] {
-			continue
-		}
-		seen[g] = true
-		out = append(out, g)
-	}
-
-	return out
-}
-
-// largestNodeStartingAtLine finds the AST node with the widest range
-// (Pos..End) whose start position is on the given line. The directive
-// attaches to "the AST node and everything inside it," so we want the
-// enclosing decl/stmt (e.g. FuncDecl), not a child Ident at the same line.
+// largestNodeStartingAtLine finds the widest node starting on line, e.g. the
+// FuncDecl rather than its name.
 func largestNodeStartingAtLine(set *token.FileSet, file *ast.File, line int) (ast.Node, bool) {
 	var (
 		best     ast.Node
@@ -343,6 +292,29 @@ func largestNodeStartingAtLine(set *token.FileSet, file *ast.File, line int) (as
 		if best == nil || span > bestSpan {
 			best = n
 			bestSpan = span
+		}
+
+		return true
+	})
+
+	return best, best != nil
+}
+
+// outermostStmtEndingAtLine finds the widest statement, declaration or spec
+// ending on line. Blocks and case clauses are skipped: they end with their
+// last inner statement or at a "}" that closes something else.
+func outermostStmtEndingAtLine(set *token.FileSet, file *ast.File, line int) (ast.Node, bool) {
+	var best ast.Node
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch n.(type) {
+		case nil, *ast.CommentGroup:
+			return false
+		case *ast.BlockStmt, *ast.CaseClause, *ast.CommClause:
+			return true
+		case ast.Stmt, ast.Decl, ast.Spec:
+			if set.Position(n.End()).Line == line && (best == nil || n.Pos() < best.Pos()) {
+				best = n
+			}
 		}
 
 		return true

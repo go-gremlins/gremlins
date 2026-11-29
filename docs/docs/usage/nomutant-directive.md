@@ -1,11 +1,7 @@
----
-title: Nomutant directive
----
-
 # Nomutant directive
 
-The `//nomutant` comment directive lets you suppress mutations on individual
-lines, blocks, or whole files directly from the source code. It is a
+The `//nomutant:` comment directive lets you suppress mutations on individual
+statements, blocks, or whole files directly from the source code. It is a
 finer-grained alternative to the `exclude-files` configuration option, and is
 useful when only a few mutations in a file are noisy or known to be unkillable
 (for example, defensive checks for unreachable code).
@@ -14,89 +10,116 @@ A suppressed mutation is reported with the `SKIPPED` status, the same status
 used by diff-mode for unchanged code, so you can still audit which directives
 took effect by reading the report.
 
-## Forms
+## Syntax
 
-There are four scope variants, all written as `//`-style line comments.
+The directive always has a colon and no space after the `//`:
 
-### 1. End-of-line
-
-The directive shares a line with a statement and applies to that statement
-only.
+- `//nomutant:all` suppresses every mutator.
+- `//nomutant:<type>[,<type>...]` suppresses only the listed mutator types.
 
 ```go
-a := b + c //nomutant
-```
-
-Every applicable mutator on that line is suppressed.
-
-### 2. End-of-line, typed filter
-
-When the directive is followed by `:` and a comma-separated list of mutator
-type names, only the listed types are suppressed; other mutators on that line
-still produce mutants.
-
-```go
+a := b + c //nomutant:all
 a := b + c //nomutant:arithmetic-base,invert-bitwise
 ```
 
-The names are the same as the configuration keys for each mutator type — see
-[Configuration](configuration.md) for the full list (e.g. `arithmetic-base`,
-`conditionals-boundary`, `invert-bwassign`).
+The type names are the same as the configuration keys for each mutator type —
+see [Configuration](configuration.md) for the full list (e.g.
+`arithmetic-base`, `conditionals-boundary`, `invert-bwassign`).
 
-### 3. Block scope
-
-A `//nomutant` on its own line, immediately above a function declaration or
-a single statement, suppresses every mutation inside that AST node.
+Either form may be followed by a reason, separated by whitespace:
 
 ```go
-//nomutant
+return a + b //nomutant:arithmetic-base a is always 0 here, see #42
+```
+
+The colon form is what keeps the directive intact under `gofmt`. Since Go
+1.19, `gofmt` rewrites a doc comment such as `//nomutant` to `// nomutant`,
+but leaves `//word:word` directives alone. A bare `//nomutant` or a spaced
+`// nomutant` suppresses nothing; Gremlins logs a warning with its position
+and asks you to write `//nomutant:all` instead.
+
+## Scopes
+
+### End-of-line
+
+A directive after code on the same line applies to that line and to the
+statement or declaration that ends on it, including the earlier lines of a
+statement that spans several lines.
+
+```go
+total := sum(
+    a+b, // suppressed
+    c*d, // suppressed
+) //nomutant:all
+next := e - f // not suppressed
+```
+
+A directive after a closing brace applies to the statement that brace ends,
+not to the statement after it:
+
+```go
+if a > b { // suppressed
+    a = a - 1 // suppressed
+} //nomutant:all
+return a + b // not suppressed
+```
+
+### Own line
+
+A directive on its own line, immediately above a function declaration or a
+statement, suppresses every mutation inside that declaration or statement.
+
+```go
+//nomutant:all
 func myFunc() {
     a := b + c
     return a * d
 }
 ```
 
-The typed filter is supported here too:
-
-```go
-//nomutant:arithmetic-base
-func myFunc() {
-    // only arithmetic-base mutators inside myFunc are suppressed
-}
-```
-
-Block scope also works above a single statement:
-
 ```go
 func myFunc() {
-    //nomutant
+    //nomutant:arithmetic-base
     a := b + c // suppressed
     d := e * f // not suppressed
 }
 ```
 
-### 4. File scope
+The directive must sit directly above the code it applies to. One followed
+by a blank line, by another comment, or by a closing brace applies to
+nothing; Gremlins logs a warning with its position. A directive may follow
+a doc comment, which is where `gofmt` moves it:
 
-A `//nomutant` placed immediately before the package clause suppresses every
-mutation in the file. It is equivalent to adding the file to the
+```go
+// myFunc does something.
+//
+//nomutant:all
+func myFunc() {}
+```
+
+### File
+
+A directive placed before the package clause suppresses mutations in the
+whole file. It is equivalent to adding the file to the
 `unleash.exclude-files` configuration list, but lives next to the code.
 
 ```go
-//nomutant
+//nomutant:all
 package apackage
 ```
 
-The typed filter applies at file scope as well:
+Several file-level directives add up:
 
 ```go
 //nomutant:arithmetic-base
+//nomutant:conditionals-boundary
 package apackage
 ```
 
 ## Nesting
 
 Directives compose **additively**: a mutation is suppressed if any
-enclosing scope (file, block, or end-of-line) suppresses its type. An
+enclosing scope (file, own-line, or end-of-line) suppresses its type. An
 inner directive adds to outer ones rather than replacing them.
 
 ```go
@@ -108,15 +131,14 @@ func F() {
 }
 ```
 
-This means an untyped outer directive (`//nomutant`, suppressing every
-type) cannot be narrowed by an inner typed directive — the outer one
-already covers everything. To opt back in to a specific mutator inside
-a broadly-suppressed region, restructure the code rather than relying
-on directive composition.
+This means an outer `//nomutant:all` cannot be narrowed by an inner typed
+directive — the outer one already covers everything. To opt back in to a
+specific mutator inside a broadly-suppressed region, restructure the code
+rather than relying on directive composition.
 
 ## Malformed directives
 
-A directive whose typed filter is empty (`//nomutant:`) or names only unknown
+A directive whose type list is empty (`//nomutant:`) or names only unknown
 mutator types (`//nomutant:bogus-type`) is treated as a no-op and a warning
 is logged. This makes it safe to add or rename directives without breaking
 your build.
@@ -126,7 +148,7 @@ your build.
 - A directive-suppressed mutant is reported with status `SKIPPED`. The mutant
   is still emitted to the report so you can confirm the directive took
   effect; it is not silently dropped.
-- File-level `exclude-files` rules and `//nomutant` directives are
+- File-level `exclude-files` rules and `//nomutant:` directives are
   independent. Either one is sufficient to suppress a mutation.
 - Disabling a mutator type via configuration takes effect before the
   directive is evaluated; if a mutator type is disabled globally, the

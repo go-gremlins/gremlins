@@ -3,7 +3,7 @@ package main
 func main() {
 	a := 1
 	b := 2
-	//nomutant
+	//nomutant:all
 	if a > b {
 		c := 3 + 4
 		_ = c

@@ -1,6 +1,6 @@
 package main
 
-//nomutant
+//nomutant:all
 func suppressed() int {
 	a := 1 + 2
 	return a

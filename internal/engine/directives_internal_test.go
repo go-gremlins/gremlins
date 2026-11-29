@@ -17,12 +17,15 @@
 package engine
 
 import (
+	"bytes"
 	"go/ast"
+	"go/format"
 	"go/parser"
 	"go/token"
 	"strings"
 	"testing"
 
+	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
@@ -43,7 +46,7 @@ func TestBuildDirectiveIndex_EndOfLine_Untyped(t *testing.T) {
 	src := `package p
 
 func F() int {
-	a := 1 + 2 //nomutant
+	a := 1 + 2 //nomutant:all
 	return a
 }
 `
@@ -91,7 +94,7 @@ func TestBuildDirectiveIndex_BlockScope_Function(t *testing.T) {
 
 	src := `package p
 
-//nomutant
+//nomutant:all
 func F() int {
 	a := 1 + 2
 	b := a * 3
@@ -124,7 +127,7 @@ func TestBuildDirectiveIndex_BlockScope_SingleStatement(t *testing.T) {
 	src := `package p
 
 func F() int {
-	//nomutant
+	//nomutant:all
 	a := 1 + 2
 	b := 3 * 4
 	return a + b
@@ -147,7 +150,7 @@ func F() int {
 func TestBuildDirectiveIndex_FileScope(t *testing.T) {
 	t.Parallel()
 
-	src := `//nomutant
+	src := `//nomutant:all
 package p
 
 func F() int {
@@ -187,28 +190,6 @@ func F() int {
 	}
 	if idx.isSuppressed(pos, mutator.InvertBitwise) {
 		t.Errorf("did NOT expect InvertBitwise to be suppressed (not listed in typed file-scope directive)")
-	}
-}
-
-func TestBuildDirectiveIndex_NoOpOnEmptyLine(t *testing.T) {
-	t.Parallel()
-
-	src := `package p
-
-func F() int {
-	a := 1 + 2
-
-	//nomutant
-
-	return a
-}
-`
-	set, file := parseSrc(t, src)
-	idx := buildDirectiveIndex(set, file)
-
-	pos := positionOf(t, set, src, "+")
-	if idx.isSuppressed(pos, mutator.ArithmeticBase) {
-		t.Errorf("did NOT expect '+' to be suppressed (directive is on a blank-context line)")
 	}
 }
 
@@ -383,17 +364,8 @@ func positionOfNth(t *testing.T, set *token.FileSet, src, needle string, n int) 
 	return pos
 }
 
-// TestParseDirective_TrailingReason covers the regression that motivated
-// admitting a reason: requiring the comment to be EXACTLY the directive made
-// the natural thing to write — a suppression plus its justification —
-// silently void the suppression.
-//
-// The two failures had different shapes and neither was visible to an author.
-// The bare form fell through an equality check and was not recognized as a
-// directive at all, so nothing was logged. The typed form parsed the whole
-// remainder as one comma-separated type list, so the reason became a bogus
-// type name; that logged "ignoring unknown mutator type", but the message is
-// easy to lose in a run of a thousand mutants and the mutant simply LIVED.
+// TestParseDirective_TrailingReason checks a directive may carry a reason
+// after it, which may contain commas.
 func TestParseDirective_TrailingReason(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -402,18 +374,18 @@ func TestParseDirective_TrailingReason(t *testing.T) {
 		want    []mutator.Type
 	}{
 		{
-			name:    "bare, no reason",
-			comment: "//nomutant",
+			name:    "all, no reason",
+			comment: "//nomutant:all",
 			wantAll: true,
 		},
 		{
-			name:    "bare with reason",
-			comment: "//nomutant equivalent mutant: the branch cannot be reached",
+			name:    "all with reason",
+			comment: "//nomutant:all equivalent mutant: the branch cannot be reached",
 			wantAll: true,
 		},
 		{
-			name:    "bare with punctuated reason",
-			comment: "//nomutant — equivalent mutant, cleanup is a no-op",
+			name:    "all with punctuated reason",
+			comment: "//nomutant:all — equivalent mutant, cleanup is a no-op",
 			wantAll: true,
 		},
 		{
@@ -488,7 +460,6 @@ func TestParseDirective_TrailingReason(t *testing.T) {
 // prefix into a suppression.
 func TestParseDirective_NotADirective(t *testing.T) {
 	for _, comment := range []string{
-		"// nomutant with a leading space is prose",
 		"//nomutantsomething",
 		"//nomutants are not a thing",
 		"// this comment mentions //nomutant in passing",
@@ -506,5 +477,227 @@ func TestParseDirective_NotADirective(t *testing.T) {
 		if _, ok := parseDirective(set, c); ok {
 			t.Errorf("parseDirective accepted %q as a directive", comment)
 		}
+	}
+}
+
+// captureLog returns what fn logs as errors. The logger is a global
+// singleton, so callers must not run in parallel.
+func captureLog(t *testing.T, fn func()) string {
+	t.Helper()
+	var out, eOut bytes.Buffer
+	log.Reset()
+	log.Init(&out, &eOut)
+	defer log.Reset()
+	fn()
+
+	return eOut.String()
+}
+
+// gofmt treats a bare //nomutant above package or func as a doc comment and
+// rewrites it to "// nomutant"; the colon form must survive and still work.
+func TestBuildDirectiveIndex_SurvivesGofmt(t *testing.T) {
+	t.Parallel()
+
+	src := `//nomutant:all
+package p
+
+func F() int {
+	return 1 + 2
+}
+`
+	srcFunc := `package p
+
+// F adds.
+//
+//nomutant:all
+func F() int {
+	return 1 + 2
+}
+
+func G() int {
+	return 3 + 4
+}
+`
+	for name, in := range map[string]string{"file": src, "func": srcFunc} {
+		formatted, err := format.Source([]byte(in))
+		if err != nil {
+			t.Fatalf("%s: format: %v", name, err)
+		}
+		if string(formatted) != in {
+			t.Fatalf("%s: gofmt changed the source:\n%s", name, formatted)
+		}
+		set, file := parseSrc(t, string(formatted))
+		idx := buildDirectiveIndex(set, file)
+
+		pos := positionOf(t, set, string(formatted), "+")
+		for _, mt := range mutator.Types {
+			if !idx.isSuppressed(pos, mt) {
+				t.Errorf("%s: %s not suppressed after gofmt", name, mt)
+			}
+		}
+		if name == "func" {
+			posG := positionOfNth(t, set, string(formatted), "+", 2)
+			if idx.isSuppressed(posG, mutator.ArithmeticBase) {
+				t.Errorf("func: G must not be suppressed")
+			}
+		}
+	}
+}
+
+func TestBuildDirectiveIndex_ClosingBraceIsEndOfLine(t *testing.T) {
+	t.Parallel()
+
+	src := `package p
+
+func F(a, b int) int {
+	if a > b {
+		a = a - 1
+	} //nomutant:all
+	return a + b
+}
+`
+	set, file := parseSrc(t, src)
+	idx := buildDirectiveIndex(set, file)
+
+	if pos := positionOf(t, set, src, "a + b"); idx.isSuppressed(pos, mutator.ArithmeticBase) {
+		t.Errorf("'} //nomutant:all' must not suppress the next statement (line %d)", pos.Line)
+	}
+	// It ends the if statement, so it covers it.
+	if pos := positionOf(t, set, src, ">"); !idx.isSuppressed(pos, mutator.ConditionalsBoundary) {
+		t.Errorf("'} //nomutant:all' must cover the if statement it ends (line %d)", pos.Line)
+	}
+}
+
+func TestBuildDirectiveIndex_EndOfLine_CoversMultiLineStatement(t *testing.T) {
+	t.Parallel()
+
+	src := `package p
+
+func F(a, b int) int {
+	c := max(
+		a+1,
+		b-1,
+	) //nomutant:all
+	return c * 2
+}
+`
+	set, file := parseSrc(t, src)
+	idx := buildDirectiveIndex(set, file)
+
+	for _, tok := range []string{"a+1", "b-1"} {
+		if pos := positionOf(t, set, src, tok); !idx.isSuppressed(pos, mutator.ArithmeticBase) {
+			t.Errorf("%q on line %d must be suppressed by the statement's end-of-line directive", tok, pos.Line)
+		}
+	}
+	if pos := positionOf(t, set, src, "c * 2"); idx.isSuppressed(pos, mutator.ArithmeticBase) {
+		t.Errorf("the next statement (line %d) must not be suppressed", pos.Line)
+	}
+}
+
+func TestBuildDirectiveIndex_DanglingDirectiveWarns(t *testing.T) {
+	cases := map[string]string{
+		"blank line": `package p
+
+func F() int {
+	a := 1 + 2
+	//nomutant:all
+
+	return a
+}
+`,
+		"closing brace": `package p
+
+func F() int {
+	a := 1 + 2
+	//nomutant:all
+}
+`,
+		"another comment": `package p
+
+//nomutant:all
+// F adds.
+func F() int {
+	return 1 + 2
+}
+`,
+	}
+	for name, src := range cases {
+		t.Run(name, func(t *testing.T) {
+			var idx *directiveIndex
+			var set *token.FileSet
+			logged := captureLog(t, func() {
+				var file *ast.File
+				set, file = parseSrc(t, src)
+				idx = buildDirectiveIndex(set, file)
+			})
+			if !strings.Contains(logged, "src.go:") || !strings.Contains(logged, "applies to nothing") {
+				t.Errorf("want a warning naming the position, got %q", logged)
+			}
+			if pos := positionOf(t, set, src, "+"); idx.isSuppressed(pos, mutator.ArithmeticBase) {
+				t.Errorf("a dangling directive must not suppress line %d", pos.Line)
+			}
+		})
+	}
+}
+
+func TestBuildDirectiveIndex_FileScope_Accumulates(t *testing.T) {
+	t.Parallel()
+
+	src := `//nomutant:arithmetic-base
+//nomutant:conditionals-boundary
+package p
+
+func F(a, b int) bool {
+	return a+1 > b
+}
+`
+	set, file := parseSrc(t, src)
+	idx := buildDirectiveIndex(set, file)
+
+	pos := positionOf(t, set, src, "+")
+	if !idx.isSuppressed(pos, mutator.ArithmeticBase) {
+		t.Errorf("first file-scope directive was dropped")
+	}
+	if !idx.isSuppressed(pos, mutator.ConditionalsBoundary) {
+		t.Errorf("second file-scope directive was dropped")
+	}
+	if idx.isSuppressed(pos, mutator.InvertNegatives) {
+		t.Errorf("an unlisted type must not be suppressed")
+	}
+
+	srcAll := "//nomutant:arithmetic-base\n//nomutant:all\npackage p\n\nvar x = 1 + 2\n"
+	set, file = parseSrc(t, srcAll)
+	idx = buildDirectiveIndex(set, file)
+	if pos := positionOf(t, set, srcAll, "+"); !idx.isSuppressed(pos, mutator.InvertNegatives) {
+		t.Errorf("a later //nomutant:all must widen the file scope to every type")
+	}
+}
+
+func TestBuildDirectiveIndex_BareFormWarnsAndSuppressesNothing(t *testing.T) {
+	for _, directive := range []string{
+		"//nomutant",
+		"//nomutant equivalent mutant",
+		"// nomutant",
+		"// nomutant:arithmetic-base",
+	} {
+		t.Run(directive, func(t *testing.T) {
+			src := "package p\n\nfunc F() int {\n\treturn 1 + 2 " + directive + "\n}\n"
+			var idx *directiveIndex
+			var set *token.FileSet
+			logged := captureLog(t, func() {
+				var file *ast.File
+				set, file = parseSrc(t, src)
+				idx = buildDirectiveIndex(set, file)
+			})
+			if !strings.Contains(logged, "src.go:4:") || !strings.Contains(logged, "//nomutant:all") {
+				t.Errorf("want a warning naming src.go:4 and //nomutant:all, got %q", logged)
+			}
+			pos := positionOf(t, set, src, "+")
+			for _, mt := range mutator.Types {
+				if idx.isSuppressed(pos, mt) {
+					t.Errorf("%s suppressed by %q", mt, directive)
+				}
+			}
+		})
 	}
 }
