@@ -205,7 +205,7 @@ func (c *Coverage) parse(data io.Reader) (Profile, error) {
 }
 
 func (c *Coverage) removeModuleFromPath(p *cover.Profile) string {
-	path := strings.ReplaceAll(p.FileName, c.mod.Name+"/", "")
+	path := strings.TrimPrefix(p.FileName, c.mod.Name+"/")
 	path, _ = filepath.Rel(c.mod.CallingDir, path)
 
 	return path
