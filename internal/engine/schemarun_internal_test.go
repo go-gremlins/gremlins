@@ -529,3 +529,32 @@ func TestExecuteSchemataStopsCollectingWhenCancelled(t *testing.T) {
 		t.Fatal("executeSchemata still collecting mutants 2s after the run was cancelled")
 	}
 }
+
+// TestSchemaMutantRunIsInTheDirectoryAsNamed runs a stand-in test binary the
+// way a mutant's run does, in a directory reached through a symlink, as
+// macOS's TMPDIR is. The run must see that directory as named, not as the OS
+// resolves it: the overlay's keys are under the named path, so a test running
+// the go command from the resolved one would build the unmutated source.
+func TestSchemaMutantRunIsInTheDirectoryAsNamed(t *testing.T) {
+	skipWithoutShell(t)
+	out := filepath.Join(t.TempDir(), "out")
+	bin := writeScript(t, `pwd > `+out)
+	dir := symlinkTo(t, t.TempDir())
+	s := &schemaExecutor{legacy: &mutantExecutor{
+		mutant:            &lineMutant{pkg: "m", line: 1},
+		execContext:       exec.CommandContext,
+		runCtx:            context.Background(),
+		wdDealer:          wdStub{dir: t.TempDir()},
+		testExecutionTime: 3 * time.Second,
+	}}
+
+	s.runOne(filepath.Join(t.TempDir(), "reach"), nil, binaryRun{pkg: "m", bin: bin, dir: dir})
+
+	raw, err := os.ReadFile(out) //nolint:gosec // G304: test code reading its script's output
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(raw)); got != dir {
+		t.Errorf("mutant run dir = %s, want %s as named", got, dir)
+	}
+}
