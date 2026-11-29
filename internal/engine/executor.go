@@ -98,6 +98,14 @@ func NewExecutorDealer(mod gomodule.GoModule, wdd workdir.Dealer, elapsed time.D
 		baseTime = time.Second
 	}
 
+	// A floor under the product, since mutants often hit fixed waits the
+	// baseline never pays. Zero leaves the timeout as it was.
+	timeout := baseTime * time.Duration(coefficient)
+	// runUnleash has already rejected a value it cannot read.
+	if floor, _ := configuration.GetDuration(configuration.UnleashTimeoutMinKey); timeout < floor {
+		timeout = floor
+	}
+
 	jd := MutantExecutorDealer{
 		mod:               mod,
 		wdDealer:          wdd,
@@ -105,7 +113,7 @@ func NewExecutorDealer(mod gomodule.GoModule, wdd workdir.Dealer, elapsed time.D
 		dryRun:            dryRun,
 		integrationMode:   integrationMode,
 		testCPU:           testCPU,
-		testExecutionTime: baseTime * time.Duration(coefficient),
+		testExecutionTime: timeout,
 		execContext:       exec.CommandContext,
 	}
 

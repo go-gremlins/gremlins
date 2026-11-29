@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -62,6 +63,16 @@ func TestUnleash(t *testing.T) {
 			name:     "conditionals_negation",
 			flagType: "bool",
 			defValue: "true",
+		},
+		{
+			name:     "coverage-elapsed",
+			flagType: "string",
+			defValue: "",
+		},
+		{
+			name:     "coverage-profile",
+			flagType: "string",
+			defValue: "",
 		},
 		{
 			name:     "coverpkg",
@@ -160,6 +171,11 @@ func TestUnleash(t *testing.T) {
 			defValue: "0",
 		},
 		{
+			name:     "timeout-min",
+			flagType: "duration",
+			defValue: "0s",
+		},
+		{
 			name:     "workers",
 			flagType: "int",
 			defValue: "0",
@@ -211,9 +227,14 @@ func TestUnleashFlagsPropagateToConfiguration(t *testing.T) {
 		t.Fatal("newUnleashCmd should not fail")
 	}
 	c.cmd.RunE = func(_ *cobra.Command, _ []string) error { return nil }
-	c.cmd.SetArgs([]string{"--threshold-efficacy", "50", "--threshold-mcover", "25", "--workers", "4"})
+	c.cmd.SetArgs([]string{"--threshold-efficacy", "50", "--threshold-mcover", "25", "--workers", "4", "--timeout-min", "90s"})
 	if err := c.cmd.Execute(); err != nil {
 		t.Fatal("Execute should not fail")
+	}
+
+	timeoutMin, err := configuration.GetDuration(configuration.UnleashTimeoutMinKey)
+	if err != nil {
+		t.Fatalf("GetDuration should not fail: %v", err)
 	}
 
 	testCases := []struct {
@@ -221,6 +242,11 @@ func TestUnleashFlagsPropagateToConfiguration(t *testing.T) {
 		want any
 		key  string
 	}{
+		{
+			key:  configuration.UnleashTimeoutMinKey,
+			got:  timeoutMin,
+			want: 90 * time.Second,
+		},
 		{
 			key:  configuration.UnleashThresholdEfficacyKey,
 			got:  configuration.Get[float64](configuration.UnleashThresholdEfficacyKey),
@@ -248,4 +274,14 @@ func TestUnleashFlagsPropagateToConfiguration(t *testing.T) {
 	}
 
 	viper.Reset()
+}
+
+func TestUnleashRejectsATimeoutMinWithoutAUnit(t *testing.T) {
+	viper.Set(configuration.UnleashTimeoutMinKey, 30)
+	defer viper.Reset()
+
+	err := runUnleash(context.Background())(nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "timeout-min") {
+		t.Errorf("expected a timeout-min error, got %v", err)
+	}
 }

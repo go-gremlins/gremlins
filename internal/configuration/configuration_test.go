@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/mitchellh/go-homedir"
@@ -53,6 +54,19 @@ func TestGetFromBoundPFlag(t *testing.T) {
 			},
 		},
 		{
+			name:     "duration",
+			flagName: "timeout-min",
+			cfgKey:   "unleash.timeout-min",
+			args:     []string{"--timeout-min", "90s"},
+			register: func(fs *pflag.FlagSet, name string) { fs.Duration(name, 0, "") },
+			check: func(t *testing.T, cfgKey string) {
+				t.Helper()
+				if got, err := GetDuration(cfgKey); err != nil || got != 90*time.Second {
+					t.Errorf("GetDuration(%q) = %v, %v, want 1m30s", cfgKey, got, err)
+				}
+			},
+		},
+		{
 			name:     "int",
 			flagName: "workers",
 			cfgKey:   "unleash.workers",
@@ -81,6 +95,43 @@ func TestGetFromBoundPFlag(t *testing.T) {
 
 			tc.check(t, tc.cfgKey)
 			viper.Reset()
+		})
+	}
+}
+
+func TestGetDuration(t *testing.T) {
+	testCases := []struct {
+		value   any
+		name    string
+		want    time.Duration
+		wantErr bool
+	}{
+		{name: "unset", value: nil},
+		{name: "a duration", value: 90 * time.Second, want: 90 * time.Second},
+		{name: "a string with a unit", value: "30s", want: 30 * time.Second},
+		{name: "zero as a string", value: "0"},
+		{name: "zero as a number", value: 0},
+		{name: "a string without a unit", value: "30", wantErr: true},
+		{name: "a number without a unit", value: 30, wantErr: true},
+		{name: "a float without a unit", value: 1.5, wantErr: true},
+		{name: "not a duration", value: "soon", wantErr: true},
+	}
+
+	for _, tc := range testCases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			defer viper.Reset()
+			if tc.value != nil {
+				viper.Set("unleash.timeout-min", tc.value)
+			}
+
+			got, err := GetDuration("unleash.timeout-min")
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("GetDuration error = %v, wantErr %v", err, tc.wantErr)
+			}
+			if got != tc.want {
+				t.Errorf("GetDuration = %v, want %v", got, tc.want)
+			}
 		})
 	}
 }

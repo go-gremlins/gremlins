@@ -24,6 +24,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/mitchellh/go-homedir"
 	"github.com/spf13/cast"
@@ -40,9 +41,13 @@ const (
 	UnleashOutputKey             = "unleash.output"
 	UnleashTagsKey               = "unleash.tags"
 	UnleashCoverPkgKey           = "unleash.coverpkg"
+	UnleashCoverageProfileKey    = "unleash.coverage-profile"
+	UnleashCoverageElapsedKey    = "unleash.coverage-elapsed"
 	UnleashWorkersKey            = "unleash.workers"
 	UnleashTestCPUKey            = "unleash.test-cpu"
 	UnleashTimeoutCoefficientKey = "unleash.timeout-coefficient"
+	// UnleashTimeoutMinKey is the floor under the per-mutant timeout.
+	UnleashTimeoutMinKey         = "unleash.timeout-min"
 	UnleashIntegrationMode       = "unleash.integration"
 	UnleashExcludeFiles          = "unleash.exclude-files"
 	UnleashDiffRef               = "unleash.diff"
@@ -214,6 +219,36 @@ func Get[T any](k string) T {
 	r, _ := coerced.(T)
 
 	return r
+}
+
+// GetDuration returns the configuration value for key k as a duration.
+//
+// Get cannot be used: a duration bound from a pflag or read from YAML arrives
+// as a string. A value without a unit is an error rather than nanoseconds, so
+// "timeout-min: 30" does not silently become 30ns.
+func GetDuration(k string) (time.Duration, error) {
+	mutex.RLock()
+	defer mutex.RUnlock()
+
+	switch v := viper.Get(k).(type) {
+	case nil:
+		return 0, nil
+	case time.Duration:
+		return v, nil
+	case string:
+		d, err := time.ParseDuration(v)
+		if err != nil {
+			return 0, fmt.Errorf("%s: %w (use a unit, such as 30s)", k, err)
+		}
+
+		return d, nil
+	default:
+		if cast.ToFloat64(v) == 0 {
+			return 0, nil
+		}
+
+		return 0, fmt.Errorf("%s: %v has no unit (use one, such as 30s)", k, v)
+	}
 }
 
 // Reset is used mainly for testing purposes, in order to clean up the Viper
