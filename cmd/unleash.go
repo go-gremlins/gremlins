@@ -17,13 +17,12 @@
 package cmd
 
 import (
-	"time"
-
 	"context"
 	"fmt"
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/MakeNowJust/heredoc"
 	"github.com/spf13/cobra"
@@ -106,6 +105,9 @@ func longExplainer() string {
 
 func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) error {
 	return func(_ *cobra.Command, args []string) error {
+		if _, err := configuration.GetDuration(configuration.UnleashTimeoutMinKey); err != nil {
+			return err
+		}
 		log.Infoln("Starting...")
 		path, _ := os.Getwd()
 		if len(args) > 0 {

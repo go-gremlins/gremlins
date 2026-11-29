@@ -221,16 +221,32 @@ func Get[T any](k string) T {
 
 // GetDuration returns the configuration value for key k as a duration.
 //
-// It exists because Get relies on a type assertion over viper.Get, and a
-// duration does not survive that: a value bound from a pflag or read from a
-// YAML file arrives as a string ("1m0s"), so the assertion to time.Duration
-// fails and the caller silently gets zero. viper.GetDuration casts instead of
-// asserting, which is what a duration needs.
-func GetDuration(k string) time.Duration {
+// Get cannot be used: a duration bound from a pflag or read from YAML arrives
+// as a string. A value without a unit is an error rather than nanoseconds, so
+// "timeout-min: 30" does not silently become 30ns.
+func GetDuration(k string) (time.Duration, error) {
 	mutex.RLock()
 	defer mutex.RUnlock()
 
-	return viper.GetDuration(k)
+	switch v := viper.Get(k).(type) {
+	case nil:
+		return 0, nil
+	case time.Duration:
+		return v, nil
+	case string:
+		d, err := time.ParseDuration(v)
+		if err != nil {
+			return 0, fmt.Errorf("%s: %w (use a unit, such as 30s)", k, err)
+		}
+
+		return d, nil
+	default:
+		if cast.ToFloat64(v) == 0 {
+			return 0, nil
+		}
+
+		return 0, fmt.Errorf("%s: %v has no unit (use one, such as 30s)", k, v)
+	}
 }
 
 // Reset is used mainly for testing purposes, in order to clean up the Viper

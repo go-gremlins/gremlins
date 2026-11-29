@@ -98,22 +98,11 @@ func NewExecutorDealer(mod gomodule.GoModule, wdd workdir.Dealer, elapsed time.D
 		baseTime = time.Second
 	}
 
-	// The floor under the whole product, not under the baseline.
-	//
-	// A mutant's cost has little to do with how long the healthy suite
-	// takes: a passing suite runs success paths, while a mutant pushes
-	// tests onto their failure paths, which are usually fixed waits —
-	// a poll with a deadline, a select on a timer — that the baseline
-	// never pays. So coefficient x elapsed gets TIGHTER as a package
-	// gets faster, and a fast package can end up with a bound no
-	// mutant can finish inside. Measured downstream: a suite that went
-	// from 6.3s to 543ms took 30 of 32 mutants from killed to timed
-	// out, none of them hung.
-	//
-	// Zero means unset, which leaves the previous behaviour exactly as
-	// it was.
+	// A floor under the product, since mutants often hit fixed waits the
+	// baseline never pays. Zero leaves the timeout as it was.
 	timeout := baseTime * time.Duration(coefficient)
-	if floor := configuration.GetDuration(configuration.UnleashTimeoutMinKey); timeout < floor {
+	// runUnleash has already rejected a value it cannot read.
+	if floor, _ := configuration.GetDuration(configuration.UnleashTimeoutMinKey); timeout < floor {
 		timeout = floor
 	}
 
