@@ -1240,6 +1240,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#coverage-profile" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Coverage profile
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#coverage-elapsed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Coverage elapsed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#exclude-files" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1671,6 +1693,31 @@ If <code>unleash</code> is too long to type for you, you can use its aliases <co
 <p>Apply coverage analysis in each test to packages matching the patterns.
 The default is for each test to analyze only the package being tested.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--coverpkg<span class="w"> </span><span class="s2">"./internal/...,./pkg/..."</span>
+</code></pre></div>
+<h3 id="coverage-profile">Coverage profile<a class="headerlink" href="#coverage-profile" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--coverage-profile</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
+<p>Reuses a pre-computed Go coverage profile instead of gathering coverage.</p>
+<p>Gremlins normally starts by running the whole test suite to find out which code
+is covered, since there is no point mutating code no test exercises. A caller
+that has just run that suite itself — a CI pipeline with its own coverage gate,
+for instance — is paying for it twice, and on a large suite the coverage run can
+cost more than the mutation testing that follows it.</p>
+<p>The profile must describe the current state of the source, so it is up to the
+caller to be sure it is fresh: Gremlins reads it as given. A stale profile
+silently mutates the wrong lines.</p>
+<p>Requires <code>--coverage-elapsed</code>.</p>
+<div class="highlight"><pre><span></span><code>go<span class="w"> </span><span class="nb">test</span><span class="w"> </span>./...<span class="w"> </span>-coverprofile<span class="w"> </span>coverage.out<span class="w"> </span>-count<span class="o">=</span><span class="m">1</span>
+gremlins<span class="w"> </span>unleash<span class="w"> </span>--coverage-profile<span class="w"> </span>coverage.out<span class="w"> </span>--coverage-elapsed<span class="w"> </span>2m42s
+</code></pre></div>
+<h3 id="coverage-elapsed">Coverage elapsed<a class="headerlink" href="#coverage-elapsed" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--coverage-elapsed</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
+<p>How long the test run that produced <code>--coverage-profile</code> took.</p>
+<p>Gremlins derives the per-mutant timeout from the duration of the coverage run
+(see <a href="#timeout-coefficient">Timeout coefficient</a>), which it cannot measure when
+it did not perform that run. Supplying a duration far below the real one makes
+mutants that the tests do in fact kill get reported as <code>TIMED OUT</code> instead.</p>
+<p>The value is any Go duration string.</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--coverage-profile<span class="w"> </span>coverage.out<span class="w"> </span>--coverage-elapsed<span class="w"> </span>90s
 </code></pre></div>
 <h3 id="exclude-files">Exclude files<a class="headerlink" href="#exclude-files" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--exclude-files/-E</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
