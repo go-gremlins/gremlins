@@ -93,7 +93,9 @@ mutants:
 4. By default `0s`, which means no floor. A value needs a unit, such as `30s`.
 5. Thresholds are set by default to `0`, which means they are not enforced.
 6. Excluded files are set by default to empty list, which means no files
-   skipped except tests.
+   skipped except tests. To suppress mutations at a finer granularity
+   (single statement, block, or file) without editing the configuration,
+   see the [`//nomutant` directive](nomutant-directive.md).
 
 For further information check the specific command documentation.
 

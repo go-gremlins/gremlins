@@ -127,18 +127,20 @@ func (mu *Engine) runOnFile(fileName string) {
 	_ = src.Close()
 
 	cases := evaluatedCases(set, file, mu.codeData.Cov)
+	directives := buildDirectiveIndex(set, file)
+
 	ast.Inspect(file, func(node ast.Node) bool {
 		n, ok := NewTokenNode(node)
 		if !ok {
 			return true
 		}
-		mu.findMutations(fileName, set, file, n, cases)
+		mu.findMutations(fileName, set, file, n, cases, directives)
 
 		return true
 	})
 }
 
-func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, cases []caseSpan) {
+func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, cases []caseSpan, directives *directiveIndex) {
 	mutantTypes, ok := TokenMutantType[node.Tok()]
 	if !ok {
 		return
@@ -152,7 +154,12 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		mutantType := mt
 		tm := NewTokenMutant(pkg, set, file, node)
 		tm.SetType(mutantType)
-		tm.SetStatus(mu.mutationStatus(set.Position(node.TokPos), inCases(cases, node.TokPos)))
+		pos := set.Position(node.TokPos)
+		if directives.isSuppressed(pos, mutantType) {
+			tm.SetStatus(mutator.Skipped)
+		} else {
+			tm.SetStatus(mu.mutationStatus(pos, inCases(cases, node.TokPos)))
+		}
 
 		mu.mutantStream <- tm
 	}
