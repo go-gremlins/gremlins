@@ -481,7 +481,10 @@ func (m MutantExecutorDealer) nullRun(ctx context.Context, bin, dir, overlay str
 	defer cancel()
 	cmd := m.execContext(ctx, bin, testBinaryArgs(m.testExecutionTime, m.testCPU, tests)...)
 	cmd.Dir = dir
-	cmd.Env = append(withoutMutant(os.Environ()), goTmpDir(m.wdDealer))
+	// PWD names dir as given: a test running the go command takes its working
+	// directory from it, and the overlay's keys are under dir, not under the
+	// path the OS resolves it to (see schemata.BuildAll's buildTest).
+	cmd.Env = append(withoutMutant(os.Environ()), goTmpDir(m.wdDealer), "PWD="+dir)
 	if overlay != "" {
 		cmd.Env = append(cmd.Env, overlayGOFLAGS(overlay))
 	}

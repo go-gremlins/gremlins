@@ -366,6 +366,25 @@ func runTestBinary(t *testing.T, bin, dir string, id int) ([]byte, error) {
 	return cmd.CombinedOutput()
 }
 
+// symlinkedDir is a fresh directory reached through a symlink, as macOS's
+// TMPDIR is (/var is a link to /private/var). A work directory like that once
+// built every binary from the unmutated source: the go command resolved its
+// working directory and the overlay's unresolved keys matched nothing. Where
+// a symlink cannot be made (Windows without the privilege) it is the
+// directory itself.
+func symlinkedDir(t *testing.T) string {
+	t.Helper()
+	target := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Logf("no symlink, so the work directory is not reached through one: %v", err)
+
+		return target
+	}
+
+	return link
+}
+
 // TestBuildAll builds schema copies: every package that builds has a test
 // binary running the schema, a package that does not build is reported
 // without costing the others theirs, and the original module is untouched.
@@ -431,7 +450,7 @@ func TestBuildAll(t *testing.T) {
 			}
 			before := snapshot(t, modRoot)
 
-			b, errs := schemata.BuildAll(context.Background(), modRoot, t.TempDir(), "", rewritten, testPkgs, 5*time.Minute)
+			b, errs := schemata.BuildAll(context.Background(), modRoot, symlinkedDir(t), "", rewritten, testPkgs, 5*time.Minute)
 
 			if after := snapshot(t, modRoot); !maps.Equal(before, after) {
 				t.Error("BuildAll changed the original module")

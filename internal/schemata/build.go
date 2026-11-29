@@ -404,7 +404,14 @@ func buildTest(ctx context.Context, dir, goTmp, overlay, bin, tags, pkg string) 
 	args = append(args, pkg)
 	cmd := exec.CommandContext(ctx, "go", args...) //nolint:gosec // G204: a fixed tool, the package list is the caller's
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOTMPDIR="+goTmp)
+	// PWD, because the go command takes its working directory from it when it
+	// names cmd.Dir, and otherwise from the OS, which resolves symlinks. An
+	// explicit Env gets no PWD from os/exec, and the inherited one names
+	// Gremlins' own directory. On macOS TMPDIR is under /var, a symlink to
+	// /private/var: the resolved module path matched none of the overlay's
+	// keys, every binary was built from the unmutated source, and every mutant
+	// came back NOT COVERED.
+	cmd.Env = append(os.Environ(), "GOTMPDIR="+goTmp, "PWD="+dir)
 	procgroup.Setup(cmd)
 	cmd.Cancel = func() error { return procgroup.Kill(cmd) }
 	cmd.WaitDelay = waitDelay

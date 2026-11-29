@@ -306,6 +306,8 @@ func (s *schemaExecutor) runOne(reach string, tests []string, r binaryRun) (runR
 		"GREMLINS_REACHED="+reach,
 		overlayGOFLAGS(r.overlay),
 		goTmpDir(m.wdDealer),
+		// As the null run's: see nullRun.
+		"PWD="+r.dir,
 	)
 	out := newRunOutput()
 	cmd.Stdout = out

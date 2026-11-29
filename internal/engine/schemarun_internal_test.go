@@ -194,6 +194,20 @@ func writeScript(t *testing.T, body string) string {
 	return path
 }
 
+// symlinkTo returns a fresh symlink to dir, or dir itself where one cannot be
+// made.
+func symlinkTo(t *testing.T, dir string) string {
+	t.Helper()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Logf("no symlink: %v", err)
+
+		return dir
+	}
+
+	return link
+}
+
 // TestSchemaNullRun runs a stand-in test binary the way Prepare's null run
 // does and checks the command and the error.
 //
@@ -240,7 +254,10 @@ func TestSchemaNullRun(t *testing.T) {
 		// there.
 		out := filepath.Join(t.TempDir(), "out")
 		bin := writeScript(t, `{ pwd; env; } > `+out+`; : > written.txt`)
-		root, work := t.TempDir(), t.TempDir()
+		// The work directory is reached through a symlink, as macOS's TMPDIR
+		// is: the run must still be in the copy as named, which is where the
+		// overlay's keys are.
+		root, work := t.TempDir(), symlinkTo(t, t.TempDir())
 		d := dealer
 		d.mod = gomodule.GoModule{Name: "m", Root: root}
 		wdd := workdir.NewCachedDealer(work, root)
