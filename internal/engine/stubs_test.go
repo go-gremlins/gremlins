@@ -71,13 +71,14 @@ func loadFixture(fixture, fromPackage string) (fstest.MapFS, gomodule.GoModule, 
 		filename: {Data: src},
 	}
 
-	return mapFS, gomodule.GoModule{
-			Name:       "example.com",
-			Root:       ".",
-			CallingDir: fromPackage,
-		}, func() {
-			_ = f.Close()
-		}
+	mod := gomodule.GoModule{
+		Name:       "example.com",
+		Root:       ".",
+		CallingDir: fromPackage,
+	}
+	closeFixture := func() { _ = f.Close() }
+
+	return mapFS, mod, closeFixture
 }
 
 func filenameFromFixture(fix string) string {
