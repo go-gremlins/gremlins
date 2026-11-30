@@ -208,5 +208,5 @@ func (c *Coverage) removeModuleFromPath(p *cover.Profile) string {
 	path := strings.TrimPrefix(p.FileName, c.mod.Name+"/")
 	path, _ = filepath.Rel(c.mod.CallingDir, path)
 
-	return filepath.ToSlash(path) // normalize to slashes
+	return filepath.ToSlash(path) // fs.WalkDir names use forward slashes, also on Windows
 }
