@@ -80,6 +80,8 @@ func filenameFromFixture(fix string) string {
 type dealerStub struct {
 	t     *testing.T
 	fnGet func(idf string) (string, error)
+	// workDir, when set, is what WorkDir returns instead of os.TempDir().
+	workDir string
 }
 
 func newWdDealerStub(t *testing.T) *dealerStub {
@@ -96,7 +98,15 @@ func (d dealerStub) Get(idf string) (string, error) {
 
 func (dealerStub) Clean() {}
 
-func (dealerStub) WorkDir() string { return "/tmp" }
+// WorkDir becomes GOTMPDIR for the go command, which refuses to run when it
+// does not exist, so it defaults to a directory every platform has.
+func (d dealerStub) WorkDir() string {
+	if d.workDir != "" {
+		return d.workDir
+	}
+
+	return os.TempDir()
+}
 
 type executorDealerStub struct {
 	gotMutants []mutator.Mutator

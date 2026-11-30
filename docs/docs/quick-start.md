@@ -19,4 +19,6 @@ Gremlins will report each mutation as:
 - `LIVED`: The mutation hasn't been caught by the test suite.
 - `TIMED OUT`: The tests timed out while testing the mutation: the mutation actually made the tests fail, but not
   explicitly.
-- `NOT VIABLE`: The mutation makes the build fail.
+- `NOT VIABLE`: The mutation makes the build fail, or `go test` failed without any test reaching a result (for
+  example, a package it could not load, or a test binary that could not start). The second case is also logged as an
+  error.

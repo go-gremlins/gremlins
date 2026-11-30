@@ -17,10 +17,13 @@
 package engine
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
 func TestGetTestArgs(t *testing.T) {
@@ -99,5 +102,191 @@ func TestGetTestArgs(t *testing.T) {
 				t.Errorf("getTestArgs() mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestGetTestFailedStatus(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]struct {
+		exitCode    int
+		buildFailed bool
+		failedRun   bool
+		want        mutator.Status
+	}{
+		"a test binary that ran and failed killed the mutant": {exitCode: 1, failedRun: true, want: mutator.Killed},
+		"a package that does not compile is not viable":       {exitCode: 1, buildFailed: true, want: mutator.NotViable},
+		"a build failure outweighs a failed test binary":      {exitCode: 1, buildFailed: true, failedRun: true, want: mutator.NotViable},
+		"exit 1 with no test binary that failed is no kill":   {exitCode: 1, want: mutator.NotViable},
+		"exit 2 is not viable":                                {exitCode: 2, want: mutator.NotViable},
+		"any other code lives":                                {exitCode: 3, failedRun: true, want: mutator.Lived},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := getTestFailedStatus(tc.exitCode, tc.buildFailed, tc.failedRun); got != tc.want {
+				t.Errorf("getTestFailedStatus(%d, %v, %v) = %s, want %s", tc.exitCode, tc.buildFailed, tc.failedRun, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestOutputScanner pins the evidence that classifies go test's exit 1: go's
+// "FAIL\t<pkg>\t<seconds>s" line for a test binary that ran and failed, and
+// its "FAIL\t<pkg> [build failed]" line for a package that does not compile.
+func TestOutputScanner(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]struct {
+		output      string
+		failedRun   bool
+		buildFailed bool
+	}{
+		"a failing test": {
+			output:    "--- FAIL: TestX (0.00s)\n    x_test.go:9: boom\nFAIL\nFAIL\texample.com/pkg\t0.005s\nFAIL\n",
+			failedRun: true,
+		},
+		"a test binary that exited 1 without output": {
+			output:    "exit status 1\nFAIL\texample.com/pkg\t0.006s\nFAIL\n",
+			failedRun: true,
+		},
+		"a panic": {
+			output:    "panic: boom\n\ngoroutine 7 [running]:\nexit status 2\nFAIL\texample.com/pkg\t0.013s\nFAIL\n",
+			failedRun: true,
+		},
+		"one failing package among several": {
+			output:    "ok  \texample.com/a\t0.004s\n--- FAIL: TestX (0.00s)\nFAIL\nFAIL\texample.com/b\t0.005s\nFAIL\n",
+			failedRun: true,
+		},
+		"Windows line endings": {
+			output:    "--- FAIL: TestX (0.00s)\r\nFAIL\r\nFAIL\texample.com/pkg\t0.005s\r\nFAIL\r\n",
+			failedRun: true,
+		},
+		"a build failure": {
+			output: "# example.com/pkg [example.com/pkg.test]\n./x.go:5:2: undefined: missing\n" +
+				"FAIL\texample.com/pkg [build failed]\nFAIL\n",
+			buildFailed: true,
+		},
+		"a missing GOTMPDIR": {
+			output: "go: creating work dir: stat /nonexistent: no such file or directory\n",
+		},
+		"a package that cannot be loaded": {
+			output: "# example.com/pkg\nx.go:2:8: cannot find module providing package example.com/x\n" +
+				"FAIL\texample.com/pkg [setup failed]\nFAIL\n",
+		},
+		"a test binary that could not start": {
+			output: "fork/exec /tmp/pkg.test: exec format error\nFAIL\texample.com/pkg\t0.001s\nFAIL\n",
+		},
+		"a test binary go could not find to run": {
+			output: "exec: \"supervisor\": executable file not found in $PATH\nFAIL\texample.com/pkg\t0.000s\nFAIL\n",
+		},
+		"a test binary ended by a signal": {
+			output: "signal: killed\nFAIL\texample.com/pkg\t3.001s\nFAIL\n",
+		},
+		"a test binary go killed for running too long": {
+			output: "*** Test killed with quit: ran too long (11m0s).\nFAIL\texample.com/pkg\t660.001s\nFAIL\n",
+		},
+		"the final FAIL alone": {
+			output: "FAIL\n",
+		},
+		"a FAIL line that does not end": {
+			output: "FAIL\texample.com/pkg\t0.005s",
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Every split point, as the pipe chunks wherever it likes.
+			for i := 0; i <= len(tc.output); i++ {
+				sut := &outputScanner{}
+				mustWrite(t, sut, tc.output[:i])
+				mustWrite(t, sut, tc.output[i:])
+				if got := sut.sawFailedTestRun(); got != tc.failedRun {
+					t.Fatalf("split at %d: sawFailedTestRun() = %v, want %v", i, got, tc.failedRun)
+				}
+				if got := sut.sawBuildFailure(); got != tc.buildFailed {
+					t.Fatalf("split at %d: sawBuildFailure() = %v, want %v", i, got, tc.buildFailed)
+				}
+			}
+		})
+	}
+}
+
+// TestOutputScannerBoundsALine keeps a line to maxScannedLine bytes in all,
+// across writes, and still reads a FAIL line exactly that long: only a longer
+// one is cut, and a cut line is never evidence.
+func TestOutputScannerBoundsALine(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a long line is bounded and still ends", func(t *testing.T) {
+		t.Parallel()
+		sut := &outputScanner{}
+		mustWrite(t, sut, strings.Repeat("x", 64*1024)+"\n")
+		if len(sut.line) > maxScannedLine || len(sut.prev) > maxScannedLine {
+			t.Fatalf("kept %d and %d bytes of a line, want at most %d", len(sut.line), len(sut.prev), maxScannedLine)
+		}
+		mustWrite(t, sut, "FAIL\texample.com/pkg\t0.005s\n")
+		if !sut.sawFailedTestRun() {
+			t.Fatal("a FAIL line after a long line went unnoticed")
+		}
+	})
+	t.Run("pieces", func(t *testing.T) {
+		t.Parallel()
+		sut := &outputScanner{}
+		mustWrite(t, sut, strings.Repeat("x", 10))
+		mustWrite(t, sut, strings.Repeat("y", maxScannedLine)+"\n")
+		if got := len(sut.firstLine()); got != maxScannedLine {
+			t.Errorf("kept %d bytes of the line, want %d", got, maxScannedLine)
+		}
+	})
+	t.Run("exactly the bound", func(t *testing.T) {
+		t.Parallel()
+		const head, tail = "FAIL\texample.com/", "\t0.005s"
+		line := head + strings.Repeat("p", maxScannedLine-len(head)-len(tail)) + tail
+		sut := &outputScanner{}
+		mustWrite(t, sut, line+"\n")
+		if !sut.sawFailedTestRun() {
+			t.Errorf("a FAIL line of %d bytes went unnoticed", len(line))
+		}
+	})
+	t.Run("one byte over the bound", func(t *testing.T) {
+		t.Parallel()
+		const head, tail = "FAIL\texample.com/", "\t0.005s"
+		line := head + strings.Repeat("p", maxScannedLine+1-len(head)-len(tail)) + tail
+		sut := &outputScanner{}
+		mustWrite(t, sut, line+"\n")
+		if sut.sawFailedTestRun() {
+			t.Errorf("a cut FAIL line of %d bytes was read as a test result", len(line))
+		}
+	})
+}
+
+// TestOutputScannerFirstLine pins what the log says a run with no verdict
+// printed.
+func TestOutputScannerFirstLine(t *testing.T) {
+	t.Parallel()
+
+	for output, want := range map[string]string{
+		"":                                      "(no output)",
+		"\n  \n":                                "(no output)",
+		"\ngo: creating work dir: boom\nmore\n": "go: creating work dir: boom",
+		"go: unfinished":                        "go: unfinished",
+		"first\r\nsecond\r\n":                   "first",
+	} {
+		sut := &outputScanner{}
+		mustWrite(t, sut, output)
+		if got := sut.firstLine(); got != want {
+			t.Errorf("firstLine() after %q = %q, want %q", output, got, want)
+		}
+	}
+}
+
+func mustWrite(t *testing.T, sut *outputScanner, s string) {
+	t.Helper()
+
+	if n, err := sut.Write([]byte(s)); err != nil || n != len(s) {
+		t.Fatalf("Write(%q) = %d, %v; want %d, nil", s, n, err, len(s))
 	}
 }
