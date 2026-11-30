@@ -316,8 +316,8 @@ func TestADependencyChangeReMapsOnlyWhatReachesIt(t *testing.T) {
 		// A directory beside a dependency's sources that it neither embeds
 		// nor keeps as testdata is compiled into nothing, and no test of
 		// another package opens it by a relative path, which resolves in
-		// that package's directory (#1539 in Plumage: a sqlc query file
-		// beside a package that embeds only migrations).
+		// that package's directory (e.g. a sqlc query file beside a
+		// package that embeds only migrations).
 		"a data directory the dependency does not read": {
 			before: files{vmQuery: "select 1"},
 			after:  files{vmQuery: "select 2"},
