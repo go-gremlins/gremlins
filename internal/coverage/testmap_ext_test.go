@@ -88,7 +88,7 @@ const extraProfileEnv = "GREMLINS_TEST_EXTRA_PROFILE"
 // concurrencyDirEnv names a directory a test run marks itself running in for
 // a moment, appending how many runs it saw at once to <dir>/peaks; failOnceEnv
 // names a test whose first run fails and whose later ones pass, as a test that
-// failed only because others ran beside it would (#1561).
+// failed only because others ran beside it would.
 // skipOnceEnv names a test whose first run skips, as one that found a shared
 // resource busy would, and whose later runs execute; extraTestEnv adds a third
 // test to the root package, so a package can hold more tests than workers.
@@ -377,7 +377,7 @@ func logLines(t *testing.T, path string) []string {
 	return lines
 }
 
-// Two tests running at once must never share a profile file (#1561): one would
+// Two tests running at once must never share a profile file: one would
 // read the other's coverage, and the map would attribute it silently.
 func TestEveryMappedTestWritesItsOwnProfile(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "invocations")
@@ -574,7 +574,7 @@ func TestTestMapHelperProcessListFailure(t *testing.T) {
 	respondAsGo(t, "", "")
 }
 
-//nolint:cyclop // it stands in for three different commands; splitting it hides the shape
+//nolint:cyclop,gocyclo // it stands in for three different commands; splitting it hides the shape
 func respondAsGo(t *testing.T, failingTest, uncompilablePkg string) {
 	t.Helper()
 

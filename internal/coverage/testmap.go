@@ -405,18 +405,9 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 	// package's log and entry do not depend on which test was quickest.
 	for _, name := range toRun {
 		r := results[name]
-		// It ran beside other tests, and may have failed or skipped only
-		// because of them: a database they shared, the memory, a deadline, a
-		// busy port. Only what it does alone is recorded, so a mapping never
-		// comes from a run the load bent (#1561). A package already lost is
-		// not worth the re-runs.
-		if (r.err != nil || r.skipped) && c.mapWorkers > 1 && complete {
-			what := "skipped"
-			if r.err != nil {
-				what = "failed"
-			}
-			log.Infof("re-running %s.%s alone: it %s beside other tests\n", pkg.importPath, name, what)
-			r = c.runTest(pkg, name, n.sources)
+		// A package already lost is not worth the re-runs.
+		if complete {
+			r = c.aloneIfBent(pkg, name, r, n.sources)
 		}
 		if r.err != nil {
 			log.Errorf("cannot map %s.%s, so %s will run its whole suite: %v\n",
@@ -478,6 +469,21 @@ type testRun struct {
 	// skipped says the run reported a skip, the test's or a subtest's; known
 	// only beside other tests, where the run is verbose.
 	skipped bool
+}
+
+// aloneIfBent re-runs alone a test that failed or skipped beside others, so a
+// mapping never comes from a run that shared load (a database, memory) bent.
+func (c *Coverage) aloneIfBent(pkg *testPackage, name string, r testRun, sources map[string]*depSource) testRun {
+	if c.mapWorkers <= 1 || (r.err == nil && !r.skipped) {
+		return r
+	}
+	what := "skipped"
+	if r.err != nil {
+		what = "failed"
+	}
+	log.Infof("re-running %s.%s alone: it %s beside other tests\n", pkg.importPath, name, what)
+
+	return c.runTest(pkg, name, sources)
 }
 
 func (c *Coverage) runTest(pkg *testPackage, name string, sources map[string]*depSource) testRun {
@@ -737,7 +743,7 @@ const testTimeout = 10 * time.Minute
 func (c *Coverage) profileForTest(pkg *testPackage, name string, sources map[string]*depSource) (testCoverage, bool, error) {
 	// Each test writes its own profile, never a shared name: tests can run
 	// beside each other (--map-workers), and one reading another's profile
-	// would map the wrong lines without a word (#1561). It lives in Gremlins'
+	// would map the wrong lines without a word. It lives in Gremlins'
 	// working directory and goes when the test has been read.
 	//
 	// The binary runs in the package directory, as `go test` runs it, so a test
