@@ -86,6 +86,19 @@ func TestGetTestArgs(t *testing.T) {
 			pkg:               "example.com/my/package",
 			want:              []string{"test", "-count=1", "-vet=off", "-tags", "integration", "-timeout", "10s", "-failfast", "-cpu", "2", "./..."},
 		},
+		"should_run_only_the_selected_tests_when_the_map_named_them": {
+			testExecutionTime: 10 * time.Second,
+			pkg:               "example.com/my/package",
+			tests:             []string{"TestOne", "TestTwo"},
+			want: []string{"test", "-count=1", "-vet=off", "-timeout", "10s", "-failfast",
+				"-run", "^(TestOne|TestTwo)$", "example.com/my/package"},
+		},
+		"should_run_the_whole_suite_when_no_test_was_selected": {
+			testExecutionTime: 10 * time.Second,
+			pkg:               "example.com/my/package",
+			tests:             []string{},
+			want:              []string{"test", "-count=1", "-vet=off", "-timeout", "10s", "-failfast", "example.com/my/package"},
+		},
 	}
 
 	for name, tc := range testCases {
