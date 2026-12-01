@@ -98,7 +98,7 @@ func TestGetTestArgs(t *testing.T) {
 				integrationMode:   tc.integrationMode,
 			}
 
-			if diff := cmp.Diff(tc.want, sut.getTestArgs(tc.pkg)); diff != "" {
+			if diff := cmp.Diff(tc.want, sut.getTestArgs([]string{tc.pkg})); diff != "" {
 				t.Errorf("getTestArgs() mismatch (-want +got):\n%s", diff)
 			}
 		})
@@ -114,12 +114,13 @@ func TestGetTestFailedStatus(t *testing.T) {
 		failedRun   bool
 		want        mutator.Status
 	}{
-		"a test binary that ran and failed killed the mutant": {exitCode: 1, failedRun: true, want: mutator.Killed},
-		"a package that does not compile is not viable":       {exitCode: 1, buildFailed: true, want: mutator.NotViable},
-		"a build failure outweighs a failed test binary":      {exitCode: 1, buildFailed: true, failedRun: true, want: mutator.NotViable},
-		"exit 1 with no test binary that failed is no kill":   {exitCode: 1, want: mutator.NotViable},
-		"exit 2 is not viable":                                {exitCode: 2, want: mutator.NotViable},
-		"any other code lives":                                {exitCode: 3, failedRun: true, want: mutator.Lived},
+		"a test binary that ran and failed killed the mutant":  {exitCode: 1, failedRun: true, want: mutator.Killed},
+		"a package that does not compile is not viable":        {exitCode: 1, buildFailed: true, want: mutator.NotViable},
+		"a build failure outweighs a failed test binary":       {exitCode: 1, buildFailed: true, failedRun: true, want: mutator.NotViable},
+		"exit 1 with no test binary that failed is no verdict": {exitCode: 1, want: mutator.Errored},
+		"exit 2 is not viable":                                 {exitCode: 2, want: mutator.NotViable},
+		"a signal-terminated run reached no verdict":           {exitCode: -1, failedRun: true, want: mutator.Errored},
+		"any other code lives":                                 {exitCode: 3, failedRun: true, want: mutator.Lived},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {

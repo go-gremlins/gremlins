@@ -60,6 +60,7 @@ type ExecutorDealer interface {
 type MutantExecutorDealer struct {
 	wdDealer          workdir.Dealer
 	execContext       execContext
+	dependents        DependentFinder
 	mod               gomodule.GoModule
 	buildTags         string
 	testExecutionTime time.Duration
@@ -75,6 +76,22 @@ type ExecutorDealerOption func(j MutantExecutorDealer) MutantExecutorDealer
 func WithExecContext(c execContext) ExecutorDealerOption {
 	return func(m MutantExecutorDealer) MutantExecutorDealer {
 		m.execContext = c
+
+		return m
+	}
+}
+
+// DependentFinder answers which packages depend on a package, through their
+// code or their tests.
+type DependentFinder interface {
+	Dependents(pkg string) []string
+}
+
+// WithDependents makes each mutant run the tests of the packages that depend
+// on its package too, not only its own.
+func WithDependents(d DependentFinder) ExecutorDealerOption {
+	return func(m MutantExecutorDealer) MutantExecutorDealer {
+		m.dependents = d
 
 		return m
 	}
@@ -141,6 +158,7 @@ func (m MutantExecutorDealer) NewExecutor(mut mutator.Mutator, outCh chan<- muta
 		wg:                wg,
 		wdDealer:          m.wdDealer,
 		module:            m.mod,
+		dependents:        m.dependents,
 		dryRun:            m.dryRun,
 		integrationMode:   m.integrationMode,
 		buildTags:         m.buildTags,
@@ -160,6 +178,7 @@ type mutantExecutor struct {
 	outCh             chan<- mutator.Mutator
 	wg                *sync.WaitGroup
 	execContext       execContext
+	dependents        DependentFinder
 	module            gomodule.GoModule
 	buildTags         string
 	testExecutionTime time.Duration
@@ -216,7 +235,7 @@ func (m *mutantExecutor) runTests(rootDir, pkg string) mutator.Status {
 	ctx, cancel := context.WithTimeout(context.Background(), m.testExecutionTime)
 	defer cancel()
 
-	cmd := m.execContext(ctx, "go", m.getTestArgs(pkg)...)
+	cmd := m.execContext(ctx, "go", m.getTestArgs(m.packages(pkg))...)
 	cmd.Dir = m.mutant.Workdir()
 	if m.integrationMode {
 		cmd.Dir = rootDir
@@ -239,19 +258,37 @@ func (m *mutantExecutor) runTests(rootDir, pkg string) mutator.Status {
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
-		code, buildFailed, failedRun := exitErr.ExitCode(), out.sawBuildFailure(), out.sawFailedTestRun()
-		if code == 1 && !buildFailed && !failedRun {
+		code := exitErr.ExitCode()
+		buildFailed, failedRun := out.sawBuildFailure(), out.sawFailedTestRun()
+		status := getTestFailedStatus(code, buildFailed, failedRun)
+		switch {
+		case status != mutator.Errored:
+		case code < 0:
+			// The error carries the signal name ("signal: killed"), which tells an
+			// OOM kill apart from a crash.
+			log.Errorf("test run for %s reached no verdict: %v\n", m.mutant.Position(), exitErr)
+		default:
 			log.Errorf("test run for %s reached no verdict: go test exited 1, but no test binary ran and failed;"+
 				" its output began: %s\n", m.mutant.Position(), out.firstLine())
 		}
 
-		return getTestFailedStatus(code, buildFailed, failedRun)
+		return status
 	}
 
 	return mutator.Lived
 }
 
-func (m *mutantExecutor) getTestArgs(pkg string) []string {
+// packages returns the packages whose tests judge a mutant in pkg: pkg itself
+// and, with cross-package testing, the packages that depend on it.
+func (m *mutantExecutor) packages(pkg string) []string {
+	if m.dependents == nil {
+		return []string{pkg}
+	}
+
+	return append([]string{pkg}, m.dependents.Dependents(pkg)...)
+}
+
+func (m *mutantExecutor) getTestArgs(pkgs []string) []string {
 	// A mutant must be judged by tests that actually ran against it, never by a cached
 	// result: -count=1 makes the run ineligible for Go's test cache.
 	args := []string{"test", "-count=1"}
@@ -268,13 +305,11 @@ func (m *mutantExecutor) getTestArgs(pkg string) []string {
 		args = append(args, "-cpu", fmt.Sprintf("%d", m.testCPU))
 	}
 
-	path := pkg
 	if m.integrationMode {
-		path = "./..."
+		return append(args, "./...")
 	}
-	args = append(args, path)
 
-	return args
+	return append(args, pkgs...)
 }
 
 func run(ctx context.Context, cmd *exec.Cmd) error {
@@ -314,16 +349,21 @@ func run(ctx context.Context, cmd *exec.Cmd) error {
 	}
 }
 
-// getTestFailedStatus maps a non-zero exit code to a status. go test exits 1
-// for a failing test, but also for a package that does not compile and for
-// anything that stops the go command before a test runs, so exit 1 is a kill
-// only when the output shows a test binary that ran and failed.
+// getTestFailedStatus maps the exit of the test command to the status of the
+// mutant it was testing. go test exits 1 for a failing test, but also for a
+// package that does not compile and for anything that stops the go command
+// before a test runs, so exit 1 is a kill only when the output shows a test
+// binary that ran and failed. A negative exit code is os/exec reporting a
+// process terminated by a signal, such as an OOM kill. Neither of those runs
+// reached a verdict.
 func getTestFailedStatus(exitCode int, buildFailed, failedRun bool) mutator.Status {
 	switch {
-	case exitCode == 1 && failedRun && !buildFailed:
-		return mutator.Killed
-	case exitCode == 1, exitCode == 2:
+	case exitCode == 1 && buildFailed, exitCode == 2:
 		return mutator.NotViable
+	case exitCode == 1 && failedRun:
+		return mutator.Killed
+	case exitCode == 1, exitCode < 0:
+		return mutator.Errored
 	default:
 		return mutator.Lived
 	}
