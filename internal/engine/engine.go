@@ -21,10 +21,13 @@ import (
 	"context"
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/parser"
 	"go/token"
+	"io"
 	"io/fs"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -52,6 +55,8 @@ type Engine struct {
 	mutantStream chan mutator.Mutator
 	module       gomodule.GoModule
 	logger       report.MutantLogger
+	// build decides which files the go command compiles here; the others are not mutated.
+	build build.Context
 }
 
 // CodeData is used to check if the mutant should be executed.
@@ -76,6 +81,7 @@ func New(mod gomodule.GoModule, codeData CodeData, jDealer ExecutorDealer, opts 
 		codeData: codeData,
 		fs:       dirFS,
 		logger:   report.NewLogger(),
+		build:    buildContext(configuration.Get[string](configuration.UnleashTagsKey)),
 	}
 	for _, opt := range opts {
 		mut = opt(mut)
@@ -104,7 +110,7 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 		_ = fs.WalkDir(mu.fs, ".", func(path string, _ fs.DirEntry, _ error) error {
 			isGoCode := filepath.Ext(path) == ".go" && !strings.HasSuffix(path, "_test.go")
 
-			if isGoCode && !mu.codeData.Exclusion.IsFileExcluded(path) {
+			if isGoCode && !mu.codeData.Exclusion.IsFileExcluded(path) && mu.builds(path) {
 				mu.runOnFile(path)
 			}
 
@@ -118,6 +124,30 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 	res.Module = mu.module.Name
 
 	return res
+}
+
+// buildContext is go/build's default context (GOOS, GOARCH, cgo) plus the
+// run's comma-separated --tags.
+func buildContext(tags string) build.Context {
+	ctx := build.Default
+	ctx.BuildTags = strings.FieldsFunc(tags, func(r rune) bool { return r == ',' || r == ' ' })
+
+	return ctx
+}
+
+// builds reports whether the go command compiles path (slash-separated, in
+// the engine's fs.FS) on this platform with the run's tags. A file whose
+// header cannot be read is kept.
+func (mu *Engine) builds(path string) bool {
+	ctx := mu.build
+	ctx.JoinPath = pathpkg.Join
+	ctx.OpenFile = func(p string) (io.ReadCloser, error) { return mu.fs.Open(p) }
+	ok, err := ctx.MatchFile(pathpkg.Dir(path), pathpkg.Base(path))
+	if err != nil {
+		return true
+	}
+
+	return ok
 }
 
 func (mu *Engine) runOnFile(fileName string) {

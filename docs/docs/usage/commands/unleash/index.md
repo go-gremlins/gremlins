@@ -15,6 +15,11 @@ If the module build requires tags
 gremlins unleash --tags "tag1,tag2"
 ```
 
+Gremlins mutates only the files the `go` command compiles with these tags on the current `GOOS` and `GOARCH`. A file
+whose `//go:build` line is false there, or whose name ends in another platform's `_GOOS` or `_GOARCH` suffix (such as
+`proc_windows.go` on Linux), is left out of the run: no test run there can reach its code, so its mutants would
+only count as not covered. To test such a file, run Gremlins where it is built, or with the tag that builds it.
+
 ## Flags
 
 `unleash` supports several flags to fine tune its behaviour.
