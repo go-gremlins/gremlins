@@ -1292,6 +1292,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#cross-package" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cross package
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#exclude-files" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1764,6 +1775,24 @@ mutants that the tests do in fact kill get reported as <code>TIMED OUT</code> in
 <p>The value is any Go duration string.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--coverage-profile<span class="w"> </span>coverage.out<span class="w"> </span>--coverage-elapsed<span class="w"> </span>90s
 </code></pre></div>
+<h3 id="cross-package">Cross package<a class="headerlink" href="#cross-package" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--cross-package</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>false</code></p>
+<p>By default a mutant is tested only by the tests of its own package. A test in another package
+that exercises the mutated code never runs, so a mutant your suite does catch can be reported
+as <code>LIVED</code>.</p>
+<p>With this flag Gremlins also runs the tests of every package in the module that <strong>depends on</strong>
+the mutated one, through its code or through its tests, in the same <code>go test</code> invocation. The
+dependents come from a single <code>go list</code>, so no extra coverage run is needed.</p>
+<p>It is off by default because it is slower: each dependent package is rebuilt and its tests run
+for every mutant. It has no effect in <a href="#integration-mode">integration mode</a>, which already runs
+the whole module.</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--cross-package
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">Tip</p>
+<p>A line executed only by another package's tests is <code>NOT COVERED</code> and never tested. Add
+<a href="#cover-packages"><code>--coverpkg</code></a> with your module's packages so the coverage run counts it.</p>
+</div>
 <h3 id="exclude-files">Exclude files<a class="headerlink" href="#exclude-files" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--exclude-files/-E</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
 <p>Allows to exclude generated or not important files.</p>
