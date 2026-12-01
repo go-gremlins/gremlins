@@ -18,7 +18,7 @@ jobs:
       - name: Run lint
         uses: golangci/golangci-lint-action@v9
         with:
-          version: latest
+          version: v2.15.0
           skip-cache: true
 
   test:
@@ -44,15 +44,6 @@ jobs:
           files: ./coverage.out
           flags: unittests
           env_vars: OS
-      - name: Report coverage to CodeClimate
-        uses: paambaati/codeclimate-action@v3.0.0
-        continue-on-error: true
-        env:
-          CC_TEST_REPORTER_ID: ${{secrets.CC_TEST_REPORTER_ID}}
-        with:
-          prefix: github.com/go-gremlins/gremlins
-          coverageLocations: |
-            ${{github.workspace}}/coverage.out:gocov
       - name: Report coverage to Codacy
         uses: codacy/codacy-coverage-reporter-action@v1
         continue-on-error: true
