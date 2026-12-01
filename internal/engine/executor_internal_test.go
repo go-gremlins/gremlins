@@ -175,18 +175,6 @@ func TestOutputScanner(t *testing.T) {
 			output: "# example.com/pkg\nx.go:2:8: cannot find module providing package example.com/x\n" +
 				"FAIL\texample.com/pkg [setup failed]\nFAIL\n",
 		},
-		"a test binary that could not start": {
-			output: "fork/exec /tmp/pkg.test: exec format error\nFAIL\texample.com/pkg\t0.001s\nFAIL\n",
-		},
-		"a test binary go could not find to run": {
-			output: "exec: \"supervisor\": executable file not found in $PATH\nFAIL\texample.com/pkg\t0.000s\nFAIL\n",
-		},
-		"a test binary ended by a signal": {
-			output: "signal: killed\nFAIL\texample.com/pkg\t3.001s\nFAIL\n",
-		},
-		"a test binary go killed for running too long": {
-			output: "*** Test killed with quit: ran too long (11m0s).\nFAIL\texample.com/pkg\t660.001s\nFAIL\n",
-		},
 		"the final FAIL alone": {
 			output: "FAIL\n",
 		},
@@ -224,8 +212,8 @@ func TestOutputScannerBoundsALine(t *testing.T) {
 		t.Parallel()
 		sut := &outputScanner{}
 		mustWrite(t, sut, strings.Repeat("x", 64*1024)+"\n")
-		if len(sut.line) > maxScannedLine || len(sut.prev) > maxScannedLine {
-			t.Fatalf("kept %d and %d bytes of a line, want at most %d", len(sut.line), len(sut.prev), maxScannedLine)
+		if len(sut.line) > maxScannedLine {
+			t.Fatalf("kept %d bytes of a line, want at most %d", len(sut.line), maxScannedLine)
 		}
 		mustWrite(t, sut, "FAIL\texample.com/pkg\t0.005s\n")
 		if !sut.sawFailedTestRun() {

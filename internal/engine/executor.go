@@ -340,18 +340,14 @@ var goFailedTestRun = regexp.MustCompile(`^FAIL\t\S+\t\d+\.\d+s$`)
 // goBuildFailed is the line go prints for a package that does not compile.
 var goBuildFailed = regexp.MustCompile(`^FAIL\t\S+ \[build failed\]$`)
 
-// notATestResult are the prefixes of the lines go prints just before a FAIL
-// line for a test binary that never started or never finished on its own.
-var notATestResult = []string{"fork/exec ", "exec: ", "signal: ", "*** Test "}
-
 // outputScanner is an io.Writer that reads go test's output line by line and
 // keeps only what classifies the run, so its memory use is bounded.
 type outputScanner struct {
-	line, prev, first []byte
-	mu                sync.Mutex
-	overflow          bool
-	failedRun         bool
-	buildFailed       bool
+	line, first []byte
+	mu          sync.Mutex
+	overflow    bool
+	failedRun   bool
+	buildFailed bool
 }
 
 func (s *outputScanner) Write(p []byte) (int, error) {
@@ -375,11 +371,11 @@ func (s *outputScanner) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// endLine judges the line just completed and makes it the previous one.
+// endLine judges the line just completed.
 func (s *outputScanner) endLine() {
 	l := bytes.TrimSuffix(s.line, []byte("\r"))
 	if !s.overflow {
-		if goFailedTestRun.Match(l) && !hasAnyPrefix(s.prev, notATestResult) {
+		if goFailedTestRun.Match(l) {
 			s.failedRun = true
 		}
 		if goBuildFailed.Match(l) {
@@ -389,19 +385,8 @@ func (s *outputScanner) endLine() {
 	if len(s.first) == 0 && len(bytes.TrimSpace(l)) > 0 {
 		s.first = append([]byte(nil), l...)
 	}
-	s.prev = append(s.prev[:0], l...)
 	s.line = s.line[:0]
 	s.overflow = false
-}
-
-func hasAnyPrefix(l []byte, prefixes []string) bool {
-	for _, p := range prefixes {
-		if bytes.HasPrefix(l, []byte(p)) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // sawFailedTestRun reports whether go said a test binary it ran failed.

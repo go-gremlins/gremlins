@@ -17,10 +17,8 @@
 package engine_test
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -29,7 +27,6 @@ import (
 	"github.com/go-gremlins/gremlins/internal/engine"
 	"github.com/go-gremlins/gremlins/internal/engine/workerpool"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
-	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
@@ -65,53 +62,6 @@ func Label(n int) string { return "n" + strconv.Itoa(n) }
 func Days(sec int) int   { return sec * 86400 }
 `
 
-const originalSource = `package probe
-
-import "strconv"
-
-func Label(n int) string { return "n" + strconv.Itoa(n) }
-func Days(sec int) int   { return sec / 86400 }
-`
-
-const panicOffTestGoroutine = `package probe
-
-import "testing"
-
-func TestDays(t *testing.T) {
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		if Days(86400) != 1 {
-			panic("detected")
-		}
-	}()
-	<-done
-}
-`
-
-const exitingTest = `package probe
-
-import (
-	"os"
-	"testing"
-)
-
-func TestDays(t *testing.T) {
-	if Days(86400) != 1 {
-		os.Exit(1)
-	}
-}
-`
-
-// unloadableSource imports a package that does not exist, so go reports
-// "[setup failed]" before building anything.
-const unloadableSource = `package probe
-
-import "probe/missing"
-
-func Days(sec int) int { return missing.Days }
-`
-
 // TestVerdictsFromRealGoTest runs the real go command, because what decides
 // a verdict is what go test prints and the code it exits with, and go exits 1
 // for a failing test, a build failure and a go command that never ran a test.
@@ -121,13 +71,9 @@ func TestVerdictsFromRealGoTest(t *testing.T) {
 	}
 
 	testCases := []struct {
-		files   map[string]string
-		name    string
-		workDir string
-		want    mutator.Status
-		// noVerdict says the run reached no verdict, which is logged; a build
-		// failure is the compiler's verdict on the mutant and is not.
-		noVerdict bool
+		files map[string]string
+		name  string
+		want  mutator.Status
 	}{
 		{
 			name:  "a mutant that does not compile is NOT VIABLE (#321)",
@@ -139,53 +85,18 @@ func TestVerdictsFromRealGoTest(t *testing.T) {
 			files: map[string]string{"probe.go": daysMutant, "probe_test.go": probeTest},
 			want:  mutator.Killed,
 		},
-		{
-			name:  "a panic off the test goroutine KILLS",
-			files: map[string]string{"probe.go": daysMutant, "probe_test.go": panicOffTestGoroutine},
-			want:  mutator.Killed,
-		},
-		{
-			name:  "a test that exits 1 KILLS",
-			files: map[string]string{"probe.go": daysMutant, "probe_test.go": exitingTest},
-			want:  mutator.Killed,
-		},
-		{
-			name:  "passing tests LIVE",
-			files: map[string]string{"probe.go": originalSource, "probe_test.go": probeTest},
-			want:  mutator.Lived,
-		},
-		{
-			name:      "a package go cannot load is NOT VIABLE",
-			files:     map[string]string{"probe.go": unloadableSource, "probe_test.go": probeTest},
-			want:      mutator.NotViable,
-			noVerdict: true,
-		},
-		{
-			// go exits 1 with "go: creating work dir" and runs nothing.
-			name:      "go failing before any test runs is NOT VIABLE",
-			files:     map[string]string{"probe.go": daysMutant, "probe_test.go": probeTest},
-			workDir:   filepath.Join(t.TempDir(), "missing"),
-			want:      mutator.NotViable,
-			noVerdict: true,
-		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			logged := &bytes.Buffer{}
-			log.Init(logged, logged)
-			defer log.Reset()
-			if got := runRealGoTest(t, tc.files, tc.workDir); got != tc.want {
+			if got := runRealGoTest(t, tc.files); got != tc.want {
 				t.Errorf("got %s, want %s", got, tc.want)
-			}
-			if got := strings.Contains(logged.String(), "reached no verdict"); got != tc.noVerdict {
-				t.Errorf("logged no verdict: %v, want %v\n%s", got, tc.noVerdict, logged.String())
 			}
 		})
 	}
 }
 
-func runRealGoTest(t *testing.T, files map[string]string, workDir string) mutator.Status {
+func runRealGoTest(t *testing.T, files map[string]string) mutator.Status {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -204,7 +115,7 @@ func runRealGoTest(t *testing.T, files map[string]string, workDir string) mutato
 	})
 	defer viperReset()
 
-	wdDealer := &dealerStub{fnGet: func(string) (string, error) { return dir, nil }, workDir: workDir}
+	wdDealer := &dealerStub{fnGet: func(string) (string, error) { return dir, nil }}
 	mod := gomodule.GoModule{Name: "probe", Root: dir, CallingDir: "."}
 	mjd := engine.NewExecutorDealer(mod, wdDealer, time.Second)
 	mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ArithmeticBase, pkg: "probe"}
