@@ -156,7 +156,7 @@ func (mu *Engine) runOnFile(fileName string) {
 	file, _ := parser.ParseFile(set, fileName, src, parser.ParseComments)
 	_ = src.Close()
 
-	cases := evaluatedCases(set, file, mu.codeData.Cov)
+	evaluated := append(evaluatedCases(set, file, mu.codeData.Cov), funcLitGaps(set, file, mu.codeData.Cov)...)
 	directives := buildDirectiveIndex(set, file)
 
 	skip := map[ast.Node]bool{}
@@ -171,7 +171,7 @@ func (mu *Engine) runOnFile(fileName string) {
 		if !ok {
 			return true
 		}
-		mu.findMutations(fileName, set, file, n, cases, directives)
+		mu.findMutations(fileName, set, file, n, evaluated, directives)
 
 		return true
 	})
@@ -218,7 +218,7 @@ func fieldTypes(fields *ast.FieldList) []ast.Expr {
 	return types
 }
 
-func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, cases []caseSpan, directives *directiveIndex) {
+func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, evaluated []span, directives *directiveIndex) {
 	mutantTypes, ok := TokenMutantType[node.Tok()]
 	if !ok {
 		return
@@ -236,7 +236,7 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		if directives.isSuppressed(pos, mutantType) {
 			tm.SetStatus(mutator.Skipped)
 		} else {
-			tm.SetStatus(mu.mutationStatus(pos, inCases(cases, node.TokPos)))
+			tm.SetStatus(mu.mutationStatus(pos, inSpans(evaluated, node.TokPos)))
 		}
 
 		mu.mutantStream <- tm
@@ -264,10 +264,10 @@ func normalisePkgPath(pkg string) string {
 	return strings.ReplaceAll(pkg, sep, "/")
 }
 
-func (mu *Engine) mutationStatus(pos token.Position, evaluatedCase bool) mutator.Status {
+func (mu *Engine) mutationStatus(pos token.Position, evaluated bool) mutator.Status {
 	var status mutator.Status
 
-	if evaluatedCase || mu.codeData.Cov.IsCovered(pos) {
+	if evaluated || mu.codeData.Cov.IsCovered(pos) {
 		status = mutator.Runnable
 	}
 
