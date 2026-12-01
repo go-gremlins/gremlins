@@ -53,6 +53,66 @@ func TestDetectsModule(t *testing.T) {
 		}
 	})
 
+	t.Run("finds the module path when go.mod does not start with it", func(t *testing.T) {
+		const modName = "example.com/m"
+		testCases := []struct {
+			name  string
+			goMod string
+		}{
+			{
+				name:  "leading line comment",
+				goMod: "// The module path is documented here.\nmodule example.com/m\n\ngo 1.25.0\n",
+			},
+			{
+				name:  "leading blank lines",
+				goMod: "\n\n\nmodule example.com/m\n\ngo 1.25.0\n",
+			},
+			{
+				name:  "quoted module path",
+				goMod: "module \"example.com/m\"\n\ngo 1.25.0\n",
+			},
+			{
+				name:  "trailing comment on the module line",
+				goMod: "module example.com/m // the module\n\ngo 1.25.0\n",
+			},
+			{
+				name:  "CRLF line endings",
+				goMod: "// comment\r\nmodule example.com/m\r\n\r\ngo 1.25.0\r\n",
+			},
+		}
+		for _, tc := range testCases {
+			t.Run(tc.name, func(t *testing.T) {
+				rootDir := t.TempDir()
+				err := os.WriteFile(filepath.Join(rootDir, "go.mod"), []byte(tc.goMod), 0600)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				mod, err := gomodule.Init(rootDir)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if mod.Name != modName {
+					t.Errorf("expected Go module to be %q, got %q", modName, mod.Name)
+				}
+			})
+		}
+	})
+
+	t.Run("returns error if go.mod has no module directive", func(t *testing.T) {
+		path := t.TempDir()
+		err := os.WriteFile(filepath.Join(path, "go.mod"), []byte("// no module here\ngo 1.25.0\n"), 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_, err = gomodule.Init(path)
+		if err == nil {
+			t.Errorf("expected an error")
+		}
+	})
+
 	t.Run("returns error if go.mod is invalid", func(t *testing.T) {
 		path := t.TempDir()
 		goMod := path + "/go.mod"
@@ -80,4 +140,55 @@ func TestDetectsModule(t *testing.T) {
 			t.Errorf("expected an error")
 		}
 	})
+}
+
+// TestPackagePatternsBecomeDirectories pins the reason sanitizeCallingDir
+// exists: a `/...` suffix is a Go package pattern, and every consumer of
+// CallingDir wants a directory. Stored verbatim, `./...` made the walk look for
+// a directory named "...", find nothing, and report a passing run that examined
+// no mutants at all.
+func TestPackagePatternsBecomeDirectories(t *testing.T) {
+	const modName = "example.com"
+
+	rootDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(rootDir, "go.mod"), []byte("module "+modName), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(rootDir, "pkgDir"), 0750); err != nil {
+		t.Fatal(err)
+	}
+
+	testCases := map[string]struct {
+		path string
+		want string
+	}{
+		"a bare pattern at the module root is the root": {
+			path: filepath.Join(rootDir, "..."),
+			want: ".",
+		},
+		"a pattern under a package is that package": {
+			path: filepath.Join(rootDir, "pkgDir", "..."),
+			want: "pkgDir",
+		},
+		"a plain package directory is unchanged": {
+			path: filepath.Join(rootDir, "pkgDir"),
+			want: "pkgDir",
+		},
+		"the module root itself is unchanged": {
+			path: rootDir,
+			want: ".",
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			mod, err := gomodule.Init(tc.path)
+			if err != nil {
+				t.Fatalf("Init(%q): %v", tc.path, err)
+			}
+			if mod.CallingDir != tc.want {
+				t.Errorf("Init(%q).CallingDir = %q, want %q", tc.path, mod.CallingDir, tc.want)
+			}
+		})
+	}
 }

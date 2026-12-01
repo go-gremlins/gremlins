@@ -24,8 +24,10 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/mitchellh/go-homedir"
+	"github.com/spf13/cast"
 	"github.com/spf13/viper"
 
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -39,9 +41,13 @@ const (
 	UnleashOutputKey             = "unleash.output"
 	UnleashTagsKey               = "unleash.tags"
 	UnleashCoverPkgKey           = "unleash.coverpkg"
+	UnleashCoverageProfileKey    = "unleash.coverage-profile"
+	UnleashCoverageElapsedKey    = "unleash.coverage-elapsed"
 	UnleashWorkersKey            = "unleash.workers"
 	UnleashTestCPUKey            = "unleash.test-cpu"
 	UnleashTimeoutCoefficientKey = "unleash.timeout-coefficient"
+	// UnleashTimeoutMinKey is the floor under the per-mutant timeout.
+	UnleashTimeoutMinKey         = "unleash.timeout-min"
 	UnleashIntegrationMode       = "unleash.integration"
 	UnleashTestSelectionKey      = "unleash.test-selection"
 	UnleashCrossPackageKey       = "unleash.cross-package"
@@ -183,13 +189,69 @@ func Set[T any](k string, v T) {
 }
 
 // Get offers synchronised access to Viper.
+//
+// Values bound from pflag may surface through viper.Get as their string
+// representation rather than the native Go type, so a plain type assertion
+// would silently yield the zero value. Coerce via spf13/cast for the
+// numeric and string types Gremlins uses, falling back to the assertion
+// for anything else (slices, custom types).
 func Get[T any](k string) T {
-	var r T
 	mutex.RLock()
 	defer mutex.RUnlock()
-	r, _ = viper.Get(k).(T)
+
+	v := viper.Get(k)
+	var zero T
+	if v == nil {
+		return zero
+	}
+
+	var coerced any
+	switch any(zero).(type) {
+	case float64:
+		coerced = cast.ToFloat64(v)
+	case int:
+		coerced = cast.ToInt(v)
+	case bool:
+		coerced = cast.ToBool(v)
+	case string:
+		coerced = cast.ToString(v)
+	default:
+		coerced = v
+	}
+
+	r, _ := coerced.(T)
 
 	return r
+}
+
+// GetDuration returns the configuration value for key k as a duration.
+//
+// Get cannot be used: a duration bound from a pflag or read from YAML arrives
+// as a string. A value without a unit is an error rather than nanoseconds, so
+// "timeout-min: 30" does not silently become 30ns.
+func GetDuration(k string) (time.Duration, error) {
+	mutex.RLock()
+	defer mutex.RUnlock()
+
+	switch v := viper.Get(k).(type) {
+	case nil:
+		return 0, nil
+	case time.Duration:
+		return v, nil
+	case string:
+		d, err := time.ParseDuration(v)
+		if err != nil {
+			return 0, fmt.Errorf("%s: %w (use a unit, such as 30s)", k, err)
+		}
+
+		return d, nil
+	default:
+		if cast.ToFloat64(v) == 0 {
+			return 0, nil
+		}
+
+		return 0, fmt.Errorf("%s: %v has no unit (use one, such as 30s)", k, v)
+	}
 }
 
 // Reset is used mainly for testing purposes, in order to clean up the Viper

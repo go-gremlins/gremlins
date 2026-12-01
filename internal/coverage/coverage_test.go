@@ -18,10 +18,13 @@ package coverage_test
 
 import (
 	"fmt"
+	"go/token"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/spf13/viper"
@@ -94,7 +97,7 @@ func TestCoverageRun(t *testing.T) {
 			_, _ = cov.Run()
 
 			firstWant := "go mod download"
-			secondWant := fmt.Sprintf("go test -tags tag1 tag2 -coverpkg %s -cover -coverprofile %v %s",
+			secondWant := fmt.Sprintf("go test -count=1 -tags tag1 tag2 -coverpkg %s -cover -coverprofile %v %s",
 				coverpkg, wantFilePath, tc.wantPath)
 
 			if len(holder.events) != 2 {
@@ -180,6 +183,72 @@ func TestCoverageParsesOutput(t *testing.T) {
 	}
 }
 
+func TestCoverageParsesDirNamedAsModule(t *testing.T) {
+	mod := gomodule.GoModule{
+		Name:       "example",
+		CallingDir: "cmd/example",
+	}
+	cov := coverage.NewWithCmd(fakeExecCommandSuccess(nil), "testdata/module_dir", mod)
+	// Named from the module root (see TestCoverageParsesOutput): only the
+	// leading module name is stripped, so the "example" directory survives.
+	want := coverage.Profile{
+		"cmd/example/main.go": {
+			{
+				StartLine: 47,
+				StartCol:  2,
+				EndLine:   48,
+				EndCol:    16,
+			},
+		},
+	}
+
+	got, err := cov.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !cmp.Equal(got.Profile, want) {
+		t.Error(cmp.Diff(got.Profile, want))
+	}
+}
+
+func TestCoverageParsesBackslashCallingDirOnWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("backslash is a path separator only on Windows")
+	}
+	mod := gomodule.GoModule{
+		Name:       "example",
+		CallingDir: `cmd\example`,
+	}
+	cov := coverage.NewWithCmd(fakeExecCommandSuccess(nil), "testdata/nested_dir", mod)
+	// The profile is named from the module root whatever the calling directory;
+	// a backslashed one is met when a mutant's position is translated.
+	want := coverage.Profile{
+		"cmd/example/sub/main.go": {
+			{
+				StartLine: 47,
+				StartCol:  2,
+				EndLine:   48,
+				EndCol:    16,
+			},
+		},
+	}
+
+	got, err := cov.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !cmp.Equal(got.Profile, want) {
+		t.Error(cmp.Diff(got.Profile, want))
+	}
+	// Mutant positions come from fs.WalkDir, so they use forward slashes.
+	pos := coverage.ProfilePosition(mod.CallingDir, token.Position{Filename: "sub/main.go", Line: 47, Column: 3})
+	if !got.Profile.IsCovered(pos) {
+		t.Errorf("expected %v to be covered under the calling directory %q", pos, mod.CallingDir)
+	}
+}
+
 func TestParseOutputFail(t *testing.T) {
 	mod := gomodule.GoModule{
 		Name:       "example.com",
@@ -220,7 +289,13 @@ func fakeExecCommandSuccess(got *commandHolder) execContext {
 		cs = append(cs, args...)
 		// #nosec G204 G702 - We are in tests, we don't care
 		cmd := exec.Command(os.Args[0], cs...)
-		cmd.Env = []string{"GO_TEST_PROCESS=1"}
+		// ThreadSanitizer sleeps for a second on the way out of every
+		// race-instrumented process, so that a race in a thread still finishing
+		// is still reported. A helper process is a fake `go` that prints a fixed
+		// answer and exits, and a suite starts many of them; there is nothing
+		// here for the sleep to catch, and paying it turns a seconds-long
+		// package into a minutes-long one under -race.
+		cmd.Env = []string{"GO_TEST_PROCESS=1", "GORACE=atexit_sleep_ms=0"}
 
 		return cmd
 	}
@@ -237,9 +312,103 @@ func fakeExecCommandFailure(run int) execContext {
 		cs = append(cs, args...)
 		// #nosec G204 G702 - We are in tests, we don't care
 		cmd := exec.Command(os.Args[0], cs...)
-		cmd.Env = []string{"GO_TEST_PROCESS=1"}
+		// ThreadSanitizer sleeps for a second on the way out of every
+		// race-instrumented process, so that a race in a thread still finishing
+		// is still reported. A helper process is a fake `go` that prints a fixed
+		// answer and exits, and a suite starts many of them; there is nothing
+		// here for the sleep to catch, and paying it turns a seconds-long
+		// package into a minutes-long one under -race.
+		cmd.Env = []string{"GO_TEST_PROCESS=1", "GORACE=atexit_sleep_ms=0"}
 		executed++
 
 		return cmd
 	}
+}
+
+func TestCoverageReusesProvidedProfile(t *testing.T) {
+	viper.Set(configuration.UnleashCoverageProfileKey, "testdata/valid/coverage")
+	viper.Set(configuration.UnleashCoverageElapsedKey, "2m42s")
+	defer viper.Reset()
+
+	holder := &commandHolder{}
+	mod := gomodule.GoModule{
+		Name:       "example.com",
+		Root:       ".",
+		CallingDir: "path",
+	}
+	cov := coverage.NewWithCmd(fakeExecCommandSuccess(holder), "workdir", mod)
+
+	got, err := cov.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := coverage.Profile{
+		"path/file1.go": {
+			{StartLine: 47, StartCol: 2, EndLine: 48, EndCol: 16},
+		},
+		"path/file2.go": {
+			{StartLine: 52, StartCol: 2, EndLine: 53, EndCol: 16},
+		},
+	}
+	if !cmp.Equal(got.Profile, want) {
+		t.Error(cmp.Diff(got.Profile, want))
+	}
+	if wantElapsed := 2*time.Minute + 42*time.Second; got.Elapsed != wantElapsed {
+		t.Errorf("expected elapsed %v, got %v", wantElapsed, got.Elapsed)
+	}
+
+	// The whole point of the flag: the test suite must not be run again. Only
+	// the module download survives, since the mutant test runs still need it.
+	if len(holder.events) != 1 {
+		t.Fatalf("expected only 'go mod download' to be executed, got %d commands", len(holder.events))
+	}
+	if gotCmd := strings.Join(holder.events[0].args, " "); gotCmd != "mod download" {
+		t.Errorf("expected 'go mod download', got 'go %s'", gotCmd)
+	}
+}
+
+func TestCoverageProvidedProfileFails(t *testing.T) {
+	testCases := []struct {
+		name    string
+		profile string
+		elapsed string
+	}{
+		{name: "elapsed not set", profile: "testdata/valid/coverage", elapsed: ""},
+		{name: "elapsed not a duration", profile: "testdata/valid/coverage", elapsed: "ages"},
+		{name: "elapsed not positive", profile: "testdata/valid/coverage", elapsed: "0s"},
+		{name: "profile does not exist", profile: "testdata/valid/not-there", elapsed: "1s"},
+		{name: "profile not parseable", profile: "testdata/invalid/coverage", elapsed: "1s"},
+	}
+	mod := gomodule.GoModule{
+		Name:       "example.com",
+		Root:       ".",
+		CallingDir: "path",
+	}
+	for _, tc := range testCases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			viper.Set(configuration.UnleashCoverageProfileKey, tc.profile)
+			viper.Set(configuration.UnleashCoverageElapsedKey, tc.elapsed)
+			defer viper.Reset()
+
+			cov := coverage.NewWithCmd(fakeExecCommandSuccess(nil), "workdir", mod)
+
+			if _, err := cov.Run(); err == nil {
+				t.Error("expected run to report an error")
+			}
+		})
+	}
+
+	t.Run("go mod download fails", func(t *testing.T) {
+		viper.Set(configuration.UnleashCoverageProfileKey, "testdata/valid/coverage")
+		viper.Set(configuration.UnleashCoverageElapsedKey, "1s")
+		defer viper.Reset()
+
+		cov := coverage.NewWithCmd(fakeExecCommandFailure(0), "workdir", mod)
+
+		if _, err := cov.Run(); err == nil {
+			t.Error("expected run to report an error")
+		}
+	})
 }
