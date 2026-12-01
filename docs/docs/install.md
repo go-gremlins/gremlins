@@ -29,24 +29,27 @@ and install it "manually".
 
 ### :material-apple: MacOS
 
-On macOS, you can use [Homebrew](https://brew.sh/). As of now, Gremlins uses only an Homebrew _tap_.
-
-To install, you have to first _tap_ Gremlins' repository:
+On macOS and Linux, you can use [Homebrew](https://brew.sh/). Gremlins is distributed as a _cask_ from its own
+_tap_:
 
 ```sh
 brew tap go-gremlins/tap #(1)
+brew trust go-gremlins/tap #(2)
+brew install --cask go-gremlins/tap/gremlins
 ```
 
-1. Doing this, your tap will refer directly to the Gremlins' _tap formula_ on GitHub. You can delete the _tap_ by
+1. Doing this, your tap will refer directly to the Gremlins' _tap_ on GitHub. You can delete the _tap_ by
    "untapping" it:
    ```sh
    brew untap go-gremlins/tap
    ```
+2. Homebrew asks you to trust a third-party tap before it installs from it.
 
-Then you can install it:
+If you installed the older Gremlins _formula_ (`brew install gremlins`), it no longer receives updates. Switch to the cask:
 
 ```sh
-brew install gremlins
+brew uninstall gremlins
+brew install --cask go-gremlins/tap/gremlins
 ```
 
 ### :material-microsoft-windows: Windows
