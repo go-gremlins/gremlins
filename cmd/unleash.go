@@ -20,9 +20,11 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/MakeNowJust/heredoc"
 	"github.com/spf13/cobra"
@@ -31,6 +33,7 @@ import (
 	"github.com/go-gremlins/gremlins/cmd/internal/flags"
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/coverage"
+	"github.com/go-gremlins/gremlins/internal/deps"
 	"github.com/go-gremlins/gremlins/internal/diff"
 	"github.com/go-gremlins/gremlins/internal/engine"
 	"github.com/go-gremlins/gremlins/internal/engine/workdir"
@@ -51,6 +54,8 @@ const (
 	paramDiff               = "diff"
 	paramBuildTags          = "tags"
 	paramCoverPackages      = "coverpkg"
+	paramCoverageProfile    = "coverage-profile"
+	paramCoverageElapsed    = "coverage-elapsed"
 	paramDryRun             = "dry-run"
 	paramOutputStatuses     = "output-statuses"
 	paramOutputDiffStatuses = "output-diff-statuses"
@@ -61,6 +66,8 @@ const (
 	paramWorkers            = "workers"
 	paramTimeoutCoefficient = "timeout-coefficient"
 	paramTestMemoryLimit    = "test-memory-limit"
+	paramCrossPackage       = "cross-package"
+	paramTimeoutMin         = "timeout-min"
 
 	// Thresholds.
 	paramThresholdEfficacy  = "threshold-efficacy"
@@ -105,6 +112,9 @@ func longExplainer() string {
 
 func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) error {
 	return func(_ *cobra.Command, args []string) error {
+		if _, err := configuration.GetDuration(configuration.UnleashTimeoutMinKey); err != nil {
+			return err
+		}
 		memoryLimit, err := engine.TestMemoryLimit()
 		if err != nil {
 			return err
@@ -168,7 +178,7 @@ func cleanUp(wd string) {
 }
 
 func run(ctx context.Context, mod gomodule.GoModule, workDir string) (report.Results, error) {
-	fDiff, err := diff.New()
+	fDiff, err := diff.New(mod)
 	if err != nil {
 		return report.Results{}, err
 	}
@@ -185,10 +195,19 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string) (report.Res
 		return report.Results{}, fmt.Errorf("failed to gather coverage: %w", err)
 	}
 
+	graph, err := dependents(mod)
+	if err != nil {
+		return report.Results{}, err
+	}
+	var opts []engine.ExecutorDealerOption
+	if graph != nil {
+		opts = append(opts, engine.WithDependents(graph))
+	}
+
 	wdDealer := workdir.NewCachedDealer(workDir, mod.Root)
 	defer wdDealer.Clean()
 
-	jDealer := engine.NewExecutorDealer(mod, wdDealer, cProfile.Elapsed)
+	jDealer := engine.NewExecutorDealer(mod, wdDealer, cProfile.Elapsed, opts...)
 
 	codeData := engine.CodeData{
 		Cov:       cProfile.Profile,
@@ -200,6 +219,21 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string) (report.Res
 	results := mut.Run(ctx)
 
 	return results, nil
+}
+
+// dependents returns the module's import graph when --cross-package is on, and
+// nil otherwise. Integration mode already runs the whole module, so it needs none.
+func dependents(mod gomodule.GoModule) (*deps.Graph, error) {
+	if !configuration.Get[bool](configuration.UnleashCrossPackageKey) ||
+		configuration.Get[bool](configuration.UnleashIntegrationMode) {
+		return nil, nil
+	}
+	graph, err := deps.New(exec.Command, mod.Root, configuration.Get[string](configuration.UnleashTagsKey))
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve the module's dependents: %w", err)
+	}
+
+	return graph, nil
 }
 
 func setFlagsOnCmd(cmd *cobra.Command) error {
@@ -220,6 +254,8 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramOutputDiffStatuses, CfgKey: configuration.UnleashOutputDiffStatusesKey, DefaultV: "", Usage: "print diff for mutants with these statuses, allowed values - 'lk'"},
 		{Name: paramBuildTags, CfgKey: configuration.UnleashTagsKey, Shorthand: "t", DefaultV: "", Usage: "a comma-separated list of build tags"},
 		{Name: paramCoverPackages, CfgKey: configuration.UnleashCoverPkgKey, DefaultV: "", Usage: "a comma-separated list of package patterns"},
+		{Name: paramCoverageProfile, CfgKey: configuration.UnleashCoverageProfileKey, DefaultV: "", Usage: "reuse a pre-computed coverage profile instead of gathering coverage (requires --coverage-elapsed)"},
+		{Name: paramCoverageElapsed, CfgKey: configuration.UnleashCoverageElapsedKey, DefaultV: "", Usage: "how long the test run that produced --coverage-profile took, e.g. '2m42s'"},
 		{Name: paramDiff, CfgKey: configuration.UnleashDiffRef, Shorthand: "D", DefaultV: "", Usage: "diff branch or commit"},
 		{Name: paramOutput, CfgKey: configuration.UnleashOutputKey, Shorthand: "o", DefaultV: "", Usage: "set the output file for machine readable results"},
 		{Name: paramIntegrationMode, CfgKey: configuration.UnleashIntegrationMode, Shorthand: "i", DefaultV: false, Usage: "makes Gremlins run the complete test suite for each mutation"},
@@ -230,6 +266,8 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramTestCPU, CfgKey: configuration.UnleashTestCPUKey, DefaultV: 0, Usage: "the number of CPUs to allow each test run to use"},
 		{Name: paramTimeoutCoefficient, CfgKey: configuration.UnleashTimeoutCoefficientKey, DefaultV: 0, Usage: "the coefficient by which the timeout is increased"},
 		{Name: paramTestMemoryLimit, CfgKey: configuration.UnleashTestMemoryLimitKey, DefaultV: "", Usage: "cap on the resident memory of each mutant's go test and test binary, in bytes with an optional M or G suffix (e.g. 2G); a run over it is ended and the mutant is ERRORED. Not enforced on Windows; empty or 0 means no limit"},
+		{Name: paramCrossPackage, CfgKey: configuration.UnleashCrossPackageKey, DefaultV: false, Usage: "also run the tests of the packages that depend on the mutated one"},
+		{Name: paramTimeoutMin, CfgKey: configuration.UnleashTimeoutMinKey, DefaultV: time.Duration(0), Usage: "the floor under each mutant's timeout, regardless of how fast the test suite is"},
 	}
 
 	for _, f := range fls {

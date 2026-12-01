@@ -1,3 +1,5 @@
+version: 2
+
 project_name: gremlins
 before:
   hooks:
@@ -86,6 +88,8 @@ nfpms:
     formats:
       - deb
       - rpm
+      - apk
+      - archlinux
 brews:
   - repository:
       owner: go-gremlins
@@ -108,4 +112,4 @@ changelog:
   sort: asc
   use: github-native
 snapshot:
-  name_template: "{{ .Tag }}-next"
+  version_template: "{{ .Tag }}-next"

@@ -235,6 +235,8 @@ func TestMutatorRun(t *testing.T) {
 		tags               string
 		wantPath           string
 		timeoutCoefficient int
+		timeoutMin         time.Duration
+		wantTimeoutMin     time.Duration
 		intMode            bool
 	}{
 		{
@@ -261,6 +263,31 @@ func TestMutatorRun(t *testing.T) {
 			tags:               "tag1,t1g2",
 			wantPath:           "example.com/my/package",
 		},
+		{
+			// The floor is under the product, not under the baseline: a
+			// suite fast enough that coefficient x elapsed is shorter
+			// than any mutant can finish in would otherwise report
+			// timeouts for mutants that terminate.
+			name:               "a timeout-min raises a bound the coefficient made too tight",
+			timeoutCoefficient: 1,
+			timeoutMin:         90 * time.Second,
+			wantTimeoutMin:     90 * time.Second,
+			pkg:                "example.com/my/package",
+			callDir:            "test/dir",
+			tags:               "tag1,t1g2",
+			wantPath:           "example.com/my/package",
+		},
+		{
+			// And it is a floor, not an override: a coefficient that
+			// already produces a longer bound keeps it.
+			name:               "a timeout-min below the coefficient's bound changes nothing",
+			timeoutCoefficient: 4,
+			timeoutMin:         time.Nanosecond,
+			pkg:                "example.com/my/package",
+			callDir:            "test/dir",
+			tags:               "tag1,t1g2",
+			wantPath:           "example.com/my/package",
+		},
 	}
 	for _, tc := range testCases {
 		tc := tc
@@ -271,6 +298,9 @@ func TestMutatorRun(t *testing.T) {
 			}
 			if tc.timeoutCoefficient != 0 {
 				settings[configuration.UnleashTimeoutCoefficientKey] = tc.timeoutCoefficient
+			}
+			if tc.timeoutMin != 0 {
+				settings[configuration.UnleashTimeoutMinKey] = tc.timeoutMin
 			}
 			viperSet(settings)
 			defer viperReset()
@@ -308,7 +338,10 @@ func TestMutatorRun(t *testing.T) {
 			if tc.timeoutCoefficient != 0 {
 				wantTimeout = 2*time.Second + expectedTimeout*time.Duration(tc.timeoutCoefficient)
 			}
-			want := fmt.Sprintf("go test -tags %s -timeout %s -failfast %s", tc.tags, wantTimeout, tc.wantPath)
+			if tc.wantTimeoutMin != 0 {
+				wantTimeout = 2*time.Second + tc.wantTimeoutMin
+			}
+			want := fmt.Sprintf("go test -count=1 -tags %s -timeout %s -failfast %s", tc.tags, wantTimeout, tc.wantPath)
 			got := fmt.Sprintf("go %v", strings.Join(holder.args, " "))
 
 			if !cmp.Equal(got, want) {
@@ -319,6 +352,62 @@ func TestMutatorRun(t *testing.T) {
 			diffThreshold := 100 * time.Second
 			if timeoutDifference > diffThreshold {
 				t.Errorf("expected timeout to be within %s from the set timeout, got %s", diffThreshold, timeoutDifference)
+			}
+		})
+	}
+}
+
+// dependentsStub stands in for the import graph.
+type dependentsStub map[string][]string
+
+func (d dependentsStub) Dependents(pkg string) []string { return d[pkg] }
+
+func TestCrossPackage(t *testing.T) {
+	testCases := map[string]struct {
+		intMode  bool
+		wantPkgs string
+	}{
+		// The mutant's package and every package that imports it, in one
+		// invocation, so a test that lives elsewhere can still kill it.
+		"runs the mutated package and its dependents": {
+			wantPkgs: "example.com/vm example.com example.com/cli",
+		},
+		"integration mode already runs the whole module": {
+			intMode:  true,
+			wantPkgs: "./...",
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			viperSet(map[string]any{configuration.UnleashIntegrationMode: tc.intMode})
+			defer viperReset()
+
+			mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+			holder := &commandHolder{}
+			mjd := engine.NewExecutorDealer(mod, newWdDealerStub(t), expectedTimeout,
+				engine.WithExecContext(fakeExecCommandSuccessWithHolder(holder)),
+				engine.WithDependents(dependentsStub{"example.com/vm": {"example.com", "example.com/cli"}}))
+			mut := &mutantStub{
+				status:  mutator.Runnable,
+				mutType: mutator.ConditionalsBoundary,
+				pkg:     "example.com/vm",
+			}
+			outCh := make(chan mutator.Mutator)
+			wg := sync.WaitGroup{}
+			wg.Add(1)
+			executor := mjd.NewExecutor(mut, outCh, &wg)
+			go func() {
+				<-outCh
+				close(outCh)
+			}()
+			executor.Start(&workerpool.Worker{Name: "test", ID: 1})
+			wg.Wait()
+
+			wantTimeout := 2*time.Second + expectedTimeout*engine.DefaultTimeoutCoefficient
+			want := fmt.Sprintf("go test -count=1 -timeout %s -failfast %s", wantTimeout, tc.wantPkgs)
+			got := "go " + strings.Join(holder.args, " ")
+			if got != want {
+				t.Errorf("\n+ %s\n- %s\n", got, want)
 			}
 		})
 	}
@@ -531,7 +620,13 @@ func fakeExecCommandSuccess(ctx context.Context, command string, args ...string)
 	cs = append(cs, args...)
 	// #nosec G204 G702 - We are in tests, we don't care
 	cmd := exec.CommandContext(ctx, os.Args[0], cs...)
-	cmd.Env = []string{"GO_TEST_PROCESS=1"}
+	// ThreadSanitizer sleeps for a second on the way out of every
+	// race-instrumented process, so that a race in a thread still finishing is
+	// still reported. A helper process is a stand-in that prints a fixed answer
+	// and exits, and a suite starts many of them; there is nothing here for the
+	// sleep to catch, and paying it turns a seconds-long package into a
+	// minutes-long one under -race.
+	cmd.Env = []string{"GO_TEST_PROCESS=1", "GORACE=atexit_sleep_ms=0"}
 
 	return cmd
 }
@@ -588,7 +683,13 @@ func fakeExecCommandBuildFailure(ctx context.Context, command string, args ...st
 func getCmd(ctx context.Context, cs []string) *exec.Cmd {
 	// #nosec G204 G702 - We are in tests, we don't care
 	cmd := exec.CommandContext(ctx, os.Args[0], cs...)
-	cmd.Env = []string{"GO_TEST_PROCESS=1"}
+	// ThreadSanitizer sleeps for a second on the way out of every
+	// race-instrumented process, so that a race in a thread still finishing is
+	// still reported. A helper process is a stand-in that prints a fixed answer
+	// and exits, and a suite starts many of them; there is nothing here for the
+	// sleep to catch, and paying it turns a seconds-long package into a
+	// minutes-long one under -race.
+	cmd.Env = []string{"GO_TEST_PROCESS=1", "GORACE=atexit_sleep_ms=0"}
 
 	return cmd
 }

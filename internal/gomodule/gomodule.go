@@ -18,11 +18,12 @@
 package gomodule
 
 import (
-	"bufio"
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+
+	"golang.org/x/mod/modfile"
 )
 
 // GoModule represents the current execution context in Gremlins.
@@ -47,6 +48,7 @@ func Init(path string) (GoModule, error) {
 		return GoModule{}, err
 	}
 	path, _ = filepath.Rel(root, path)
+	path = sanitizeCallingDir(path)
 
 	return GoModule{
 		Name:       mod,
@@ -55,24 +57,47 @@ func Init(path string) (GoModule, error) {
 	}, nil
 }
 
+// sanitizeCallingDir turns a target as a caller may type it into the real
+// directory every consumer of CallingDir needs.
+//
+// `./...` and `./pkg/...` are Go package patterns, not directories, and the
+// pattern used to be stored verbatim. Everything downstream then looked for a
+// directory named "...": the fs.FS walk found no files, so no mutants were
+// generated, so the run reported "No results to report." and exited 0. A gate
+// that examines nothing and passes is the failure mode worth naming here —
+// measured before this change, `gremlins unleash ./...` from a module root did
+// exactly that, while `./pkg/...` became "./pkg/.../..." and at least failed
+// loudly in the coverage gather.
+func sanitizeCallingDir(dir string) string {
+	dir = filepath.Clean(dir)
+	dir = strings.TrimSuffix(dir, string(filepath.Separator)+"...")
+	if dir == "..." {
+		dir = "."
+	}
+	dir = filepath.Clean(dir)
+	if dir == "" {
+		return "."
+	}
+
+	return dir
+}
+
 func modPkg(path string) (string, string, error) {
 	root := findModuleRoot(path)
 	//nolint:gosec // root is internally determined, not user input
-	file, err := os.Open(root + "/go.mod")
-	defer func(file *os.File) {
-		_ = file.Close()
-	}(file)
+	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
 		return "", "", err
 	}
-	r := bufio.NewReader(file)
-	line, _, err := r.ReadLine()
-	if err != nil {
-		return "", "", err
+	// go.mod may carry comments and blank lines above the module directive,
+	// and the module path may be quoted, so parse it rather than reading
+	// the first line.
+	packageName := modfile.ModulePath(data)
+	if packageName == "" {
+		return "", "", fmt.Errorf("no module directive found in %s", filepath.Join(root, "go.mod"))
 	}
-	packageName := bytes.TrimPrefix(line, []byte("module "))
 
-	return string(packageName), root, nil
+	return packageName, root, nil
 }
 
 func findModuleRoot(path string) string {

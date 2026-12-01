@@ -4,25 +4,28 @@ import (
 	"bytes"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 
 	"github.com/bluekeyes/go-gitdiff/gitdiff"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
+	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
 )
 
-// New creates a new Diff by parsing git diff output using the default command executor.
-func New() (Diff, error) {
-	return NewWithCmd(exec.Command)
+// New creates a new Diff by parsing git diff output using the default
+// command executor.
+func New(mod gomodule.GoModule) (Diff, error) {
+	return NewWithCmd(exec.Command, mod)
 }
 
 type execCmd interface {
 	CombinedOutput() ([]byte, error)
 }
 
-// NewWithCmd creates a new Diff by parsing git diff output using a custom command executor.
-// This is useful for testing.
-func NewWithCmd[T execCmd](cmdContext func(name string, args ...string) T) (Diff, error) {
+// NewWithCmd creates a new Diff by parsing git diff output using a
+// custom command executor. This is useful for testing.
+func NewWithCmd[T execCmd](cmdContext func(name string, args ...string) T, mod gomodule.GoModule) (Diff, error) {
 	diffRef := configuration.Get[string](configuration.UnleashDiffRef)
 	if diffRef == "" {
 		return nil, nil
@@ -30,7 +33,10 @@ func NewWithCmd[T execCmd](cmdContext func(name string, args ...string) T) (Diff
 
 	log.Infoln("Gathering files diff...")
 
-	cmd := cmdContext("git", "diff", "--merge-base", diffRef)
+	// Mutant positions are relative to the directory the engine walks, so the
+	// diff has to be too: -C runs git there and --relative emits paths from it.
+	target := filepath.Join(mod.Root, mod.CallingDir)
+	cmd := cmdContext("git", "-C", target, "diff", "--relative", "--merge-base", diffRef)
 
 	out, err := cmd.CombinedOutput()
 	if err != nil {

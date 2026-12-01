@@ -21,13 +21,19 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/engine"
+	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
@@ -67,9 +73,24 @@ func TestUnleash(t *testing.T) {
 			defValue: "true",
 		},
 		{
+			name:     "coverage-elapsed",
+			flagType: "string",
+			defValue: "",
+		},
+		{
+			name:     "coverage-profile",
+			flagType: "string",
+			defValue: "",
+		},
+		{
 			name:     "coverpkg",
 			flagType: "string",
 			defValue: "",
+		},
+		{
+			name:     "cross-package",
+			flagType: "bool",
+			defValue: "false",
 		},
 		{
 			name:      "diff",
@@ -168,6 +189,11 @@ func TestUnleash(t *testing.T) {
 			defValue: "0",
 		},
 		{
+			name:     "timeout-min",
+			flagType: "duration",
+			defValue: "0s",
+		},
+		{
 			name:     "workers",
 			flagType: "int",
 			defValue: "0",
@@ -236,5 +262,148 @@ func TestUnleashSaysWhereTheTestMemoryLimitIsNotEnforced(t *testing.T) {
 	said := strings.Count(out.String(), "--test-memory-limit is not enforced")
 	if want := map[bool]int{true: 0, false: 1}[engine.MemoryLimitEnforced]; said != want {
 		t.Errorf("said %d times that the limit is not enforced, want %d:\n%s", said, want, out.String())
+	}
+}
+
+func TestUnleashFlagsPropagateToConfiguration(t *testing.T) {
+	c, err := newUnleashCmd(context.Background())
+	if err != nil {
+		t.Fatal("newUnleashCmd should not fail")
+	}
+	c.cmd.RunE = func(_ *cobra.Command, _ []string) error { return nil }
+	c.cmd.SetArgs([]string{"--threshold-efficacy", "50", "--threshold-mcover", "25", "--workers", "4", "--timeout-min", "90s", "--cross-package"})
+	if err := c.cmd.Execute(); err != nil {
+		t.Fatal("Execute should not fail")
+	}
+
+	timeoutMin, err := configuration.GetDuration(configuration.UnleashTimeoutMinKey)
+	if err != nil {
+		t.Fatalf("GetDuration should not fail: %v", err)
+	}
+
+	testCases := []struct {
+		got  any
+		want any
+		key  string
+	}{
+		{
+			key:  configuration.UnleashTimeoutMinKey,
+			got:  timeoutMin,
+			want: 90 * time.Second,
+		},
+		{
+			key:  configuration.UnleashThresholdEfficacyKey,
+			got:  configuration.Get[float64](configuration.UnleashThresholdEfficacyKey),
+			want: float64(50),
+		},
+		{
+			key:  configuration.UnleashThresholdMCoverageKey,
+			got:  configuration.Get[float64](configuration.UnleashThresholdMCoverageKey),
+			want: float64(25),
+		},
+		{
+			key:  configuration.UnleashWorkersKey,
+			got:  configuration.Get[int](configuration.UnleashWorkersKey),
+			want: 4,
+		},
+		{
+			key:  configuration.UnleashCrossPackageKey,
+			got:  configuration.Get[bool](configuration.UnleashCrossPackageKey),
+			want: true,
+		},
+	}
+
+	for _, tc := range testCases {
+		tc := tc
+		t.Run(tc.key, func(t *testing.T) {
+			if tc.got != tc.want {
+				t.Errorf("expected %q to be %v, got %v", tc.key, tc.want, tc.got)
+			}
+		})
+	}
+
+	viper.Reset()
+}
+
+func TestUnleashRejectsATimeoutMinWithoutAUnit(t *testing.T) {
+	viper.Set(configuration.UnleashTimeoutMinKey, 30)
+	defer viper.Reset()
+
+	err := runUnleash(context.Background())(nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "timeout-min") {
+		t.Errorf("expected a timeout-min error, got %v", err)
+	}
+}
+
+func TestDependents(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod":       "module example.com\n\ngo 1.21\n",
+		"root.go":      "package root\n\nimport _ \"example.com/vm\"\n",
+		"vm/vm.go":     "package vm\n",
+		"other/one.go": "package other\n",
+	}
+	for name, content := range files {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mod := gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "vm"}
+
+	testCases := map[string]struct {
+		settings map[string]any
+		want     []string
+	}{
+		"off by default": {},
+		// The whole module is listed, not only the calling dir: the package
+		// that imports vm lives outside it.
+		"cross-package finds dependents anywhere in the module": {
+			settings: map[string]any{configuration.UnleashCrossPackageKey: true},
+			want:     []string{"example.com"},
+		},
+		// Integration mode runs the whole module for every mutant already.
+		"integration mode has nothing to widen": {
+			settings: map[string]any{
+				configuration.UnleashCrossPackageKey: true,
+				configuration.UnleashIntegrationMode: true,
+			},
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			for k, v := range tc.settings {
+				viper.Set(k, v)
+			}
+			defer viper.Reset()
+
+			graph, err := dependents(mod)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == nil {
+				if graph != nil {
+					t.Errorf("want no dependency graph, got one")
+				}
+
+				return
+			}
+			if diff := cmp.Diff(tc.want, graph.Dependents("example.com/vm")); diff != "" {
+				t.Errorf("Dependents mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestDependentsFailsOutsideAModule(t *testing.T) {
+	viper.Set(configuration.UnleashCrossPackageKey, true)
+	defer viper.Reset()
+
+	_, err := dependents(gomodule.GoModule{Root: t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "dependents") {
+		t.Errorf("want an error about the module's dependents, got %v", err)
 	}
 }

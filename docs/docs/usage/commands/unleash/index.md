@@ -15,6 +15,11 @@ If the module build requires tags
 gremlins unleash --tags "tag1,tag2"
 ```
 
+Gremlins mutates only the files the `go` command compiles with these tags on the current `GOOS` and `GOARCH`. A file
+whose `//go:build` line is false there, or whose name ends in another platform's `_GOOS` or `_GOARCH` suffix (such as
+`proc_windows.go` on Linux), is left out of the run: no test run there can reach its code, so its mutants would
+only count as not covered. To test such a file, run Gremlins where it is built, or with the tag that builds it.
+
 ## Flags
 
 `unleash` supports several flags to fine tune its behaviour.
@@ -59,6 +64,72 @@ The default is for each test to analyze only the package being tested.
 ```shell
 gremlins unleash --coverpkg "./internal/...,./pkg/..."
 ```
+
+### Coverage profile
+
+:material-flag: `--coverage-profile` · :material-sign-direction: Default: empty
+
+Reuses a pre-computed Go coverage profile instead of gathering coverage.
+
+Gremlins normally starts by running the whole test suite to find out which code
+is covered, since there is no point mutating code no test exercises. A caller
+that has just run that suite itself — a CI pipeline with its own coverage gate,
+for instance — is paying for it twice, and on a large suite the coverage run can
+cost more than the mutation testing that follows it.
+
+The profile must describe the current state of the source, so it is up to the
+caller to be sure it is fresh: Gremlins reads it as given. A stale profile
+silently mutates the wrong lines.
+
+Requires `--coverage-elapsed`.
+
+```shell
+go test ./... -coverprofile coverage.out -count=1
+gremlins unleash --coverage-profile coverage.out --coverage-elapsed 2m42s
+```
+
+### Coverage elapsed
+
+:material-flag: `--coverage-elapsed` · :material-sign-direction: Default: empty
+
+How long the test run that produced `--coverage-profile` took.
+
+Gremlins derives the per-mutant timeout from the duration of the coverage run
+(see [Timeout coefficient](#timeout-coefficient)), which it cannot measure when
+it did not perform that run. Supplying a duration far below the real one makes
+mutants that the tests do in fact kill get reported as `TIMED OUT` instead.
+
+The value is any Go duration string.
+
+```shell
+gremlins unleash --coverage-profile coverage.out --coverage-elapsed 90s
+```
+
+### Cross package
+
+:material-flag: `--cross-package` · :material-sign-direction: Default: `false`
+
+By default a mutant is tested only by the tests of its own package. A test in another package
+that exercises the mutated code never runs, so a mutant your suite does catch can be reported
+as `LIVED`.
+
+With this flag Gremlins also runs the tests of every package in the module that **depends on**
+the mutated one, through its code or through its tests, in the same `go test` invocation. The
+dependents come from a single `go list`, so no extra coverage run is needed.
+
+It is off by default because it is slower: each dependent package is rebuilt and its tests run
+for every mutant. It has no effect in [integration mode](#integration-mode), which already runs
+the whole module.
+
+```shell
+gremlins unleash --cross-package
+```
+
+[//]: # (@formatter:off)
+!!! tip
+    A line executed only by another package's tests is `NOT COVERED` and never tested. Add
+    [`--coverpkg`](#cover-packages) with your module's packages so the coverage run counts it.
+[//]: # (@formatter:on)
 
 ### Exclude files
 
@@ -422,8 +493,10 @@ On Windows the flag is accepted and not enforced, and the run says so once.
 
 :material-flag: `--threshold-efficacy` · :material-sign-direction: Default: 0
 
-When set, it makes Gremlins exit with an error (code 10) if the _test efficacy_ threshold is not met. By default it is
-zero, which
+When set, it makes Gremlins exit with an error (code 10) if the _test efficacy_
+is below the threshold. The threshold is satisfied when the actual efficacy is
+greater than or equal to the configured value (so `--threshold-efficacy 100`
+is met when every reached mutant is killed). By default it is zero, which
 means Gremlins never exits with an error.
 
 The _test efficacy_ is calculated as `KILLED / (KILLED + LIVED)` and assesses how effective are the tests.
@@ -436,7 +509,9 @@ gremlins unleash --threshold-efficacy 80
 
 :material-flag: `--threshold-mcover` · :material-sign-direction: Default: 0
 
-When set, it makes Gremlins exit with an error (code 11) if the _mutant coverage_ threshold is not met. By default
+When set, it makes Gremlins exit with an error (code 11) if the
+_mutant coverage_ is below the threshold. The threshold is satisfied when the
+actual coverage is greater than or equal to the configured value. By default
 it is zero, which means Gremlins never exits with an error.
 
 The _mutant coverage_ is calculated as `(KILLED + LIVED) / (KILLED + LIVED + NOT_COVERED)` and assesses how many mutants
@@ -470,6 +545,21 @@ coefficient. For example:
 
 ```shell
 gremlins unleash --timeout-coefficient=10
+```
+
+### Timeout min
+
+:material-flag: `--timeout-min` · :material-sign-direction: Default: `0s`
+
+A floor under each mutant's timeout:
+`timeout = max(coverage time × coefficient, timeout-min)`. Use it when a fast
+suite gives a bound too tight for mutants that hit slower failure paths.
+
+The value needs a unit, such as `30s` or `2m`. Gremlins rejects a bare number
+like `30`, and `0` (the default) means no floor.
+
+```shell
+gremlins unleash --timeout-min=30s
 ```
 
 [//]: # (@formatter:off)
