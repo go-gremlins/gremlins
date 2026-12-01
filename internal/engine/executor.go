@@ -20,13 +20,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
+	"github.com/go-gremlins/gremlins/internal/coverage"
 	"github.com/go-gremlins/gremlins/internal/engine/workdir"
 	"github.com/go-gremlins/gremlins/internal/engine/workerpool"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
@@ -55,6 +58,7 @@ type MutantExecutorDealer struct {
 	wdDealer          workdir.Dealer
 	execContext       execContext
 	dependents        DependentFinder
+	testMap           TestSelector
 	mod               gomodule.GoModule
 	buildTags         string
 	testExecutionTime time.Duration
@@ -86,6 +90,23 @@ type DependentFinder interface {
 func WithDependents(d DependentFinder) ExecutorDealerOption {
 	return func(m MutantExecutorDealer) MutantExecutorDealer {
 		m.dependents = d
+
+		return m
+	}
+}
+
+// TestSelector says which tests execute a position, and whether a package's
+// tests are known in full.
+type TestSelector interface {
+	Mapped(pkg string) bool
+	TestsFor(pos token.Position) []coverage.TestID
+}
+
+// WithTestSelection makes each mutant run only the tests the selector says
+// execute its line, instead of whole suites.
+func WithTestSelection(sel TestSelector) ExecutorDealerOption {
+	return func(m MutantExecutorDealer) MutantExecutorDealer {
+		m.testMap = sel
 
 		return m
 	}
@@ -153,6 +174,7 @@ func (m MutantExecutorDealer) NewExecutor(mut mutator.Mutator, outCh chan<- muta
 		wdDealer:          m.wdDealer,
 		module:            m.mod,
 		dependents:        m.dependents,
+		testMap:           m.testMap,
 		dryRun:            m.dryRun,
 		integrationMode:   m.integrationMode,
 		buildTags:         m.buildTags,
@@ -173,6 +195,7 @@ type mutantExecutor struct {
 	wg                *sync.WaitGroup
 	execContext       execContext
 	dependents        DependentFinder
+	testMap           TestSelector
 	module            gomodule.GoModule
 	buildTags         string
 	testExecutionTime time.Duration
@@ -229,7 +252,7 @@ func (m *mutantExecutor) runTests(rootDir, pkg string) mutator.Status {
 	ctx, cancel := context.WithTimeout(context.Background(), m.testExecutionTime)
 	defer cancel()
 
-	cmd := m.execContext(ctx, "go", m.getTestArgs(m.packages(pkg))...)
+	cmd := m.execContext(ctx, "go", m.getTestArgs(m.selectTests(pkg))...)
 	cmd.Dir = m.mutant.Workdir()
 	if m.integrationMode {
 		cmd.Dir = rootDir
@@ -271,7 +294,66 @@ func (m *mutantExecutor) packages(pkg string) []string {
 	return append([]string{pkg}, m.dependents.Dependents(pkg)...)
 }
 
-func (m *mutantExecutor) getTestArgs(pkgs []string) []string {
+// testRun is the one `go test` invocation that judges a mutant. Empty tests
+// means whole suites.
+type testRun struct {
+	pkgs  []string
+	tests []string
+}
+
+// selectTests narrows the packages' suites to the tests that execute the
+// mutated line. Whenever the map cannot answer confidently, it runs whole suites.
+func (m *mutantExecutor) selectTests(pkg string) testRun {
+	pkgs := m.packages(pkg)
+	wholeSuites := testRun{pkgs: pkgs}
+	// A package the map could not see whole may hold the test that kills the mutant.
+	if m.testMap == nil || m.integrationMode || !m.testMap.Mapped(pkg) {
+		return wholeSuites
+	}
+	tests := within(m.testMap.TestsFor(m.mutant.Position()), pkgs)
+	// A covered mutant with no covering test means the map is incomplete.
+	if len(tests) == 0 {
+		return wholeSuites
+	}
+
+	var sel testRun
+	seenPkg := make(map[string]struct{}, len(tests))
+	seenName := make(map[string]struct{}, len(tests))
+	names := make([]string, 0, len(tests))
+	for _, id := range tests {
+		if _, ok := seenPkg[id.Pkg]; !ok {
+			seenPkg[id.Pkg] = struct{}{}
+			sel.pkgs = append(sel.pkgs, id.Pkg)
+		}
+		// -run applies to every listed package, so a shared name is listed once.
+		if _, ok := seenName[id.Name]; !ok {
+			seenName[id.Name] = struct{}{}
+			sel.tests = append(sel.tests, id.Name)
+		}
+		names = append(names, id.String())
+	}
+	m.mutant.SetTestsRun(names)
+
+	return sel
+}
+
+// within keeps the tests that live in one of pkgs.
+func within(tests []coverage.TestID, pkgs []string) []coverage.TestID {
+	in := make(map[string]struct{}, len(pkgs))
+	for _, p := range pkgs {
+		in[p] = struct{}{}
+	}
+	var kept []coverage.TestID
+	for _, id := range tests {
+		if _, ok := in[id.Pkg]; ok {
+			kept = append(kept, id)
+		}
+	}
+
+	return kept
+}
+
+func (m *mutantExecutor) getTestArgs(sel testRun) []string {
 	// A mutant must be judged by tests that actually ran against it, never by a cached
 	// result: -count=1 makes the run ineligible for Go's test cache.
 	args := []string{"test", "-count=1"}
@@ -288,11 +370,15 @@ func (m *mutantExecutor) getTestArgs(pkgs []string) []string {
 		args = append(args, "-cpu", fmt.Sprintf("%d", m.testCPU))
 	}
 
+	if len(sel.tests) > 0 {
+		args = append(args, "-run", "^("+strings.Join(sel.tests, "|")+")$")
+	}
+
 	if m.integrationMode {
 		return append(args, "./...")
 	}
 
-	return append(args, pkgs...)
+	return append(args, sel.pkgs...)
 }
 
 func run(ctx context.Context, cmd *exec.Cmd) error {

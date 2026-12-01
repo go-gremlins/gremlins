@@ -19,6 +19,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,6 +31,7 @@ import (
 	"github.com/spf13/viper"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
+	"github.com/go-gremlins/gremlins/internal/coverage"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
@@ -236,7 +238,7 @@ func TestUnleashFlagsPropagateToConfiguration(t *testing.T) {
 		t.Fatal("newUnleashCmd should not fail")
 	}
 	c.cmd.RunE = func(_ *cobra.Command, _ []string) error { return nil }
-	c.cmd.SetArgs([]string{"--threshold-efficacy", "50", "--threshold-mcover", "25", "--workers", "4", "--timeout-min", "90s", "--cross-package"})
+	c.cmd.SetArgs([]string{"--threshold-efficacy", "50", "--threshold-mcover", "25", "--workers", "4", "--timeout-min", "90s", "--cross-package", "--test-selection"})
 	if err := c.cmd.Execute(); err != nil {
 		t.Fatal("Execute should not fail")
 	}
@@ -274,6 +276,11 @@ func TestUnleashFlagsPropagateToConfiguration(t *testing.T) {
 		{
 			key:  configuration.UnleashCrossPackageKey,
 			got:  configuration.Get[bool](configuration.UnleashCrossPackageKey),
+			want: true,
+		},
+		{
+			key:  configuration.UnleashTestSelectionKey,
+			got:  configuration.Get[bool](configuration.UnleashTestSelectionKey),
 			want: true,
 		},
 	}
@@ -370,5 +377,95 @@ func TestDependentsFailsOutsideAModule(t *testing.T) {
 	_, err := dependents(gomodule.GoModule{Root: t.TempDir()})
 	if err == nil || !strings.Contains(err.Error(), "dependents") {
 		t.Errorf("want an error about the module's dependents, got %v", err)
+	}
+}
+
+func TestTestSelection(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod":       "module example.com\n\ngo 1.21\n",
+		"vm/vm.go":     "package vm\n\nfunc Clamp(n int) int {\n\tif n < 0 {\n\t\treturn 0\n\t}\n\n\treturn n\n}\n",
+		"root_test.go": "package root\n\nimport (\n\t\"testing\"\n\n\t\"example.com/vm\"\n)\n\nfunc TestClamp(t *testing.T) {\n\tif vm.Clamp(-1) != 0 {\n\t\tt.Fail()\n\t}\n}\n",
+	}
+	for name, content := range files {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// BuildTestMap changes into the module root.
+	t.Cleanup(func() { _ = os.Chdir(wd) })
+	mod := gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."}
+	clamp := token.Position{Filename: "vm/vm.go", Line: 5, Column: 3}
+	given := coverage.Profile{"other.go": {{StartLine: 1, EndLine: 2}}}
+
+	testCases := map[string]struct {
+		settings    map[string]any
+		wantOption  bool
+		wantCovered bool
+	}{
+		"off by default": {},
+		"integration mode has nothing to select": {
+			settings: map[string]any{
+				configuration.UnleashTestSelectionKey: true,
+				configuration.UnleashIntegrationMode:  true,
+			},
+		},
+		// Only the root package's test executes Clamp, so the plain profile
+		// misses it and the map adds it.
+		"widens the profile with what other packages' tests execute": {
+			settings: map[string]any{
+				configuration.UnleashTestSelectionKey: true,
+				configuration.UnleashCrossPackageKey:  true,
+			},
+			wantOption:  true,
+			wantCovered: true,
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			for k, v := range tc.settings {
+				viper.Set(k, v)
+			}
+			defer viper.Reset()
+
+			c := coverage.New(t.TempDir(), mod, coverage.WithTestMapCacheDir(t.TempDir()))
+			opt, covered, err := testSelection(c, given)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := opt != nil; got != tc.wantOption {
+				t.Errorf("want an executor option %v, got %v", tc.wantOption, got)
+			}
+			if got := covered.IsCovered(clamp); got != tc.wantCovered {
+				t.Errorf("want Clamp covered %v, got %v", tc.wantCovered, got)
+			}
+			if !covered.IsCovered(token.Position{Filename: "other.go", Line: 1}) {
+				t.Error("the given profile must be kept")
+			}
+		})
+	}
+}
+
+func TestTestSelectionFailsOutsideAModule(t *testing.T) {
+	viper.Set(configuration.UnleashTestSelectionKey, true)
+	defer viper.Reset()
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(wd) })
+
+	c := coverage.New(t.TempDir(), gomodule.GoModule{Root: t.TempDir()})
+	_, _, err = testSelection(c, coverage.Profile{})
+	if err == nil || !strings.Contains(err.Error(), "map tests") {
+		t.Errorf("want an error about mapping tests, got %v", err)
 	}
 }

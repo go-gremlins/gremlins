@@ -181,3 +181,32 @@ func TestMutantApplyAndRollback(t *testing.T) {
 		}
 	}
 }
+
+func TestTokenMutatorRecordsTheTestsRun(t *testing.T) {
+	set := token.NewFileSet()
+	f, err := parser.ParseFile(set, "file.go", "package main\n\nvar a = 1 + 2\n", parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var node *ast.BinaryExpr
+	ast.Inspect(f, func(n ast.Node) bool {
+		if b, ok := n.(*ast.BinaryExpr); ok {
+			node = b
+		}
+
+		return true
+	})
+	n, ok := engine.NewTokenNode(node)
+	if !ok {
+		t.Fatal("token node must be created")
+	}
+	mut := engine.NewTokenMutant("example.com/test", set, f, n)
+
+	if got := mut.TestsRun(); len(got) != 0 {
+		t.Errorf("want no tests before any ran, got %v", got)
+	}
+	mut.SetTestsRun([]string{"example.com/test.TestA"})
+	if diff := cmp.Diff([]string{"example.com/test.TestA"}, mut.TestsRun()); diff != "" {
+		t.Errorf("TestsRun() mismatch (-want +got):\n%s", diff)
+	}
+}
