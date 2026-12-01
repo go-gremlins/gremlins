@@ -57,6 +57,7 @@ type MutantExecutorDealer struct {
 	mod               gomodule.GoModule
 	buildTags         string
 	testExecutionTime time.Duration
+	testMemoryLimit   uint64
 	dryRun            bool
 	integrationMode   bool
 	testCPU           int
@@ -98,6 +99,9 @@ func NewExecutorDealer(mod gomodule.GoModule, wdd workdir.Dealer, elapsed time.D
 		baseTime = time.Second
 	}
 
+	// runUnleash has already rejected a value it cannot read.
+	memoryLimit, _ := TestMemoryLimit()
+
 	jd := MutantExecutorDealer{
 		mod:               mod,
 		wdDealer:          wdd,
@@ -106,6 +110,7 @@ func NewExecutorDealer(mod gomodule.GoModule, wdd workdir.Dealer, elapsed time.D
 		integrationMode:   integrationMode,
 		testCPU:           testCPU,
 		testExecutionTime: baseTime * time.Duration(coefficient),
+		testMemoryLimit:   memoryLimit,
 		execContext:       exec.CommandContext,
 	}
 
@@ -133,6 +138,7 @@ func (m MutantExecutorDealer) NewExecutor(mut mutator.Mutator, outCh chan<- muta
 		execContext:       m.execContext,
 		testCPU:           m.testCPU,
 		testExecutionTime: m.testExecutionTime,
+		testMemoryLimit:   m.testMemoryLimit,
 	}
 
 	return &mj
@@ -149,6 +155,7 @@ type mutantExecutor struct {
 	module            gomodule.GoModule
 	buildTags         string
 	testExecutionTime time.Duration
+	testMemoryLimit   uint64
 	dryRun            bool
 	integrationMode   bool
 	testCPU           int
@@ -213,8 +220,14 @@ func (m *mutantExecutor) runTests(rootDir, pkg string) mutator.Status {
 	// Set up process group for killing entire process tree
 	setupProcessGroup(cmd)
 
-	err := run(ctx, cmd)
+	used, err := run(ctx, cmd, m.testMemoryLimit)
 
+	if used > 0 {
+		log.Errorf("test run for %s ended by --test-memory-limit: it used %d MiB of %d MiB\n",
+			m.mutant.Position(), used>>20, m.testMemoryLimit>>20)
+
+		return mutator.Errored
+	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return mutator.TimedOut
 	}
@@ -258,9 +271,12 @@ func (m *mutantExecutor) getTestArgs(pkg string) []string {
 	return args
 }
 
-func run(ctx context.Context, cmd *exec.Cmd) error {
+// run runs cmd until it exits or ctx is done. With a memory limit, it also
+// ends cmd once its process group uses more than that, and returns what the
+// group used then; otherwise it returns 0.
+func run(ctx context.Context, cmd *exec.Cmd, memoryLimit uint64) (uint64, error) {
 	if err := cmd.Start(); err != nil {
-		return err
+		return 0, err
 	}
 
 	// Ensure cleanup happens regardless of how we exit
@@ -274,12 +290,24 @@ func run(ctx context.Context, cmd *exec.Cmd) error {
 		}
 	}()
 
+	watchCtx, stopWatching := context.WithCancel(ctx)
+	overLimit := make(chan uint64, 1)
+	if memoryLimit > 0 && MemoryLimitEnforced {
+		go func() {
+			overLimit <- watchMemory(watchCtx, cmd.Process.Pid, memoryLimit, memoryPollInterval,
+				processGroups.of, func() { _ = killProcessGroup(cmd) })
+		}()
+	} else {
+		overLimit <- 0
+	}
+
 	// Monitor context cancellation in parallel with process execution
 	done := make(chan error, 1)
 	go func() {
 		done <- cmd.Wait()
 	}()
 
+	var err error
 	select {
 	case <-ctx.Done():
 		// Context cancelled/timed out - kill the entire process group
@@ -287,12 +315,13 @@ func run(ctx context.Context, cmd *exec.Cmd) error {
 		_ = killProcessGroup(cmd)
 		// Wait for the process to actually exit
 		<-done
-
-		return ctx.Err()
-	case err := <-done:
+		err = ctx.Err()
+	case err = <-done:
 		// Process completed normally
-		return err
 	}
+	stopWatching()
+
+	return <-overLimit, err
 }
 
 // getTestFailedStatus maps the exit of the test command to the status of the

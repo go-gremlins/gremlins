@@ -592,3 +592,37 @@ func getCmd(ctx context.Context, cs []string) *exec.Cmd {
 
 	return cmd
 }
+
+func TestRunPastItsTimeoutIsTimedOut(t *testing.T) {
+	viperSet(map[string]any{configuration.UnleashDryRunKey: false, configuration.UnleashTimeoutCoefficientKey: 1})
+	defer viperReset()
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	// A run that went quickly gives each mutant the one-second floor.
+	mjd := engine.NewExecutorDealer(mod, newWdDealerStub(t), time.Millisecond,
+		engine.WithExecContext(fakeExecCommandSleeps))
+	mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ConditionalsBoundary, pkg: "example.com"}
+
+	outCh := make(chan mutator.Mutator, 1)
+	wg := sync.WaitGroup{}
+	wg.Add(1)
+	mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
+	wg.Wait()
+
+	if got := mut.Status(); got != mutator.TimedOut {
+		t.Errorf("want %s, got %s", mutator.TimedOut, got)
+	}
+}
+
+func fakeExecCommandSleeps(ctx context.Context, command string, args ...string) *exec.Cmd {
+	cs := []string{"-test.run=TestProcessSleeps", "--", command}
+	cs = append(cs, args...)
+
+	return getCmd(ctx, cs)
+}
+
+func TestProcessSleeps(_ *testing.T) {
+	if os.Getenv("GO_TEST_PROCESS") != "1" {
+		return
+	}
+	time.Sleep(time.Minute)
+}

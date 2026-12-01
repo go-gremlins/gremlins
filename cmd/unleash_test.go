@@ -17,12 +17,18 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 
+	"github.com/spf13/viper"
+
 	"github.com/go-gremlins/gremlins/internal/configuration"
+	"github.com/go-gremlins/gremlins/internal/engine"
+	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
@@ -152,6 +158,11 @@ func TestUnleash(t *testing.T) {
 			defValue: "0",
 		},
 		{
+			name:     "test-memory-limit",
+			flagType: "string",
+			defValue: "",
+		},
+		{
 			name:     "timeout-coefficient",
 			flagType: "int",
 			defValue: "0",
@@ -199,5 +210,31 @@ func TestUnleash(t *testing.T) {
 		if mtf.DefValue != wantDef {
 			t.Errorf("expected %q have default %q, got %q", s, wantDef, mtf.DefValue)
 		}
+	}
+}
+
+func TestUnleashRejectsAMalformedTestMemoryLimit(t *testing.T) {
+	viper.Set(configuration.UnleashTestMemoryLimitKey, "2.5G")
+	defer viper.Reset()
+
+	err := runUnleash(context.Background())(nil, []string{t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "test-memory-limit") {
+		t.Errorf("expected a test-memory-limit error, got %v", err)
+	}
+}
+
+func TestUnleashSaysWhereTheTestMemoryLimitIsNotEnforced(t *testing.T) {
+	viper.Set(configuration.UnleashTestMemoryLimitKey, "1G")
+	defer viper.Reset()
+	out := &bytes.Buffer{}
+	log.Init(out, io.Discard)
+	defer log.Reset()
+
+	// Not a module, so the run stops right after its checks.
+	_ = runUnleash(context.Background())(nil, []string{t.TempDir()})
+
+	said := strings.Count(out.String(), "--test-memory-limit is not enforced")
+	if want := map[bool]int{true: 0, false: 1}[engine.MemoryLimitEnforced]; said != want {
+		t.Errorf("said %d times that the limit is not enforced, want %d:\n%s", said, want, out.String())
 	}
 }
