@@ -290,6 +290,16 @@ func TestUnleashFlagsPropagateToConfiguration(t *testing.T) {
 	viper.Reset()
 }
 
+func TestUnleashRejectsAnUnknownFailOnValue(t *testing.T) {
+	viper.Set(configuration.UnleashFailOnKey, "errored,lived")
+	defer viper.Reset()
+
+	err := runUnleash(context.Background())(nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "fail-on") {
+		t.Errorf("expected a fail-on error, got %v", err)
+	}
+}
+
 func TestUnleashRejectsATimeoutMinWithoutAUnit(t *testing.T) {
 	viper.Set(configuration.UnleashTimeoutMinKey, 30)
 	defer viper.Reset()

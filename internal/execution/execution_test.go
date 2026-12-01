@@ -41,6 +41,12 @@ func TestExitErr(t *testing.T) {
 			wantExitMsg:  "below mutant coverage-threshold",
 			wantExitCode: 11,
 		},
+		{
+			name:         "fail-on-status",
+			errorType:    execution.FailOnStatus,
+			wantExitMsg:  "mutants in a --fail-on status",
+			wantExitCode: 12,
+		},
 	}
 	for _, tc := range testCases {
 		tc := tc
