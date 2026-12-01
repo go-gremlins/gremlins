@@ -342,6 +342,7 @@ func TestAssessmentErroredMutants(t *testing.T) {
 				if err != nil {
 					t.Errorf("expected no error, got %v", err)
 				}
+
 				return
 			}
 			var exitErr *execution.ExitError
