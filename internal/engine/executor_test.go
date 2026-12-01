@@ -257,6 +257,7 @@ func TestMutatorRun(t *testing.T) {
 		timeoutMax         string
 		compileAllowance   string
 		timeoutCoefficient int
+		timeoutMin         time.Duration
 		// wantExecutionTime, when non-zero, is the per-mutant timeout the run
 		// must end up with, overriding the coefficient-derived expectation.
 		wantExecutionTime time.Duration
@@ -281,6 +282,31 @@ func TestMutatorRun(t *testing.T) {
 		{
 			name:               "it can override timeout coefficient",
 			timeoutCoefficient: 4,
+			pkg:                "example.com/my/package",
+			callDir:            "test/dir",
+			tags:               "tag1,t1g2",
+			wantPath:           "example.com/my/package",
+		},
+		{
+			// The floor is under the product, not under the baseline: a
+			// suite fast enough that coefficient x elapsed is shorter
+			// than any mutant can finish in would otherwise report
+			// timeouts for mutants that terminate.
+			name:               "a timeout-min raises a bound the coefficient made too tight",
+			timeoutCoefficient: 1,
+			timeoutMin:         90 * time.Second,
+			wantExecutionTime:  90 * time.Second,
+			pkg:                "example.com/my/package",
+			callDir:            "test/dir",
+			tags:               "tag1,t1g2",
+			wantPath:           "example.com/my/package",
+		},
+		{
+			// And it is a floor, not an override: a coefficient that
+			// already produces a longer bound keeps it.
+			name:               "a timeout-min below the coefficient's bound changes nothing",
+			timeoutCoefficient: 4,
+			timeoutMin:         time.Nanosecond,
 			pkg:                "example.com/my/package",
 			callDir:            "test/dir",
 			tags:               "tag1,t1g2",
@@ -334,6 +360,21 @@ func TestMutatorRun(t *testing.T) {
 			wantPath:          "example.com/my/package",
 		},
 		{
+			// The floor and the ceiling are applied in that order, so a pair
+			// that contradicts each other resolves to the ceiling rather than
+			// to whichever flag was read last. Neither flag's own tests can
+			// see this: it needs both flags set at once.
+			name:               "a timeout-max below a timeout-min wins",
+			timeoutCoefficient: 1,
+			timeoutMin:         90 * time.Second,
+			timeoutMax:         "15s",
+			wantExecutionTime:  15 * time.Second,
+			pkg:                "example.com/my/package",
+			callDir:            "test/dir",
+			tags:               "tag1,t1g2",
+			wantPath:           "example.com/my/package",
+		},
+		{
 			// The compile allowance moves the context deadline and must leave
 			// the run bound alone: it buys time for compiling, not for running.
 			name:             "compile-allowance extends the deadline but not the run bound",
@@ -369,6 +410,9 @@ func TestMutatorRun(t *testing.T) {
 			}
 			if tc.timeoutCoefficient != 0 {
 				settings[configuration.UnleashTimeoutCoefficientKey] = tc.timeoutCoefficient
+			}
+			if tc.timeoutMin != 0 {
+				settings[configuration.UnleashTimeoutMinKey] = tc.timeoutMin
 			}
 			if tc.timeoutMax != "" {
 				settings[configuration.UnleashTimeoutMaxKey] = tc.timeoutMax
@@ -418,7 +462,7 @@ func TestMutatorRun(t *testing.T) {
 			if tc.wantExecutionTime != 0 {
 				wantRunBound = tc.wantExecutionTime
 			}
-			want := fmt.Sprintf("go test -vet=off -tags %s -timeout %s -failfast %s", tc.tags, wantRunBound, tc.wantPath)
+			want := fmt.Sprintf("go test -count=1 -vet=off -tags %s -timeout %s -failfast %s", tc.tags, wantRunBound, tc.wantPath)
 			got := fmt.Sprintf("go %v", strings.Join(holder.args, " "))
 
 			if !cmp.Equal(got, want) {
@@ -757,7 +801,13 @@ func fakeExecCommandSuccess(ctx context.Context, command string, args ...string)
 	cs = append(cs, args...)
 	// #nosec G204 G702 - We are in tests, we don't care
 	cmd := exec.CommandContext(ctx, os.Args[0], cs...)
-	cmd.Env = []string{"GO_TEST_PROCESS=1"}
+	// ThreadSanitizer sleeps for a second on the way out of every
+	// race-instrumented process, so that a race in a thread still finishing is
+	// still reported. A helper process is a stand-in that prints a fixed answer
+	// and exits, and a suite starts many of them; there is nothing here for the
+	// sleep to catch, and paying it turns a seconds-long package into a
+	// minutes-long one under -race.
+	cmd.Env = []string{"GO_TEST_PROCESS=1", "GORACE=atexit_sleep_ms=0"}
 
 	return cmd
 }
@@ -828,7 +878,13 @@ func fakeExecCommandBuildFailure(ctx context.Context, command string, args ...st
 func getCmd(ctx context.Context, cs []string) *exec.Cmd {
 	// #nosec G204 G702 - We are in tests, we don't care
 	cmd := exec.CommandContext(ctx, os.Args[0], cs...)
-	cmd.Env = []string{"GO_TEST_PROCESS=1"}
+	// ThreadSanitizer sleeps for a second on the way out of every
+	// race-instrumented process, so that a race in a thread still finishing is
+	// still reported. A helper process is a stand-in that prints a fixed answer
+	// and exits, and a suite starts many of them; there is nothing here for the
+	// sleep to catch, and paying it turns a seconds-long package into a
+	// minutes-long one under -race.
+	cmd.Env = []string{"GO_TEST_PROCESS=1", "GORACE=atexit_sleep_ms=0"}
 
 	return cmd
 }

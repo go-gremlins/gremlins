@@ -23,6 +23,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/MakeNowJust/heredoc"
 	"github.com/spf13/cobra"
@@ -52,6 +53,8 @@ const (
 	paramDiff                 = "diff"
 	paramBuildTags            = "tags"
 	paramCoverPackages        = "coverpkg"
+	paramCoverageProfile      = "coverage-profile"
+	paramCoverageElapsed      = "coverage-elapsed"
 	paramDryRun               = "dry-run"
 	paramOutputStatuses       = "output-statuses"
 	paramOutputDiffStatuses   = "output-diff-statuses"
@@ -61,6 +64,7 @@ const (
 	paramTestCPU              = "test-cpu"
 	paramWorkers              = "workers"
 	paramTimeoutCoefficient   = "timeout-coefficient"
+	paramTimeoutMin           = "timeout-min"
 	paramTestSelection        = "test-selection"
 	paramCrossPackage         = "cross-package"
 	paramSchemata             = "schemata"
@@ -112,6 +116,9 @@ func longExplainer() string {
 
 func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) error {
 	return func(_ *cobra.Command, args []string) error {
+		if _, err := configuration.GetDuration(configuration.UnleashTimeoutMinKey); err != nil {
+			return err
+		}
 		log.Infoln("Starting...")
 		path, _ := os.Getwd()
 		if len(args) > 0 {
@@ -168,7 +175,7 @@ func cleanUp(wd string) {
 }
 
 func run(ctx context.Context, mod gomodule.GoModule, workDir string) (report.Results, error) {
-	fDiff, err := diff.New()
+	fDiff, err := diff.New(mod)
 	if err != nil {
 		return report.Results{}, err
 	}
@@ -266,6 +273,8 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramOutputDiffStatuses, CfgKey: configuration.UnleashOutputDiffStatusesKey, DefaultV: "", Usage: "print diff for mutants with these statuses, allowed values - 'lk'"},
 		{Name: paramBuildTags, CfgKey: configuration.UnleashTagsKey, Shorthand: "t", DefaultV: "", Usage: "a comma-separated list of build tags"},
 		{Name: paramCoverPackages, CfgKey: configuration.UnleashCoverPkgKey, DefaultV: "", Usage: "a comma-separated list of package patterns"},
+		{Name: paramCoverageProfile, CfgKey: configuration.UnleashCoverageProfileKey, DefaultV: "", Usage: "reuse a pre-computed coverage profile instead of gathering coverage (requires --coverage-elapsed)"},
+		{Name: paramCoverageElapsed, CfgKey: configuration.UnleashCoverageElapsedKey, DefaultV: "", Usage: "how long the test run that produced --coverage-profile took, e.g. '2m42s'"},
 		{Name: paramDiff, CfgKey: configuration.UnleashDiffRef, Shorthand: "D", DefaultV: "", Usage: "diff branch or commit"},
 		{Name: paramOutput, CfgKey: configuration.UnleashOutputKey, Shorthand: "o", DefaultV: "", Usage: "set the output file for machine readable results"},
 		{Name: paramIntegrationMode, CfgKey: configuration.UnleashIntegrationMode, Shorthand: "i", DefaultV: false, Usage: "makes Gremlins run the complete test suite for each mutation"},
@@ -282,6 +291,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramCompileAllowance, CfgKey: configuration.UnleashCompileAllowanceKey, DefaultV: "", Usage: "time a mutant is allowed to COMPILE, as a Go duration (e.g. '2m'), on top of the bound on its test run; the two together form the deadline that also bounds a compile that has hung. Empty uses the default"},
 		{Name: paramSchemataBuildTimeout, CfgKey: configuration.UnleashSchemataBuildTimeoutKey, DefaultV: "", Usage: "bound on the one schemata build of a whole run, as a Go duration (e.g. '30m'), separate from --compile-allowance, which bounds one mutant's compile; a build cut off by it, by a signal or by running out of memory is retried once at half the parallelism before its mutants take the per-mutant path. Empty derives it: the compile allowance times the number of test packages built, at least 10m"},
 		{Name: paramOnShutdownStatus, CfgKey: configuration.UnleashOnShutdownStatusKey, DefaultV: "not-run", Usage: "status to record for in-flight mutants when the run is cancelled (e.g. SIGTERM from a CI runner); one of 'not-run', 'timed-out', 'lived'"},
+		{Name: paramTimeoutMin, CfgKey: configuration.UnleashTimeoutMinKey, DefaultV: time.Duration(0), Usage: "the floor under each mutant's timeout, regardless of how fast the test suite is"},
 	}
 
 	for _, f := range fls {

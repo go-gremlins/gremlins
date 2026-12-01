@@ -226,14 +226,25 @@ func NewExecutorDealer(mod gomodule.GoModule, wdd workdir.Dealer, elapsed time.D
 		baseTime = time.Second
 	}
 
+	// A floor under the product, since mutants often hit fixed waits the
+	// baseline never pays. Zero leaves the timeout as it was.
+	timeout := baseTime * time.Duration(coefficient)
+	// runUnleash has already rejected a value it cannot read.
+	if floor, _ := configuration.GetDuration(configuration.UnleashTimeoutMinKey); timeout < floor {
+		timeout = floor
+	}
+
 	jd := MutantExecutorDealer{
-		mod:                  mod,
-		testSelection:        testSelection{crossPackage: crossPackage, integrationMode: integrationMode},
-		wdDealer:             wdd,
-		buildTags:            buildTags,
-		dryRun:               dryRun,
-		testCPU:              testCPU,
-		testExecutionTime:    cappedExecutionTime(baseTime * time.Duration(coefficient)),
+		mod:           mod,
+		testSelection: testSelection{crossPackage: crossPackage, integrationMode: integrationMode},
+		wdDealer:      wdd,
+		buildTags:     buildTags,
+		dryRun:        dryRun,
+		testCPU:       testCPU,
+		// The floor is applied first and the ceiling second, so
+		// --timeout-max wins a contradictory pair rather than the order
+		// of the two flags deciding it.
+		testExecutionTime:    cappedExecutionTime(timeout),
 		compileAllowance:     compileAllowance(),
 		schemataBuildTimeout: schemataBuildTimeout(),
 		execContext:          exec.CommandContext,
@@ -802,7 +813,9 @@ func shutdownStatus() mutator.Status {
 const vetOff = "-vet=off"
 
 func (m *mutantExecutor) getTestArgs(sel testRun) []string {
-	args := []string{"test", vetOff}
+	// A mutant must be judged by tests that actually ran against it, never by a cached
+	// result: -count=1 makes the run ineligible for Go's test cache.
+	args := []string{"test", "-count=1", vetOff}
 	if m.buildTags != "" {
 		args = append(args, buildTagsFlag, m.buildTags)
 	}
