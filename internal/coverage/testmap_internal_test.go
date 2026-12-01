@@ -611,8 +611,12 @@ func TestTestIDNamesThePackageAndTheTest(t *testing.T) {
 // directory, and a user with none still gets a run, just not a cache.
 func TestCachePathDefaultsToTheUserCacheDirectory(t *testing.T) {
 	base := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", base)
-	t.Setenv("HOME", base)
+	// Each platform reads its own variable: XDG_CACHE_HOME or HOME on Unix,
+	// HOME on macOS, LocalAppData on Windows.
+	cacheEnv := []string{"XDG_CACHE_HOME", "HOME", "LocalAppData"}
+	for _, k := range cacheEnv {
+		t.Setenv(k, base)
+	}
 
 	c := &Coverage{mod: gomodule.GoModule{Name: "example.com", Root: "."}}
 	path, err := c.cacheDirPath("key")
@@ -623,8 +627,9 @@ func TestCachePathDefaultsToTheUserCacheDirectory(t *testing.T) {
 		t.Errorf("want the cache under %s, got %s", base, path)
 	}
 
-	t.Setenv("XDG_CACHE_HOME", "")
-	t.Setenv("HOME", "")
+	for _, k := range cacheEnv {
+		t.Setenv(k, "")
+	}
 	if _, err := c.cacheDirPath("key"); err == nil {
 		t.Error("want an error when there is no user cache directory")
 	}

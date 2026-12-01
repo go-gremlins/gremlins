@@ -184,8 +184,8 @@ type testCoverage struct {
 //
 // The profile keeps exactly what it held before dependencies were instrumented
 // — the package's own lines — because everything downstream reads it as
-// coverage: TestsFor selects from it, Union widens the gathered profile with
-// it, and the schemata executor's reach check agrees with both. A dependency's
+// coverage: TestsFor selects from it and Union widens the gathered profile
+// with it. A dependency's
 // line executed only by another package's tests must stay NOT COVERED there;
 // putting it in the profile would make mutants runnable that are not, and
 // would select for them tests their package scoping never runs.

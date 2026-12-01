@@ -19,10 +19,12 @@ package coverage
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/hectane/go-acl"
 
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 )
@@ -822,6 +824,14 @@ func TestFingerprintOfFailsOnDataItCannotRead(t *testing.T) {
 		t.Fatalf("cannot create the directory: %v", err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) //nolint:gosec // restoring a directory this test locked
+	if runtime.GOOS == "windows" {
+		// Windows keeps no Unix permissions: a directory is unreadable only
+		// through its access control list.
+		if err := acl.Chmod(locked, 0o000); err != nil {
+			t.Fatalf("cannot lock the directory: %v", err)
+		}
+		t.Cleanup(func() { _ = acl.Chmod(locked, 0o700) })
+	}
 	c := &Coverage{mod: gomodule.GoModule{Name: "example.com", Root: dir, CallingDir: "."}}
 
 	if _, ok := c.fingerprintOf(&testPackage{importPath: "example.com/pkg", dir: dir}); ok {
