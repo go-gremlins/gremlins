@@ -159,7 +159,14 @@ func (mu *Engine) runOnFile(fileName string) {
 	cases := evaluatedCases(set, file, mu.codeData.Cov)
 	directives := buildDirectiveIndex(set, file)
 
+	skip := map[ast.Node]bool{}
 	ast.Inspect(file, func(node ast.Node) bool {
+		if skip[node] {
+			return false
+		}
+		for _, e := range typeSetExprs(node) {
+			skip[e] = true
+		}
 		n, ok := NewTokenNode(node)
 		if !ok {
 			return true
@@ -168,6 +175,47 @@ func (mu *Engine) runOnFile(fileName string) {
 
 		return true
 	})
+}
+
+// typeSetExprs returns the expressions under node that denote type sets: the embedded elements of
+// an interface and the constraints of type parameters. In them `|` is a type union, never a value
+// operator, so mutating it can only produce a mutant that does not compile.
+func typeSetExprs(node ast.Node) []ast.Expr {
+	switch n := node.(type) {
+	case *ast.InterfaceType:
+		return embeddedTypes(n.Methods)
+	case *ast.FuncType:
+		return fieldTypes(n.TypeParams)
+	case *ast.TypeSpec:
+		return fieldTypes(n.TypeParams)
+	default:
+		return nil
+	}
+}
+
+// embeddedTypes skips named fields, which in an interface are methods whose signatures may hold
+// real constant expressions.
+func embeddedTypes(fields *ast.FieldList) []ast.Expr {
+	var types []ast.Expr
+	for _, f := range fields.List {
+		if len(f.Names) == 0 {
+			types = append(types, f.Type)
+		}
+	}
+
+	return types
+}
+
+func fieldTypes(fields *ast.FieldList) []ast.Expr {
+	if fields == nil {
+		return nil
+	}
+	types := make([]ast.Expr, 0, len(fields.List))
+	for _, f := range fields.List {
+		types = append(types, f.Type)
+	}
+
+	return types
 }
 
 func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, cases []caseSpan, directives *directiveIndex) {

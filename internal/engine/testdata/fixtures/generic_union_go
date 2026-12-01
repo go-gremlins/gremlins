@@ -1,0 +1,29 @@
+package main
+
+type Number interface {
+	~int | ~float64
+}
+
+func Sum[T int | float64](a, b T) T {
+	return a + b
+}
+
+type Pair[K string | int, V any] struct {
+	k K
+	v V
+}
+
+func (p Pair[K, V]) Key() K {
+	return p.k
+}
+
+type Sized interface {
+	Number
+	Size(buf [4 | 2]byte) int
+}
+
+func main() {
+	type Local interface{ ~int8 | ~int16 }
+	a := 1 | 2
+	_ = a
+}
