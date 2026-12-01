@@ -1712,6 +1712,10 @@ If <code>unleash</code> is too long to type for you, you can use its aliases <co
 <p>If the module build requires tags</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--tags<span class="w"> </span><span class="s2">"tag1,tag2"</span>
 </code></pre></div>
+<p>Gremlins mutates only the files the <code>go</code> command compiles with these tags on the current <code>GOOS</code> and <code>GOARCH</code>. A file
+whose <code>//go:build</code> line is false there, or whose name ends in another platform's <code>_GOOS</code> or <code>_GOARCH</code> suffix (such as
+<code>proc_windows.go</code> on Linux), is left out of the run: no test run there can reach its code, so its mutants would
+only count as not covered. To test such a file, run Gremlins where it is built, or with the tag that builds it.</p>
 <h2 id="flags">Flags<a class="headerlink" href="#flags" title="Permanent link">&para;</a></h2>
 <p><code>unleash</code> supports several flags to fine tune its behaviour.</p>
 <h3 id="arithmetic-base">Arithmetic base<a class="headerlink" href="#arithmetic-base" title="Permanent link">&para;</a></h3>
