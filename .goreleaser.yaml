@@ -1,3 +1,5 @@
+version: 2
+
 project_name: gremlins
 before:
   hooks:
@@ -108,4 +110,4 @@ changelog:
   sort: asc
   use: github-native
 snapshot:
-  name_template: "{{ .Tag }}-next"
+  version_template: "{{ .Tag }}-next"
