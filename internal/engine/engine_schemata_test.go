@@ -20,7 +20,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -41,7 +40,6 @@ import (
 	"github.com/go-gremlins/gremlins/internal/deps"
 	"github.com/go-gremlins/gremlins/internal/engine"
 	"github.com/go-gremlins/gremlins/internal/engine/workdir"
-	"github.com/go-gremlins/gremlins/internal/execution"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -188,9 +186,9 @@ func TestARedTestIsNoKill(t *testing.T) {
 	rep := &bytes.Buffer{}
 	log.Reset()
 	log.Init(rep, rep)
-	var exitErr *execution.ExitError
-	if err := report.Do(res); !errors.As(err, &exitErr) || exitErr.ExitCode() != execution.NewExitErr(execution.ErroredMutants).ExitCode() {
-		t.Errorf("report.Do = %v, want the errored-mutants exit", err)
+	// ERRORED is counted in neither score and does not change the exit code.
+	if err := report.Do(res); err != nil {
+		t.Errorf("report.Do = %v, want nil", err)
 	}
 	if want := "Schemata: placed 0, per-mutant path 0, no verdict 2\n"; !strings.Contains(rep.String(), want) {
 		t.Errorf("report does not contain %q:\n%s", want, rep.String())
@@ -343,7 +341,7 @@ func paritySelection(t *testing.T, mod gomodule.GoModule, selection map[string]a
 	viperSet(selection)
 	c := coverage.NewWithCmd(inRoot, t.TempDir(), mod, coverage.WithTestMapCacheDir(t.TempDir()))
 	viperReset()
-	graph, err := deps.New(inRoot, c.ScanPath())
+	graph, err := deps.New(exec.Command, mod.Root, "")
 	if err != nil {
 		t.Fatal(err)
 	}

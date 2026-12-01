@@ -21,10 +21,13 @@ import (
 	"context"
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/parser"
 	"go/token"
+	"io"
 	"io/fs"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -58,6 +61,8 @@ type Engine struct {
 	// when schemata is set.
 	prepare  PrepareFunc
 	schemata bool
+	// build decides which files the go command compiles here; the others are not mutated.
+	build build.Context
 }
 
 // CodeData is used to check if the mutant should be executed.
@@ -88,6 +93,7 @@ func New(mod gomodule.GoModule, codeData CodeData, jDealer ExecutorDealer, opts 
 		),
 		prepare:  schemata.Prepare,
 		schemata: configuration.Get[bool](configuration.UnleashSchemataKey),
+		build:    buildContext(configuration.Get[string](configuration.UnleashTagsKey)),
 	}
 	for _, opt := range opts {
 		mut = opt(mut)
@@ -150,7 +156,7 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 		_ = fs.WalkDir(mu.fs, ".", func(path string, _ fs.DirEntry, _ error) error {
 			isGoCode := filepath.Ext(path) == ".go" && !strings.HasSuffix(path, "_test.go")
 
-			if isGoCode && !mu.codeData.Exclusion.IsFileExcluded(path) {
+			if isGoCode && !mu.codeData.Exclusion.IsFileExcluded(path) && mu.builds(path) {
 				mu.runOnFile(path)
 			}
 
@@ -166,27 +172,99 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 	return res
 }
 
+// buildContext is go/build's default context (GOOS, GOARCH, cgo) plus the
+// run's comma-separated --tags.
+func buildContext(tags string) build.Context {
+	ctx := build.Default
+	ctx.BuildTags = strings.FieldsFunc(tags, func(r rune) bool { return r == ',' || r == ' ' })
+
+	return ctx
+}
+
+// builds reports whether the go command compiles path (slash-separated, in
+// the engine's fs.FS) on this platform with the run's tags. A file whose
+// header cannot be read is kept.
+func (mu *Engine) builds(path string) bool {
+	ctx := mu.build
+	ctx.JoinPath = pathpkg.Join
+	ctx.OpenFile = func(p string) (io.ReadCloser, error) { return mu.fs.Open(p) }
+	ok, err := ctx.MatchFile(pathpkg.Dir(path), pathpkg.Base(path))
+	if err != nil {
+		return true
+	}
+
+	return ok
+}
+
 func (mu *Engine) runOnFile(fileName string) {
 	src, _ := mu.fs.Open(fileName)
 	set := token.NewFileSet()
 	file, _ := parser.ParseFile(set, fileName, src, parser.ParseComments)
 	_ = src.Close()
 
-	cases := evaluatedCases(set, file, mu.codeData.Cov)
+	evaluated := append(evaluatedCases(set, file, mu.codeData.Cov), funcLitGaps(set, file, mu.codeData.Cov)...)
 	directives := buildDirectiveIndex(set, file)
 
+	skip := map[ast.Node]bool{}
 	ast.Inspect(file, func(node ast.Node) bool {
+		if skip[node] {
+			return false
+		}
+		for _, e := range typeSetExprs(node) {
+			skip[e] = true
+		}
 		n, ok := NewTokenNode(node)
 		if !ok {
 			return true
 		}
-		mu.findMutations(fileName, set, file, n, cases, directives)
+		mu.findMutations(fileName, set, file, n, evaluated, directives)
 
 		return true
 	})
 }
 
-func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, cases []caseSpan, directives *directiveIndex) {
+// typeSetExprs returns the expressions under node that denote type sets: the embedded elements of
+// an interface and the constraints of type parameters. In them `|` is a type union, never a value
+// operator, so mutating it can only produce a mutant that does not compile.
+func typeSetExprs(node ast.Node) []ast.Expr {
+	switch n := node.(type) {
+	case *ast.InterfaceType:
+		return embeddedTypes(n.Methods)
+	case *ast.FuncType:
+		return fieldTypes(n.TypeParams)
+	case *ast.TypeSpec:
+		return fieldTypes(n.TypeParams)
+	default:
+		return nil
+	}
+}
+
+// embeddedTypes skips named fields, which in an interface are methods whose signatures may hold
+// real constant expressions.
+func embeddedTypes(fields *ast.FieldList) []ast.Expr {
+	var types []ast.Expr
+	for _, f := range fields.List {
+		if len(f.Names) == 0 {
+			types = append(types, f.Type)
+		}
+	}
+
+	return types
+}
+
+func fieldTypes(fields *ast.FieldList) []ast.Expr {
+	if fields == nil {
+		return nil
+	}
+	types := make([]ast.Expr, 0, len(fields.List))
+	for _, f := range fields.List {
+		types = append(types, f.Type)
+	}
+
+	return types
+}
+
+func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, evaluated []span, directives *directiveIndex) {
 	mutantTypes, ok := MutantTypesFor(node)
 	if !ok {
 		return
@@ -217,7 +295,7 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		if directives.isSuppressed(pos, mutantType) {
 			tm.SetStatus(mutator.Skipped)
 		} else {
-			tm.SetStatus(mu.mutationStatus(pos, inCases(cases, node.TokPos)))
+			tm.SetStatus(mu.mutationStatus(pos, inSpans(evaluated, node.TokPos)))
 		}
 
 		mu.mutantStream <- tm
@@ -260,10 +338,10 @@ func normalisePkgPath(pkg string) string {
 	return strings.ReplaceAll(pkg, sep, "/")
 }
 
-func (mu *Engine) mutationStatus(pos token.Position, evaluatedCase bool) mutator.Status {
+func (mu *Engine) mutationStatus(pos token.Position, evaluated bool) mutator.Status {
 	var status mutator.Status
 
-	if evaluatedCase || mu.codeData.Cov.IsCovered(pos) {
+	if evaluated || mu.codeData.Cov.IsCovered(pos) {
 		status = mutator.Runnable
 	}
 

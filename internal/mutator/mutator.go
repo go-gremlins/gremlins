@@ -72,6 +72,7 @@ var Statuses = []Status{
 	Killed,
 	NotViable,
 	TimedOut,
+	Errored,
 	RunTimedOut,
 }
 

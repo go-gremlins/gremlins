@@ -192,16 +192,13 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string) (report.Res
 		return report.Results{}, fmt.Errorf("failed to gather coverage: %w", err)
 	}
 
+	graph, err := dependents(mod)
+	if err != nil {
+		return report.Results{}, err
+	}
 	covered := cProfile.Profile
 	var opts []engine.ExecutorDealerOption
-
-	// Which packages a mutation could break is a question about imports, so it
-	// costs one `go list` and no test runs at all.
-	if configuration.Get[bool](configuration.UnleashCrossPackageKey) {
-		graph, err := deps.New(exec.Command, c.ScanPath())
-		if err != nil {
-			return report.Results{}, fmt.Errorf("failed to resolve the module's dependents: %w", err)
-		}
+	if graph != nil {
 		opts = append(opts, engine.WithDependents(graph))
 	}
 
@@ -255,6 +252,21 @@ func testSelectionRequested() bool {
 	return true
 }
 
+// dependents returns the module's import graph when --cross-package is on, and
+// nil otherwise. Integration mode already runs the whole module, so it needs none.
+func dependents(mod gomodule.GoModule) (*deps.Graph, error) {
+	if !configuration.Get[bool](configuration.UnleashCrossPackageKey) ||
+		configuration.Get[bool](configuration.UnleashIntegrationMode) {
+		return nil, nil
+	}
+	graph, err := deps.New(exec.Command, mod.Root, configuration.Get[string](configuration.UnleashTagsKey))
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve the module's dependents: %w", err)
+	}
+
+	return graph, nil
+}
+
 func setFlagsOnCmd(cmd *cobra.Command) error {
 	cmd.Flags().SortFlags = false
 	cmd.Flags().SetNormalizeFunc(func(_ *pflag.FlagSet, name string) pflag.NormalizedName {
@@ -285,7 +297,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramTestCPU, CfgKey: configuration.UnleashTestCPUKey, DefaultV: 0, Usage: "the number of CPUs to allow each test run to use"},
 		{Name: paramTimeoutCoefficient, CfgKey: configuration.UnleashTimeoutCoefficientKey, DefaultV: 0, Usage: "the coefficient by which the timeout is increased"},
 		{Name: paramTestSelection, CfgKey: configuration.UnleashTestSelectionKey, DefaultV: false, Usage: "run only the tests of the mutated package that execute the mutated line"},
-		{Name: paramCrossPackage, CfgKey: configuration.UnleashCrossPackageKey, DefaultV: false, Usage: "also test the mutated package's dependents, so a mutation is judged by what it could break"},
+		{Name: paramCrossPackage, CfgKey: configuration.UnleashCrossPackageKey, DefaultV: false, Usage: "also run the tests of the packages that depend on the mutated one"},
 		{Name: paramSchemata, CfgKey: configuration.UnleashSchemataKey, DefaultV: true, Usage: "compile every mutant into one set of test binaries and switch between them at run time; --schemata=false restores one build per mutant; set GREMLINS_SCHEMATA_KEEP=<dir> to keep the binaries, the rewritten source and an index of mutant ids in <dir>"},
 		{Name: paramTimeoutMax, CfgKey: configuration.UnleashTimeoutMaxKey, DefaultV: "", Usage: "absolute ceiling on a single mutant's test run, as a Go duration (e.g. '15s'); caps the coefficient-derived timeout so a non-terminating mutant cannot exhaust the machine. Empty means no ceiling"},
 		{Name: paramCompileAllowance, CfgKey: configuration.UnleashCompileAllowanceKey, DefaultV: "", Usage: "time a mutant is allowed to COMPILE, as a Go duration (e.g. '2m'), on top of the bound on its test run; the two together form the deadline that also bounds a compile that has hung. Empty uses the default"},

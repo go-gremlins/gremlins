@@ -491,6 +491,56 @@ func TestMutatorRun(t *testing.T) {
 	}
 }
 
+func TestCrossPackage(t *testing.T) {
+	testCases := map[string]struct {
+		intMode  bool
+		wantPkgs string
+	}{
+		// The mutant's package and every package that imports it, in one
+		// invocation, so a test that lives elsewhere can still kill it.
+		"runs the mutated package and its dependents": {
+			wantPkgs: "example.com/vm example.com example.com/cli",
+		},
+		"integration mode already runs the whole module": {
+			intMode:  true,
+			wantPkgs: "./...",
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			viperSet(map[string]any{configuration.UnleashIntegrationMode: tc.intMode})
+			defer viperReset()
+
+			mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+			holder := &commandHolder{}
+			mjd := engine.NewExecutorDealer(mod, newWdDealerStub(t), expectedTimeout,
+				engine.WithExecContext(fakeExecCommandSuccessWithHolder(holder)),
+				engine.WithDependents(dependentsStub{"example.com/vm": {"example.com", "example.com/cli"}}))
+			mut := &mutantStub{
+				status:  mutator.Runnable,
+				mutType: mutator.ConditionalsBoundary,
+				pkg:     "example.com/vm",
+			}
+			outCh := make(chan mutator.Mutator)
+			wg := sync.WaitGroup{}
+			wg.Add(1)
+			executor := mjd.NewExecutor(mut, outCh, &wg)
+			go func() {
+				<-outCh
+				close(outCh)
+			}()
+			executor.Start(&workerpool.Worker{Name: "test", ID: 1})
+			wg.Wait()
+
+			want := fmt.Sprintf("go test -count=1 -vet=off -timeout %s -failfast %s", wantTimeout, tc.wantPkgs)
+			got := "go " + strings.Join(holder.args, " ")
+			if got != want {
+				t.Errorf("\n+ %s\n- %s\n", got, want)
+			}
+		})
+	}
+}
+
 func TestCPU(t *testing.T) {
 	testCases := []struct {
 		name        string

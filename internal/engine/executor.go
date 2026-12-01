@@ -102,8 +102,8 @@ type MutantExecutorDealer struct {
 	// testSelection is held once, whole: the dealer's schema preparation and
 	// every executor it makes decide what a mutant runs from this one value,
 	// so that what Prepare builds is what the executors run, with no second
-	// list of its fields to drift apart. It carries testMap, dependents,
-	// crossPackage and integrationMode.
+	// list of its fields to drift apart. It carries testMap, dependents and
+	// integrationMode.
 	testSelection
 	// The context is held rather than passed because the dealer outlives every
 	// call that would carry one: it is built once and each worker asks it for a
@@ -206,7 +206,6 @@ func NewExecutorDealer(mod gomodule.GoModule, wdd workdir.Dealer, elapsed time.D
 	buildTags := configuration.Get[string](configuration.UnleashTagsKey)
 	dryRun := configuration.Get[bool](configuration.UnleashDryRunKey)
 	integrationMode := configuration.Get[bool](configuration.UnleashIntegrationMode)
-	crossPackage := configuration.Get[bool](configuration.UnleashCrossPackageKey)
 	testCPU := configuration.Get[int](configuration.UnleashTestCPUKey)
 	tCoefficient := configuration.Get[int](configuration.UnleashTimeoutCoefficientKey)
 
@@ -236,7 +235,7 @@ func NewExecutorDealer(mod gomodule.GoModule, wdd workdir.Dealer, elapsed time.D
 
 	jd := MutantExecutorDealer{
 		mod:           mod,
-		testSelection: testSelection{crossPackage: crossPackage, integrationMode: integrationMode},
+		testSelection: testSelection{integrationMode: integrationMode},
 		wdDealer:      wdd,
 		buildTags:     buildTags,
 		dryRun:        dryRun,
@@ -507,9 +506,9 @@ func (m *mutantExecutor) selectTests(pkg string) testRun {
 // schemata preparation, which must build and null-check exactly the packages
 // the executor will later run.
 type testSelection struct {
-	testMap         TestSelector
+	testMap TestSelector
+	// dependents is set by WithDependents, and only with --cross-package.
 	dependents      DependentFinder
-	crossPackage    bool
 	integrationMode bool
 }
 
@@ -535,7 +534,7 @@ type testSelection struct {
 // whole suites of the packages it settled on: never wrong, only slow.
 func (s testSelection) forMutant(pkg string, pos token.Position) (testRun, []string) {
 	pkgs := []string{pkg}
-	if s.crossPackage {
+	if s.dependents != nil {
 		pkgs = append(pkgs, s.dependents.Dependents(pkg)...)
 	}
 	wholeSuites := testRun{pkgs: pkgs}

@@ -15,6 +15,11 @@ If the module build requires tags
 gremlins unleash --tags "tag1,tag2"
 ```
 
+Gremlins mutates only the files the `go` command compiles with these tags on the current `GOOS` and `GOARCH`. A file
+whose `//go:build` line is false there, or whose name ends in another platform's `_GOOS` or `_GOARCH` suffix (such as
+`proc_windows.go` on Linux), is left out of the run: no test run there can reach its code, so its mutants would
+only count as not covered. To test such a file, run Gremlins where it is built, or with the tag that builds it.
+
 ## Flags
 
 `unleash` supports several flags to fine tune its behaviour.
@@ -99,6 +104,32 @@ The value is any Go duration string.
 ```shell
 gremlins unleash --coverage-profile coverage.out --coverage-elapsed 90s
 ```
+
+### Cross package
+
+:material-flag: `--cross-package` · :material-sign-direction: Default: `false`
+
+By default a mutant is tested only by the tests of its own package. A test in another package
+that exercises the mutated code never runs, so a mutant your suite does catch can be reported
+as `LIVED`.
+
+With this flag Gremlins also runs the tests of every package in the module that **depends on**
+the mutated one, through its code or through its tests, in the same `go test` invocation. The
+dependents come from a single `go list`, so no extra coverage run is needed.
+
+It is off by default because it is slower: each dependent package is rebuilt and its tests run
+for every mutant. It has no effect in [integration mode](#integration-mode), which already runs
+the whole module.
+
+```shell
+gremlins unleash --cross-package
+```
+
+[//]: # (@formatter:off)
+!!! tip
+    A line executed only by another package's tests is `NOT COVERED` and never tested. Add
+    [`--coverpkg`](#cover-packages) with your module's packages so the coverage run counts it.
+[//]: # (@formatter:on)
 
 ### Exclude files
 
@@ -550,32 +581,9 @@ gremlins unleash --test-selection
     about, and in `--integration` mode, where the whole module runs for every mutant by design.
 [//]: # (@formatter:on)
 
-### Cross package
-
-:material-flag: `--cross-package` · :material-sign-direction: Default: `false`
-
-Tests a mutant against the packages that **depend on** the one it is in, not only that one. A
-mutation can only break a package that uses the mutated code, so those are the packages worth
-running — and package scoping never runs them, which is how a mutant your suite does catch gets
-reported as surviving. That is
-[go-gremlins/gremlins#224](https://github.com/go-gremlins/gremlins/issues/224), where a
-maintainer filed a bug against a `LIVED` verdict that was correct for what it had measured.
-
-It needs no coverage map and no mapping phase. Which packages a change could break is a question
-about imports, and one `go list` answers it — including packages whose *tests* import the mutated
-one, which exercise it even when their own code does not.
-
-```shell
-gremlins unleash --cross-package
-```
-
-It is off by default because it is not free: the packages it adds are recompiled by the mutation,
-and each pays its own test fixtures. On a module of 450 mutants the mutant phase went from 15.4 to
-22.4 minutes, and the widest runs exhausted a 3 GB memory cap.
-
 ### Combining the two
 
-The flags are independent and compose:
+`--test-selection` and [`--cross-package`](#cross-package) are independent and compose:
 
 | flags | what runs for a mutant in P |
 |---|---|

@@ -97,13 +97,13 @@ func TestSchemaTargetsAreTheExecutorSelection(t *testing.T) {
 			wantTests: map[string][]string{a: nil, b: nil},
 		},
 		"cross_package": {
-			dealer:    MutantExecutorDealer{testSelection: testSelection{crossPackage: true, dependents: deps}},
+			dealer:    MutantExecutorDealer{testSelection: testSelection{dependents: deps}},
 			muts:      []*lineMutant{{pkg: a, line: 1}, {pkg: b, line: 1}},
 			wantPkgs:  map[string][]string{a: {a, c, d}, b: {b, d}},
 			wantTests: map[string][]string{a: nil, b: nil, c: nil, d: nil},
 		},
 		"test_selection_narrows": {
-			dealer: MutantExecutorDealer{testSelection: testSelection{crossPackage: true, dependents: deps, testMap: lineSelector{
+			dealer: MutantExecutorDealer{testSelection: testSelection{dependents: deps, testMap: lineSelector{
 				mapped: map[string]bool{a: true},
 				tests: map[int][]coverage.TestID{
 					1: {{Pkg: c, Name: "TestC"}},
@@ -115,7 +115,7 @@ func TestSchemaTargetsAreTheExecutorSelection(t *testing.T) {
 			wantTests: map[string][]string{a: {"TestA", "TestC2"}, c: {"TestC", "TestA", "TestC2"}},
 		},
 		"one_whole_suite_widens_the_package": {
-			dealer: MutantExecutorDealer{testSelection: testSelection{crossPackage: true, dependents: deps, testMap: lineSelector{
+			dealer: MutantExecutorDealer{testSelection: testSelection{dependents: deps, testMap: lineSelector{
 				mapped: map[string]bool{a: true},
 				tests:  map[int][]coverage.TestID{1: {{Pkg: c, Name: "TestC"}}},
 			}}},

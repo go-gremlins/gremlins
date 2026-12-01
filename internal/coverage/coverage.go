@@ -245,12 +245,6 @@ func (c *Coverage) executeCoverage() (time.Duration, error) {
 	return time.Since(start), nil
 }
 
-// ScanPath is the package pattern this run covers: the whole module, or the
-// subtree the caller scoped it to.
-func (c *Coverage) ScanPath() string {
-	return c.scanPath()
-}
-
 func (c *Coverage) scanPath() string {
 	path := "./..."
 	if !c.integrationMode {

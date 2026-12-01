@@ -17,6 +17,10 @@
 package deps
 
 import (
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -104,14 +108,78 @@ func TestParse(t *testing.T) {
 	}
 }
 
-func TestNilGraphAnswersNothing(t *testing.T) {
+func TestNew(t *testing.T) {
 	t.Parallel()
 
-	var g *Graph
-	if got := g.Dependents("m/a"); got != nil {
-		t.Errorf("want nil from a nil graph, got %v", got)
+	testCases := map[string]struct {
+		buildTags string
+		wantArgs  []string
+	}{
+		"lists the whole module from its root": {
+			wantArgs: []string{"go", "list", "-f", listFormat, "./..."},
+		},
+		"passes the build tags, which decide which imports exist": {
+			buildTags: "integration",
+			wantArgs:  []string{"go", "list", "-tags", "integration", "-f", listFormat, "./..."},
+		},
 	}
-	if got := g.Len(); got != 0 {
-		t.Errorf("want 0 from a nil graph, got %d", got)
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			root := t.TempDir()
+			var gotArgs []string
+			var cmd *exec.Cmd
+			g, err := New(func(name string, args ...string) *exec.Cmd {
+				gotArgs = append([]string{name}, args...)
+				cmd = fakeGoList("m/a|m/b||\nm/b|||\n", false)
+
+				return cmd
+			}, root, tc.buildTags)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tc.wantArgs, gotArgs); diff != "" {
+				t.Errorf("command mismatch (-want +got):\n%s", diff)
+			}
+			if cmd.Dir != root {
+				t.Errorf("want go list to run in the module root, ran in %q", cmd.Dir)
+			}
+			if diff := cmp.Diff([]string{"m/a"}, g.Dependents("m/b")); diff != "" {
+				t.Errorf("Dependents mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
+}
+
+func TestNewFailsWhenGoListFails(t *testing.T) {
+	t.Parallel()
+
+	_, err := New(func(string, ...string) *exec.Cmd {
+		return fakeGoList("no Go files", true)
+	}, t.TempDir(), "")
+	if err == nil || !strings.Contains(err.Error(), "no Go files") {
+		t.Errorf("want an error carrying go list's output, got %v", err)
+	}
+}
+
+// TestGoListProcess stands in for go list when run by fakeGoList.
+func TestGoListProcess(*testing.T) {
+	if os.Getenv("GO_TEST_PROCESS") != "1" {
+		return
+	}
+	fmt.Fprint(os.Stdout, os.Getenv("GO_LIST_OUT"))
+	if os.Getenv("GO_LIST_FAIL") == "true" {
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+func fakeGoList(out string, fail bool) *exec.Cmd {
+	// #nosec G204 G702 - the test binary re-runs itself
+	cmd := exec.Command(os.Args[0], "-test.run=TestGoListProcess")
+	cmd.Env = []string{"GO_TEST_PROCESS=1", "GO_LIST_OUT=" + out, fmt.Sprintf("GO_LIST_FAIL=%t", fail)}
+
+	return cmd
 }
