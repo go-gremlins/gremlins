@@ -461,9 +461,10 @@ func TestTestSelectionFailsOutsideAModule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chdir(wd) })
-
 	c := coverage.New(t.TempDir(), gomodule.GoModule{Root: t.TempDir()})
+	// Registered after the temp dirs, so it runs first: Windows cannot remove
+	// the directory a test is still in.
+	t.Cleanup(func() { _ = os.Chdir(wd) })
 	_, _, err = testSelection(c, coverage.Profile{})
 	if err == nil || !strings.Contains(err.Error(), "map tests") {
 		t.Errorf("want an error about mapping tests, got %v", err)
