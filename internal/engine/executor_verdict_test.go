@@ -145,7 +145,7 @@ func runMutant(t *testing.T, fx goTestFixture) (mutator.Status, time.Duration) {
 func writeExecutable(t *testing.T, path, content string) {
 	t.Helper()
 
-	if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
+	if err := os.WriteFile(path, []byte(content), 0o700); err != nil { //nolint:gosec // G306: the script has to be executable
 		t.Fatalf("writing %s: %v", path, err)
 	}
 }

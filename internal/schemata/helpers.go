@@ -33,6 +33,13 @@ import (
 // one of the fixed helpers.
 var ErrUnknownHelper = errors.New("schemata: unknown helper")
 
+// The two constraint helpers, by name: the arithmetic and bitwise helpers
+// require one of them, and the statement forms name the one they need.
+const (
+	numberHelper  = "Number"
+	integerHelper = "Integer"
+)
+
 // helperDef is one generated declaration. Its template is executed with the
 // identifier prefix as dot, standing for "_g" in the names it declares.
 type helperDef struct {
@@ -100,18 +107,18 @@ func {{.}}Xor[B ~bool](id int, b B) B {
 	ordered("LEQ", "<=", "<", ">"),
 	ordered("GTR", ">", ">=", "<="),
 	ordered("GEQ", ">=", ">", "<"),
-	def("Number", false, nil, nil, `
+	def(numberHelper, false, nil, nil, `
 type {{.}}Number interface {
 	~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr | ~float32 | ~float64 | ~complex64 | ~complex128
 }
 `),
-	def("Integer", false, nil, nil, `
+	def(integerHelper, false, nil, nil, `
 type {{.}}Integer interface {
 	~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr
 }
 `),
-	arith("ADD", "Number", "+", "-"),
-	def("SUB", true, []string{"Number"}, nil, `
+	arith("ADD", numberHelper, "+", "-"),
+	def("SUB", true, []string{numberHelper}, nil, `
 // {{.}}SUB is binary minus. The engine discovers both ARITHMETIC_BASE (idA)
 // and INVERT_NEGATIVES (idN) at a binary -, and both rewrite l - r to l + r.
 func {{.}}SUB[T {{.}}Number](idA, idN int, l, r T) T {
@@ -122,10 +129,10 @@ func {{.}}SUB[T {{.}}Number](idA, idN int, l, r T) T {
 	return l - r
 }
 `),
-	arith("MUL", "Number", "*", "/"),
-	arith("QUO", "Number", "/", "*"),
-	arith("REM", "Integer", "%", "*"),
-	def("NEG", true, []string{"Number"}, nil, `
+	arith("MUL", numberHelper, "*", "/"),
+	arith("QUO", numberHelper, "/", "*"),
+	arith("REM", integerHelper, "%", "*"),
+	def("NEG", true, []string{numberHelper}, nil, `
 // {{.}}NEG is unary minus; ARITHMETIC_BASE (idA) and INVERT_NEGATIVES (idN)
 // both rewrite -x to +x. Every numeric type, unsigned included: -u is legal
 // Go and wraps.
@@ -137,7 +144,7 @@ func {{.}}NEG[T {{.}}Number](idA, idN int, x T) T {
 	return -x
 }
 `),
-	def("POS", true, []string{"Number"}, nil, `
+	def("POS", true, []string{numberHelper}, nil, `
 // {{.}}POS is unary plus; ARITHMETIC_BASE rewrites +x to -x.
 func {{.}}POS[T {{.}}Number](id int, x T) T {
 	if id != 0 && {{.}}Active == id {
@@ -147,7 +154,7 @@ func {{.}}POS[T {{.}}Number](id int, x T) T {
 	return +x
 }
 `),
-	def("IncDec", true, []string{"Number"}, nil, `
+	def("IncDec", true, []string{numberHelper}, nil, `
 func {{.}}IncDec[T {{.}}Number](id int, p *T, inc bool) {
 	if id != 0 && {{.}}Active == id {
 		{{.}}Reached()
@@ -160,7 +167,7 @@ func {{.}}IncDec[T {{.}}Number](id int, p *T, inc bool) {
 	}
 }
 `),
-	def("IncDecMap", true, []string{"Number"}, nil, `
+	def("IncDecMap", true, []string{numberHelper}, nil, `
 func {{.}}IncDecMap[M ~map[K]V, K comparable, V {{.}}Number](id int, m M, k K, inc bool) {
 	if id != 0 && {{.}}Active == id {
 		{{.}}Reached()
@@ -173,10 +180,10 @@ func {{.}}IncDecMap[M ~map[K]V, K comparable, V {{.}}Number](id int, m M, k K, i
 	}
 }
 `),
-	arith("AND", "Integer", "&", "|"),
-	arith("OR", "Integer", "|", "&"),
-	arith("XOR", "Integer", "^", "&"),
-	arith("ANDNOT", "Integer", "&^", "&"),
+	arith("AND", integerHelper, "&", "|"),
+	arith("OR", integerHelper, "|", "&"),
+	arith("XOR", integerHelper, "^", "&"),
+	arith("ANDNOT", integerHelper, "&^", "&"),
 	shift("SHL", "<<", ">>"),
 	shift("SHR", ">>", "<<"),
 }, assignDefs())
@@ -225,7 +232,7 @@ func (s assignSpec) def(onMap bool) helperDef {
 	}
 	tparams, vt := "T "+elem, "T"
 	if s.mixed {
-		needs = append(needs, "Integer")
+		needs = append(needs, integerHelper)
 		tparams += ", U {{.}}Integer"
 		vt = "U"
 	}
@@ -283,7 +290,7 @@ func {{.}}`+name+`[T {{.}}`+constraint+`](id int, l, r T) T {
 // shift is an INVERT_BITWISE helper for a shift, whose count may be of any
 // integer type.
 func shift(name, op, mutated string) helperDef {
-	return def(name, true, []string{"Integer"}, nil, `
+	return def(name, true, []string{integerHelper}, nil, `
 func {{.}}`+name+`[T {{.}}Integer, U {{.}}Integer](id int, l T, r U) T {
 	if id != 0 && {{.}}Active == id {
 		{{.}}Reached()

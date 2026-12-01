@@ -76,17 +76,17 @@ var assignTokens = []token.Token{
 }
 
 var assignForms = map[token.Token]assignForm{
-	token.ADD_ASSIGN:     {"ADD", arithAssign, "Number"},
-	token.SUB_ASSIGN:     {"SUB", arithAssign, "Number"},
-	token.MUL_ASSIGN:     {"MUL", arithAssign, "Number"},
-	token.QUO_ASSIGN:     {"QUO", arithAssign, "Number"},
-	token.REM_ASSIGN:     {"REM", arithAssign, "Integer"},
-	token.AND_ASSIGN:     {"AND", bitwiseAssign, "Integer"},
-	token.OR_ASSIGN:      {"OR", bitwiseAssign, "Integer"},
-	token.XOR_ASSIGN:     {"XOR", bitwiseAssign, "Integer"},
-	token.AND_NOT_ASSIGN: {"ANDNOT", bitwiseAssign, "Integer"},
-	token.SHL_ASSIGN:     {"SHL", bitwiseAssign, "Integer"},
-	token.SHR_ASSIGN:     {"SHR", bitwiseAssign, "Integer"},
+	token.ADD_ASSIGN:     {"ADD", arithAssign, numberHelper},
+	token.SUB_ASSIGN:     {"SUB", arithAssign, numberHelper},
+	token.MUL_ASSIGN:     {"MUL", arithAssign, numberHelper},
+	token.QUO_ASSIGN:     {"QUO", arithAssign, numberHelper},
+	token.REM_ASSIGN:     {"REM", arithAssign, integerHelper},
+	token.AND_ASSIGN:     {"AND", bitwiseAssign, integerHelper},
+	token.OR_ASSIGN:      {"OR", bitwiseAssign, integerHelper},
+	token.XOR_ASSIGN:     {"XOR", bitwiseAssign, integerHelper},
+	token.AND_NOT_ASSIGN: {"ANDNOT", bitwiseAssign, integerHelper},
+	token.SHL_ASSIGN:     {"SHL", bitwiseAssign, integerHelper},
+	token.SHR_ASSIGN:     {"SHR", bitwiseAssign, integerHelper},
 }
 
 // assignIDNames names a helper's id parameter for each mutator.
@@ -99,7 +99,7 @@ var assignIDNames = map[mutator.Type]string{
 var stringConstraint = constraint(types.String)
 
 // helperConstraints mirrors each helper constraint an assignForm names.
-var helperConstraints = map[string]*types.Interface{"Number": numberConstraint, "Integer": integerConstraint}
+var helperConstraints = map[string]*types.Interface{numberHelper: numberConstraint, integerHelper: integerConstraint}
 
 // assign rewrites the op= statement n. In a block -- a block statement, a
 // case or comm clause body, behind any labels -- it becomes a switch on the
