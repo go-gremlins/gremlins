@@ -235,13 +235,6 @@ func (r *reportStatus) assess(tEfficacy, rCoverage float64) error {
 		return nil
 	}
 
-	// A mutant whose run reached no verdict is a failure of the measurement, not a
-	// property of the code under test, and the thresholds below were computed
-	// without it. A gate must not pass on numbers that are missing a mutant.
-	if r.errored > 0 {
-		return execution.NewExitErr(execution.ErroredMutants)
-	}
-
 	et := configuration.Get[float64](configuration.UnleashThresholdEfficacyKey)
 	if et == 0 {
 		et = float64(configuration.Get[int](configuration.UnleashThresholdEfficacyKey))

@@ -22,4 +22,4 @@ Gremlins will report each mutation as:
 - `NOT VIABLE`: The mutation makes the build fail.
 - `ERRORED`: The test run reached no verdict, because the test command was terminated by a signal
   rather than exiting on its own — an out-of-memory kill, for instance. The mutation was neither
-  caught nor missed, and a run reporting any of these exits non-zero.
+  caught nor missed, so it counts toward neither test efficacy nor mutator coverage.
