@@ -374,7 +374,7 @@ func runTestBinary(t *testing.T, bin, dir string, id int) ([]byte, error) {
 // directory itself.
 func symlinkedDir(t *testing.T) string {
 	t.Helper()
-	target := t.TempDir()
+	target := tempWorkDir(t)
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(target, link); err != nil {
 		t.Logf("no symlink, so the work directory is not reached through one: %v", err)
