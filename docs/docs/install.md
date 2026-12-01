@@ -27,6 +27,29 @@ and install it "manually".
     rpm -i gremlins_{{ release.full_version }}_linux_amd64.rpm
     ```
 
+=== ":material-linux: apk"
+
+    Download an `.apk` file appropriate for your ARCH from the
+    [release page](https://github.com/go-gremlins/gremlins/releases/latest),
+    then install with:
+
+    ```sh
+    apk add --allow-untrusted \
+      gremlins_{{ release.full_version }}_linux_amd64.apk
+    ```
+
+    The package isn't signed, hence `--allow-untrusted`.
+
+=== ":material-arch: Arch Linux"
+
+    Download a `.pkg.tar.zst` file appropriate for your ARCH from the
+    [release page](https://github.com/go-gremlins/gremlins/releases/latest),
+    then install with:
+
+    ```sh
+    pacman -U gremlins_{{ release.full_version }}_linux_amd64.pkg.tar.zst
+    ```
+
 ### :material-apple: MacOS
 
 On macOS, you can use [Homebrew](https://brew.sh/). As of now, Gremlins uses only an Homebrew _tap_.
@@ -55,6 +78,15 @@ As of now, only manual installation is supported.
 Download the appropriate release package from
 the [release page](https://github.com/go-gremlins/gremlins/releases/latest),
 extract the zip archive and copy the `.exe` file somewhere in your execution `PATH`.
+
+### :material-tools: mise
+
+With [mise](https://mise.jdx.dev/), you can install Gremlins straight from the
+release page:
+
+```sh
+mise use github:go-gremlins/gremlins@{{ release.full_version }}
+```
 
 ### :material-docker: Docker
 
