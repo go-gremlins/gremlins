@@ -127,7 +127,7 @@ func buildSchemaFixture(t *testing.T) schemaFixture {
 	if len(dropped) > 0 {
 		t.Fatalf("sites dropped: %v", dropped)
 	}
-	b, errs := schemata.BuildAll(context.Background(), modRoot, t.TempDir(), "",
+	b, errs := schemata.BuildAll(context.Background(), modRoot, engine.TempWorkDir(t), "",
 		map[string]map[string][]byte{calcPkg: files}, []string{calcPkg, usePkg, notestPkg, gorunPkg}, 5*time.Minute)
 	for p, err := range errs {
 		if err != nil {
@@ -145,13 +145,20 @@ func buildSchemaFixture(t *testing.T) schemaFixture {
 	}
 }
 
+// schemaRunBound is the fixture's test timeout. Only a mutant that never ends
+// waits it out, so it costs one case its length; every other case must finish
+// inside it, and on a loaded Windows runner a -race test binary has taken more
+// than a second just to start and run one test.
+const schemaRunBound = "10s"
+
 // newSchemaDealer returns a dealer over fresh worker copies of the fixture
-// whose test timeout is one second, with extra configuration set.
+// whose test timeout is schemaRunBound, with extra configuration set.
 func newSchemaDealer(t *testing.T, fx schemaFixture, set map[string]any, opts ...engine.ExecutorDealerOption) (*engine.MutantExecutorDealer, workdir.Dealer) {
 	t.Helper()
-	wdd := workdir.NewCachedDealer(t.TempDir(), fx.mod.Root)
+	wdd := workdir.NewCachedDealer(engine.TempWorkDir(t), fx.mod.Root)
 	t.Cleanup(wdd.Clean)
-	cfg := map[string]any{configuration.UnleashTimeoutMaxKey: "1s"}
+	// Floor and ceiling both, since the coefficient alone would give 5s.
+	cfg := map[string]any{configuration.UnleashTimeoutMinKey: schemaRunBound, configuration.UnleashTimeoutMaxKey: schemaRunBound}
 	maps.Copy(cfg, set)
 	viperSet(cfg)
 	d := engine.NewExecutorDealer(fx.mod, wdd, 0, opts...)
@@ -361,7 +368,11 @@ func testSchemaVerdicts(t *testing.T, fx schemaFixture) {
 			key: "Unused/ARITHMETIC_BASE",
 			set: map[string]any{
 				configuration.UnleashCrossPackageKey: true,
-				configuration.UnleashTimeoutMaxKey:   "2m",
+				// The floor as well as the ceiling: the leash is otherwise the
+				// coefficient's 5s, and a go run that builds the program cold
+				// can take longer than that on Windows.
+				configuration.UnleashTimeoutMinKey: "2m",
+				configuration.UnleashTimeoutMaxKey: "2m",
 			},
 			opts: []engine.ExecutorDealerOption{engine.WithDependents(dependentsStub{calcPkg: {gorunPkg}})},
 			want: mutator.Killed,
@@ -444,7 +455,7 @@ func testSchemaInvocation(t *testing.T, fx schemaFixture) {
 	}
 	cmd := cmds[0]
 	wantArgs := []string{
-		fx.build.Binaries[calcPkg], "-test.count=1", "-test.timeout", "1s", "-test.failfast",
+		fx.build.Binaries[calcPkg], "-test.count=1", "-test.timeout", schemaRunBound, "-test.failfast",
 		"-test.paniconexit0", "-test.run", "^(TestAdd|TestScale)$", "-test.cpu", "2",
 	}
 	if !slices.Equal(cmd.Args, wantArgs) {
@@ -682,9 +693,9 @@ func (s sharedDealer) Get(string) (string, error) { return s.dir, nil }
 // fails instead.
 func testSchemaSharedDirectoryIsDetected(t *testing.T, fx schemaFixture) {
 	t.Parallel()
-	wdd := workdir.NewCachedDealer(t.TempDir(), fx.mod.Root)
+	wdd := workdir.NewCachedDealer(engine.TempWorkDir(t), fx.mod.Root)
 	t.Cleanup(wdd.Clean)
-	viperSet(map[string]any{configuration.UnleashTimeoutMaxKey: "1s"})
+	viperSet(map[string]any{configuration.UnleashTimeoutMinKey: schemaRunBound, configuration.UnleashTimeoutMaxKey: schemaRunBound})
 	dir, err := wdd.Get("shared") // made before the workers ask, which would each make a copy
 	if err != nil {
 		t.Fatal(err)
@@ -707,14 +718,19 @@ func testSchemaSharedDirectoryIsDetected(t *testing.T, fx schemaFixture) {
 func overlayPath(t *testing.T, env []string) string {
 	t.Helper()
 	flags, _ := envValue(env, "GOFLAGS")
+	// The last -overlay is the one go uses. An earlier one came in with the
+	// environment, as a gremlins run over gremlins gives these tests one.
+	var overlay string
 	for _, f := range strings.Fields(flags) {
 		if p, ok := strings.CutPrefix(f, "-overlay="); ok {
-			return p
+			overlay = p
 		}
 	}
-	t.Fatalf("no -overlay in GOFLAGS %q", flags)
+	if overlay == "" {
+		t.Fatalf("no -overlay in GOFLAGS %q", flags)
+	}
 
-	return ""
+	return overlay
 }
 
 // TestSchemaErroredRunIsExplained runs a mutant whose package runs are

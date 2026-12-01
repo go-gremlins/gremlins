@@ -284,7 +284,8 @@ func TestSchemataIsDefault(t *testing.T) {
 			// configuration from the default paths when this command runs.
 			c.cmd.PreRunE = func(_ *cobra.Command, _ []string) error { return configuration.Init(cPaths) }
 			c.cmd.RunE = func(_ *cobra.Command, _ []string) error { return nil }
-			c.cmd.SetArgs(tc.args)
+			// Never nil: cobra reads the test binary's own os.Args then.
+			c.cmd.SetArgs(append([]string{}, tc.args...))
 			if err := c.cmd.Execute(); err != nil {
 				t.Fatal("Execute should not fail")
 			}

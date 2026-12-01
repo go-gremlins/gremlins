@@ -25,6 +25,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -330,7 +331,9 @@ func TestHelpersMatchTokenMutations(t *testing.T) {
 		h.Use(name)
 	}
 	dir := writeModule(t, map[string][]byte{"main.go": []byte(main), "helpers.go": helperFile(t, h, "main", testPrefix)})
-	bin := filepath.Join(dir, "fixture")
+	// With the platform's suffix: Windows runs a program named without an
+	// extension only as name.exe, which go build -o does not add.
+	bin := filepath.Join(dir, "fixture"+exeSuffix())
 	if out, err := goCmd(t, dir, nil, "build", "-o", bin, "."); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
@@ -845,4 +848,13 @@ func TestEscapeSetsCoverEveryHelper(t *testing.T) {
 	if !slices.Equal(union, want) {
 		t.Errorf("escape sets plus Active and Reached = %v, allHelpers = %v", union, want)
 	}
+}
+
+// exeSuffix is the extension an executable needs to be run by its name.
+func exeSuffix() string {
+	if runtime.GOOS == "windows" {
+		return ".exe"
+	}
+
+	return ""
 }

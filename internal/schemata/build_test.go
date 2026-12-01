@@ -517,7 +517,7 @@ func TestBuildAllReportsMissingTestFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, errs := schemata.BuildAll(context.Background(), modRoot, t.TempDir(), "", nil, []string{"oldgo"}, 5*time.Minute)
+	b, errs := schemata.BuildAll(context.Background(), modRoot, tempWorkDir(t), "", nil, []string{"oldgo"}, 5*time.Minute)
 	if _, ok := b.Binaries["oldgo"]; ok || errs["oldgo"] != nil || !b.NoTests["oldgo"] {
 		t.Errorf("binary %v, error %v, NoTests %v; want oldgo recorded as having no tests", b.Binaries, errs["oldgo"], b.NoTests)
 	}
@@ -545,7 +545,7 @@ func TestBuildAllEmbedsOriginalSourcePaths(t *testing.T) {
 	if len(dropped) > 0 {
 		t.Fatalf("sites dropped: %v", dropped)
 	}
-	b, errs := schemata.BuildAll(context.Background(), modRoot, t.TempDir(), "",
+	b, errs := schemata.BuildAll(context.Background(), modRoot, tempWorkDir(t), "",
 		map[string]map[string][]byte{"fixture/caller": files}, []string{"fixture/caller"}, 5*time.Minute)
 	if err := errs["fixture/caller"]; err != nil {
 		t.Fatal(err)
@@ -569,7 +569,7 @@ func TestBuildAllHonoursTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, errs := schemata.BuildAll(context.Background(), modRoot, t.TempDir(), "", nil, []string{"twopkgs/ok", "twopkgs/bad"}, time.Nanosecond)
+	_, errs := schemata.BuildAll(context.Background(), modRoot, tempWorkDir(t), "", nil, []string{"twopkgs/ok", "twopkgs/bad"}, time.Nanosecond)
 	for _, p := range []string{"twopkgs/ok", "twopkgs/bad"} {
 		if !errors.Is(errs[p], context.DeadlineExceeded) {
 			t.Errorf("%s: error %v, want the deadline", p, errs[p])

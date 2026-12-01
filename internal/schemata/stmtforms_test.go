@@ -225,9 +225,13 @@ func TestStmtFormsBehave(t *testing.T) {
 	// The fixture must hold the helper form of a shift whose count is a
 	// constant, with its x = count mutant: SimpleShiftConst's nine sites.
 	start := bytes.Index(fx.src, []byte("\nfunc SimpleShiftConst("))
-	end := start + bytes.Index(fx.src[start:], []byte("\n}\n"))
-	if start < 0 || end < start {
+	if start < 0 {
 		t.Fatal("fixture has no SimpleShiftConst")
+	}
+	// "\n}" and not "\n}\n": a checkout on Windows may end its lines "\r\n".
+	end := start + bytes.Index(fx.src[start:], []byte("\n}"))
+	if end < start {
+		t.Fatal("SimpleShiftConst has no end")
 	}
 	constShifts := 0
 	for _, p := range fx.plain {

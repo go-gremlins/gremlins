@@ -19,6 +19,7 @@ package engine_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -93,6 +94,11 @@ func runMutant(t *testing.T, fx goTestFixture) (mutator.Status, time.Duration) {
 	}
 
 	if fx.supervisor != "" {
+		if runtime.GOOS == "windows" {
+			// go test -exec starts the supervisor as a program, and Windows
+			// cannot start a shell script as one.
+			t.Skip("the supervisor is a /bin/sh script, as the Linux guard it models is")
+		}
 		// -exec is reached through GOFLAGS because the executor builds the
 		// `go test` argv itself, which is exactly how cerberus wires its guard
 		// in. GOFLAGS is space-separated with no quoting, so the path may not
@@ -364,11 +370,16 @@ sleep 3600
 // scenarios. Without the supervisor the run watchdog fires and the verdict is
 // RUN TIMED OUT; with it, the same mutant is TIMED OUT.
 func TestAReapedMutantIsNotCreditedAsARunTimeout(t *testing.T) {
+	// The allowance must outlast building and linking the test binary on the
+	// slowest runner, or the backstop claims the unsupervised half before
+	// the run watchdog can: with 2s, a Windows runner linking under coverage
+	// read TIMED OUT at exactly 3s+2s. It also sets how long the supervised
+	// half waits, so it is no larger than that needs.
 	fixture := func(supervisor string) goTestFixture {
 		return goTestFixture{
 			sources:          map[string]string{"verdict.go": baseSource, "verdict_test.go": nonTerminatingTest},
 			runBound:         "3s",
-			compileAllowance: "2s",
+			compileAllowance: "20s",
 			supervisor:       supervisor,
 		}
 	}

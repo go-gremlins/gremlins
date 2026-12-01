@@ -257,7 +257,7 @@ func TestSchemaNullRun(t *testing.T) {
 		// The work directory is reached through a symlink, as macOS's TMPDIR
 		// is: the run must still be in the copy as named, which is where the
 		// overlay's keys are.
-		root, work := t.TempDir(), symlinkTo(t, t.TempDir())
+		root, work := t.TempDir(), symlinkTo(t, TempWorkDir(t))
 		d := dealer
 		d.mod = gomodule.GoModule{Name: "m", Root: root}
 		wdd := workdir.NewCachedDealer(work, root)
@@ -355,7 +355,7 @@ func TestSchemaNullRunLeavesTheModuleTree(t *testing.T) {
 	if _, err := os.Stat(out); !os.IsNotExist(err) {
 		t.Fatalf("the fixture already holds %s: %v", out, err)
 	}
-	wdd := workdir.NewCachedDealer(t.TempDir(), mod.Root)
+	wdd := workdir.NewCachedDealer(TempWorkDir(t), mod.Root)
 	defer wdd.Clean()
 	d := NewExecutorDealer(mod, wdd, time.Second)
 	abs, err := absModule(mod)

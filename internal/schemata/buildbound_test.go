@@ -107,7 +107,7 @@ func TestPrepareSlowBuildPlacesEveryMutant(t *testing.T) {
 		return slowFor(ctx, pkg, 10*allowance)
 	}}
 	runs := &nullRuns{}
-	plan, err := schemata.PrepareWith(context.Background(), mod, t.TempDir(), "", in, ownPackage, allowance, 0, runs.run, f.build)
+	plan, err := schemata.PrepareWith(context.Background(), mod, tempWorkDir(t), "", in, ownPackage, allowance, 0, runs.run, f.build)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestBuildAllRetriesACutOffBuild(t *testing.T) {
 
 				return nil
 			}}
-			b, errs := schemata.BuildAllWith(context.Background(), mod.Root, t.TempDir(), "", nil, []string{pkg}, time.Minute, f.build)
+			b, errs := schemata.BuildAllWith(context.Background(), mod.Root, tempWorkDir(t), "", nil, []string{pkg}, time.Minute, f.build)
 			if errs[pkg] != nil || b.Binaries[pkg] == "" {
 				t.Errorf("binary %q, error %v; want the retry to build it", b.Binaries[pkg], errs[pkg])
 			}
@@ -160,7 +160,7 @@ func TestBuildAllDoesNotRetryACompileError(t *testing.T) {
 	f := &fakeBuilds{answer: func(context.Context, string, int) error {
 		return errors.New("schemata: build twopkgs/ok: exit status 1\n# twopkgs/ok\n./ok.go:4:40: undefined: x")
 	}}
-	_, errs := schemata.BuildAllWith(context.Background(), mod.Root, t.TempDir(), "", nil, []string{pkg}, time.Minute, f.build)
+	_, errs := schemata.BuildAllWith(context.Background(), mod.Root, tempWorkDir(t), "", nil, []string{pkg}, time.Minute, f.build)
 	if c := f.callsOf(pkg); c != 1 {
 		t.Errorf("built %d times, want once", c)
 	}
@@ -184,7 +184,7 @@ func TestPrepareNetsABuildThatTimesOutTwice(t *testing.T) {
 		return slowFor(ctx, pkg, time.Hour)
 	}}
 	runs := &nullRuns{}
-	plan, err := schemata.PrepareWith(context.Background(), mod, t.TempDir(), "", in, ownPackage, time.Minute, 50*time.Millisecond, runs.run, f.build)
+	plan, err := schemata.PrepareWith(context.Background(), mod, tempWorkDir(t), "", in, ownPackage, time.Minute, 50*time.Millisecond, runs.run, f.build)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestBuildAllNetsAKilledBuildThatFailsAgain(t *testing.T) {
 	f := &fakeBuilds{answer: func(context.Context, string, int) error {
 		return errors.New("schemata: build twopkgs/ok: exit status 1\ncompile: signal: killed")
 	}}
-	_, errs := schemata.BuildAllWith(context.Background(), mod.Root, t.TempDir(), "", nil, []string{pkg}, time.Minute, f.build)
+	_, errs := schemata.BuildAllWith(context.Background(), mod.Root, tempWorkDir(t), "", nil, []string{pkg}, time.Minute, f.build)
 	if c := f.callsOf(pkg); c != 2 {
 		t.Errorf("built %d times, want 2", c)
 	}
@@ -245,7 +245,7 @@ func TestBuildAllRetriesAtHalfParallelism(t *testing.T) {
 
 		return errors.New("exit status 1\nno such package")
 	}}
-	schemata.BuildAllWith(context.Background(), mod.Root, t.TempDir(), "", nil, pkgs, time.Minute, f.build)
+	schemata.BuildAllWith(context.Background(), mod.Root, tempWorkDir(t), "", nil, pkgs, time.Minute, f.build)
 	if got, want := f.maxRunning[2], max(1, runtime.NumCPU()/2); got > want {
 		t.Errorf("%d retries ran at once, want at most %d", got, want)
 	}
@@ -269,7 +269,7 @@ func TestBuildAllDoesNotRetryWhenTheRunEnds(t *testing.T) {
 
 		return fmt.Errorf("schemata: build %s: %w", pkg, context.Canceled)
 	}}
-	_, errs := schemata.BuildAllWith(ctx, mod.Root, t.TempDir(), "", nil, []string{pkg}, time.Minute, f.build)
+	_, errs := schemata.BuildAllWith(ctx, mod.Root, tempWorkDir(t), "", nil, []string{pkg}, time.Minute, f.build)
 	if c := f.callsOf(pkg); c != 1 {
 		t.Errorf("built %d times, want once", c)
 	}
@@ -294,7 +294,7 @@ func TestBuildAllKeepsTheRunsErrorWhenItEndsDuringTheRetry(t *testing.T) {
 
 		return fmt.Errorf("schemata: build %s: %w", pkg, context.Canceled)
 	}}
-	_, errs := schemata.BuildAllWith(ctx, mod.Root, t.TempDir(), "", nil, []string{pkg}, time.Minute, f.build)
+	_, errs := schemata.BuildAllWith(ctx, mod.Root, tempWorkDir(t), "", nil, []string{pkg}, time.Minute, f.build)
 	if c := f.callsOf(pkg); c != 2 {
 		t.Errorf("built %d times, want 2", c)
 	}
