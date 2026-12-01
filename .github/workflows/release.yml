@@ -2,6 +2,14 @@ name: release
 on:
   push:
     tags: [ 'v*' ]
+  # Rebuilds the release of an existing tag with main's Dockerfile, without
+  # moving the tag: the Go proxy and checksum database never forget a version.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The existing tag to release (v0.7.0)
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -16,9 +24,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
       - name: Fetch all tags
         run: git fetch --force --tags
+      - name: Take the Dockerfile from main
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          MAIN_SHA: ${{ github.sha }}
+        run: git checkout "$MAIN_SHA" -- Dockerfile
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
       - name: Docker Login
@@ -36,13 +50,15 @@ jobs:
         with:
           distribution: goreleaser
           version: '~> v2'
-          args: release --clean
+          # The swapped Dockerfile leaves the tree dirty, which validate rejects.
+          args: release --clean ${{ github.event_name == 'workflow_dispatch' && '--skip=validate' || '' }}
         env:
           GITHUB_TOKEN: ${{ secrets.WORKFLOW_PAT }}
+          GORELEASER_CURRENT_TAG: ${{ inputs.tag }}
   documentation:
     name: Build documentation
     if: ${{ github.event_name != 'pull_request' }}
     needs: goreleaser
     uses: ./.github/workflows/docs.yml
     with:
-      version: ${{ github.ref }}
+      version: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
