@@ -32,16 +32,19 @@ const processTreeEnv = "GREMLINS_PROCESS_TREE"
 // TestProcessTreeHelper is not a test: started with processTreeEnv set, the
 // test binary plays a part in a process tree. A "parent" starts a "child" and
 // prints its ID, as go test starts a test binary; both then wait to be killed.
+// A "leaver" does the same but exits at once, leaving its child orphaned.
 func TestProcessTreeHelper(_ *testing.T) {
-	switch os.Getenv(processTreeEnv) {
-	case "parent":
+	switch role := os.Getenv(processTreeEnv); role {
+	case "parent", "leaver":
 		child := helperCmd("child")
 		if err := child.Start(); err != nil {
 			_, _ = fmt.Fprintln(os.Stdout, "start:", err)
 			os.Exit(3) // skipcq: RVV-A0003
 		}
 		_, _ = fmt.Fprintln(os.Stdout, child.Process.Pid)
-		time.Sleep(time.Minute)
+		if role == "parent" {
+			time.Sleep(time.Minute)
+		}
 		os.Exit(0) // skipcq: RVV-A0003
 	case "child":
 		time.Sleep(time.Minute)
@@ -58,9 +61,19 @@ func helperCmd(role string) *exec.Cmd {
 }
 
 // TestKillProcessGroupKillsTheWholeTree checks that killing a timed-out
-// go test also kills the test binary it started.
+// go test also kills the test binary it started, even when go has already
+// exited and left it orphaned.
 func TestKillProcessGroupKillsTheWholeTree(t *testing.T) {
-	cmd := helperCmd("parent")
+	for _, role := range []string{"parent", "leaver"} {
+		t.Run(role, func(t *testing.T) {
+			killsTheTree(t, role)
+		})
+	}
+}
+
+func killsTheTree(t *testing.T, role string) {
+	t.Helper()
+	cmd := helperCmd(role)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +82,8 @@ func TestKillProcessGroupKillsTheWholeTree(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	trackProcessGroup(cmd)
+	t.Cleanup(func() { _ = killProcessGroup(cmd) })
 	line, err := bufio.NewReader(out).ReadString('\n')
 	child, convErr := strconv.Atoi(strings.TrimSpace(line))
 	if err != nil || convErr != nil {
@@ -82,6 +97,9 @@ func TestKillProcessGroupKillsTheWholeTree(t *testing.T) {
 		}
 	})
 
+	if role == "leaver" {
+		_ = cmd.Wait()
+	}
 	_ = killProcessGroup(cmd)
 	_ = cmd.Wait()
 

@@ -33,6 +33,10 @@ func setupProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr.Setpgid = true
 }
 
+// trackProcessGroup does nothing on Unix: the process group set up before
+// Start already holds every process the command starts.
+func trackProcessGroup(*exec.Cmd) {}
+
 // killProcessGroup kills the process and all its children by sending
 // SIGKILL to the entire process group. This prevents orphaned processes
 // from accumulating and exhausting system resources.
