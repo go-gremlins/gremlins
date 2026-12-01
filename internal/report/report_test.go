@@ -67,7 +67,7 @@ func TestReport(t *testing.T) {
 				// Limit the time reporting to the first two units (millis are excluded)
 				testingLine +
 				"Killed: 1, Lived: 1, Not covered: 1\n" +
-				"Timed out: 1, Not viable: 1, Skipped: 1\n" +
+				"Timed out: 1, Not viable: 1, Skipped: 1, Errored: 0\n" +
 				"Test efficacy: 50.00%\n" +
 				"Mutator coverage: 66.67%\n",
 		},
@@ -80,7 +80,7 @@ func TestReport(t *testing.T) {
 				// Limit the time reporting to the first two units (millis are excluded)
 				testingLine +
 				"Killed: 0, Lived: 0, Not covered: 1\n" +
-				"Timed out: 0, Not viable: 0, Skipped: 0\n" +
+				"Timed out: 0, Not viable: 0, Skipped: 0, Errored: 0\n" +
 				"Test efficacy: 0.00%\n" +
 				coverageLine,
 		},
@@ -94,9 +94,24 @@ func TestReport(t *testing.T) {
 				// Limit the time reporting to the first two units (millis are excluded)
 				testingLine +
 				"Killed: 0, Lived: 0, Not covered: 0\n" +
-				"Timed out: 2, Not viable: 0, Skipped: 0\n" +
+				"Timed out: 2, Not viable: 0, Skipped: 0, Errored: 0\n" +
 				"Test efficacy: 0.00%\n" +
 				coverageLine,
+		},
+		{
+			name: "an errored mutant is counted apart and left out of both denominators",
+			mutants: []mutator.Mutator{
+				stubMutant{status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+				stubMutant{status: mutator.Lived, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+				stubMutant{status: mutator.Errored, mutantType: mutator.ConditionalsBoundary, position: fakePosition},
+			},
+			want: "\n" +
+				// Limit the time reporting to the first two units (millis are excluded)
+				testingLine +
+				"Killed: 1, Lived: 1, Not covered: 0\n" +
+				"Timed out: 0, Not viable: 0, Skipped: 0, Errored: 1\n" +
+				"Test efficacy: 50.00%\n" +
+				"Mutator coverage: 100.00%\n",
 		},
 		{
 			name:    "reports nothing if no result",
@@ -339,6 +354,55 @@ func TestAssessment(t *testing.T) {
 				}
 			} else {
 				t.Errorf("expected err to be ExitError")
+			}
+		})
+	}
+}
+
+func TestAssessmentErroredMutants(t *testing.T) {
+	// An errored mutant is left out of both scores and does not fail the run by
+	// itself: the thresholds decide.
+	testCases := []struct {
+		name      string
+		threshold float64
+		wantCode  int
+	}{
+		{name: "passes when the thresholds are met", threshold: 40},
+		{name: "fails on the thresholds when they are not met", threshold: 100, wantCode: 10},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			log.Init(&bytes.Buffer{}, &bytes.Buffer{})
+			defer log.Reset()
+
+			viper.Set(configuration.UnleashThresholdEfficacyKey, tc.threshold)
+			viper.Set(configuration.UnleashThresholdMCoverageKey, float64(40))
+			defer viper.Reset()
+
+			data := report.Results{
+				Mutants: []mutator.Mutator{
+					stubMutant{status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+					stubMutant{status: mutator.Lived, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+					stubMutant{status: mutator.Errored, mutantType: mutator.ConditionalsBoundary, position: fakePosition},
+				},
+				Elapsed: 1 * time.Minute,
+			}
+
+			err := report.Do(data)
+
+			if tc.wantCode == 0 {
+				if err != nil {
+					t.Errorf("expected no error, got %v", err)
+				}
+
+				return
+			}
+			var exitErr *execution.ExitError
+			if !errors.As(err, &exitErr) {
+				t.Fatalf("expected an ExitError, got %v", err)
+			}
+			if exitErr.ExitCode() != tc.wantCode {
+				t.Errorf("want exit code %d, got %d", tc.wantCode, exitErr.ExitCode())
 			}
 		})
 	}
