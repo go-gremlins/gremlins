@@ -3,6 +3,7 @@ package engine_test
 import (
 	"context"
 	"fmt"
+	"path"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -33,6 +34,8 @@ type caseCoverageTest struct {
 	ran     []coverage.Block
 	covered []mark
 	unread  []mark
+	// callingDir is the directory the run was pointed at; empty is the module root.
+	callingDir string
 }
 
 func caseCoverageTests() []caseCoverageTest {
@@ -148,6 +151,13 @@ func Tag(n, a, b int) string {
 			covered: []mark{aboveTen, belowMinusTen, {"n != 0", "!="}},
 		},
 		{
+			name:       "a run scoped to a package reads the profile by the module-root name",
+			src:        later,
+			ran:        stmts(later, `return "near"`),
+			covered:    []mark{aboveTen, belowMinusTen, {"n != 0", "!="}},
+			callingDir: "pkg",
+		},
+		{
 			name:    "a default that ran proves every case, wherever it sits",
 			src:     byDefault,
 			ran:     stmts(byDefault, `return "other"`),
@@ -187,7 +197,7 @@ func TestCaseExpressionCoverage(t *testing.T) {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			statuses := caseMutantStatuses(t, tc.src, tc.ran)
+			statuses := caseMutantStatuses(t, tc.src, tc.ran, tc.callingDir)
 
 			for _, m := range tc.covered {
 				assertCaseStatus(t, statuses, tc.src, m, mutator.Runnable)
@@ -201,7 +211,7 @@ func TestCaseExpressionCoverage(t *testing.T) {
 
 // caseMutantStatuses runs the engine over src with ran as its coverage and returns the status of
 // every mutant, keyed by its "line:column".
-func caseMutantStatuses(t *testing.T, src string, ran []coverage.Block) map[string][]mutator.Status {
+func caseMutantStatuses(t *testing.T, src string, ran []coverage.Block, callingDir string) map[string][]mutator.Status {
 	t.Helper()
 	enabled := map[string]any{configuration.UnleashDryRunKey: true}
 	for _, mt := range mutator.Types {
@@ -211,8 +221,12 @@ func caseMutantStatuses(t *testing.T, src string, ran []coverage.Block) map[stri
 	defer viperReset()
 
 	mapFS := fstest.MapFS{switchFile: {Data: []byte(src)}}
-	mod := gomodule.GoModule{Name: expectedModule, Root: ".", CallingDir: "."}
-	cov := coverage.Profile{switchFile: ran}
+	if callingDir == "" {
+		callingDir = "."
+	}
+	mod := gomodule.GoModule{Name: expectedModule, Root: ".", CallingDir: callingDir}
+	// A profile names a file from the module root, a mutant from the calling directory.
+	cov := coverage.Profile{path.Join(callingDir, switchFile): ran}
 	mut := engine.New(mod, engine.CodeData{Cov: cov}, newJobDealerStub(t), engine.WithDirFs(mapFS))
 
 	statuses := map[string][]mutator.Status{}

@@ -49,11 +49,14 @@ const (
 	// UnleashTimeoutMinKey is the floor under the per-mutant timeout.
 	UnleashTimeoutMinKey         = "unleash.timeout-min"
 	UnleashIntegrationMode       = "unleash.integration"
+	UnleashTestSelectionKey      = "unleash.test-selection"
+	UnleashCrossPackageKey       = "unleash.cross-package"
 	UnleashExcludeFiles          = "unleash.exclude-files"
 	UnleashDiffRef               = "unleash.diff"
 	UnleashThresholdEfficacyKey  = "unleash.threshold.efficacy"
 	UnleashThresholdMCoverageKey = "unleash.threshold.mutant-coverage"
 	UnleashOutputDiffStatusesKey = "unleash.output-diff-statuses"
+	UnleashMapWorkersKey         = "unleash.map-workers"
 )
 
 const (

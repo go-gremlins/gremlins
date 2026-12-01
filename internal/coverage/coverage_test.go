@@ -18,6 +18,7 @@ package coverage_test
 
 import (
 	"fmt"
+	"go/token"
 	"os"
 	"os/exec"
 	"runtime"
@@ -143,8 +144,12 @@ func TestCoverageParsesOutput(t *testing.T) {
 		CallingDir: "path",
 	}
 	cov := coverage.NewWithCmd(fakeExecCommandSuccess(nil), "testdata/valid", mod)
+	// Named from the module root, not from the calling directory: a profile has
+	// to mean the same thing in a scoped run and a whole-module one, or the two
+	// cannot read each other's test map. A mutant's position is translated to
+	// meet it — see coverage.ProfilePosition.
 	profile := coverage.Profile{
-		"file1.go": {
+		"path/file1.go": {
 			{
 				StartLine: 47,
 				StartCol:  2,
@@ -152,7 +157,7 @@ func TestCoverageParsesOutput(t *testing.T) {
 				EndCol:    16,
 			},
 		},
-		"file2.go": {
+		"path/file2.go": {
 			{
 				StartLine: 52,
 				StartCol:  2,
@@ -184,8 +189,10 @@ func TestCoverageParsesDirNamedAsModule(t *testing.T) {
 		CallingDir: "cmd/example",
 	}
 	cov := coverage.NewWithCmd(fakeExecCommandSuccess(nil), "testdata/module_dir", mod)
+	// Named from the module root (see TestCoverageParsesOutput): only the
+	// leading module name is stripped, so the "example" directory survives.
 	want := coverage.Profile{
-		"main.go": {
+		"cmd/example/main.go": {
 			{
 				StartLine: 47,
 				StartCol:  2,
@@ -214,8 +221,10 @@ func TestCoverageParsesBackslashCallingDirOnWindows(t *testing.T) {
 		CallingDir: `cmd\example`,
 	}
 	cov := coverage.NewWithCmd(fakeExecCommandSuccess(nil), "testdata/nested_dir", mod)
+	// The profile is named from the module root whatever the calling directory;
+	// a backslashed one is met when a mutant's position is translated.
 	want := coverage.Profile{
-		"sub/main.go": {
+		"cmd/example/sub/main.go": {
 			{
 				StartLine: 47,
 				StartCol:  2,
@@ -232,6 +241,11 @@ func TestCoverageParsesBackslashCallingDirOnWindows(t *testing.T) {
 
 	if !cmp.Equal(got.Profile, want) {
 		t.Error(cmp.Diff(got.Profile, want))
+	}
+	// Mutant positions come from fs.WalkDir, so they use forward slashes.
+	pos := coverage.ProfilePosition(mod.CallingDir, token.Position{Filename: "sub/main.go", Line: 47, Column: 3})
+	if !got.Profile.IsCovered(pos) {
+		t.Errorf("expected %v to be covered under the calling directory %q", pos, mod.CallingDir)
 	}
 }
 
@@ -330,10 +344,10 @@ func TestCoverageReusesProvidedProfile(t *testing.T) {
 	}
 
 	want := coverage.Profile{
-		"file1.go": {
+		"path/file1.go": {
 			{StartLine: 47, StartCol: 2, EndLine: 48, EndCol: 16},
 		},
-		"file2.go": {
+		"path/file2.go": {
 			{StartLine: 52, StartCol: 2, EndLine: 53, EndCol: 16},
 		},
 	}

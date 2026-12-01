@@ -126,7 +126,7 @@ func (mu *Engine) runOnFile(fileName string) {
 	file, _ := parser.ParseFile(set, fileName, src, parser.ParseComments)
 	_ = src.Close()
 
-	cases := evaluatedCases(set, file, mu.codeData.Cov)
+	cases := evaluatedCases(set, file, mu.codeData.Cov, mu.module.CallingDir)
 	directives := buildDirectiveIndex(set, file)
 
 	ast.Inspect(file, func(node ast.Node) bool {
@@ -189,7 +189,7 @@ func normalisePkgPath(pkg string) string {
 func (mu *Engine) mutationStatus(pos token.Position, evaluatedCase bool) mutator.Status {
 	var status mutator.Status
 
-	if evaluatedCase || mu.codeData.Cov.IsCovered(pos) {
+	if evaluatedCase || mu.codeData.Cov.IsCovered(coverage.ProfilePosition(mu.module.CallingDir, pos)) {
 		status = mutator.Runnable
 	}
 
