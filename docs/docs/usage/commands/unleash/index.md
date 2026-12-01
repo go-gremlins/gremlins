@@ -105,6 +105,32 @@ The value is any Go duration string.
 gremlins unleash --coverage-profile coverage.out --coverage-elapsed 90s
 ```
 
+### Cross package
+
+:material-flag: `--cross-package` · :material-sign-direction: Default: `false`
+
+By default a mutant is tested only by the tests of its own package. A test in another package
+that exercises the mutated code never runs, so a mutant your suite does catch can be reported
+as `LIVED`.
+
+With this flag Gremlins also runs the tests of every package in the module that **depends on**
+the mutated one, through its code or through its tests, in the same `go test` invocation. The
+dependents come from a single `go list`, so no extra coverage run is needed.
+
+It is off by default because it is slower: each dependent package is rebuilt and its tests run
+for every mutant. It has no effect in [integration mode](#integration-mode), which already runs
+the whole module.
+
+```shell
+gremlins unleash --cross-package
+```
+
+[//]: # (@formatter:off)
+!!! tip
+    A line executed only by another package's tests is `NOT COVERED` and never tested. Add
+    [`--coverpkg`](#cover-packages) with your module's packages so the coverage run counts it.
+[//]: # (@formatter:on)
+
 ### Exclude files
 
 :material-flag: `--exclude-files/-E` · :material-sign-direction: Default: empty
