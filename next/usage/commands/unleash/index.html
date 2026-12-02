@@ -1646,6 +1646,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#test-memory-limit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Test memory limit
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#test-selection" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2024,6 +2035,28 @@ slightly different results depending on your test suite.</p>
 <p>This flag overrides the number of CPUs the Go test tool will utilize. By default, Gremlins doesn't set this value.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--test-cpu<span class="o">=</span><span class="m">1</span>
 </code></pre></div>
+<h3 id="test-memory-limit">Test memory limit<a class="headerlink" href="#test-memory-limit" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--test-memory-limit</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>""</code> (no limit)</p>
+<p>A cap on the memory each mutant's test run may use. A mutant can turn a loop
+into one that never ends and allocates on every pass, and with a worker per
+CPU a few of those can exhaust the machine before the timeout ends them.</p>
+<p>While a run is going, Gremlins measures the resident memory (RSS) of its whole
+process group, which is <code>go test</code>, the compiler and linker it starts, and the
+test binary, a few times a second. Once that is over the limit, Gremlins ends
+the group, logs the position, the limit and what it measured, and reports the
+mutant as <code>ERRORED</code>: the run reached no verdict, so it counts toward neither
+test efficacy nor mutator coverage.</p>
+<p>The value is a number of bytes with an optional <code>M</code> (MiB) or <code>G</code> (GiB)
+suffix, such as <code>2G</code> or <code>2500M</code>. Empty or <code>0</code> means no limit. A malformed
+value stops the run before it starts. Gremlins itself and the coverage run
+are not capped.</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--test-memory-limit<span class="o">=</span>2G
+</code></pre></div>
+<p>Leave room for the toolchain: the <code>go</code> command and the linker count toward the
+limit too, and a limit they go over makes every mutant <code>ERRORED</code>. Because it
+counts resident memory, address space the Go runtime or <code>-race</code> only reserves
+does not count toward it.</p>
+<p>On Windows the flag is accepted and not enforced, and the run says so once.</p>
 <h3 id="test-selection">Test selection<a class="headerlink" href="#test-selection" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--test-selection</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>false</code></p>
 <p>By default a mutant is tested by every test of its package. With this flag Gremlins runs only the
