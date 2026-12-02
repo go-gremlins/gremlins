@@ -88,7 +88,11 @@ func fallsThrough(clause *ast.CaseClause) bool {
 
 func inSpans(spans []span, pos token.Pos) bool {
 	for _, s := range spans {
-		if pos >= s.from && pos < s.to {
+		if pos < s.from {
+			continue
+		}
+		//nomutant:conditionals-boundary a case expression's End is "," or ":", never an operator
+		if pos < s.to {
 			return true
 		}
 	}

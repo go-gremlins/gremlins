@@ -64,7 +64,7 @@ func (s directiveScope) union(o directiveScope) directiveScope {
 }
 
 // blockDirective binds a directiveScope to the byte-offset range
-// [startOffset, endOffset].
+// [startOffset, endOffset), as Go's own node positions are.
 type blockDirective struct {
 	scope       directiveScope
 	startOffset int
@@ -88,7 +88,7 @@ func (idx *directiveIndex) isSuppressed(pos token.Position, mt mutator.Type) boo
 	}
 	// Scopes add up: any enclosing directive that names the type wins.
 	for _, b := range idx.blocks {
-		if pos.Offset >= b.startOffset && pos.Offset <= b.endOffset && b.scope.matches(mt) {
+		if pos.Offset >= b.startOffset && pos.Offset < b.endOffset && b.scope.matches(mt) {
 			return true
 		}
 	}
@@ -229,22 +229,18 @@ func isLegacyDirective(text string) bool {
 // splitTypeListAndReason splits "a-b, c-d reason" into the type list and
 // the free-text reason, which may itself contain commas.
 func splitTypeListAndReason(rest string) (string, string) {
-	for i := 0; i < len(rest); i++ {
-		if !unicode.IsSpace(rune(rest[i])) {
+	for i, r := range rest {
+		if !unicode.IsSpace(r) {
 			continue
 		}
 		// Whitespace next to a comma is still inside the list.
-		j := i
-		for j < len(rest) && unicode.IsSpace(rune(rest[j])) {
-			j++
-		}
-		prevComma := strings.HasSuffix(strings.TrimRight(rest[:i], " \t"), ",")
-		nextComma := j < len(rest) && rest[j] == ','
-		if prevComma || nextComma {
+		after := strings.TrimLeftFunc(rest[i:], unicode.IsSpace)
+		prevComma := strings.HasSuffix(strings.TrimRightFunc(rest[:i], unicode.IsSpace), ",")
+		if prevComma || strings.HasPrefix(after, ",") {
 			continue
 		}
 
-		return strings.TrimSpace(rest[:i]), strings.TrimSpace(rest[j:])
+		return strings.TrimSpace(rest[:i]), strings.TrimSpace(after)
 	}
 
 	return strings.TrimSpace(rest), ""

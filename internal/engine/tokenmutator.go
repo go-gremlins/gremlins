@@ -239,19 +239,8 @@ func (m *TokenMutator) MutatedSnippet() []byte {
 func extractSnippet(content []byte, targetLine, contextLines int) []byte {
 	lines := bytes.Split(content, []byte("\n"))
 
-	start := targetLine - contextLines - 1
-	if start < 0 {
-		start = 0
-	}
-
-	end := targetLine + contextLines
-	if end > len(lines) {
-		end = len(lines)
-	}
-
-	if start > end {
-		start = end
-	}
+	end := min(targetLine+contextLines, len(lines))
+	start := min(max(targetLine-contextLines-1, 0), end)
 
 	return bytes.Join(lines[start:end], []byte("\n"))
 }

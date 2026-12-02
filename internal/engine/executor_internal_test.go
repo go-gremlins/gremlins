@@ -135,6 +135,7 @@ func TestGetTestFailedStatus(t *testing.T) {
 		"exit 2 is not viable":                                 {exitCode: 2, want: mutator.NotViable},
 		"a signal-terminated run reached no verdict":           {exitCode: -1, failedRun: true, want: mutator.Errored},
 		"any other code lives":                                 {exitCode: 3, failedRun: true, want: mutator.Lived},
+		"exit 0 lives":                                         {exitCode: 0, want: mutator.Lived},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {

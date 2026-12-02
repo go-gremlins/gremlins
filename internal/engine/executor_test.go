@@ -235,6 +235,9 @@ func TestMutatorTestExecution(t *testing.T) {
 			case tc.wantLog == "" && strings.Contains(logged.String(), "reached no verdict"):
 				t.Errorf("a run with a verdict logged no verdict:\n%s", logged.String())
 			}
+			if strings.Contains(logged.String(), "failed to restore") {
+				t.Errorf("a rollback that succeeded logged a failure:\n%s", logged.String())
+			}
 
 			if tc.mutantStatus != mutator.NotCovered {
 				goTmpDirEnv := fmt.Sprintf("GOTMPDIR=%s", wdDealer.WorkDir())

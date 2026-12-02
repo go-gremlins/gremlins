@@ -137,10 +137,7 @@ func NewExecutorDealer(mod gomodule.GoModule, wdd workdir.Dealer, elapsed time.D
 
 	// Use a minimum of 1 second for timeout calculation to prevent
 	// unreasonably short timeouts when coverage runs very quickly
-	baseTime := elapsed
-	if baseTime < time.Second {
-		baseTime = time.Second
-	}
+	baseTime := max(elapsed, time.Second)
 
 	// A floor under the product, since mutants often hit fixed waits the
 	// baseline never pays. Zero leaves the timeout as it was.
@@ -285,8 +282,8 @@ func (m *mutantExecutor) runTests(rootDir, pkg string) mutator.Status {
 		status := getTestFailedStatus(code, buildFailed, failedRun)
 		switch {
 		case status != mutator.Errored:
-		case code < 0:
-			// The error carries the signal name ("signal: killed"), which tells an
+		case code != 1:
+			// No verdict is exit 1 or a signal (a negative code). The error carries the signal name ("signal: killed"), which tells an
 			// OOM kill apart from a crash.
 			log.Errorf("test run for %s reached no verdict: %v\n", m.mutant.Position(), exitErr)
 		case out.sawSignalledTestBinary():
@@ -415,14 +412,13 @@ func run(ctx context.Context, cmd *exec.Cmd) error {
 	trackProcessGroup(cmd)
 
 	// Ensure cleanup happens regardless of how we exit
+	// cmd.Process is set once Start succeeds.
 	defer func() {
-		if cmd.Process != nil {
-			// Always kill the process group to catch any child processes
-			// This is safe even if the process already exited
-			_ = killProcessGroup(cmd)
-			// Release OS resources
-			_ = cmd.Process.Release()
-		}
+		// Always kill the process group to catch any child processes
+		// This is safe even if the process already exited
+		_ = killProcessGroup(cmd)
+		// Release OS resources
+		_ = cmd.Process.Release()
 	}()
 
 	// Monitor context cancellation in parallel with process execution
