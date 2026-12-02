@@ -1503,6 +1503,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#fail-on" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fail on
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#increment-decrement" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1879,6 +1890,16 @@ diffs are only meaningful for mutants that were actually executed and had their 
 <li><code>l</code> - LIVED</li>
 <li><code>k</code> - KILLED</li>
 </ul>
+<h3 id="fail-on">Fail on<a class="headerlink" href="#fail-on" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--fail-on</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
+<p>A comma-separated list of statuses that fail the run with exit code 12 when
+any mutant ends in one of them, even if the thresholds are met. The allowed
+values are <code>timed-out</code> and <code>errored</code>. Neither status counts toward test
+efficacy or mutator coverage, so without this flag a run can pass with
+mutants the tests never judged. A threshold failure (exit code 10 or 11) is
+reported first.</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--fail-on<span class="o">=</span>timed-out,errored
+</code></pre></div>
 <h3 id="increment-decrement">Increment decrement<a class="headerlink" href="#increment-decrement" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--increment-decrement</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>true</code></p>
 <p>Enables/disables the <a href="../../mutations/increment_decrement/">INCREMENT DECREMENT</a> mutant type.</p>
