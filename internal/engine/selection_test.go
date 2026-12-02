@@ -18,6 +18,7 @@ package engine_test
 
 import (
 	"context"
+	"fmt"
 	"go/token"
 	"os/exec"
 	"strings"
@@ -249,6 +250,31 @@ func TestSelectionFallsBackWhenOnlyOtherPackagesCover(t *testing.T) {
 	}
 }
 
+// maxSelectedTests mirrors the executor's cap on a -run pattern.
+const maxSelectedTests = 100
+
+func manyTests(n int) []coverage.TestID {
+	tests := make([]coverage.TestID, n)
+	for i := range tests {
+		tests[i] = coverage.TestID{Pkg: "example.com/vm", Name: fmt.Sprintf("Test%d", i)}
+	}
+
+	return tests
+}
+
+func TestSelectionNamesUpToTheCap(t *testing.T) {
+	sel := selectorStub{
+		mapped: map[string]bool{"example.com/vm": true},
+		tests:  manyTests(maxSelectedTests),
+	}
+
+	holder, mut := runWithSelector(t, sel, false)
+
+	if got := len(mut.TestsRun()); got != maxSelectedTests {
+		t.Errorf("want %d selected tests, got %d: %v", maxSelectedTests, got, holder.commands())
+	}
+}
+
 func TestSelectionFallsBackToTheWholeSuite(t *testing.T) {
 	wholeSuite := []string{"go test -count=1 -timeout " + wantTimeout + " -failfast example.com/vm"}
 
@@ -271,6 +297,14 @@ func TestSelectionFallsBackToTheWholeSuite(t *testing.T) {
 		// not that no test exercises the line.
 		"when the map names no test for a covered mutant": {
 			sel: selectorStub{mapped: map[string]bool{"example.com/vm": true}},
+		},
+		// A -run pattern with hundreds of names can exceed Windows' command-line
+		// limit, and by then selection saves little.
+		"when more tests cover the line than a -run pattern should name": {
+			sel: selectorStub{
+				mapped: map[string]bool{"example.com/vm": true},
+				tests:  manyTests(maxSelectedTests + 1),
+			},
 		},
 		"in integration mode, where the run is the whole module anyway": {
 			sel: selectorStub{

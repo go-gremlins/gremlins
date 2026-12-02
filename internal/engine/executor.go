@@ -294,6 +294,9 @@ func (m *mutantExecutor) packages(pkg string) []string {
 	return append([]string{pkg}, m.dependents.Dependents(pkg)...)
 }
 
+// maxSelectedTests caps how many test names one -run pattern lists.
+const maxSelectedTests = 100
+
 // testRun is the one `go test` invocation that judges a mutant. Empty tests
 // means whole suites.
 type testRun struct {
@@ -331,6 +334,11 @@ func (m *mutantExecutor) selectTests(pkg string) testRun {
 			sel.tests = append(sel.tests, id.Name)
 		}
 		names = append(names, id.String())
+	}
+	// Past this, the -run pattern can exceed Windows' command-line limit, and
+	// selection saves little anyway.
+	if len(sel.tests) > maxSelectedTests {
+		return wholeSuites
 	}
 	m.mutant.SetTestsRun(names)
 
