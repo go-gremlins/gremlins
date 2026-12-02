@@ -171,6 +171,47 @@ func F() int {
 	}
 }
 
+// TestBuildDirectiveIndex_PackageLineIsFileScope reads a directive at the end
+// of the package clause's own line as one for the whole file.
+func TestBuildDirectiveIndex_PackageLineIsFileScope(t *testing.T) {
+	t.Parallel()
+
+	src := `package p //nomutant:all
+
+func F() int {
+	return 1 + 2
+}
+`
+	set, file := parseSrc(t, src)
+	idx := buildDirectiveIndex(set, file)
+
+	if pos := positionOf(t, set, src, "+"); !idx.isSuppressed(pos, mutator.ArithmeticBase) {
+		t.Errorf("%q at line %d must be suppressed by the package line's directive", "+", pos.Line)
+	}
+}
+
+// TestBuildDirectiveIndex_EndOfLine_OutermostOfNestedStatements ends an if
+// and the return inside it on one line: the directive there covers the
+// outer one, the if, from its first line.
+func TestBuildDirectiveIndex_EndOfLine_OutermostOfNestedStatements(t *testing.T) {
+	t.Parallel()
+
+	src := `package p
+
+func F(a, b int) int {
+	if a > b {
+		return a - b } //nomutant:all
+	return 0
+}
+`
+	set, file := parseSrc(t, src)
+	idx := buildDirectiveIndex(set, file)
+
+	if pos := positionOf(t, set, src, ">"); !idx.isSuppressed(pos, mutator.ConditionalsBoundary) {
+		t.Errorf("%q on line %d must be suppressed: the if it belongs to ends on the directive's line", ">", pos.Line)
+	}
+}
+
 func TestBuildDirectiveIndex_FileScope_Typed(t *testing.T) {
 	t.Parallel()
 

@@ -146,9 +146,8 @@ func NewExecutorDealer(mod gomodule.GoModule, wdd workdir.Dealer, elapsed time.D
 	// baseline never pays. Zero leaves the timeout as it was.
 	timeout := baseTime * time.Duration(coefficient)
 	// runUnleash has already rejected a value it cannot read.
-	if floor, _ := configuration.GetDuration(configuration.UnleashTimeoutMinKey); timeout < floor {
-		timeout = floor
-	}
+	floor, _ := configuration.GetDuration(configuration.UnleashTimeoutMinKey)
+	timeout = max(timeout, floor)
 
 	jd := MutantExecutorDealer{
 		mod:               mod,

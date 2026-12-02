@@ -319,7 +319,9 @@ func largestNodeStartingAtLine(set *token.FileSet, file *ast.File, line int) (as
 
 // outermostStmtEndingAtLine finds the widest statement, declaration or spec
 // ending on line. Blocks and case clauses are skipped: they end with their
-// last inner statement or at a "}" that closes something else.
+// last inner statement or at a "}" that closes something else. ast.Inspect
+// visits a node before its children, and siblings in source order, so the
+// first match starts first and is the outer one of any that start together.
 func outermostStmtEndingAtLine(set *token.FileSet, file *ast.File, line int) (ast.Node, bool) {
 	var best ast.Node
 	ast.Inspect(file, func(n ast.Node) bool {
@@ -329,7 +331,7 @@ func outermostStmtEndingAtLine(set *token.FileSet, file *ast.File, line int) (as
 		case *ast.BlockStmt, *ast.CaseClause, *ast.CommClause:
 			return true
 		case ast.Stmt, ast.Decl, ast.Spec:
-			if set.Position(n.End()).Line == line && (best == nil || n.Pos() < best.Pos()) {
+			if best == nil && set.Position(n.End()).Line == line {
 				best = n
 			}
 		}
