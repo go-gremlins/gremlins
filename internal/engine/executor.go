@@ -313,6 +313,12 @@ func (m *mutantExecutor) runTests(rootDir, pkg string) mutator.Status {
 
 		return status
 	}
+	if err != nil {
+		log.Errorf("test run for %s reached no verdict: the test command could not start: %v\n",
+			m.mutant.Position(), err)
+
+		return mutator.Errored
+	}
 
 	return mutator.Lived
 }
