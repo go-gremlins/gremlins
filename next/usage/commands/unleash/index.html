@@ -1646,6 +1646,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#test-selection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Test selection
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#threshold-efficacy" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1802,7 +1813,8 @@ the whole module.</p>
 <div class="admonition tip">
 <p class="admonition-title">Tip</p>
 <p>A line executed only by another package's tests is <code>NOT COVERED</code> and never tested. Add
-<a href="#cover-packages"><code>--coverpkg</code></a> with your module's packages so the coverage run counts it.</p>
+<a href="#cover-packages"><code>--coverpkg</code></a> with your module's packages so the coverage run counts it,
+or combine this flag with <a href="#test-selection"><code>--test-selection</code></a>, whose map sees those lines.</p>
 </div>
 <h3 id="exclude-files">Exclude files<a class="headerlink" href="#exclude-files" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--exclude-files/-E</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
@@ -2012,6 +2024,57 @@ slightly different results depending on your test suite.</p>
 <p>This flag overrides the number of CPUs the Go test tool will utilize. By default, Gremlins doesn't set this value.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--test-cpu<span class="o">=</span><span class="m">1</span>
 </code></pre></div>
+<h3 id="test-selection">Test selection<a class="headerlink" href="#test-selection" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--test-selection</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>false</code></p>
+<p>By default a mutant is tested by every test of its package. With this flag Gremlins runs only the
+tests that execute the mutated line, in one <code>go test</code> with a <code>-run</code> pattern. When a mutant
+survives, the report names the tests that ran against it:</p>
+<div class="highlight"><pre><span></span><code>       LIVED CONDITIONALS_BOUNDARY at vm/vm.go:6:10
+         not caught by: example.com/vm.TestSize, example.com/vm.TestClamp
+</code></pre></div>
+<p>Go's coverage profile does not record which test executed a block, so Gremlins builds a map
+first: it compiles each package's test binary once and runs each test on its own with coverage.
+The map is cached under <code>gremlins/testmap</code> in your user cache directory, one file per module
+checkout, and a package is re-mapped only when its test binary's build ID changes. On an unchanged
+tree the map costs one compile per package and no test runs.</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--test-selection
+</code></pre></div>
+<p>The two flags compose:</p>
+<table>
+<thead>
+<tr>
+<th>flags</th>
+<th>what runs for a mutant in package P</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>neither</td>
+<td>P's whole test suite</td>
+</tr>
+<tr>
+<td><code>--test-selection</code></td>
+<td>P's tests that execute the mutated line</td>
+</tr>
+<tr>
+<td><code>--cross-package</code></td>
+<td>the whole suites of P and of the packages that depend on P</td>
+</tr>
+<tr>
+<td>both</td>
+<td>the tests in P and its dependents that execute the mutated line</td>
+</tr>
+</tbody>
+</table>
+<p>With <code>--cross-package</code> the map covers the whole module, since a test that reaches the mutant can
+be anywhere; without it, only the scanned packages are mapped.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>Selection is used only where the map is complete. A package whose tests cannot all be mapped
+runs its whole suite, as does a mutant the map names no test for. The flag has no effect in
+<a href="#integration-mode">integration mode</a>. The build ID cannot see state outside the build, such
+as a database or the clock; delete the cache directory to force a full re-map.</p>
+</div>
 <h3 id="threshold-efficacy">Threshold efficacy<a class="headerlink" href="#threshold-efficacy" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--threshold-efficacy</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: 0</p>
 <p>When set, it makes Gremlins exit with an error (code 10) if the <em>test efficacy</em>
