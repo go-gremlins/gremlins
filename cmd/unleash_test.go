@@ -107,6 +107,11 @@ func TestUnleash(t *testing.T) {
 			defValue:  "false",
 		},
 		{
+			name:     "mutant",
+			flagType: "string",
+			defValue: "",
+		},
+		{
 			name:     "increment-decrement",
 			flagType: "bool",
 			defValue: "true",

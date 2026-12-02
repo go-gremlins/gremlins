@@ -20,6 +20,8 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"slices"
+	"strings"
 
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
@@ -30,6 +32,47 @@ type mutantIDs struct {
 	path  string
 	file  *ast.File
 	count map[string]int
+}
+
+// maxListedMatches bounds the IDs an ambiguous prefix lists.
+const maxListedMatches = 5
+
+// MatchMutantID returns the ID in ids equal to prefix, or else the only one
+// starting with it.
+func MatchMutantID(ids []string, prefix string) (string, error) {
+	var matches []string
+	for _, id := range ids {
+		if id == prefix {
+			return id, nil
+		}
+		if prefix != "" && strings.HasPrefix(id, prefix) {
+			matches = append(matches, id)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return "", fmt.Errorf("no mutant matches %q: IDs change when the code they name changes, run gremlins again to list them", prefix)
+	case 1:
+		return matches[0], nil
+	}
+	slices.Sort(matches)
+	listed := strings.Join(matches[:min(len(matches), maxListedMatches)], ", ")
+	if len(matches) > maxListedMatches {
+		listed += ", ..."
+	}
+
+	return "", fmt.Errorf("%q matches %d mutants: %s", prefix, len(matches), listed)
+}
+
+// MutantIDFile returns the file part of a mutant ID, relative to the module root.
+func MutantIDFile(id string) string {
+	for range 2 {
+		if i := strings.LastIndex(id, ":"); i >= 0 {
+			id = id[:i]
+		}
+	}
+
+	return id
 }
 
 func newMutantIDs(path string, file *ast.File) *mutantIDs {

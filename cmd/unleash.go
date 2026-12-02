@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -38,6 +39,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/engine"
 	"github.com/go-gremlins/gremlins/internal/engine/workdir"
 	"github.com/go-gremlins/gremlins/internal/exclusion"
+	"github.com/go-gremlins/gremlins/internal/execution"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -70,6 +72,7 @@ const (
 	paramTestSelection      = "test-selection"
 	paramFailOn             = "fail-on"
 	paramTimeoutMin         = "timeout-min"
+	paramMutant             = "mutant"
 
 	// Thresholds.
 	paramThresholdEfficacy  = "threshold-efficacy"
@@ -136,6 +139,12 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if err != nil {
 			return fmt.Errorf("not in a Go module: %w", err)
 		}
+		mutantID := configuration.Get[string](configuration.UnleashMutantKey)
+		if mutantID != "" {
+			if mod, mutantID, err = scopeToMutant(mod, mutantID); err != nil {
+				return err
+			}
+		}
 
 		workDir, err := os.MkdirTemp(os.TempDir(), "gremlins-")
 		if err != nil {
@@ -148,7 +157,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		cancelled := false
 		var results report.Results
 		go runWithCancel(ctx, wg, func(c context.Context) {
-			results, err = run(c, mod, workDir)
+			results, err = run(c, mod, workDir, mutantID)
 		}, func() {
 			cancelled = true
 		})
@@ -159,9 +168,40 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if cancelled {
 			return nil
 		}
+		err = report.Do(results)
+		if mutantID == "" || configuration.Get[bool](configuration.UnleashDryRunKey) {
+			return err
+		}
 
-		return report.Do(results)
+		return mutantVerdict(results)
 	}
+}
+
+// scopeToMutant resolves an ID or unique ID prefix against the whole module and
+// moves the calling directory to the mutant's package.
+func scopeToMutant(mod gomodule.GoModule, prefix string) (gomodule.GoModule, string, error) {
+	exclude, err := exclusion.New()
+	if err != nil {
+		return mod, "", err
+	}
+	mod.CallingDir = "."
+	discovery := engine.New(mod, engine.CodeData{Exclusion: exclude}, nil)
+	id, err := engine.MatchMutantID(discovery.MutantIDs(), prefix)
+	if err != nil {
+		return mod, "", err
+	}
+	mod.CallingDir = filepath.Dir(filepath.FromSlash(engine.MutantIDFile(id)))
+
+	return mod, id, nil
+}
+
+// mutantVerdict passes a --mutant run only when its mutant was killed.
+func mutantVerdict(results report.Results) error {
+	if len(results.Mutants) == 1 && results.Mutants[0].Status() == mutator.Killed {
+		return nil
+	}
+
+	return execution.NewExitErr(execution.MutantNotKilled)
 }
 
 func runWithCancel(ctx context.Context, wg *sync.WaitGroup, runner func(c context.Context), onCancel func()) {
@@ -182,13 +222,22 @@ func cleanUp(wd string) {
 	}
 }
 
-func run(ctx context.Context, mod gomodule.GoModule, workDir string) (report.Results, error) {
-	fDiff, err := diff.New(mod)
-	if err != nil {
-		return report.Results{}, err
+func run(ctx context.Context, mod gomodule.GoModule, workDir, mutantID string) (report.Results, error) {
+	var fDiff diff.Diff
+	var covOpts []coverage.Option
+	var engineOpts []engine.Option
+	if mutantID != "" {
+		// A single mutant ignores --diff and needs only its own package's coverage.
+		covOpts = append(covOpts, coverage.WithPackageOnly())
+		engineOpts = append(engineOpts, engine.WithMutantID(mutantID))
+	} else {
+		var err error
+		if fDiff, err = diff.New(mod); err != nil {
+			return report.Results{}, err
+		}
 	}
 
-	c := coverage.New(workDir, mod)
+	c := coverage.New(workDir, mod, covOpts...)
 
 	exclude, err := exclusion.New()
 	if err != nil {
@@ -227,7 +276,7 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string) (report.Res
 		Exclusion: exclude,
 	}
 
-	mut := engine.New(mod, codeData, jDealer)
+	mut := engine.New(mod, codeData, jDealer, engineOpts...)
 	results := mut.Run(ctx)
 
 	return results, nil
@@ -301,6 +350,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramFailOn, CfgKey: configuration.UnleashFailOnKey, DefaultV: "", Usage: "a comma-separated list of statuses that fail the run when any mutant ends in one, allowed values - 'timed-out', 'errored'"},
 		{Name: paramCrossPackage, CfgKey: configuration.UnleashCrossPackageKey, DefaultV: false, Usage: "also run the tests of the packages that depend on the mutated one"},
 		{Name: paramTestSelection, CfgKey: configuration.UnleashTestSelectionKey, DefaultV: false, Usage: "run only the tests that execute the mutated line"},
+		{Name: paramMutant, CfgKey: configuration.UnleashMutantKey, DefaultV: "", Usage: "test only the mutant with this ID (or unique ID prefix), as printed after each mutant; exits 0 only if it is killed"},
 		{Name: paramTimeoutMin, CfgKey: configuration.UnleashTimeoutMinKey, DefaultV: time.Duration(0), Usage: "the floor under each mutant's timeout, regardless of how fast the test suite is"},
 	}
 

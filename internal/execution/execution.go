@@ -29,6 +29,8 @@ func (e ErrorType) String() string {
 		return "below mutant coverage-threshold"
 	case FailOnStatus:
 		return "mutants in a --fail-on status"
+	case MutantNotKilled:
+		return "the mutant was not killed"
 	}
 	panic("this should not happen")
 }
@@ -44,12 +46,17 @@ const (
 	// FailOnStatus is the error type raised when a mutant ends in a status
 	// listed in --fail-on.
 	FailOnStatus
+
+	// MutantNotKilled is the error type raised when the mutant selected with
+	// --mutant is not killed.
+	MutantNotKilled
 )
 
 var errorMapping = map[ErrorType]int{
 	EfficacyThreshold:       10,
 	MutantCoverageThreshold: 11,
 	FailOnStatus:            12,
+	MutantNotKilled:         13,
 }
 
 // ExitError is a special Error that is raised when special conditions require

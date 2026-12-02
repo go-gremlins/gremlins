@@ -57,6 +57,8 @@ type Engine struct {
 	logger       report.MutantLogger
 	// build decides which files the go command compiles here; the others are not mutated.
 	build build.Context
+	// mutantID, when set, restricts the run to the mutant with that ID.
+	mutantID string
 }
 
 // CodeData is used to check if the mutant should be executed.
@@ -99,6 +101,30 @@ func WithDirFs(dirFS fs.FS) Option {
 	}
 }
 
+// WithMutantID restricts the run to the mutant with the given ID.
+func WithMutantID(id string) Option {
+	return func(m Engine) Engine {
+		m.mutantID = id
+
+		return m
+	}
+}
+
+// MutantIDs lists the IDs of the mutants found, without testing them.
+func (mu *Engine) MutantIDs() []string {
+	mu.mutantStream = make(chan mutator.Mutator)
+	go func() {
+		defer close(mu.mutantStream)
+		mu.walk()
+	}()
+	var ids []string
+	for m := range mu.mutantStream {
+		ids = append(ids, m.ID())
+	}
+
+	return ids
+}
+
 // Run executes the mutation testing.
 //
 // It walks the fs.FS provided and checks every .go file which is not a test.
@@ -107,15 +133,7 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 	mu.mutantStream = make(chan mutator.Mutator)
 	go func() {
 		defer close(mu.mutantStream)
-		_ = fs.WalkDir(mu.fs, ".", func(path string, _ fs.DirEntry, _ error) error {
-			isGoCode := filepath.Ext(path) == ".go" && !strings.HasSuffix(path, "_test.go")
-
-			if isGoCode && !mu.codeData.Exclusion.IsFileExcluded(path) && mu.builds(path) {
-				mu.runOnFile(path)
-			}
-
-			return nil
-		})
+		mu.walk()
 	}()
 
 	start := time.Now()
@@ -124,6 +142,18 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 	res.Module = mu.module.Name
 
 	return res
+}
+
+func (mu *Engine) walk() {
+	_ = fs.WalkDir(mu.fs, ".", func(path string, _ fs.DirEntry, _ error) error {
+		isGoCode := filepath.Ext(path) == ".go" && !strings.HasSuffix(path, "_test.go")
+
+		if isGoCode && !mu.codeData.Exclusion.IsFileExcluded(path) && mu.builds(path) {
+			mu.runOnFile(path)
+		}
+
+		return nil
+	})
 }
 
 // buildContext is go/build's default context (GOOS, GOARCH, cgo) plus the
@@ -151,6 +181,10 @@ func (mu *Engine) builds(path string) bool {
 }
 
 func (mu *Engine) runOnFile(fileName string) {
+	idPath := filepath.ToSlash(filepath.Join(mu.module.CallingDir, fileName))
+	if mu.mutantID != "" && MutantIDFile(mu.mutantID) != idPath {
+		return
+	}
 	src, _ := mu.fs.Open(fileName)
 	set := token.NewFileSet()
 	file, _ := parser.ParseFile(set, fileName, src, parser.ParseComments)
@@ -158,7 +192,7 @@ func (mu *Engine) runOnFile(fileName string) {
 
 	evaluated := append(evaluatedCases(set, file, mu.codeData.Cov), funcLitGaps(set, file, mu.codeData.Cov)...)
 	directives := buildDirectiveIndex(set, file)
-	ids := newMutantIDs(filepath.ToSlash(filepath.Join(mu.module.CallingDir, fileName)), file)
+	ids := newMutantIDs(idPath, file)
 
 	skip := map[ast.Node]bool{}
 	ast.Inspect(file, func(node ast.Node) bool {
@@ -234,6 +268,9 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		tm := NewTokenMutant(pkg, set, file, node)
 		tm.SetType(mutantType)
 		tm.SetID(ids.next(node.TokPos, mutantType))
+		if mu.mutantID != "" && tm.ID() != mu.mutantID {
+			continue
+		}
 		pos := set.Position(node.TokPos)
 		if directives.isSuppressed(pos, mutantType) {
 			tm.SetStatus(mutator.Skipped)

@@ -55,6 +55,7 @@ type Coverage struct {
 	cacheDir        string
 	crossPackage    bool
 	integrationMode bool
+	packageOnly     bool
 
 	// When profilePath is set, Run parses that pre-computed profile instead
 	// of gathering coverage itself, and reports profileElapsed as the test
@@ -71,6 +72,16 @@ type Option func(c *Coverage) *Coverage
 func WithTestMapCacheDir(dir string) Option {
 	return func(c *Coverage) *Coverage {
 		c.cacheDir = dir
+
+		return c
+	}
+}
+
+// WithPackageOnly gathers the coverage of the calling directory's package
+// alone, without the packages below it.
+func WithPackageOnly() Option {
+	return func(c *Coverage) *Coverage {
+		c.packageOnly = true
 
 		return c
 	}
@@ -247,7 +258,12 @@ func (c *Coverage) executeCoverage() (time.Duration, error) {
 func (c *Coverage) scanPath() string {
 	path := "./..."
 	if !c.integrationMode {
-		if c.mod.CallingDir != "." {
+		switch {
+		case c.packageOnly && c.mod.CallingDir == ".":
+			path = "."
+		case c.packageOnly:
+			path = fmt.Sprintf("./%s", c.mod.CallingDir)
+		case c.mod.CallingDir != ".":
 			path = fmt.Sprintf("./%s/...", c.mod.CallingDir)
 		}
 	}

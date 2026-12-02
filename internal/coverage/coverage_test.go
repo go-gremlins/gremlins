@@ -115,6 +115,30 @@ func TestCoverageRun(t *testing.T) {
 	}
 }
 
+func TestCoverageWithPackageOnlyScansOnlyThatPackage(t *testing.T) {
+	testCases := map[string]struct {
+		callPath string
+		wantPath string
+	}{
+		"a package":        {callPath: "test/pkg", wantPath: "./test/pkg"},
+		"the root package": {callPath: ".", wantPath: "."},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			holder := &commandHolder{}
+			mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: tc.callPath}
+			cov := coverage.NewWithCmd(fakeExecCommandSuccess(holder), "workdir", mod, coverage.WithPackageOnly())
+
+			_, _ = cov.Run()
+
+			args := holder.events[len(holder.events)-1].args
+			if got := args[len(args)-1]; got != tc.wantPath {
+				t.Errorf("want %q, got %q", tc.wantPath, got)
+			}
+		})
+	}
+}
+
 func TestCoverageRunFails(t *testing.T) {
 	mod := gomodule.GoModule{
 		Name:       "example.com",
