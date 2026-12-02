@@ -17,6 +17,7 @@
 package engine_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -32,6 +33,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/engine"
 	"github.com/go-gremlins/gremlins/internal/engine/workerpool"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
+	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
@@ -126,6 +128,9 @@ func TestMutatorTestExecution(t *testing.T) {
 		name          string
 		mutantStatus  mutator.Status
 		wantMutStatus mutator.Status
+		// wantLog is what the log must say of a run with no verdict; a run
+		// with one must not log "reached no verdict" at all.
+		wantLog string
 	}{
 		{
 			name:          "it skips NOT_COVERED",
@@ -151,12 +156,30 @@ func TestMutatorTestExecution(t *testing.T) {
 			mutantStatus:  mutator.Runnable,
 			wantMutStatus: mutator.NotViable,
 		},
+		{
+			// go test exits 1 for a package that does not compile (#321).
+			name:          "if go test reports [build failed] then mutation is NOT VIABLE",
+			testResult:    fakeExecCommandGoBuildFailure,
+			mutantStatus:  mutator.Runnable,
+			wantMutStatus: mutator.NotViable,
+		},
+		{
+			// go exits 1 here as it does for a failing test, but no test ran.
+			name:          "if go fails before any test runs then mutation is ERRORED",
+			testResult:    fakeExecCommandGoFailure,
+			mutantStatus:  mutator.Runnable,
+			wantMutStatus: mutator.Errored,
+			wantLog:       "reached no verdict: go test exited 1, but no test binary ran and failed; its output began: go: creating work dir",
+		},
 	}
 	for _, tc := range testCases {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			viperSet(map[string]any{configuration.UnleashDryRunKey: false})
 			defer viperReset()
+			logged := &bytes.Buffer{}
+			log.Init(logged, logged)
+			defer log.Reset()
 			wdDealer := newWdDealerStub(t)
 			holder := &commandHolder{}
 			mod := gomodule.GoModule{
@@ -198,15 +221,21 @@ func TestMutatorTestExecution(t *testing.T) {
 			if got.Status() != tc.wantMutStatus {
 				t.Errorf("expected mutation to be %v, but got: %v", tc.wantMutStatus, got.Status())
 			}
+			switch {
+			case tc.wantLog != "" && !strings.Contains(logged.String(), tc.wantLog):
+				t.Errorf("the log does not say %q:\n%s", tc.wantLog, logged.String())
+			case tc.wantLog == "" && strings.Contains(logged.String(), "reached no verdict"):
+				t.Errorf("a run with a verdict logged no verdict:\n%s", logged.String())
+			}
 
 			if tc.mutantStatus != mutator.NotCovered {
 				goTmpDirEnv := fmt.Sprintf("GOTMPDIR=%s", wdDealer.WorkDir())
+				// os/exec passes the last of duplicate keys; an earlier
+				// GOTMPDIR is the inherited one.
 				actualGoTmpDir := ""
 				for _, v := range holder.cmd.Env {
 					if strings.HasPrefix(v, "GOTMPDIR=") {
 						actualGoTmpDir = v
-
-						break
 					}
 				}
 				if goTmpDirEnv != actualGoTmpDir {
@@ -517,10 +546,34 @@ func TestCoverageProcessSuccess(_ *testing.T) {
 	os.Exit(0) // skipcq: RVV-A0003
 }
 
+// TestProcessTestsFailure prints what go test prints for a failing test and
+// exits 1 as go does.
 func TestProcessTestsFailure(_ *testing.T) {
 	if os.Getenv("GO_TEST_PROCESS") != "1" {
 		return
 	}
+	fmt.Fprint(os.Stdout, "--- FAIL: TestX (0.00s)\n    x_test.go:9: boom\nFAIL\nFAIL\texample.com\t0.005s\nFAIL\n")
+	os.Exit(1) // skipcq: RVV-A0003
+}
+
+// TestProcessGoBuildFailure is go test on a package that does not compile:
+// exit 1, as for a failing test.
+func TestProcessGoBuildFailure(_ *testing.T) {
+	if os.Getenv("GO_TEST_PROCESS") != "1" {
+		return
+	}
+	fmt.Fprint(os.Stderr, "# example.com [example.com.test]\n./x.go:5:35: invalid operation: operator - not defined on \"n\"\n")
+	fmt.Fprint(os.Stdout, "FAIL\texample.com [build failed]\nFAIL\n")
+	os.Exit(1) // skipcq: RVV-A0003
+}
+
+// TestProcessGoFailure is go failing before any test runs: exit 1, no test
+// binary.
+func TestProcessGoFailure(_ *testing.T) {
+	if os.Getenv("GO_TEST_PROCESS") != "1" {
+		return
+	}
+	fmt.Fprint(os.Stderr, "go: creating work dir: stat /nonexistent: no such file or directory\n")
 	os.Exit(1) // skipcq: RVV-A0003
 }
 
@@ -675,6 +728,20 @@ func fakeExecCommandTestsFailure(ctx context.Context, command string, args ...st
 
 func fakeExecCommandBuildFailure(ctx context.Context, command string, args ...string) *exec.Cmd {
 	cs := []string{"-test.run=TestProcessBuildFailure", "--", command}
+	cs = append(cs, args...)
+
+	return getCmd(ctx, cs)
+}
+
+func fakeExecCommandGoBuildFailure(ctx context.Context, command string, args ...string) *exec.Cmd {
+	cs := []string{"-test.run=TestProcessGoBuildFailure", "--", command}
+	cs = append(cs, args...)
+
+	return getCmd(ctx, cs)
+}
+
+func fakeExecCommandGoFailure(ctx context.Context, command string, args ...string) *exec.Cmd {
+	cs := []string{"-test.run=TestProcessGoFailure", "--", command}
 	cs = append(cs, args...)
 
 	return getCmd(ctx, cs)
