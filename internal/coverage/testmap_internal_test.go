@@ -19,6 +19,7 @@ package coverage
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -166,8 +167,18 @@ func TestMapScope(t *testing.T) {
 		t.Parallel()
 
 		c := &Coverage{mod: mod}
-		if got := c.mapScope(); got != "./internal/vm/..." {
+		if got := c.mapScope(); !slices.Equal(got, []string{"./internal/vm/..."}) {
 			t.Errorf("want ./internal/vm/..., got %s", got)
+		}
+	})
+
+	t.Run("maps every target", func(t *testing.T) {
+		t.Parallel()
+
+		targets := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "internal", Targets: []string{"vm", "db"}}
+		c := &Coverage{mod: targets}
+		if got := c.mapScope(); !slices.Equal(got, []string{"./internal/vm/...", "./internal/db/..."}) {
+			t.Errorf("want both targets, got %s", got)
 		}
 	})
 
@@ -177,7 +188,7 @@ func TestMapScope(t *testing.T) {
 		t.Parallel()
 
 		c := &Coverage{mod: mod, crossPackage: true}
-		if got := c.mapScope(); got != wholeModule {
+		if got := c.mapScope(); !slices.Equal(got, []string{wholeModule}) {
 			t.Errorf("want %s, got %s", wholeModule, got)
 		}
 	})
@@ -186,18 +197,21 @@ func TestMapScope(t *testing.T) {
 func TestCacheKeyChangesWithWhatItCovers(t *testing.T) {
 	t.Parallel()
 
-	base := cacheKey("./...", "")
+	base := cacheKey([]string{"./..."}, "")
 
 	// Both of these change what a profile means, across every package at once:
 	// the coverage scope decides which packages appear in it, and the build tags
 	// decide which files exist at all.
-	if cacheKey("./internal/...", "") == base {
+	if cacheKey([]string{"./internal/..."}, "") == base {
 		t.Error("a different coverage scope must not share a cache")
 	}
-	if cacheKey("./...", "integration") == base {
+	if cacheKey([]string{"./a/...", "./b/..."}, "") == cacheKey([]string{"./a/..."}, "") {
+		t.Error("another target must not share a cache")
+	}
+	if cacheKey([]string{"./..."}, "integration") == base {
 		t.Error("different build tags must not share a cache")
 	}
-	if cacheKey("./...", "") != base {
+	if cacheKey([]string{"./..."}, "") != base {
 		t.Error("the same inputs must give the same key")
 	}
 }

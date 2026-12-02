@@ -45,8 +45,8 @@ type mapCache struct {
 
 // cacheKey covers what changes every entry at once: the mapped scope and the
 // build tags.
-func cacheKey(scope, buildTags string) string {
-	sum := sha256.Sum256([]byte(scope + "\x00" + buildTags))
+func cacheKey(scope []string, buildTags string) string {
+	sum := sha256.Sum256([]byte(strings.Join(scope, " ") + "\x00" + buildTags))
 
 	return hex.EncodeToString(sum[:])
 }
