@@ -52,6 +52,8 @@ type Coverage struct {
 
 	buildTags       string
 	coverPkg        string
+	cacheDir        string
+	crossPackage    bool
 	integrationMode bool
 
 	// When profilePath is set, Run parses that pre-computed profile instead
@@ -63,6 +65,17 @@ type Coverage struct {
 
 // Option for the Coverage initialization.
 type Option func(c *Coverage) *Coverage
+
+// WithTestMapCacheDir puts the test map cache somewhere other than the user's
+// cache directory. A CI job that wants the map to survive between runs points
+// this at a directory it restores.
+func WithTestMapCacheDir(dir string) Option {
+	return func(c *Coverage) *Coverage {
+		c.cacheDir = dir
+
+		return c
+	}
+}
 
 type execContext = func(name string, args ...string) *exec.Cmd
 
@@ -77,6 +90,7 @@ func NewWithCmd(cmdContext execContext, workdir string, mod gomodule.GoModule, o
 	buildTags := configuration.Get[string](configuration.UnleashTagsKey)
 	coverPkg := configuration.Get[string](configuration.UnleashCoverPkgKey)
 	integrationMode := configuration.Get[bool](configuration.UnleashIntegrationMode)
+	crossPackage := configuration.Get[bool](configuration.UnleashCrossPackageKey)
 	profilePath := configuration.Get[string](configuration.UnleashCoverageProfileKey)
 	profileElapsed := configuration.Get[string](configuration.UnleashCoverageElapsedKey)
 
@@ -88,6 +102,7 @@ func NewWithCmd(cmdContext execContext, workdir string, mod gomodule.GoModule, o
 		mod:             mod,
 		buildTags:       buildTags,
 		coverPkg:        coverPkg,
+		crossPackage:    crossPackage,
 		integrationMode: integrationMode,
 		profilePath:     profilePath,
 		profileElapsed:  profileElapsed,

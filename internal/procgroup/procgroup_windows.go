@@ -16,7 +16,7 @@
  *    limitations under the License.
  */
 
-package engine
+package procgroup
 
 import (
 	"os/exec"
@@ -31,18 +31,18 @@ import (
 // command starts joins.
 var jobs sync.Map // *exec.Cmd -> windows.Handle
 
-// setupProcessGroup starts the command in a new process group, so a console
-// interrupt meant for gremlins does not reach it.
-func setupProcessGroup(cmd *exec.Cmd) {
+// Setup starts the command in a new process group, so a console interrupt
+// meant for gremlins does not reach it.
+func Setup(cmd *exec.Cmd) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
 	cmd.SysProcAttr.CreationFlags = syscall.CREATE_NEW_PROCESS_GROUP
 }
 
-// trackProcessGroup puts the started command in a Job Object that kills its
-// processes when closed. Without one, killProcessGroup kills only the command.
-func trackProcessGroup(cmd *exec.Cmd) {
+// Track puts the started command in a Job Object that kills its processes
+// when closed. Without one, Kill kills only the command.
+func Track(cmd *exec.Cmd) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return
@@ -73,9 +73,9 @@ func assign(job windows.Handle, pid int) error {
 	return windows.AssignProcessToJobObject(job, p)
 }
 
-// killProcessGroup kills every process in the command's Job Object, including
-// any whose parent has already exited.
-func killProcessGroup(cmd *exec.Cmd) error {
+// Kill kills every process in the command's Job Object, including any whose
+// parent has already exited.
+func Kill(cmd *exec.Cmd) error {
 	if cmd.Process == nil {
 		return nil
 	}

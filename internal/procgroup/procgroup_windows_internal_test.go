@@ -16,7 +16,7 @@
  *    limitations under the License.
  */
 
-package engine
+package procgroup
 
 import "golang.org/x/sys/windows"
 

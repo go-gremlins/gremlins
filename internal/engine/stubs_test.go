@@ -96,7 +96,8 @@ func (d dealerStub) Get(idf string) (string, error) {
 
 func (dealerStub) Clean() {}
 
-func (dealerStub) WorkDir() string { return "/tmp" }
+// WorkDir is the OS temp dir: Windows has no /tmp, and the executor writes there.
+func (dealerStub) WorkDir() string { return os.TempDir() }
 
 type executorDealerStub struct {
 	gotMutants []mutator.Mutator
@@ -137,6 +138,7 @@ type mutantStub struct {
 	mutType        mutator.Type
 	applyCalled    bool
 	rollbackCalled bool
+	testsRun       []string
 
 	hasApplyError bool
 }
@@ -198,4 +200,12 @@ func (*mutantStub) OrigSnippet() []byte {
 
 func (*mutantStub) MutatedSnippet() []byte {
 	return nil
+}
+
+func (m *mutantStub) TestsRun() []string {
+	return m.testsRun
+}
+
+func (m *mutantStub) SetTestsRun(tests []string) {
+	m.testsRun = tests
 }

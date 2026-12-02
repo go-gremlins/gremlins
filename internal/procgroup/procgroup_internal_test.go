@@ -14,7 +14,7 @@
  *    limitations under the License.
  */
 
-package engine
+package procgroup
 
 import (
 	"bufio"
@@ -60,10 +60,10 @@ func helperCmd(role string) *exec.Cmd {
 	return cmd
 }
 
-// TestKillProcessGroupKillsTheWholeTree checks that killing a timed-out
+// TestKillKillsTheWholeTree checks that killing a timed-out
 // go test also kills the test binary it started, even when go has already
 // exited and left it orphaned.
-func TestKillProcessGroupKillsTheWholeTree(t *testing.T) {
+func TestKillKillsTheWholeTree(t *testing.T) {
 	for _, role := range []string{"parent", "leaver"} {
 		t.Run(role, func(t *testing.T) {
 			killsTheTree(t, role)
@@ -78,12 +78,12 @@ func killsTheTree(t *testing.T, role string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	setupProcessGroup(cmd)
+	Setup(cmd)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	trackProcessGroup(cmd)
-	t.Cleanup(func() { _ = killProcessGroup(cmd) })
+	Track(cmd)
+	t.Cleanup(func() { _ = Kill(cmd) })
 	line, err := bufio.NewReader(out).ReadString('\n')
 	child, convErr := strconv.Atoi(strings.TrimSpace(line))
 	if err != nil || convErr != nil {
@@ -100,7 +100,7 @@ func killsTheTree(t *testing.T, role string) {
 	if role == "leaver" {
 		_ = cmd.Wait()
 	}
-	_ = killProcessGroup(cmd)
+	_ = Kill(cmd)
 	_ = cmd.Wait()
 
 	for deadline := time.Now().Add(10 * time.Second); processAlive(child); {
@@ -111,8 +111,8 @@ func killsTheTree(t *testing.T, role string) {
 	}
 }
 
-func TestKillProcessGroupWithoutAProcess(t *testing.T) {
-	if err := killProcessGroup(exec.Command("unstarted")); err != nil {
+func TestKillWithoutAProcess(t *testing.T) {
+	if err := Kill(exec.Command("unstarted")); err != nil {
 		t.Errorf("want no error for a command that never started, got %v", err)
 	}
 }
