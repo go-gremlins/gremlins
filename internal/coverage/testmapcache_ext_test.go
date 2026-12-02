@@ -26,7 +26,9 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/spf13/viper"
 
+	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/coverage"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
@@ -60,8 +62,15 @@ func newCacheHarness(t *testing.T) *cacheHarness {
 func (h *cacheHarness) build(helper, buildIDs string) *coverage.TestMap {
 	h.t.Helper()
 
+	return h.buildIn(".", helper, buildIDs)
+}
+
+// buildIn maps the module as a run pointed at callingDir would.
+func (h *cacheHarness) buildIn(callingDir, helper, buildIDs string) *coverage.TestMap {
+	h.t.Helper()
+
 	_ = os.Remove(h.logPath)
-	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: callingDir}
 	cov := coverage.NewWithCmd(
 		fakeGoCommandWith(helper, h.pkgRoot, buildIDs, h.logPath),
 		h.t.TempDir(), mod,
@@ -182,7 +191,7 @@ func TestMapCacheRebuildsWhenTheFileIsUnusable(t *testing.T) {
 			return os.WriteFile(path, []byte(`{"version":999,"key":"x","packages":{}}`), 0o600)
 		},
 		"a cache gathered under a different coverage scope": func(path string) error {
-			return os.WriteFile(path, []byte(`{"version":1,"key":"other","packages":{}}`), 0o600)
+			return os.WriteFile(path, []byte(`{"version":2,"key":"other","packages":{}}`), 0o600)
 		},
 		"no cache file at all": os.Remove,
 	}
@@ -222,6 +231,80 @@ func TestMapCacheSurvivesTheRoundTripExactly(t *testing.T) {
 	}
 	if diff := cmp.Diff(first.Union(), second.Union()); diff != "" {
 		t.Errorf("the cached union differs (-want +got):\n%s", diff)
+	}
+}
+
+// The cache outlives a run, so what it records cannot depend on the directory
+// the run was pointed at: a map built from the module root serves a run scoped
+// to one package, and the other way round.
+func TestMapCacheIsSharedByRunsScopedToDifferentDirectories(t *testing.T) {
+	testCases := map[string]struct {
+		first, second string
+		pos           token.Position
+	}{
+		"a scoped run reads a whole-module map": {
+			first: ".", second: "vm",
+			pos: token.Position{Filename: "vm.go", Line: clampedLine, Column: 3},
+		},
+		"a whole-module run reads a scoped map": {
+			first: "vm", second: ".",
+			pos: token.Position{Filename: "vm/vm.go", Line: clampedLine, Column: 3},
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			h := newCacheHarness(t)
+
+			h.buildIn(tc.first, "TestTestMapHelperProcess", "")
+			tm := h.buildIn(tc.second, "TestTestMapHelperProcess", "")
+
+			if got := h.testsRun(); len(got) != 0 {
+				t.Errorf("want every test served from the cache, got %v run", got)
+			}
+			// Loading is not enough: the restored map has to answer in the
+			// names of the run that reads it.
+			want := []coverage.TestID{{Pkg: "example.com", Name: "TestRangeDescending"}}
+			if diff := cmp.Diff(want, tm.TestsFor(tc.pos)); diff != "" {
+				t.Errorf("TestsFor() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// What a mapping records depends on the -coverpkg its test binary was built
+// with, so two runs that instrument differently must not share entries.
+func TestMapCacheIsKeyedByTheCoverageScope(t *testing.T) {
+	testCases := map[string]struct {
+		first, second map[string]any
+	}{
+		"--cross-package and a per-package map": {
+			first:  map[string]any{configuration.UnleashCrossPackageKey: true},
+			second: map[string]any{},
+		},
+		"two --coverpkg values": {
+			first:  map[string]any{configuration.UnleashCoverPkgKey: "./vm/..."},
+			second: map[string]any{configuration.UnleashCoverPkgKey: "./..."},
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			defer viper.Reset()
+			h := newCacheHarness(t)
+
+			for k, v := range tc.first {
+				viper.Set(k, v)
+			}
+			h.build("TestTestMapHelperProcess", "")
+			viper.Reset()
+			for k, v := range tc.second {
+				viper.Set(k, v)
+			}
+			h.build("TestTestMapHelperProcess", "")
+
+			if diff := cmp.Diff(allTests(), h.testsRun()); diff != "" {
+				t.Errorf("want a full rebuild under another coverage scope (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
 
