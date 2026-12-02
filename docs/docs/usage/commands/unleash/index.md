@@ -402,9 +402,12 @@ gremlins unleash --invert_negatives=false
 :material-flag: `--mutant` · :material-sign-direction: Default: empty
 
 Tests only the mutant with this [ID](#mutant-ids), so a test written to kill it can be checked in seconds instead of
-rerunning everything. A unique prefix of the ID is enough. The run gathers coverage of the mutant's package alone,
-ignores `--diff`, and exits with code 0 if the mutant is KILLED and 13 otherwise (LIVED, NOT COVERED, TIMED OUT,
-NOT VIABLE, SKIPPED or ERRORED). Thresholds and `--fail-on` do not apply.
+rerunning everything. A unique prefix of the ID is enough. The run skips the coverage run and `--diff` and runs the
+mutant's package tests once, so a mutant no test reaches is LIVED rather than NOT COVERED. With no coverage run to
+derive a timeout from, the mutant times out after `--timeout-min`, or 5 minutes when it is not set.
+
+It exits with code 0 if the mutant is KILLED and 13 otherwise (LIVED, TIMED OUT, NOT VIABLE, SKIPPED or ERRORED).
+Thresholds and `--fail-on` do not apply.
 
 An ID that matches no mutant, or a prefix that matches several, is an error that names the candidates. IDs change
 when the code they name changes (see [Mutant IDs](#mutant-ids)), so rerun Gremlins to list the current ones.

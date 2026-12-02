@@ -56,6 +56,7 @@ type Coverage struct {
 	crossPackage    bool
 	integrationMode bool
 	packageOnly     bool
+	withoutProfile  bool
 
 	// When profilePath is set, Run parses that pre-computed profile instead
 	// of gathering coverage itself, and reports profileElapsed as the test
@@ -82,6 +83,16 @@ func WithTestMapCacheDir(dir string) Option {
 func WithPackageOnly() Option {
 	return func(c *Coverage) *Coverage {
 		c.packageOnly = true
+
+		return c
+	}
+}
+
+// WithoutProfile makes Run prepare the module without running its tests, for
+// a caller that does not need to know what they cover.
+func WithoutProfile() Option {
+	return func(c *Coverage) *Coverage {
+		c.withoutProfile = true
 
 		return c
 	}
@@ -133,11 +144,14 @@ func (c *Coverage) Run() (Result, error) {
 	if c.profilePath != "" {
 		return c.runFromProfile()
 	}
-	log.Infof("Gathering coverage... ")
 	_ = os.Chdir(c.mod.Root)
 	if err := c.downloadModules(); err != nil {
 		return Result{}, fmt.Errorf("impossible to download modules: %w", err)
 	}
+	if c.withoutProfile {
+		return Result{}, nil
+	}
+	log.Infof("Gathering coverage... ")
 	elapsed, err := c.executeCoverage()
 	if err != nil {
 		return Result{}, fmt.Errorf("impossible to executeCoverage coverage: %w", err)

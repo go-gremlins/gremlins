@@ -86,6 +86,16 @@ func WithExecContext(c execContext) ExecutorDealerOption {
 	}
 }
 
+// WithTimeout sets each mutant's timeout, in place of the one derived from
+// the coverage run.
+func WithTimeout(d time.Duration) ExecutorDealerOption {
+	return func(m MutantExecutorDealer) MutantExecutorDealer {
+		m.testExecutionTime = d
+
+		return m
+	}
+}
+
 // DependentFinder answers which packages depend on a package, through their
 // code or their tests.
 type DependentFinder interface {

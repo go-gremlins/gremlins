@@ -278,7 +278,7 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		if directives.isSuppressed(pos, mutantType) {
 			tm.SetStatus(mutator.Skipped)
 		} else {
-			tm.SetStatus(mu.mutationStatus(pos, inSpans(evaluated, node.TokPos)))
+			tm.SetStatus(mu.mutationStatus(pos, mu.mutantID != "" || inSpans(evaluated, node.TokPos)))
 		}
 
 		mu.mutantStream <- tm

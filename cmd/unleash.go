@@ -232,10 +232,13 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir, mutantID string) (
 	var fDiff diff.Diff
 	var covOpts []coverage.Option
 	var engineOpts []engine.Option
+	var opts []engine.ExecutorDealerOption
 	if mutantID != "" {
-		// A single mutant ignores --diff and needs only its own package's coverage.
-		covOpts = append(covOpts, coverage.WithPackageOnly())
+		// A single mutant is tested whatever the coverage says, so it skips the
+		// coverage run and --diff, and maps only its own package's tests.
+		covOpts = append(covOpts, coverage.WithoutProfile(), coverage.WithPackageOnly())
 		engineOpts = append(engineOpts, engine.WithMutantID(mutantID))
+		opts = append(opts, engine.WithTimeout(mutantTimeout()))
 	} else {
 		var err error
 		if fDiff, err = diff.New(mod); err != nil {
@@ -259,7 +262,6 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir, mutantID string) (
 	if err != nil {
 		return report.Results{}, err
 	}
-	var opts []engine.ExecutorDealerOption
 	if graph != nil {
 		opts = append(opts, engine.WithDependents(graph))
 	}
@@ -286,6 +288,17 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir, mutantID string) (
 	results := mut.Run(ctx)
 
 	return results, nil
+}
+
+// mutantTimeout bounds a --mutant run: --timeout-min, or 5 minutes, since
+// without a coverage run there is no baseline to derive a timeout from.
+func mutantTimeout() time.Duration {
+	// runUnleash has already rejected a value it cannot read.
+	if d, _ := configuration.GetDuration(configuration.UnleashTimeoutMinKey); d > 0 {
+		return d
+	}
+
+	return 5 * time.Minute
 }
 
 // dependents returns the module's import graph when --cross-package is on, and

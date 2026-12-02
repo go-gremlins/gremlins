@@ -27,6 +27,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/engine"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
+	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
 const idSource = `package calc
@@ -177,6 +178,25 @@ func TestWithMutantIDRunsOnlyThatMutant(t *testing.T) {
 			ids = append(ids, m.ID())
 		}
 		t.Errorf("want only %s, got %q", want, ids)
+	}
+}
+
+func TestWithMutantIDRunsTheMutantWithoutCoverage(t *testing.T) {
+	viperSet(map[string]any{})
+	defer viperReset()
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	src := "package calc\n\nfunc Max(a, b int) bool { return a > b }\n\n//nomutant:all\nfunc Min(a, b int) bool { return a < b }\n"
+	fsys := fstest.MapFS{"calc.go": {Data: []byte(src)}}
+	testCases := map[string]mutator.Status{
+		"calc.go:Max:CONDITIONALS_BOUNDARY#1": mutator.Runnable,
+		"calc.go:Min:CONDITIONALS_BOUNDARY#1": mutator.Skipped,
+	}
+	for id, want := range testCases {
+		mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(fsys), engine.WithMutantID(id))
+		res := mut.Run(context.Background())
+		if len(res.Mutants) != 1 || res.Mutants[0].Status() != want {
+			t.Errorf("%s: want one %s mutant, got %v", id, want, res.Mutants)
+		}
 	}
 }
 

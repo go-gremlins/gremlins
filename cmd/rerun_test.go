@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/viper"
 
@@ -35,14 +36,14 @@ import (
 )
 
 // rerunModule is a module whose test kills Clamp's CONDITIONALS_NEGATION mutant
-// but not its CONDITIONALS_BOUNDARY one. The nested package's test fails, so a
-// rerun that reaches it fails to gather coverage.
+// but not its CONDITIONALS_BOUNDARY one, and never calls IsBig. The nested
+// package's test fails, so a rerun that ran it would kill every mutant.
 func rerunModule(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	files := map[string]string{
 		"go.mod":               "module example.com\n\ngo 1.21\n",
-		"calc/calc.go":         "package calc\n\nfunc Clamp(n int) int {\n\tif n < 0 {\n\t\treturn 0\n\t}\n\n\treturn n\n}\n",
+		"calc/calc.go":         "package calc\n\nfunc Clamp(n int) int {\n\tif n < 0 {\n\t\treturn 0\n\t}\n\n\treturn n\n}\n\nfunc IsBig(n int) bool { return n > 100 }\n",
 		"calc/calc_test.go":    "package calc\n\nimport \"testing\"\n\nfunc TestClamp(t *testing.T) {\n\tif Clamp(-1) != 0 || Clamp(5) != 5 {\n\t\tt.Fail()\n\t}\n}\n",
 		"calc/sub/sub.go":      "package sub\n\nfunc Neg(n int) bool { return n < 0 }\n",
 		"calc/sub/sub_test.go": "package sub\n\nimport \"testing\"\n\nfunc TestFails(t *testing.T) { t.Fail() }\n",
@@ -93,6 +94,11 @@ func TestUnleashRerunsOneMutantByID(t *testing.T) {
 			wantCode: 13,
 			wantLine: "LIVED CONDITIONALS_BOUNDARY at calc.go:4:7 [calc/calc.go:Clamp:CONDITIONALS_BOUNDARY#1]",
 		},
+		"a mutant no test reaches is LIVED, not NOT COVERED": {
+			id:       "calc/calc.go:IsBig:CONDITIONALS_NEGATION#1",
+			wantCode: 13,
+			wantLine: "LIVED CONDITIONALS_NEGATION at calc.go:11:35",
+		},
 		"an unknown ID is an error": {
 			id:      "calc/calc.go:Clamp:INVERT_LOGICAL#1",
 			wantErr: `no mutant matches "calc/calc.go:Clamp:INVERT_LOGICAL#1"`,
@@ -135,6 +141,9 @@ func TestUnleashRerunsOneMutantByID(t *testing.T) {
 			if got := strings.Count(out.String(), " at "); got != 1 {
 				t.Errorf("want one mutant tested, got %d\n%s", got, out)
 			}
+			if strings.Contains(out.String(), "Gathering coverage") {
+				t.Errorf("a single mutant needs no coverage run\n%s", out)
+			}
 			if !strings.Contains(out.String(), tc.wantLine) {
 				t.Errorf("want %q in\n%s", tc.wantLine, out)
 			}
@@ -150,5 +159,16 @@ func TestUnleashFailsOnADiffItCannotRead(t *testing.T) {
 	err := runUnleash(context.Background())(nil, []string{root})
 	if err == nil || !strings.Contains(err.Error(), "git diff") {
 		t.Errorf("want a git diff error, got %v", err)
+	}
+}
+
+func TestMutantTimeout(t *testing.T) {
+	if got := mutantTimeout(); got != 5*time.Minute {
+		t.Errorf("want 5m by default, got %s", got)
+	}
+	viper.Set(configuration.UnleashTimeoutMinKey, "30s")
+	defer viper.Reset()
+	if got := mutantTimeout(); got != 30*time.Second {
+		t.Errorf("want --timeout-min, got %s", got)
 	}
 }
