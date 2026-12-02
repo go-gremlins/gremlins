@@ -197,21 +197,18 @@ func TestMapScope(t *testing.T) {
 func TestCacheKeyChangesWithWhatItCovers(t *testing.T) {
 	t.Parallel()
 
-	base := cacheKey([]string{"./..."}, "")
+	base := cacheKey("./...", "")
 
 	// Both of these change what a profile means, across every package at once:
 	// the coverage scope decides which packages appear in it, and the build tags
 	// decide which files exist at all.
-	if cacheKey([]string{"./internal/..."}, "") == base {
+	if cacheKey("./internal/...", "") == base {
 		t.Error("a different coverage scope must not share a cache")
 	}
-	if cacheKey([]string{"./a/...", "./b/..."}, "") == cacheKey([]string{"./a/..."}, "") {
-		t.Error("another target must not share a cache")
-	}
-	if cacheKey([]string{"./..."}, "integration") == base {
+	if cacheKey("./...", "integration") == base {
 		t.Error("different build tags must not share a cache")
 	}
-	if cacheKey([]string{"./..."}, "") != base {
+	if cacheKey("./...", "") != base {
 		t.Error("the same inputs must give the same key")
 	}
 }

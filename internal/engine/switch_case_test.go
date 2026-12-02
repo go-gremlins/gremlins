@@ -126,6 +126,16 @@ func Tag(n, a, b int) string {
 	return "none"
 }
 `
+	negated := `package example
+
+func Negated(n, a int) string {
+	switch n {
+	case -a:
+		return "negated"
+	}
+	return "none"
+}
+`
 
 	return []caseCoverageTest{
 		{
@@ -177,6 +187,14 @@ func Tag(n, a, b int) string {
 			src:     tagged,
 			ran:     stmts(tagged, `return "product"`),
 			covered: []mark{{"a + b", "+"}, {"a * b", "*"}},
+		},
+		{
+			// The operator is the expression's first byte: the span the
+			// clause proves starts at it, not after it.
+			name:    "a case expression that starts with its operator is covered from its first byte",
+			src:     negated,
+			ran:     stmts(negated, `return "negated"`),
+			covered: []mark{{"-a", "-"}},
 		},
 	}
 }

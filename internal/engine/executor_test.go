@@ -235,6 +235,9 @@ func TestMutatorTestExecution(t *testing.T) {
 			case tc.wantLog == "" && strings.Contains(logged.String(), "reached no verdict"):
 				t.Errorf("a run with a verdict logged no verdict:\n%s", logged.String())
 			}
+			if strings.Contains(logged.String(), "failed to restore") {
+				t.Errorf("a rollback that succeeded logged a failure:\n%s", logged.String())
+			}
 
 			if tc.mutantStatus != mutator.NotCovered {
 				goTmpDirEnv := fmt.Sprintf("GOTMPDIR=%s", wdDealer.WorkDir())
@@ -816,4 +819,38 @@ func TestProcessSleeps(_ *testing.T) {
 		return
 	}
 	time.Sleep(time.Minute)
+}
+
+// A test command that never starts reached no verdict: reporting it as LIVED
+// would send the reader after a missing test for a run that tested nothing.
+func TestTestRunThatCannotStartIsErrored(t *testing.T) {
+	viperSet(map[string]any{configuration.UnleashDryRunKey: false})
+	defer viperReset()
+
+	out := &bytes.Buffer{}
+	log.Init(out, out)
+	defer log.Reset()
+
+	wdDealer := newWdDealerStub(t)
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	mjd := engine.NewExecutorDealer(mod, wdDealer, expectedTimeout,
+		engine.WithExecContext(fakeExecCommandCannotStart))
+	mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ConditionalsBoundary, pkg: "example.com"}
+
+	outCh := make(chan mutator.Mutator, 1)
+	wg := sync.WaitGroup{}
+	wg.Add(1)
+	mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
+	wg.Wait()
+
+	if got := (<-outCh).Status(); got != mutator.Errored {
+		t.Errorf("want %s, got %s", mutator.Errored, got)
+	}
+	if !strings.Contains(out.String(), "could not start") {
+		t.Errorf("want the start failure logged, got %q", out.String())
+	}
+}
+
+func fakeExecCommandCannotStart(ctx context.Context, _ string, _ ...string) *exec.Cmd {
+	return exec.CommandContext(ctx, "gremlins-test-command-that-does-not-exist")
 }
