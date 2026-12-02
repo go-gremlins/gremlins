@@ -116,7 +116,7 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 		return nil, err
 	}
 
-	key := cacheKey(c.mapScope(), c.buildTags)
+	key := cacheKey(c.cacheScope(), c.buildTags)
 	path, pathErr := c.cachePath()
 	cache := &mapCache{Version: cacheVersion, Key: key, Packages: map[string]cachedPackage{}}
 	if pathErr == nil {
@@ -188,7 +188,7 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cache, next *mapCac
 	}
 	if id != "" {
 		if entry, ok := cache.Packages[pkg.importPath]; ok && entry.BuildID == id {
-			for name, profile := range entry.Tests {
+			for name, profile := range c.fromCache(entry.Tests) {
 				tm.profiles[TestID{Pkg: pkg.importPath, Name: name}] = profile
 			}
 			next.Packages[pkg.importPath] = entry
@@ -225,7 +225,7 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cache, next *mapCac
 		tm.profiles[TestID{Pkg: pkg.importPath, Name: name}] = profile
 	}
 	if id != "" {
-		next.Packages[pkg.importPath] = cachedPackage{BuildID: id, Tests: mapped}
+		next.Packages[pkg.importPath] = cachedPackage{BuildID: id, Tests: c.toCache(mapped)}
 	}
 
 	return mapResult{tests: len(names), mapped: true}
