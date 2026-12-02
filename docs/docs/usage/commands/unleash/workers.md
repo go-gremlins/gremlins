@@ -19,6 +19,13 @@ The symptom of a run excessively stressed is the number of mutants going into `T
 values above until your runs stabilize on a low and constant number of `TIMED OUT` mutants. To understand what could be
 your correct value, you can run Gremlins with a single worker and see the results.
 
+## Tests that write into the module
+
+Every worker runs its mutant's tests in the module itself, so two workers can run the same test at the same time.
+Before testing any mutant, Gremlins checks whether running the tests changed any file or directory in the module. If
+they did, for example a test that creates a file in its package directory rather than in `t.TempDir()`, Gremlins logs
+what changed and runs one mutant at a time, so that those tests cannot collide.
+
 ## Timeout coefficient
 
 Another setting you may want to tweak is the _timeout coefficient_. This is the multiplier used to increase the
