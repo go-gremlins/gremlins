@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -406,6 +407,90 @@ func TestAssessmentErroredMutants(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAssessmentFailOn(t *testing.T) {
+	testCases := []struct {
+		name      string
+		failOn    string
+		status    mutator.Status
+		threshold float64
+		wantCode  int
+	}{
+		{name: "an errored mutant passes without --fail-on", status: mutator.Errored},
+		{name: "an errored mutant fails with --fail-on errored", failOn: "errored", status: mutator.Errored, wantCode: 12},
+		{name: "a timed-out mutant fails with --fail-on timed-out", failOn: "timed-out", status: mutator.TimedOut, wantCode: 12},
+		{name: "a timed-out mutant passes with --fail-on errored", failOn: "errored", status: mutator.TimedOut},
+		{name: "both values are accepted together", failOn: "errored, timed-out", status: mutator.TimedOut, wantCode: 12},
+		{name: "a threshold failure comes first", failOn: "errored", status: mutator.Errored, threshold: 100, wantCode: 10},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			log.Init(&bytes.Buffer{}, &bytes.Buffer{})
+			defer log.Reset()
+
+			viper.Set(configuration.UnleashFailOnKey, tc.failOn)
+			viper.Set(configuration.UnleashThresholdEfficacyKey, tc.threshold)
+			defer viper.Reset()
+
+			data := report.Results{
+				Mutants: []mutator.Mutator{
+					stubMutant{status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+					stubMutant{status: mutator.Lived, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+					stubMutant{status: tc.status, mutantType: mutator.ConditionalsBoundary, position: fakePosition},
+				},
+				Elapsed: 1 * time.Minute,
+			}
+
+			err := report.Do(data)
+
+			if tc.wantCode == 0 {
+				if err != nil {
+					t.Errorf("expected no error, got %v", err)
+				}
+
+				return
+			}
+			var exitErr *execution.ExitError
+			if !errors.As(err, &exitErr) {
+				t.Fatalf("expected an ExitError, got %v", err)
+			}
+			if exitErr.ExitCode() != tc.wantCode {
+				t.Errorf("want exit code %d, got %d", tc.wantCode, exitErr.ExitCode())
+			}
+		})
+	}
+}
+
+func TestFailOnStatuses(t *testing.T) {
+	t.Run("rejects an unknown value", func(t *testing.T) {
+		viper.Set(configuration.UnleashFailOnKey, "lived")
+		defer viper.Reset()
+
+		if _, err := report.FailOnStatuses(); err == nil || !strings.Contains(err.Error(), "fail-on") {
+			t.Errorf("expected a fail-on error, got %v", err)
+		}
+	})
+	t.Run("an unknown value fails the assessment", func(t *testing.T) {
+		log.Init(&bytes.Buffer{}, &bytes.Buffer{})
+		defer log.Reset()
+		viper.Set(configuration.UnleashFailOnKey, "lived")
+		defer viper.Reset()
+
+		data := report.Results{
+			Mutants: []mutator.Mutator{stubMutant{status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: fakePosition}},
+			Elapsed: 1 * time.Minute,
+		}
+		if err := report.Do(data); err == nil || !strings.Contains(err.Error(), "fail-on") {
+			t.Errorf("expected a fail-on error, got %v", err)
+		}
+	})
+	t.Run("an empty value is no statuses", func(t *testing.T) {
+		got, err := report.FailOnStatuses()
+		if err != nil || len(got) != 0 {
+			t.Errorf("got %v, %v; want no statuses and no error", got, err)
+		}
+	})
 }
 
 func TestMutantNoDiff(t *testing.T) {
