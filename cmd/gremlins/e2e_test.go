@@ -1,0 +1,260 @@
+/*
+ * Copyright 2026 The Gremlins Authors
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
+ */
+
+package main_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"testing"
+)
+
+// TestUnleashEndToEnd builds the gremlins binary and runs it on the fixture
+// modules in testdata, checking every mutant's status and the exit code.
+func TestUnleashEndToEnd(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds gremlins and runs it on fixture modules")
+	}
+	t.Parallel()
+
+	testCases := []struct {
+		name     string
+		fixture  string
+		pkg      string // relative to the module root; empty means "."
+		args     []string
+		want     []string
+		wantExit int
+	}{
+		{
+			name:    "statuses and mutant coverage threshold",
+			fixture: "basic",
+			args:    []string{"--threshold-mcover", "100"},
+			want: []string{
+				"calc.go:5:7 CONDITIONALS_BOUNDARY LIVED",
+				"calc.go:5:7 CONDITIONALS_NEGATION KILLED",
+				"calc.go:14:11 ARITHMETIC_BASE NOT COVERED",
+				"calc.go:19:11 ARITHMETIC_BASE SKIPPED",
+				// Killed only by a test that reads testdata.
+				"greet/greet.go:8:11 CONDITIONALS_NEGATION KILLED",
+				// - on strings does not compile.
+				"greet/greet.go:9:26 ARITHMETIC_BASE NOT VIABLE",
+			},
+			wantExit: 11,
+		},
+		{
+			name:     "one package of the module",
+			fixture:  "basic",
+			pkg:      "./greet",
+			want:     []string{"greet.go:8:11 CONDITIONALS_NEGATION KILLED", "greet.go:9:26 ARITHMETIC_BASE NOT VIABLE"},
+			wantExit: 0,
+		},
+		{
+			name:     "integration mode runs every package's tests",
+			fixture:  "crosspkg",
+			args:     []string{"--coverpkg", "./...", "--integration"},
+			want:     []string{"inner/inner.go:5:11 ARITHMETIC_BASE KILLED"},
+			wantExit: 0,
+		},
+		{
+			name:     "dependent package tests run with cross-package",
+			fixture:  "crosspkg",
+			args:     []string{"--coverpkg", "./...", "--cross-package", "--threshold-efficacy", "100"},
+			want:     []string{"inner/inner.go:5:11 ARITHMETIC_BASE KILLED"},
+			wantExit: 0,
+		},
+		{
+			name:     "dependent package tests do not run without cross-package",
+			fixture:  "crosspkg",
+			args:     []string{"--coverpkg", "./...", "--threshold-efficacy", "100"},
+			want:     []string{"inner/inner.go:5:11 ARITHMETIC_BASE LIVED"},
+			wantExit: 10,
+		},
+		{
+			name:    "infinite loop times out",
+			fixture: "timeout",
+			// Coefficient 1 keeps the wait for the timeout short.
+			args: []string{"--timeout-coefficient", "1", "--conditionals-negation=false", "--fail-on", "timed-out"},
+			want: []string{
+				"drain.go:6:4 INCREMENT_DECREMENT TIMED OUT",
+			},
+			wantExit: 12,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mod := copyFixture(t, tc.fixture)
+			out := filepath.Join(t.TempDir(), "results.json")
+
+			args := append([]string{"unleash", "--workers", "2", "--output", out}, tc.args...)
+			pkg := tc.pkg
+			if pkg == "" {
+				pkg = "."
+			}
+			cmd := exec.Command(gremlinsBin, append(args, pkg)...) //nolint:gosec // the binary this test built
+			cmd.Dir = mod
+			var log bytes.Buffer
+			cmd.Stdout = &log
+			cmd.Stderr = &log
+			err := cmd.Run()
+
+			exit := 0
+			if exitErr := (*exec.ExitError)(nil); errors.As(err, &exitErr) {
+				exit = exitErr.ExitCode()
+			} else if err != nil {
+				t.Fatalf("running gremlins: %v", err)
+			}
+			if exit != tc.wantExit {
+				t.Errorf("exit code %d, want %d\n%s", exit, tc.wantExit, log.String())
+			}
+
+			got := mutantStatuses(t, out)
+			slices.Sort(got)
+			want := slices.Sorted(slices.Values(tc.want))
+			if !slices.Equal(got, want) {
+				t.Errorf("mutants:\n got %q\nwant %q\n%s", got, want, log.String())
+			}
+
+			assertSameTree(t, filepath.Join("testdata", tc.fixture), mod)
+		})
+	}
+}
+
+// gremlinsBin is the binary TestMain builds, empty under -short.
+var gremlinsBin string
+
+func TestMain(m *testing.M) {
+	flag.Parse()
+	os.Exit(runTests(m))
+}
+
+func runTests(m *testing.M) int {
+	if testing.Short() {
+		return m.Run()
+	}
+	dir, err := os.MkdirTemp("", "gremlins-e2e-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+
+		return 1
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	gremlinsBin = filepath.Join(dir, "gremlins")
+	if runtime.GOOS == "windows" {
+		gremlinsBin += ".exe"
+	}
+	//nolint:gosec // builds into the test's own temporary directory
+	if out, err := exec.Command("go", "build", "-buildvcs=false", "-o", gremlinsBin, ".").CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "building gremlins: %v\n%s", err, out)
+
+		return 1
+	}
+
+	return m.Run()
+}
+
+// copyFixture copies a fixture module to a temporary directory, so runs do not
+// share a module and nothing is written into the repository.
+func copyFixture(t *testing.T, name string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join("testdata", name))); err != nil {
+		t.Fatal(err)
+	}
+
+	return dir
+}
+
+// mutantStatuses reads the JSON report as "file:line:col TYPE STATUS" lines.
+func mutantStatuses(t *testing.T, path string) []string {
+	t.Helper()
+	data, err := os.ReadFile(path) //nolint:gosec // the test's own report file
+	if err != nil {
+		t.Fatalf("reading the report: %v", err)
+	}
+	var report struct {
+		Files []struct {
+			Filename  string `json:"file_name"`
+			Mutations []struct {
+				Type   string `json:"type"`
+				Status string `json:"status"`
+				Line   int    `json:"line"`
+				Column int    `json:"column"`
+			} `json:"mutations"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal(data, &report); err != nil {
+		t.Fatalf("decoding the report: %v", err)
+	}
+	var got []string
+	for _, f := range report.Files {
+		for _, m := range f.Mutations {
+			got = append(got, fmt.Sprintf("%s:%d:%d %s %s", filepath.ToSlash(f.Filename), m.Line, m.Column, m.Type, m.Status))
+		}
+	}
+
+	return got
+}
+
+// assertSameTree fails if gremlins left any file of the module changed,
+// added or removed.
+func assertSameTree(t *testing.T, want, got string) {
+	t.Helper()
+	read := func(root string) map[string]string {
+		files := map[string]string{}
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			data, err := os.ReadFile(path) //nolint:gosec // fixture files
+			if err != nil {
+				return err
+			}
+			rel, _ := filepath.Rel(root, path)
+			files[filepath.ToSlash(rel)] = string(data)
+
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return files
+	}
+	wantFiles, gotFiles := read(want), read(got)
+	for name, data := range gotFiles {
+		if w, ok := wantFiles[name]; !ok {
+			t.Errorf("gremlins left %s in the module", name)
+		} else if w != data {
+			t.Errorf("gremlins left %s changed", name)
+		}
+	}
+	for name := range wantFiles {
+		if _, ok := gotFiles[name]; !ok {
+			t.Errorf("gremlins removed %s from the module", name)
+		}
+	}
+}
