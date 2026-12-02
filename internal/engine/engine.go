@@ -158,24 +158,27 @@ func (mu *Engine) runOnFile(fileName string) {
 
 	evaluated := append(evaluatedCases(set, file, mu.codeData.Cov), funcLitGaps(set, file, mu.codeData.Cov)...)
 	directives := buildDirectiveIndex(set, file)
-	ids := newMutantIDs(filepath.ToSlash(filepath.Join(mu.module.CallingDir, fileName)), file)
+	ids := newMutantIDs(filepath.ToSlash(filepath.Join(mu.module.CallingDir, fileName)))
 
 	skip := map[ast.Node]bool{}
-	ast.Inspect(file, func(node ast.Node) bool {
-		if skip[node] {
-			return false
-		}
-		for _, e := range typeSetExprs(node) {
-			skip[e] = true
-		}
-		n, ok := NewTokenNode(node)
-		if !ok {
-			return true
-		}
-		mu.findMutations(fileName, set, file, n, evaluated, directives, ids)
+	for _, scope := range declScopes(file) {
+		ids.decl = scope.name
+		ast.Inspect(scope.node, func(node ast.Node) bool {
+			if skip[node] {
+				return false
+			}
+			for _, e := range typeSetExprs(node) {
+				skip[e] = true
+			}
+			n, ok := NewTokenNode(node)
+			if !ok {
+				return true
+			}
+			mu.findMutations(fileName, set, file, n, evaluated, directives, ids)
 
-		return true
-	})
+			return true
+		})
+	}
 }
 
 // typeSetExprs returns the expressions under node that denote type sets: the embedded elements of
@@ -233,7 +236,7 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		mutantType := mt
 		tm := NewTokenMutant(pkg, set, file, node)
 		tm.SetType(mutantType)
-		tm.SetID(ids.next(node.TokPos, mutantType))
+		tm.SetID(ids.next(mutantType))
 		pos := set.Position(node.TokPos)
 		if directives.isSuppressed(pos, mutantType) {
 			tm.SetStatus(mutator.Skipped)

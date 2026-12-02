@@ -154,3 +154,34 @@ func init() { _ = limit > 2 }
 		seen[id] = true
 	}
 }
+
+func TestMutantIDNamesTheDeclaration(t *testing.T) {
+	src := `package calc
+
+const N = 4
+
+type Stack[T any] struct{ items []T }
+
+func (s *Stack[T]) Grow() int { return len(s.items) + 1 }
+
+func (p Pair[K, V]) Sum() int { return p.a + p.b }
+
+var (
+	a = N + 1
+	b = N + 2
+)
+
+type Buf [N + 1]byte
+`
+	got := mutantIDs(t, ".", "calc.go", src)
+	want := []string{
+		"calc.go:Buf:ARITHMETIC_BASE#1",
+		"calc.go:Pair.Sum:ARITHMETIC_BASE#1",
+		"calc.go:Stack.Grow:ARITHMETIC_BASE#1",
+		"calc.go:a:ARITHMETIC_BASE#1",
+		"calc.go:b:ARITHMETIC_BASE#1",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got\n%q\nwant\n%q", got, want)
+	}
+}
