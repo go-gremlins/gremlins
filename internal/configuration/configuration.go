@@ -46,6 +46,7 @@ const (
 	UnleashWorkersKey            = "unleash.workers"
 	UnleashTestCPUKey            = "unleash.test-cpu"
 	UnleashTimeoutCoefficientKey = "unleash.timeout-coefficient"
+	UnleashTestMemoryLimitKey    = "unleash.test-memory-limit"
 	// UnleashTimeoutMinKey is the floor under the per-mutant timeout.
 	UnleashTimeoutMinKey         = "unleash.timeout-min"
 	UnleashIntegrationMode       = "unleash.integration"

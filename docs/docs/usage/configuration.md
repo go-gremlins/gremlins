@@ -56,6 +56,7 @@ unleash:
   test-cpu: 0 #(2)
   timeout-coefficient: 0 #(3)
   timeout-min: 0s #(4)
+  test-memory-limit: ""
   fail-on: "" #(7)
   threshold: #(5)
     efficacy: 0
