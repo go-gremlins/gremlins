@@ -474,6 +474,37 @@ This flag overrides the number of CPUs the Go test tool will utilize. By default
 gremlins unleash --test-cpu=1
 ```
 
+### Test memory limit
+
+:material-flag: `--test-memory-limit` · :material-sign-direction: Default: `""` (no limit)
+
+A cap on the memory each mutant's test run may use. A mutant can turn a loop
+into one that never ends and allocates on every pass, and with a worker per
+CPU a few of those can exhaust the machine before the timeout ends them.
+
+While a run is going, Gremlins measures the resident memory (RSS) of its whole
+process group, which is `go test`, the compiler and linker it starts, and the
+test binary, a few times a second. Once that is over the limit, Gremlins ends
+the group, logs the position, the limit and what it measured, and reports the
+mutant as `ERRORED`: the run reached no verdict, so it counts toward neither
+test efficacy nor mutator coverage.
+
+The value is a number of bytes with an optional `M` (MiB) or `G` (GiB)
+suffix, such as `2G` or `2500M`. Empty or `0` means no limit. A malformed
+value stops the run before it starts. Gremlins itself and the coverage run
+are not capped.
+
+```shell
+gremlins unleash --test-memory-limit=2G
+```
+
+Leave room for the toolchain: the `go` command and the linker count toward the
+limit too, and a limit they go over makes every mutant `ERRORED`. Because it
+counts resident memory, address space the Go runtime or `-race` only reserves
+does not count toward it.
+
+On Windows the flag is accepted and not enforced, and the run says so once.
+
 ### Test selection
 
 :material-flag: `--test-selection` · :material-sign-direction: Default: `false`
