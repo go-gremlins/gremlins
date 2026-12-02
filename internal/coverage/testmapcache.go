@@ -22,12 +22,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
 
 // cacheVersion is the shape of the cache file; another version is discarded.
-const cacheVersion = 1
+// Version 1 named files from the calling directory.
+const cacheVersion = 2
 
 // cachedPackage is one package's mapping and its test binary's build ID.
 type cachedPackage struct {
@@ -43,12 +45,53 @@ type mapCache struct {
 	Packages map[string]cachedPackage `json:"packages"`
 }
 
-// cacheKey covers what changes every entry at once: the mapped scope and the
-// build tags.
+// cacheKey covers what changes every entry at once: what the mappings were
+// measured against and the build tags.
 func cacheKey(scope, buildTags string) string {
 	sum := sha256.Sum256([]byte(scope + "\x00" + buildTags))
 
 	return hex.EncodeToString(sum[:])
+}
+
+// perPackageScope stands for each test binary instrumenting only its own
+// package. The NUL keeps it from colliding with a --coverpkg value.
+const perPackageScope = "\x00per-package"
+
+// cacheScope is the -coverpkg the mappings were built with. The scanned path is
+// left out: it decides which packages get mapped, not what a mapping says.
+func (c *Coverage) cacheScope() string {
+	return c.testMapCoverPkg(perPackageScope)
+}
+
+// toCache renames a profile's files from the calling directory to the module
+// root, so that runs pointed at different directories can share an entry.
+func (c *Coverage) toCache(tests map[string]Profile) map[string]Profile {
+	dir := filepath.ToSlash(c.mod.CallingDir)
+
+	return renameFiles(tests, func(name string) string { return path.Join(dir, name) })
+}
+
+// fromCache renames a cached profile's files back to the calling directory, as
+// removeModuleFromPath names them.
+func (c *Coverage) fromCache(tests map[string]Profile) map[string]Profile {
+	return renameFiles(tests, func(name string) string {
+		rel, _ := filepath.Rel(c.mod.CallingDir, filepath.FromSlash(name))
+
+		return filepath.ToSlash(rel)
+	})
+}
+
+func renameFiles(tests map[string]Profile, rename func(string) string) map[string]Profile {
+	out := make(map[string]Profile, len(tests))
+	for test, profile := range tests {
+		renamed := make(Profile, len(profile))
+		for file, blocks := range profile {
+			renamed[rename(file)] = blocks
+		}
+		out[test] = renamed
+	}
+
+	return out
 }
 
 // cachePath is the map's file under the cache directory, one per module checkout.
