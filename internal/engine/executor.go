@@ -846,6 +846,7 @@ func run(ctx context.Context, cmd *exec.Cmd) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	procgroup.Track(cmd)
 
 	// Ensure cleanup happens regardless of how we exit
 	defer func() {
