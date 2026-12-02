@@ -158,6 +158,7 @@ func (mu *Engine) runOnFile(fileName string) {
 
 	evaluated := append(evaluatedCases(set, file, mu.codeData.Cov), funcLitGaps(set, file, mu.codeData.Cov)...)
 	directives := buildDirectiveIndex(set, file)
+	ids := newMutantIDs(filepath.ToSlash(filepath.Join(mu.module.CallingDir, fileName)), file)
 
 	skip := map[ast.Node]bool{}
 	ast.Inspect(file, func(node ast.Node) bool {
@@ -171,7 +172,7 @@ func (mu *Engine) runOnFile(fileName string) {
 		if !ok {
 			return true
 		}
-		mu.findMutations(fileName, set, file, n, evaluated, directives)
+		mu.findMutations(fileName, set, file, n, evaluated, directives, ids)
 
 		return true
 	})
@@ -218,7 +219,7 @@ func fieldTypes(fields *ast.FieldList) []ast.Expr {
 	return types
 }
 
-func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, evaluated []span, directives *directiveIndex) {
+func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, evaluated []span, directives *directiveIndex, ids *mutantIDs) {
 	mutantTypes, ok := TokenMutantType[node.Tok()]
 	if !ok {
 		return
@@ -232,6 +233,7 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		mutantType := mt
 		tm := NewTokenMutant(pkg, set, file, node)
 		tm.SetType(mutantType)
+		tm.SetID(ids.next(node.TokPos, mutantType))
 		pos := set.Position(node.TokPos)
 		if directives.isSuppressed(pos, mutantType) {
 			tm.SetStatus(mutator.Skipped)
