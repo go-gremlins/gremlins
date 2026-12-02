@@ -51,6 +51,7 @@ type TokenMutator struct {
 
 	origSnippet    []byte
 	mutatedSnippet []byte
+	testsRun       []string
 }
 
 // NewTokenMutant initialises a TokenMutator.
@@ -216,6 +217,17 @@ func (m *TokenMutator) resetOrigFile() {
 // OrigSnippet returns the original code snippet around the mutation point.
 func (m *TokenMutator) OrigSnippet() []byte {
 	return m.origSnippet
+}
+
+// TestsRun returns the tests run against the TokenMutator, empty when whole
+// suites ran.
+func (m *TokenMutator) TestsRun() []string {
+	return m.testsRun
+}
+
+// SetTestsRun records the tests run against the TokenMutator.
+func (m *TokenMutator) SetTestsRun(tests []string) {
+	m.testsRun = tests
 }
 
 // MutatedSnippet returns the mutated code snippet around the mutation point.

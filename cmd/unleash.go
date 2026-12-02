@@ -65,6 +65,7 @@ const (
 	paramWorkers            = "workers"
 	paramTimeoutCoefficient = "timeout-coefficient"
 	paramCrossPackage       = "cross-package"
+	paramTestSelection      = "test-selection"
 	paramFailOn             = "fail-on"
 	paramTimeoutMin         = "timeout-min"
 
@@ -198,6 +199,13 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string) (report.Res
 	if graph != nil {
 		opts = append(opts, engine.WithDependents(graph))
 	}
+	selection, covered, err := testSelection(c, cProfile.Profile)
+	if err != nil {
+		return report.Results{}, err
+	}
+	if selection != nil {
+		opts = append(opts, selection)
+	}
 
 	wdDealer := workdir.NewCachedDealer(workDir, mod.Root)
 	defer wdDealer.Clean()
@@ -205,7 +213,7 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string) (report.Res
 	jDealer := engine.NewExecutorDealer(mod, wdDealer, cProfile.Elapsed, opts...)
 
 	codeData := engine.CodeData{
-		Cov:       cProfile.Profile,
+		Cov:       covered,
 		Diff:      fDiff,
 		Exclusion: exclude,
 	}
@@ -229,6 +237,26 @@ func dependents(mod gomodule.GoModule) (*deps.Graph, error) {
 	}
 
 	return graph, nil
+}
+
+// testSelection builds the test map when --test-selection is on and returns the
+// executor option and the profile widened by what the map saw.
+func testSelection(c *coverage.Coverage, profile coverage.Profile) (engine.ExecutorDealerOption, coverage.Profile, error) {
+	if !configuration.Get[bool](configuration.UnleashTestSelectionKey) {
+		return nil, profile, nil
+	}
+	if configuration.Get[bool](configuration.UnleashIntegrationMode) {
+		// Integration mode runs the whole module for every mutant.
+		log.Infoln("test-selection has no effect in integration mode: every mutant runs the whole module")
+
+		return nil, profile, nil
+	}
+	testMap, err := c.BuildTestMap()
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to map tests to the code they execute: %w", err)
+	}
+	// Widen the profile rather than replace it, so unmapped packages stay runnable.
+	return engine.WithTestSelection(testMap), coverage.Merge(profile, testMap.Union()), nil
 }
 
 func setFlagsOnCmd(cmd *cobra.Command) error {
@@ -262,6 +290,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramTimeoutCoefficient, CfgKey: configuration.UnleashTimeoutCoefficientKey, DefaultV: 0, Usage: "the coefficient by which the timeout is increased"},
 		{Name: paramFailOn, CfgKey: configuration.UnleashFailOnKey, DefaultV: "", Usage: "a comma-separated list of statuses that fail the run when any mutant ends in one, allowed values - 'timed-out', 'errored'"},
 		{Name: paramCrossPackage, CfgKey: configuration.UnleashCrossPackageKey, DefaultV: false, Usage: "also run the tests of the packages that depend on the mutated one"},
+		{Name: paramTestSelection, CfgKey: configuration.UnleashTestSelectionKey, DefaultV: false, Usage: "run only the tests that execute the mutated line"},
 		{Name: paramTimeoutMin, CfgKey: configuration.UnleashTimeoutMinKey, DefaultV: time.Duration(0), Usage: "the floor under each mutant's timeout, regardless of how fast the test suite is"},
 	}
 
