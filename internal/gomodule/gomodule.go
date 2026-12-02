@@ -131,7 +131,8 @@ func pattern(dir string) string {
 		return "./..."
 	}
 
-	return fmt.Sprintf("./%s/...", dir)
+	// Go patterns are slash-separated on every platform.
+	return fmt.Sprintf("./%s/...", filepath.ToSlash(dir))
 }
 
 // Covers reports whether path, slash-separated and relative to CallingDir, is in a target.
