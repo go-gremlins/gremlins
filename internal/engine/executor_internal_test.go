@@ -149,7 +149,8 @@ func TestGetTestFailedStatus(t *testing.T) {
 
 // TestOutputScanner pins the evidence that classifies go test's exit 1: go's
 // "FAIL\t<pkg>\t<seconds>s" line for a test binary that ran and failed, and
-// its "FAIL\t<pkg> [build failed]" line for a package that does not compile.
+// its "FAIL\t<pkg> [build failed]" line for a package that does not compile,
+// and a "signal: …" line right before the FAIL line for a signalled test binary.
 func TestOutputScanner(t *testing.T) {
 	t.Parallel()
 
@@ -157,6 +158,7 @@ func TestOutputScanner(t *testing.T) {
 		output      string
 		failedRun   bool
 		buildFailed bool
+		signalled   bool
 	}{
 		"a failing test": {
 			output:    "--- FAIL: TestX (0.00s)\n    x_test.go:9: boom\nFAIL\nFAIL\texample.com/pkg\t0.005s\nFAIL\n",
@@ -177,6 +179,31 @@ func TestOutputScanner(t *testing.T) {
 		"Windows line endings": {
 			output:    "--- FAIL: TestX (0.00s)\r\nFAIL\r\nFAIL\texample.com/pkg\t0.005s\r\nFAIL\r\n",
 			failedRun: true,
+		},
+		"a test binary killed by a signal": {
+			output:    "signal: killed\nFAIL\toomtest\t2.991s\nFAIL\n",
+			signalled: true,
+		},
+		"a test binary that segfaulted": {
+			output:    "signal: segmentation fault\nFAIL\texample.com/pkg\t0.004s\nFAIL\n",
+			signalled: true,
+		},
+		"a signalled test binary, Windows line endings": {
+			output:    "signal: killed\r\nFAIL\texample.com/pkg\t2.991s\r\nFAIL\r\n",
+			signalled: true,
+		},
+		"a signalled package beside a failing one": {
+			output: "signal: killed\nFAIL\texample.com/a\t2.991s\n--- FAIL: TestX (0.00s)\nFAIL\n" +
+				"FAIL\texample.com/b\t0.005s\nFAIL\n",
+			failedRun: true,
+			signalled: true,
+		},
+		"a signal line that is not right before FAIL": {
+			output:    "signal: killed\n--- FAIL: TestX (0.00s)\nFAIL\texample.com/pkg\t0.005s\nFAIL\n",
+			failedRun: true,
+		},
+		"a test that prints a signal line and passes": {
+			output: "signal: killed\nok  \texample.com/pkg\t0.005s\n",
 		},
 		"a build failure": {
 			output: "# example.com/pkg [example.com/pkg.test]\n./x.go:5:2: undefined: missing\n" +
@@ -211,6 +238,9 @@ func TestOutputScanner(t *testing.T) {
 				}
 				if got := sut.sawBuildFailure(); got != tc.buildFailed {
 					t.Fatalf("split at %d: sawBuildFailure() = %v, want %v", i, got, tc.buildFailed)
+				}
+				if got := sut.sawSignalledTestBinary(); got != tc.signalled {
+					t.Fatalf("split at %d: sawSignalledTestBinary() = %v, want %v", i, got, tc.signalled)
 				}
 			}
 		})
@@ -252,6 +282,14 @@ func TestOutputScannerBoundsALine(t *testing.T) {
 		mustWrite(t, sut, line+"\n")
 		if !sut.sawFailedTestRun() {
 			t.Errorf("a FAIL line of %d bytes went unnoticed", len(line))
+		}
+	})
+	t.Run("a cut line is not a signal line", func(t *testing.T) {
+		t.Parallel()
+		sut := &outputScanner{}
+		mustWrite(t, sut, "signal: "+strings.Repeat("x", maxScannedLine)+"\nFAIL\texample.com/pkg\t0.005s\n")
+		if sut.sawSignalledTestBinary() {
+			t.Error("a cut line was read as a signal line")
 		}
 	})
 	t.Run("one byte over the bound", func(t *testing.T) {
