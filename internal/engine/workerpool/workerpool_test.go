@@ -217,3 +217,18 @@ func (fakeMutant) TestsRun() []string {
 }
 
 func (fakeMutant) SetTestsRun([]string) {}
+
+func TestPoolOfOneInIntegrationMode(t *testing.T) {
+	configuration.Set(configuration.UnleashWorkersKey, 1)
+	configuration.Set(configuration.UnleashIntegrationMode, true)
+	defer configuration.Reset()
+
+	pool := workerpool.Initialize("test")
+	pool.Start()
+	defer pool.Stop()
+
+	// Halving one worker would leave none.
+	if pool.ActiveWorkers() != 1 {
+		t.Errorf("want %d, got %d", 1, pool.ActiveWorkers())
+	}
+}

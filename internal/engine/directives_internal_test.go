@@ -171,6 +171,47 @@ func F() int {
 	}
 }
 
+// TestBuildDirectiveIndex_PackageLineIsFileScope reads a directive at the end
+// of the package clause's own line as one for the whole file.
+func TestBuildDirectiveIndex_PackageLineIsFileScope(t *testing.T) {
+	t.Parallel()
+
+	src := `package p //nomutant:all
+
+func F() int {
+	return 1 + 2
+}
+`
+	set, file := parseSrc(t, src)
+	idx := buildDirectiveIndex(set, file)
+
+	if pos := positionOf(t, set, src, "+"); !idx.isSuppressed(pos, mutator.ArithmeticBase) {
+		t.Errorf("%q at line %d must be suppressed by the package line's directive", "+", pos.Line)
+	}
+}
+
+// TestBuildDirectiveIndex_EndOfLine_OutermostOfNestedStatements ends an if
+// and the return inside it on one line: the directive there covers the
+// outer one, the if, from its first line.
+func TestBuildDirectiveIndex_EndOfLine_OutermostOfNestedStatements(t *testing.T) {
+	t.Parallel()
+
+	src := `package p
+
+func F(a, b int) int {
+	if a > b {
+		return a - b } //nomutant:all
+	return 0
+}
+`
+	set, file := parseSrc(t, src)
+	idx := buildDirectiveIndex(set, file)
+
+	if pos := positionOf(t, set, src, ">"); !idx.isSuppressed(pos, mutator.ConditionalsBoundary) {
+		t.Errorf("%q on line %d must be suppressed: the if it belongs to ends on the directive's line", ">", pos.Line)
+	}
+}
+
 func TestBuildDirectiveIndex_FileScope_Typed(t *testing.T) {
 	t.Parallel()
 
@@ -356,7 +397,7 @@ func positionOfNth(t *testing.T, set *token.FileSet, src, needle string, n int) 
 
 	var pos token.Position
 	set.Iterate(func(f *token.File) bool {
-		pos = f.Position(f.Pos(f.Base() + idx))
+		pos = f.Position(f.Pos(idx))
 
 		return false
 	})
@@ -713,5 +754,66 @@ func f(a int) int {
 
 	if idx := buildDirectiveIndex(set, file); idx != nil {
 		t.Errorf("a file without a nomutant comment must return a nil index, got %+v", idx)
+	}
+}
+
+// TestBuildDirectiveIndex_OwnLine_NodeBounds covers the node starting on the
+// next line from its first byte up to, but not including, its End.
+func TestBuildDirectiveIndex_OwnLine_NodeBounds(t *testing.T) {
+	t.Parallel()
+
+	src := `package p
+
+func F(a, b int) int {
+	return f(
+		//nomutant:all
+		-a,
+	) + 1 +
+		//nomutant:all
+		a-b
+}
+`
+	set, file := parseSrc(t, src)
+	idx := buildDirectiveIndex(set, file)
+
+	if pos := positionOf(t, set, src, "-a"); !idx.isSuppressed(pos, mutator.InvertNegatives) {
+		t.Errorf("the node's first byte, %q at line %d, must be suppressed", "-", pos.Line)
+	}
+	if pos := positionOf(t, set, src, "-b"); idx.isSuppressed(pos, mutator.ArithmeticBase) {
+		t.Errorf("%q at line %d is past the node a and must not be suppressed", "-", pos.Line)
+	}
+}
+
+// TestBuildDirectiveIndex_OwnLine_FirstOfEqualNodes picks the first of two
+// equally wide statements that start on the next line.
+func TestBuildDirectiveIndex_OwnLine_FirstOfEqualNodes(t *testing.T) {
+	t.Parallel()
+
+	src := `package p
+
+func F(a, b int) {
+	//nomutant:all
+	x := -a; y := -b
+	_, _ = x, y
+}
+`
+	set, file := parseSrc(t, src)
+	idx := buildDirectiveIndex(set, file)
+
+	if pos := positionOf(t, set, src, "-a"); !idx.isSuppressed(pos, mutator.InvertNegatives) {
+		t.Errorf("%q at line %d in the first statement must be suppressed", "-a", pos.Line)
+	}
+	if pos := positionOf(t, set, src, "-b"); idx.isSuppressed(pos, mutator.InvertNegatives) {
+		t.Errorf("%q at line %d in the second statement must not be suppressed", "-b", pos.Line)
+	}
+}
+
+// TestSplitTypeListAndReason_Runes splits at whitespace runes, never at a
+// byte inside a multi-byte one (the second byte of "à" is 0xA0).
+func TestSplitTypeListAndReason_Runes(t *testing.T) {
+	t.Parallel()
+
+	if list, reason := splitTypeListAndReason("à b"); list != "à" || reason != "b" {
+		t.Errorf("splitTypeListAndReason(%q) = %q, %q, want %q, %q", "à b", list, reason, "à", "b")
 	}
 }
