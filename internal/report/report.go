@@ -333,6 +333,28 @@ func Mutant(m mutator.Mutator) {
 		status = fgRed(m.Status())
 	}
 	log.Infof("%s%s %s at %s\n", padding(m.Status()), status, m.Type(), m.Position())
+	reportTestsRun(m)
+}
+
+// maxReportedTests bounds the list; a count stands in for the rest.
+const maxReportedTests = 5
+
+// reportTestsRun names the tests a LIVED mutant survived, so "the tests are
+// wrong" and "these tests do not reach it" no longer look the same.
+func reportTestsRun(m mutator.Mutator) {
+	if m.Status() != mutator.Lived {
+		return
+	}
+	tests := m.TestsRun()
+	if len(tests) == 0 {
+		return
+	}
+	shown, extra := tests, ""
+	if len(shown) > maxReportedTests {
+		shown = shown[:maxReportedTests]
+		extra = fmt.Sprintf(" (+%d more)", len(tests)-maxReportedTests)
+	}
+	log.Infof("%s  not caught by: %s%s\n", padding(m.Status()), strings.Join(shown, ", "), extra)
 }
 
 // MutantDiff logs the unified diff between the original and mutated code snippets.

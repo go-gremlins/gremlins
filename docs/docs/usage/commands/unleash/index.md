@@ -128,7 +128,8 @@ gremlins unleash --cross-package
 [//]: # (@formatter:off)
 !!! tip
     A line executed only by another package's tests is `NOT COVERED` and never tested. Add
-    [`--coverpkg`](#cover-packages) with your module's packages so the coverage run counts it.
+    [`--coverpkg`](#cover-packages) with your module's packages so the coverage run counts it,
+    or combine this flag with [`--test-selection`](#test-selection), whose map sees those lines.
 [//]: # (@formatter:on)
 
 ### Exclude files
@@ -503,6 +504,49 @@ counts resident memory, address space the Go runtime or `-race` only reserves
 does not count toward it.
 
 On Windows the flag is accepted and not enforced, and the run says so once.
+
+### Test selection
+
+:material-flag: `--test-selection` · :material-sign-direction: Default: `false`
+
+By default a mutant is tested by every test of its package. With this flag Gremlins runs only the
+tests that execute the mutated line, in one `go test` with a `-run` pattern. When a mutant
+survives, the report names the tests that ran against it:
+
+```
+       LIVED CONDITIONALS_BOUNDARY at vm/vm.go:6:10
+         not caught by: example.com/vm.TestSize, example.com/vm.TestClamp
+```
+
+Go's coverage profile does not record which test executed a block, so Gremlins builds a map
+first: it compiles each package's test binary once and runs each test on its own with coverage.
+The map is cached under `gremlins/testmap` in your user cache directory, one file per module
+checkout, and a package is re-mapped only when its test binary's build ID changes. On an unchanged
+tree the map costs one compile per package and no test runs.
+
+```shell
+gremlins unleash --test-selection
+```
+
+The two flags compose:
+
+| flags | what runs for a mutant in package P |
+|---|---|
+| neither | P's whole test suite |
+| `--test-selection` | P's tests that execute the mutated line |
+| `--cross-package` | the whole suites of P and of the packages that depend on P |
+| both | the tests in P and its dependents that execute the mutated line |
+
+With `--cross-package` the map covers the whole module, since a test that reaches the mutant can
+be anywhere; without it, only the scanned packages are mapped.
+
+[//]: # (@formatter:off)
+!!! note
+    Selection is used only where the map is complete. A package whose tests cannot all be mapped
+    runs its whole suite, as does a mutant the map names no test for. The flag has no effect in
+    [integration mode](#integration-mode). The build ID cannot see state outside the build, such
+    as a database or the clock; delete the cache directory to force a full re-map.
+[//]: # (@formatter:on)
 
 ### Threshold efficacy
 

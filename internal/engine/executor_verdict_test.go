@@ -19,6 +19,7 @@ package engine_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -62,6 +63,19 @@ func Label(n int) string { return "n" + strconv.Itoa(n) }
 func Days(sec int) int   { return sec * 86400 }
 `
 
+// killedTest is a test binary that dies by SIGKILL, as under an OOM kill: go
+// prints "signal: killed" before the package's FAIL line and exits 1.
+const killedTest = `package probe
+
+import (
+	"os"
+	"syscall"
+	"testing"
+)
+
+func TestKilled(t *testing.T) { _ = syscall.Kill(os.Getpid(), syscall.SIGKILL) }
+`
+
 // TestVerdictsFromRealGoTest runs the real go command, because what decides
 // a verdict is what go test prints and the code it exits with, and go exits 1
 // for a failing test, a build failure and a go command that never ran a test.
@@ -85,6 +99,17 @@ func TestVerdictsFromRealGoTest(t *testing.T) {
 			files: map[string]string{"probe.go": daysMutant, "probe_test.go": probeTest},
 			want:  mutator.Killed,
 		},
+	}
+	if runtime.GOOS != "windows" {
+		testCases = append(testCases, struct {
+			files map[string]string
+			name  string
+			want  mutator.Status
+		}{
+			name:  "a test binary killed by a signal is ERRORED",
+			files: map[string]string{"probe_test.go": killedTest},
+			want:  mutator.Errored,
+		})
 	}
 
 	for _, tc := range testCases {

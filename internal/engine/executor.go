@@ -21,14 +21,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
+	"github.com/go-gremlins/gremlins/internal/coverage"
 	"github.com/go-gremlins/gremlins/internal/engine/workdir"
 	"github.com/go-gremlins/gremlins/internal/engine/workerpool"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
@@ -61,6 +64,7 @@ type MutantExecutorDealer struct {
 	wdDealer          workdir.Dealer
 	execContext       execContext
 	dependents        DependentFinder
+	testMap           TestSelector
 	mod               gomodule.GoModule
 	buildTags         string
 	testExecutionTime time.Duration
@@ -93,6 +97,23 @@ type DependentFinder interface {
 func WithDependents(d DependentFinder) ExecutorDealerOption {
 	return func(m MutantExecutorDealer) MutantExecutorDealer {
 		m.dependents = d
+
+		return m
+	}
+}
+
+// TestSelector says which tests execute a position, and whether a package's
+// tests are known in full.
+type TestSelector interface {
+	Mapped(pkg string) bool
+	TestsFor(pos token.Position) []coverage.TestID
+}
+
+// WithTestSelection makes each mutant run only the tests the selector says
+// execute its line, instead of whole suites.
+func WithTestSelection(sel TestSelector) ExecutorDealerOption {
+	return func(m MutantExecutorDealer) MutantExecutorDealer {
+		m.testMap = sel
 
 		return m
 	}
@@ -164,6 +185,7 @@ func (m MutantExecutorDealer) NewExecutor(mut mutator.Mutator, outCh chan<- muta
 		wdDealer:          m.wdDealer,
 		module:            m.mod,
 		dependents:        m.dependents,
+		testMap:           m.testMap,
 		dryRun:            m.dryRun,
 		integrationMode:   m.integrationMode,
 		buildTags:         m.buildTags,
@@ -185,6 +207,7 @@ type mutantExecutor struct {
 	wg                *sync.WaitGroup
 	execContext       execContext
 	dependents        DependentFinder
+	testMap           TestSelector
 	module            gomodule.GoModule
 	buildTags         string
 	testExecutionTime time.Duration
@@ -242,7 +265,7 @@ func (m *mutantExecutor) runTests(rootDir, pkg string) mutator.Status {
 	ctx, cancel := context.WithTimeout(context.Background(), m.testExecutionTime)
 	defer cancel()
 
-	cmd := m.execContext(ctx, "go", m.getTestArgs(m.packages(pkg))...)
+	cmd := m.execContext(ctx, "go", m.getTestArgs(m.selectTests(pkg))...)
 	cmd.Dir = m.mutant.Workdir()
 	if m.integrationMode {
 		cmd.Dir = rootDir
@@ -280,6 +303,9 @@ func (m *mutantExecutor) runTests(rootDir, pkg string) mutator.Status {
 			// The error carries the signal name ("signal: killed"), which tells an
 			// OOM kill apart from a crash.
 			log.Errorf("test run for %s reached no verdict: %v\n", m.mutant.Position(), exitErr)
+		case out.sawSignalledTestBinary():
+			log.Errorf("test run for %s reached no verdict: the test binary was terminated by a signal\n",
+				m.mutant.Position())
 		default:
 			log.Errorf("test run for %s reached no verdict: go test exited 1, but no test binary ran and failed;"+
 				" its output began: %s\n", m.mutant.Position(), out.firstLine())
@@ -301,7 +327,74 @@ func (m *mutantExecutor) packages(pkg string) []string {
 	return append([]string{pkg}, m.dependents.Dependents(pkg)...)
 }
 
-func (m *mutantExecutor) getTestArgs(pkgs []string) []string {
+// maxSelectedTests caps how many test names one -run pattern lists.
+const maxSelectedTests = 100
+
+// testRun is the one `go test` invocation that judges a mutant. Empty tests
+// means whole suites.
+type testRun struct {
+	pkgs  []string
+	tests []string
+}
+
+// selectTests narrows the packages' suites to the tests that execute the
+// mutated line. Whenever the map cannot answer confidently, it runs whole suites.
+func (m *mutantExecutor) selectTests(pkg string) testRun {
+	pkgs := m.packages(pkg)
+	wholeSuites := testRun{pkgs: pkgs}
+	// A package the map could not see whole may hold the test that kills the mutant.
+	if m.testMap == nil || m.integrationMode || !m.testMap.Mapped(pkg) {
+		return wholeSuites
+	}
+	tests := within(m.testMap.TestsFor(m.mutant.Position()), pkgs)
+	// A covered mutant with no covering test means the map is incomplete.
+	if len(tests) == 0 {
+		return wholeSuites
+	}
+
+	var sel testRun
+	seenPkg := make(map[string]struct{}, len(tests))
+	seenName := make(map[string]struct{}, len(tests))
+	names := make([]string, 0, len(tests))
+	for _, id := range tests {
+		if _, ok := seenPkg[id.Pkg]; !ok {
+			seenPkg[id.Pkg] = struct{}{}
+			sel.pkgs = append(sel.pkgs, id.Pkg)
+		}
+		// -run applies to every listed package, so a shared name is listed once.
+		if _, ok := seenName[id.Name]; !ok {
+			seenName[id.Name] = struct{}{}
+			sel.tests = append(sel.tests, id.Name)
+		}
+		names = append(names, id.String())
+	}
+	// Past this, the -run pattern can exceed Windows' command-line limit, and
+	// selection saves little anyway.
+	if len(sel.tests) > maxSelectedTests {
+		return wholeSuites
+	}
+	m.mutant.SetTestsRun(names)
+
+	return sel
+}
+
+// within keeps the tests that live in one of pkgs.
+func within(tests []coverage.TestID, pkgs []string) []coverage.TestID {
+	in := make(map[string]struct{}, len(pkgs))
+	for _, p := range pkgs {
+		in[p] = struct{}{}
+	}
+	var kept []coverage.TestID
+	for _, id := range tests {
+		if _, ok := in[id.Pkg]; ok {
+			kept = append(kept, id)
+		}
+	}
+
+	return kept
+}
+
+func (m *mutantExecutor) getTestArgs(sel testRun) []string {
 	// A mutant must be judged by tests that actually ran against it, never by a cached
 	// result: -count=1 makes the run ineligible for Go's test cache.
 	args := []string{"test", "-count=1"}
@@ -318,11 +411,15 @@ func (m *mutantExecutor) getTestArgs(pkgs []string) []string {
 		args = append(args, "-cpu", fmt.Sprintf("%d", m.testCPU))
 	}
 
+	if len(sel.tests) > 0 {
+		args = append(args, "-run", "^("+strings.Join(sel.tests, "|")+")$")
+	}
+
 	if m.integrationMode {
 		return append(args, "./...")
 	}
 
-	return append(args, pkgs...)
+	return append(args, sel.pkgs...)
 }
 
 // run runs cmd until it exits or ctx is done. With a memory limit, it also
@@ -407,6 +504,10 @@ const maxScannedLine = 512
 // not pass: a failing test, a panic, or a binary that exited non-zero.
 var goFailedTestRun = regexp.MustCompile(`^FAIL\t\S+\t\d+\.\d+s$`)
 
+// goSignalPrefix starts the line go prints right before a test binary's FAIL
+// line when that binary was terminated by a signal, such as an OOM kill.
+var goSignalPrefix = []byte("signal: ")
+
 // goBuildFailed is the line go prints for a package that does not compile.
 var goBuildFailed = regexp.MustCompile(`^FAIL\t\S+ \[build failed\]$`)
 
@@ -416,8 +517,10 @@ type outputScanner struct {
 	line, first []byte
 	mu          sync.Mutex
 	overflow    bool
+	afterSignal bool // the previous line was go's "signal: …" line
 	failedRun   bool
 	buildFailed bool
+	signalled   bool
 }
 
 func (s *outputScanner) Write(p []byte) (int, error) {
@@ -445,13 +548,16 @@ func (s *outputScanner) Write(p []byte) (int, error) {
 func (s *outputScanner) endLine() {
 	l := bytes.TrimSuffix(s.line, []byte("\r"))
 	if !s.overflow {
-		if goFailedTestRun.Match(l) {
+		switch {
+		case goFailedTestRun.Match(l) && s.afterSignal:
+			s.signalled = true
+		case goFailedTestRun.Match(l):
 			s.failedRun = true
-		}
-		if goBuildFailed.Match(l) {
+		case goBuildFailed.Match(l):
 			s.buildFailed = true
 		}
 	}
+	s.afterSignal = !s.overflow && bytes.HasPrefix(l, goSignalPrefix)
 	if len(s.first) == 0 && len(bytes.TrimSpace(l)) > 0 {
 		s.first = append([]byte(nil), l...)
 	}
@@ -473,6 +579,15 @@ func (s *outputScanner) sawBuildFailure() bool {
 	defer s.mu.Unlock()
 
 	return s.buildFailed
+}
+
+// sawSignalledTestBinary reports whether go said a test binary it ran was
+// terminated by a signal. go exits 1 for that too, so it is no kill.
+func (s *outputScanner) sawSignalledTestBinary() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.signalled
 }
 
 // firstLine is the first non-blank line of the output, or the unfinished
