@@ -27,22 +27,19 @@ import (
 	"strings"
 )
 
-// cacheVersion is the shape of the cache file; another version is discarded.
-// Version 1 named files from the calling directory.
-const cacheVersion = 2
+// cacheVersion is the shape of a cache file; another version is discarded.
+// Version 1 named files from the calling directory. Version 2 was one file per
+// module, which a scoped run rewrote without the packages it did not map.
+const cacheVersion = 3
 
-// cachedPackage is one package's mapping and its test binary's build ID.
+// cachedPackage is one package's mapping and its test binary's build ID, which
+// covers its source and all its dependencies. The import path is stored as well
+// as hashed into the file name, so a file under the wrong name is a miss.
 type cachedPackage struct {
-	BuildID string             `json:"build_id"`
-	Tests   map[string]Profile `json:"tests"`
-}
-
-// mapCache is the on-disk test map. A package's entry is keyed by its test
-// binary's build ID, which covers its source and all its dependencies.
-type mapCache struct {
-	Version  int                      `json:"version"`
-	Key      string                   `json:"key"`
-	Packages map[string]cachedPackage `json:"packages"`
+	Version    int                `json:"version"`
+	ImportPath string             `json:"import_path"`
+	BuildID    string             `json:"build_id"`
+	Tests      map[string]Profile `json:"tests"`
 }
 
 // cacheKey covers what changes every entry at once: what the mappings were
@@ -94,8 +91,9 @@ func renameFiles(tests map[string]Profile, rename func(string) string) map[strin
 	return out
 }
 
-// cachePath is the map's file under the cache directory, one per module checkout.
-func (c *Coverage) cachePath() (string, error) {
+// cacheDirPath is the directory of the map's files: one per module checkout and
+// cache key, so maps built with different -coverpkg values never meet.
+func (c *Coverage) cacheDirPath(key string) (string, error) {
 	base := c.cacheDir
 	if base == "" {
 		var err error
@@ -111,36 +109,44 @@ func (c *Coverage) cachePath() (string, error) {
 	}
 	sum := sha256.Sum256([]byte(modName + "\x00" + root))
 
-	return filepath.Join(base, "gremlins", "testmap", hex.EncodeToString(sum[:])+".json"), nil
+	return filepath.Join(base, "gremlins", "testmap", hex.EncodeToString(sum[:]), key), nil
 }
 
-// loadCache reads the cache, or returns an empty one on any failure: a bad
-// cache costs a rebuild, never the run.
-func loadCache(path, key string) *mapCache {
-	empty := &mapCache{Version: cacheVersion, Key: key, Packages: map[string]cachedPackage{}}
+// cacheFilePath is one package's file. The import path is hashed, since it has
+// separators and may differ only in case.
+func cacheFilePath(dir, importPath string) string {
+	sum := sha256.Sum256([]byte(importPath))
 
-	data, err := os.ReadFile(path) //nolint:gosec // G304: the path is Gremlins' own cache directory
+	return filepath.Join(dir, hex.EncodeToString(sum[:])+".json")
+}
+
+// loadCachedPackage reads one package's mapping. Any failure is a miss: a bad
+// file costs a re-map of that package, never the run.
+func loadCachedPackage(dir, importPath string) (cachedPackage, bool) {
+	data, err := os.ReadFile(cacheFilePath(dir, importPath))
 	if err != nil {
-		return empty
+		return cachedPackage{}, false
 	}
-	var c mapCache
-	if err := json.Unmarshal(data, &c); err != nil {
-		return empty
+	var p cachedPackage
+	if err := json.Unmarshal(data, &p); err != nil {
+		return cachedPackage{}, false
 	}
-	if c.Version != cacheVersion || c.Key != key || c.Packages == nil {
-		return empty
+	if p.Version != cacheVersion || p.ImportPath != importPath || p.Tests == nil {
+		return cachedPackage{}, false
 	}
 
-	return &c
+	return p, true
 }
 
-// save writes through a temporary file, so an interrupted run keeps the old cache.
-func (c *mapCache) save(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+// save writes through a temporary file, so an interrupted run keeps the old one.
+// A run writes only the packages it mapped and leaves every other file alone.
+func (p cachedPackage) save(dir string) error {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
 	// Marshalling strings, ints and maps of them cannot fail.
-	data, _ := json.Marshal(c)
+	data, _ := json.Marshal(p)
+	path := cacheFilePath(dir, p.ImportPath)
 	tmp := fmt.Sprintf("%s.%d.tmp", path, os.Getpid())
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err

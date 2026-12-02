@@ -202,61 +202,67 @@ func TestCacheKeyChangesWithWhatItCovers(t *testing.T) {
 	}
 }
 
-func TestLoadCacheIsEmptyRatherThanWrong(t *testing.T) {
+func TestLoadCachedPackageMissesRatherThanAnswersWrong(t *testing.T) {
 	t.Parallel()
 
-	entry := cachedPackage{BuildID: "id", Tests: map[string]Profile{
+	entry := cachedPackage{Version: cacheVersion, ImportPath: "p", BuildID: "id", Tests: map[string]Profile{
 		"TestOne": {"a.go": {{StartLine: 1, StartCol: 2, EndLine: 3, EndCol: 4}}},
 	}}
 
-	t.Run("a cache written with the same key round-trips", func(t *testing.T) {
+	t.Run("a saved package round-trips", func(t *testing.T) {
 		t.Parallel()
 
-		path := filepath.Join(t.TempDir(), "testmap.json")
-		written := &mapCache{Version: cacheVersion, Key: "k", Packages: map[string]cachedPackage{"p": entry}}
-		if err := written.save(path); err != nil {
+		dir := t.TempDir()
+		if err := entry.save(dir); err != nil {
 			t.Fatalf("save() error: %v", err)
 		}
 
-		if diff := cmp.Diff(written, loadCache(path, "k")); diff != "" {
+		got, ok := loadCachedPackage(dir, "p")
+		if !ok {
+			t.Fatal("want a hit")
+		}
+		if diff := cmp.Diff(entry, got); diff != "" {
 			t.Errorf("cache round-trip mismatch (-want +got):\n%s", diff)
 		}
 	})
 
-	// Every one of these costs a rebuild, which is what happens without a cache
-	// at all. None of them is worth failing a run for, and none may yield a
-	// half-read map.
+	// Each of these costs a re-map, which is what happens without a cache.
 	unusable := map[string]struct {
 		content string
-		key     string
 		write   bool
 	}{
-		"a file that is not there":     {write: false, key: "k"},
-		"a file that is not json":      {write: true, content: "{not json", key: "k"},
-		"a cache from another version": {write: true, content: `{"version":999,"key":"k","packages":{"p":{}}}`, key: "k"},
-		"a cache under another key":    {write: true, content: `{"version":1,"key":"other","packages":{"p":{}}}`, key: "k"},
-		"a cache with no packages map": {write: true, content: `{"version":1,"key":"k"}`, key: "k"},
+		"a file that is not there":      {write: false},
+		"a file that is not json":       {write: true, content: "{not json"},
+		"a file from another version":   {write: true, content: `{"version":999,"import_path":"p","tests":{}}`},
+		"a file naming another package": {write: true, content: `{"version":3,"import_path":"q","tests":{}}`},
+		"a file with no tests map":      {write: true, content: `{"version":3,"import_path":"p"}`},
 	}
 	for name, tc := range unusable {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			path := filepath.Join(t.TempDir(), "testmap.json")
+			dir := t.TempDir()
 			if tc.write {
-				if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
+				if err := os.WriteFile(cacheFilePath(dir, "p"), []byte(tc.content), 0o600); err != nil {
 					t.Fatalf("cannot write the case: %v", err)
 				}
 			}
 
-			got := loadCache(path, tc.key)
-
-			if len(got.Packages) != 0 {
-				t.Errorf("want an empty cache, got %d packages", len(got.Packages))
-			}
-			if got.Version != cacheVersion || got.Key != tc.key {
-				t.Errorf("want a usable empty cache, got version %d key %q", got.Version, got.Key)
+			if _, ok := loadCachedPackage(dir, "p"); ok {
+				t.Error("want a miss")
 			}
 		})
+	}
+}
+
+func TestCacheFilesAreOnePerPackage(t *testing.T) {
+	t.Parallel()
+
+	if cacheFilePath("d", "example.com/a") == cacheFilePath("d", "example.com/b") {
+		t.Error("two packages must not share a file")
+	}
+	if filepath.Dir(cacheFilePath("d", "example.com/a")) != "d" {
+		t.Error("the import path must not add directories")
 	}
 }
 
@@ -266,9 +272,9 @@ func TestCachePathIsOutsideTheModule(t *testing.T) {
 	dir := t.TempDir()
 	c := &Coverage{cacheDir: dir, mod: gomodule.GoModule{Name: "example.com", Root: "."}}
 
-	path, err := c.cachePath()
+	path, err := c.cacheDirPath("k")
 	if err != nil {
-		t.Fatalf("cachePath() error: %v", err)
+		t.Fatalf("cacheDirPath() error: %v", err)
 	}
 	if !strings.HasPrefix(path, dir) {
 		t.Errorf("want the cache under %s, got %s", dir, path)
@@ -277,11 +283,14 @@ func TestCachePathIsOutsideTheModule(t *testing.T) {
 	// Two checkouts of the same module must not share a map: the same code at
 	// two paths can still map differently, and the second would inherit it.
 	other := &Coverage{cacheDir: dir, mod: gomodule.GoModule{Name: "example.com", Root: t.TempDir()}}
-	otherPath, err := other.cachePath()
+	otherPath, err := other.cacheDirPath("k")
 	if err != nil {
-		t.Fatalf("cachePath() error: %v", err)
+		t.Fatalf("cacheDirPath() error: %v", err)
 	}
 	if path == otherPath {
-		t.Error("two checkouts of the same module must not share a cache file")
+		t.Error("two checkouts of the same module must not share a cache")
+	}
+	if keyed, _ := c.cacheDirPath("other"); keyed == path {
+		t.Error("two cache keys must not share a directory")
 	}
 }
