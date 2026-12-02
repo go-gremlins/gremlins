@@ -17,6 +17,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -24,6 +25,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -40,6 +42,10 @@ import (
 // DefaultTimeoutCoefficient is the default multiplier for the timeout length
 // of each test run.
 const DefaultTimeoutCoefficient = 5
+
+// outputDrainGrace bounds how long Wait may block draining the output of a
+// test that left a process holding it open.
+const outputDrainGrace = 2 * time.Second
 
 // ExecutorDealer is the initializer for new workerpool.Executor.
 type ExecutorDealer interface {
@@ -260,6 +266,11 @@ func (m *mutantExecutor) runTests(rootDir, pkg string) mutator.Status {
 	cmd.Env = append(cmd.Env, os.Environ()...)
 	cmd.Env = append(cmd.Env, fmt.Sprintf("GOTMPDIR=%s", m.wdDealer.WorkDir()))
 
+	out := &outputScanner{}
+	cmd.Stdout = out
+	cmd.Stderr = out
+	cmd.WaitDelay = outputDrainGrace
+
 	// Set up process group for killing entire process tree
 	setupProcessGroup(cmd)
 
@@ -270,12 +281,18 @@ func (m *mutantExecutor) runTests(rootDir, pkg string) mutator.Status {
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
-		status := getTestFailedStatus(exitErr.ExitCode())
-		if status == mutator.Errored {
-			// The error carries the signal name ("signal: killed"), which is the only
-			// thing that tells an OOM kill apart from a crash, and neither of them is
-			// visible in the status alone.
+		code := exitErr.ExitCode()
+		buildFailed, failedRun := out.sawBuildFailure(), out.sawFailedTestRun()
+		status := getTestFailedStatus(code, buildFailed, failedRun)
+		switch {
+		case status != mutator.Errored:
+		case code < 0:
+			// The error carries the signal name ("signal: killed"), which tells an
+			// OOM kill apart from a crash.
 			log.Errorf("test run for %s reached no verdict: %v\n", m.mutant.Position(), exitErr)
+		default:
+			log.Errorf("test run for %s reached no verdict: go test exited 1, but no test binary ran and failed;"+
+				" its output began: %s\n", m.mutant.Position(), out.firstLine())
 		}
 
 		return status
@@ -428,22 +445,113 @@ func run(ctx context.Context, cmd *exec.Cmd) error {
 }
 
 // getTestFailedStatus maps the exit of the test command to the status of the
-// mutant it was testing.
-//
-// A negative exit code is os/exec reporting a process that did not exit on its
-// own but was terminated by a signal — an OOM kill, most often, since a mutant
-// can turn ordinary code into an allocation bomb and a memory cap then kills the
-// test process. That run produced no verdict, so it is neither a mutant the
-// tests failed to kill nor one they killed.
-func getTestFailedStatus(exitCode int) mutator.Status {
+// mutant it was testing. go test exits 1 for a failing test, but also for a
+// package that does not compile and for anything that stops the go command
+// before a test runs, so exit 1 is a kill only when the output shows a test
+// binary that ran and failed. A negative exit code is os/exec reporting a
+// process terminated by a signal, such as an OOM kill. Neither of those runs
+// reached a verdict.
+func getTestFailedStatus(exitCode int, buildFailed, failedRun bool) mutator.Status {
 	switch {
-	case exitCode == 1:
-		return mutator.Killed
-	case exitCode == 2:
+	case exitCode == 1 && buildFailed, exitCode == 2:
 		return mutator.NotViable
-	case exitCode < 0:
+	case exitCode == 1 && failedRun:
+		return mutator.Killed
+	case exitCode == 1, exitCode < 0:
 		return mutator.Errored
 	default:
 		return mutator.Lived
+	}
+}
+
+// maxScannedLine bounds how much of one output line outputScanner keeps: go's
+// FAIL line is "FAIL", an import path and either a duration or a marker.
+const maxScannedLine = 512
+
+// goFailedTestRun is the line go prints for a test binary that ran and did
+// not pass: a failing test, a panic, or a binary that exited non-zero.
+var goFailedTestRun = regexp.MustCompile(`^FAIL\t\S+\t\d+\.\d+s$`)
+
+// goBuildFailed is the line go prints for a package that does not compile.
+var goBuildFailed = regexp.MustCompile(`^FAIL\t\S+ \[build failed\]$`)
+
+// outputScanner is an io.Writer that reads go test's output line by line and
+// keeps only what classifies the run, so its memory use is bounded.
+type outputScanner struct {
+	line, first []byte
+	mu          sync.Mutex
+	overflow    bool
+	failedRun   bool
+	buildFailed bool
+}
+
+func (s *outputScanner) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	n := len(p)
+	for more := true; more; {
+		var chunk []byte
+		chunk, p, more = bytes.Cut(p, []byte{'\n'})
+		if room := maxScannedLine - len(s.line); len(chunk) > room {
+			chunk = chunk[:room]
+			s.overflow = true
+		}
+		s.line = append(s.line, chunk...)
+		if more {
+			s.endLine()
+		}
+	}
+
+	return n, nil
+}
+
+// endLine judges the line just completed.
+func (s *outputScanner) endLine() {
+	l := bytes.TrimSuffix(s.line, []byte("\r"))
+	if !s.overflow {
+		if goFailedTestRun.Match(l) {
+			s.failedRun = true
+		}
+		if goBuildFailed.Match(l) {
+			s.buildFailed = true
+		}
+	}
+	if len(s.first) == 0 && len(bytes.TrimSpace(l)) > 0 {
+		s.first = append([]byte(nil), l...)
+	}
+	s.line = s.line[:0]
+	s.overflow = false
+}
+
+// sawFailedTestRun reports whether go said a test binary it ran failed.
+func (s *outputScanner) sawFailedTestRun() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.failedRun
+}
+
+// sawBuildFailure reports whether go said a package did not compile.
+func (s *outputScanner) sawBuildFailure() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.buildFailed
+}
+
+// firstLine is the first non-blank line of the output, or the unfinished
+// line when none has ended, for the log of a run with no verdict.
+func (s *outputScanner) firstLine() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	switch {
+	case len(s.first) > 0:
+		return string(s.first)
+	case len(bytes.TrimSpace(s.line)) > 0:
+		return string(s.line)
+	default:
+		return "(no output)"
 	}
 }

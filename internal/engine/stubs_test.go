@@ -96,7 +96,11 @@ func (d dealerStub) Get(idf string) (string, error) {
 
 func (dealerStub) Clean() {}
 
-func (dealerStub) WorkDir() string { return "/tmp" }
+// WorkDir becomes GOTMPDIR for the go command, which refuses to run when it
+// does not exist, so it defaults to a directory every platform has.
+func (dealerStub) WorkDir() string {
+	return os.TempDir()
+}
 
 type executorDealerStub struct {
 	gotMutants []mutator.Mutator
