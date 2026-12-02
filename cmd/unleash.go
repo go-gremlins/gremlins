@@ -67,6 +67,7 @@ const (
 	paramTimeoutCoefficient = "timeout-coefficient"
 	paramTestMemoryLimit    = "test-memory-limit"
 	paramCrossPackage       = "cross-package"
+	paramFailOn             = "fail-on"
 	paramTimeoutMin         = "timeout-min"
 
 	// Thresholds.
@@ -113,6 +114,9 @@ func longExplainer() string {
 func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) error {
 	return func(_ *cobra.Command, args []string) error {
 		if _, err := configuration.GetDuration(configuration.UnleashTimeoutMinKey); err != nil {
+			return err
+		}
+		if _, err := report.FailOnStatuses(); err != nil {
 			return err
 		}
 		memoryLimit, err := engine.TestMemoryLimit()
@@ -266,6 +270,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramTestCPU, CfgKey: configuration.UnleashTestCPUKey, DefaultV: 0, Usage: "the number of CPUs to allow each test run to use"},
 		{Name: paramTimeoutCoefficient, CfgKey: configuration.UnleashTimeoutCoefficientKey, DefaultV: 0, Usage: "the coefficient by which the timeout is increased"},
 		{Name: paramTestMemoryLimit, CfgKey: configuration.UnleashTestMemoryLimitKey, DefaultV: "", Usage: "cap on the resident memory of each mutant's go test and test binary, in bytes with an optional M or G suffix (e.g. 2G); a run over it is ended and the mutant is ERRORED. Not enforced on Windows; empty or 0 means no limit"},
+		{Name: paramFailOn, CfgKey: configuration.UnleashFailOnKey, DefaultV: "", Usage: "a comma-separated list of statuses that fail the run when any mutant ends in one, allowed values - 'timed-out', 'errored'"},
 		{Name: paramCrossPackage, CfgKey: configuration.UnleashCrossPackageKey, DefaultV: false, Usage: "also run the tests of the packages that depend on the mutated one"},
 		{Name: paramTimeoutMin, CfgKey: configuration.UnleashTimeoutMinKey, DefaultV: time.Duration(0), Usage: "the floor under each mutant's timeout, regardless of how fast the test suite is"},
 	}

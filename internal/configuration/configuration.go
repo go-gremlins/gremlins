@@ -51,6 +51,7 @@ const (
 	UnleashTimeoutMinKey         = "unleash.timeout-min"
 	UnleashIntegrationMode       = "unleash.integration"
 	UnleashCrossPackageKey       = "unleash.cross-package"
+	UnleashFailOnKey             = "unleash.fail-on"
 	UnleashExcludeFiles          = "unleash.exclude-files"
 	UnleashDiffRef               = "unleash.diff"
 	UnleashThresholdEfficacyKey  = "unleash.threshold.efficacy"

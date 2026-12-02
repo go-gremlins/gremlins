@@ -57,6 +57,7 @@ unleash:
   timeout-coefficient: 0 #(3)
   timeout-min: 0s #(4)
   test-memory-limit: ""
+  fail-on: "" #(7)
   threshold: #(5)
     efficacy: 0
     mutant-coverage: 0
@@ -97,6 +98,8 @@ mutants:
    skipped except tests. To suppress mutations at a finer granularity
    (single statement, block, or file) without editing the configuration,
    see the [`//nomutant` directive](nomutant-directive.md).
+7. By default empty, which means no status fails the run by itself. Allowed
+   values are `timed-out` and `errored`, comma-separated.
 
 For further information check the specific command documentation.
 
