@@ -15,6 +15,17 @@ import (
 	"github.com/go-gremlins/gremlins/internal/report"
 )
 
+// The error names every letter ParseFilter accepts.
+func TestErrInvalidFilterNamesEveryLetter(t *testing.T) {
+	letters := "lctkvsre"
+	if _, err := report.ParseFilter(letters); err != nil {
+		t.Fatalf("ParseFilter(%q) = %v", letters, err)
+	}
+	if !strings.Contains(report.ErrInvalidFilter.Error(), "'"+letters+"'") {
+		t.Errorf("ErrInvalidFilter = %q, want it to name %q", report.ErrInvalidFilter, letters)
+	}
+}
+
 func Test_parseFilter(t *testing.T) {
 	tests := []struct {
 		filter string

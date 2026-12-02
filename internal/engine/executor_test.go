@@ -171,6 +171,14 @@ func TestMutatorTestExecution(t *testing.T) {
 			wantMutStatus: mutator.Errored,
 			wantLog:       "reached no verdict: go test exited 1, but no test binary ran and failed; its output began: go: creating work dir",
 		},
+		{
+			// go exits 1 here as it does for a failing test, but the binary was killed.
+			name:          "if the test binary was signalled then mutation is ERRORED",
+			testResult:    fakeExecCommandSignalledTestBinary,
+			mutantStatus:  mutator.Runnable,
+			wantMutStatus: mutator.Errored,
+			wantLog:       "reached no verdict: the test binary was terminated by a signal",
+		},
 	}
 	for _, tc := range testCases {
 		tc := tc
@@ -577,6 +585,14 @@ func TestProcessGoFailure(_ *testing.T) {
 	os.Exit(1) // skipcq: RVV-A0003
 }
 
+func TestProcessSignalledTestBinary(_ *testing.T) {
+	if os.Getenv("GO_TEST_PROCESS") != "1" {
+		return
+	}
+	fmt.Fprint(os.Stdout, "signal: killed\nFAIL\texample.com\t2.991s\nFAIL\n")
+	os.Exit(1) // skipcq: RVV-A0003
+}
+
 func TestProcessBuildFailure(_ *testing.T) {
 	if os.Getenv("GO_TEST_PROCESS") != "1" {
 		return
@@ -735,6 +751,13 @@ func fakeExecCommandBuildFailure(ctx context.Context, command string, args ...st
 
 func fakeExecCommandGoBuildFailure(ctx context.Context, command string, args ...string) *exec.Cmd {
 	cs := []string{"-test.run=TestProcessGoBuildFailure", "--", command}
+	cs = append(cs, args...)
+
+	return getCmd(ctx, cs)
+}
+
+func fakeExecCommandSignalledTestBinary(ctx context.Context, command string, args ...string) *exec.Cmd {
+	cs := []string{"-test.run=TestProcessSignalledTestBinary", "--", command}
 	cs = append(cs, args...)
 
 	return getCmd(ctx, cs)

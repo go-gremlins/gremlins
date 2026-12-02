@@ -13,7 +13,7 @@ import (
 type Filter = map[mutator.Status]struct{}
 
 // ErrInvalidFilter is returned when an invalid status filter string is provided.
-var ErrInvalidFilter = errors.New("invalid statuses filter, only 'lctkvsr' letters allowed")
+var ErrInvalidFilter = errors.New("invalid statuses filter, only 'lctkvsre' letters allowed")
 
 // ErrInvalidDiffFilter is returned when an invalid diff status filter string is provided.
 var ErrInvalidDiffFilter = errors.New("invalid statuses diff, only 'lk' letters allowed")

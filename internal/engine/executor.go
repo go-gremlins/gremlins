@@ -267,6 +267,9 @@ func (m *mutantExecutor) runTests(rootDir, pkg string) mutator.Status {
 			// The error carries the signal name ("signal: killed"), which tells an
 			// OOM kill apart from a crash.
 			log.Errorf("test run for %s reached no verdict: %v\n", m.mutant.Position(), exitErr)
+		case out.sawSignalledTestBinary():
+			log.Errorf("test run for %s reached no verdict: the test binary was terminated by a signal\n",
+				m.mutant.Position())
 		default:
 			log.Errorf("test run for %s reached no verdict: go test exited 1, but no test binary ran and failed;"+
 				" its output began: %s\n", m.mutant.Position(), out.firstLine())
@@ -378,6 +381,10 @@ const maxScannedLine = 512
 // not pass: a failing test, a panic, or a binary that exited non-zero.
 var goFailedTestRun = regexp.MustCompile(`^FAIL\t\S+\t\d+\.\d+s$`)
 
+// goSignalPrefix starts the line go prints right before a test binary's FAIL
+// line when that binary was terminated by a signal, such as an OOM kill.
+var goSignalPrefix = []byte("signal: ")
+
 // goBuildFailed is the line go prints for a package that does not compile.
 var goBuildFailed = regexp.MustCompile(`^FAIL\t\S+ \[build failed\]$`)
 
@@ -387,8 +394,10 @@ type outputScanner struct {
 	line, first []byte
 	mu          sync.Mutex
 	overflow    bool
+	afterSignal bool // the previous line was go's "signal: …" line
 	failedRun   bool
 	buildFailed bool
+	signalled   bool
 }
 
 func (s *outputScanner) Write(p []byte) (int, error) {
@@ -416,13 +425,16 @@ func (s *outputScanner) Write(p []byte) (int, error) {
 func (s *outputScanner) endLine() {
 	l := bytes.TrimSuffix(s.line, []byte("\r"))
 	if !s.overflow {
-		if goFailedTestRun.Match(l) {
+		switch {
+		case goFailedTestRun.Match(l) && s.afterSignal:
+			s.signalled = true
+		case goFailedTestRun.Match(l):
 			s.failedRun = true
-		}
-		if goBuildFailed.Match(l) {
+		case goBuildFailed.Match(l):
 			s.buildFailed = true
 		}
 	}
+	s.afterSignal = !s.overflow && bytes.HasPrefix(l, goSignalPrefix)
 	if len(s.first) == 0 && len(bytes.TrimSpace(l)) > 0 {
 		s.first = append([]byte(nil), l...)
 	}
@@ -444,6 +456,15 @@ func (s *outputScanner) sawBuildFailure() bool {
 	defer s.mu.Unlock()
 
 	return s.buildFailed
+}
+
+// sawSignalledTestBinary reports whether go said a test binary it ran was
+// terminated by a signal. go exits 1 for that too, so it is no kill.
+func (s *outputScanner) sawSignalledTestBinary() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.signalled
 }
 
 // firstLine is the first non-blank line of the output, or the unfinished
