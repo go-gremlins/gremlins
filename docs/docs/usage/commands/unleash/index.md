@@ -276,6 +276,21 @@ gremlins unleash --output-diff-statuses lk
 - `l` - LIVED
 - `k` - KILLED
 
+### Fail on
+
+:material-flag: `--fail-on` · :material-sign-direction: Default: empty
+
+A comma-separated list of statuses that fail the run with exit code 12 when
+any mutant ends in one of them, even if the thresholds are met. The allowed
+values are `timed-out` and `errored`. Neither status counts toward test
+efficacy or mutator coverage, so without this flag a run can pass with
+mutants the tests never judged. A threshold failure (exit code 10 or 11) is
+reported first.
+
+```shell
+gremlins unleash --fail-on=timed-out,errored
+```
+
 ### Increment decrement
 
 :material-flag: `--increment-decrement` · :material-sign-direction: Default: `true`
