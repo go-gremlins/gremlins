@@ -22,6 +22,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -124,8 +125,8 @@ func overlayModule(t *testing.T, kill bool) (string, []*engine.TokenMutator) {
 	return dir, muts
 }
 
-// runMutants runs each mutant on its own worker, all at once, and returns
-// their statuses in order.
+// runMutants runs each mutant on its own worker, all at once, with the module
+// at dir, and returns their statuses in order.
 func runMutants(t *testing.T, dir string, muts []*engine.TokenMutator) []mutator.Status {
 	t.Helper()
 	viperSet(map[string]any{
@@ -193,4 +194,24 @@ func TestExecutorOverlayLetsAPackageReadItsOwnFiles(t *testing.T) {
 		t.Errorf("got %s, want %s", got[0], mutator.Lived)
 	}
 	assertSourceUntouched(t, dir)
+}
+
+// TestExecutorOverlayMatchesThroughASymlink reaches the module through a
+// symlink, as macOS's /var is one to /private/var: the go command must see
+// the overlay's keys under the same path it reads the module from.
+func TestExecutorOverlayMatchesThroughASymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	dir, muts := overlayModule(t, true)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+
+	got := runMutants(t, link, muts[:1])
+
+	if got[0] != mutator.Killed {
+		t.Errorf("got %s, want %s", got[0], mutator.Killed)
+	}
 }
