@@ -19,19 +19,19 @@ package engine
 import (
 	"fmt"
 	"go/ast"
-	"go/token"
 	"slices"
 	"strings"
 
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
-// mutantIDs names the mutants of one file as path:function:TYPE#n, where n counts the
-// mutants of that type in the function, so edits outside the function keep the ID.
+// mutantIDs names the mutants of one file as path:decl:TYPE#n, where n counts the
+// mutants of that type in the declaration, so edits outside it keep the ID.
 type mutantIDs struct {
-	path  string
-	file  *ast.File
 	count map[string]int
+	path  string
+	// decl is the declaration being walked.
+	decl string
 }
 
 // maxListedMatches bounds the IDs an ambiguous prefix lists.
@@ -64,44 +64,38 @@ func MatchMutantID(ids []string, prefix string) (string, error) {
 	return "", fmt.Errorf("%q matches %d mutants: %s", prefix, len(matches), listed)
 }
 
-// MutantIDFile returns the file part of a mutant ID, relative to the module root.
-func MutantIDFile(id string) string {
-	for range 2 {
-		if i := strings.LastIndex(id, ":"); i >= 0 {
-			id = id[:i]
-		}
-	}
-
-	return id
+func newMutantIDs(path string) *mutantIDs {
+	return &mutantIDs{path: path, count: map[string]int{}}
 }
 
-func newMutantIDs(path string, file *ast.File) *mutantIDs {
-	return &mutantIDs{path: path, file: file, count: map[string]int{}}
-}
-
-func (ids *mutantIDs) next(pos token.Pos, mt mutator.Type) string {
-	key := fmt.Sprintf("%s:%s:%s", ids.path, ids.declName(pos), mt)
+func (ids *mutantIDs) next(mt mutator.Type) string {
+	key := fmt.Sprintf("%s:%s:%s", ids.path, ids.decl, mt)
 	ids.count[key]++
 
 	return fmt.Sprintf("%s#%d", key, ids.count[key])
 }
 
-// declName is the top-level declaration holding pos: Func or Recv.Method for a function,
-// the declared name for a var, const or type.
-func (ids *mutantIDs) declName(pos token.Pos) string {
-	for _, decl := range ids.file.Decls {
-		if pos < decl.Pos() || pos >= decl.End() {
-			continue
-		}
+// declScope is a top-level declaration, or one spec of a var, const or type
+// group, and the name its mutants' IDs carry.
+type declScope struct {
+	node ast.Node
+	name string
+}
+
+func declScopes(file *ast.File) []declScope {
+	var scopes []declScope
+	for _, decl := range file.Decls {
 		switch d := decl.(type) {
 		case *ast.FuncDecl:
-			return funcName(d)
+			scopes = append(scopes, declScope{node: d, name: funcName(d)})
 		case *ast.GenDecl:
-			return specName(d, pos)
+			for _, spec := range d.Specs {
+				scopes = append(scopes, declScope{node: spec, name: specName(spec)})
+			}
 		}
 	}
 
-	return ""
+	return scopes
 }
 
 func funcName(d *ast.FuncDecl) string {
@@ -129,17 +123,13 @@ func recvTypeName(expr ast.Expr) string {
 	return ""
 }
 
-func specName(d *ast.GenDecl, pos token.Pos) string {
-	for _, spec := range d.Specs {
-		if pos < spec.Pos() || pos >= spec.End() {
-			continue
-		}
-		switch s := spec.(type) {
-		case *ast.ValueSpec:
-			return s.Names[0].Name
-		case *ast.TypeSpec:
-			return s.Name.Name
-		}
+// specName is the name a var, const or type spec declares; imports have none.
+func specName(spec ast.Spec) string {
+	switch s := spec.(type) {
+	case *ast.ValueSpec:
+		return s.Names[0].Name
+	case *ast.TypeSpec:
+		return s.Name.Name
 	}
 
 	return ""

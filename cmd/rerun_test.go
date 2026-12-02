@@ -73,6 +73,7 @@ func TestUnleashRerunsOneMutantByID(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(wd) })
 	testCases := map[string]struct {
 		id       string
+		diff     string
 		wantCode int
 		wantErr  string
 		wantLine string
@@ -80,6 +81,12 @@ func TestUnleashRerunsOneMutantByID(t *testing.T) {
 		"a killed mutant exits 0": {
 			id:       "calc/calc.go:Clamp:CONDITIONALS_NEGATION#1",
 			wantLine: "KILLED CONDITIONALS_NEGATION at calc.go:4:7 [calc/calc.go:Clamp:CONDITIONALS_NEGATION#1]",
+		},
+		// The module is no git repository, so a run that reads the diff fails.
+		"--diff is ignored": {
+			id:       "calc/calc.go:Clamp:CONDITIONALS_NEGATION#1",
+			diff:     "main",
+			wantLine: "KILLED CONDITIONALS_NEGATION at calc.go:4:7",
 		},
 		"a lived mutant, by a unique prefix, fails the run": {
 			id:       "calc/calc.go:Clamp:CONDITIONALS_B",
@@ -98,6 +105,7 @@ func TestUnleashRerunsOneMutantByID(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			viper.Set(configuration.UnleashMutantKey, tc.id)
+			viper.Set(configuration.UnleashDiffRef, tc.diff)
 			viper.Set(configuration.MutantTypeEnabledKey(mutator.ConditionalsBoundary), true)
 			viper.Set(configuration.MutantTypeEnabledKey(mutator.ConditionalsNegation), true)
 			defer viper.Reset()
@@ -131,5 +139,16 @@ func TestUnleashRerunsOneMutantByID(t *testing.T) {
 				t.Errorf("want %q in\n%s", tc.wantLine, out)
 			}
 		})
+	}
+}
+
+func TestUnleashFailsOnADiffItCannotRead(t *testing.T) {
+	root := rerunModule(t)
+	viper.Set(configuration.UnleashDiffRef, "main")
+	defer viper.Reset()
+
+	err := runUnleash(context.Background())(nil, []string{root})
+	if err == nil || !strings.Contains(err.Error(), "git diff") {
+		t.Errorf("want a git diff error, got %v", err)
 	}
 }

@@ -18,6 +18,7 @@ package engine_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -179,7 +180,7 @@ func TestWithMutantIDRunsOnlyThatMutant(t *testing.T) {
 	}
 }
 
-func TestMutantIDsListsEveryMutant(t *testing.T) {
+func TestDiscoverListsEveryMutant(t *testing.T) {
 	want := mutantIDs(t, ".", "calc/calc.go", idSource)
 	viperSet(map[string]any{})
 	defer viperReset()
@@ -187,7 +188,10 @@ func TestMutantIDsListsEveryMutant(t *testing.T) {
 	fsys := fstest.MapFS{"calc/calc.go": {Data: []byte(idSource)}}
 	mut := engine.New(mod, engine.CodeData{}, nil, engine.WithDirFs(fsys))
 
-	got := mut.MutantIDs()
+	var got []string
+	for _, m := range mut.Discover() {
+		got = append(got, m.ID())
+	}
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
 		t.Errorf("got\n%q\nwant\n%q", got, want)
@@ -201,17 +205,24 @@ func TestMatchMutantID(t *testing.T) {
 		"a.go:F:CONDITIONALS_NEGATION#1",
 		"b.go:G:INVERT_LOGICAL#1",
 	}
+	for i := 1; i <= 5; i++ {
+		ids = append(ids, fmt.Sprintf("m.go:F:INVERT_LOGICAL#%d", i), fmt.Sprintf("n.go:F:INVERT_LOGICAL#%d", i))
+	}
+	ids = append(ids, "n.go:F:INVERT_LOGICAL#6")
 	testCases := map[string]struct {
 		prefix  string
 		want    string
 		wantErr string
+		wantEnd bool // wantErr ends the message
 	}{
-		"an exact ID":                         {prefix: "a.go:F:CONDITIONALS_NEGATION#1", want: "a.go:F:CONDITIONALS_NEGATION#1"},
-		"an exact ID that prefixes another":   {prefix: "a.go:F:CONDITIONALS_BOUNDARY#1", want: "a.go:F:CONDITIONALS_BOUNDARY#1"},
-		"a unique prefix":                     {prefix: "b.go", want: "b.go:G:INVERT_LOGICAL#1"},
-		"an ambiguous prefix names the match": {prefix: "a.go:F:CONDITIONALS_B", wantErr: "matches 2 mutants: a.go:F:CONDITIONALS_BOUNDARY#1, a.go:F:CONDITIONALS_BOUNDARY#10"},
-		"an unknown ID":                       {prefix: "c.go:H:INVERT_LOGICAL#1", wantErr: `no mutant matches "c.go:H:INVERT_LOGICAL#1"`},
-		"an empty ID":                         {prefix: "", wantErr: "no mutant matches"},
+		"an exact ID":                                  {prefix: "a.go:F:CONDITIONALS_NEGATION#1", want: "a.go:F:CONDITIONALS_NEGATION#1"},
+		"an exact ID that prefixes another":            {prefix: "a.go:F:CONDITIONALS_BOUNDARY#1", want: "a.go:F:CONDITIONALS_BOUNDARY#1"},
+		"a unique prefix":                              {prefix: "b.go", want: "b.go:G:INVERT_LOGICAL#1"},
+		"an ambiguous prefix names the match":          {prefix: "a.go:F:CONDITIONALS_B", wantErr: "matches 2 mutants: a.go:F:CONDITIONALS_BOUNDARY#1, a.go:F:CONDITIONALS_BOUNDARY#10"},
+		"five matches are all listed":                  {prefix: "m.go", wantErr: "m.go:F:INVERT_LOGICAL#4, m.go:F:INVERT_LOGICAL#5", wantEnd: true},
+		"more than five end the list with an ellipsis": {prefix: "n.go", wantErr: "n.go:F:INVERT_LOGICAL#5, ..."},
+		"an unknown ID":                                {prefix: "c.go:H:INVERT_LOGICAL#1", wantErr: `no mutant matches "c.go:H:INVERT_LOGICAL#1"`},
+		"an empty ID":                                  {prefix: "", wantErr: "no mutant matches"},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
@@ -220,6 +231,9 @@ func TestMatchMutantID(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("want an error containing %q, got %v", tc.wantErr, err)
 				}
+				if tc.wantEnd && !strings.HasSuffix(err.Error(), tc.wantErr) {
+					t.Errorf("want the error to end with %q, got %v", tc.wantErr, err)
+				}
 
 				return
 			}
@@ -227,5 +241,36 @@ func TestMatchMutantID(t *testing.T) {
 				t.Errorf("want %q, got %q (%v)", tc.want, got, err)
 			}
 		})
+	}
+}
+
+func TestMutantIDNamesTheDeclaration(t *testing.T) {
+	src := `package calc
+
+const N = 4
+
+type Stack[T any] struct{ items []T }
+
+func (s *Stack[T]) Grow() int { return len(s.items) + 1 }
+
+func (p Pair[K, V]) Sum() int { return p.a + p.b }
+
+var (
+	a = N + 1
+	b = N + 2
+)
+
+type Buf [N + 1]byte
+`
+	got := mutantIDs(t, ".", "calc.go", src)
+	want := []string{
+		"calc.go:Buf:ARITHMETIC_BASE#1",
+		"calc.go:Pair.Sum:ARITHMETIC_BASE#1",
+		"calc.go:Stack.Grow:ARITHMETIC_BASE#1",
+		"calc.go:a:ARITHMETIC_BASE#1",
+		"calc.go:b:ARITHMETIC_BASE#1",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got\n%q\nwant\n%q", got, want)
 	}
 }

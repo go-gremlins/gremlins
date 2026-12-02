@@ -110,19 +110,19 @@ func WithMutantID(id string) Option {
 	}
 }
 
-// MutantIDs lists the IDs of the mutants found, without testing them.
-func (mu *Engine) MutantIDs() []string {
+// Discover lists the mutants found, without testing them.
+func (mu *Engine) Discover() []mutator.Mutator {
 	mu.mutantStream = make(chan mutator.Mutator)
 	go func() {
 		defer close(mu.mutantStream)
 		mu.walk()
 	}()
-	var ids []string
+	var mutants []mutator.Mutator
 	for m := range mu.mutantStream {
-		ids = append(ids, m.ID())
+		mutants = append(mutants, m)
 	}
 
-	return ids
+	return mutants
 }
 
 // Run executes the mutation testing.
@@ -182,7 +182,7 @@ func (mu *Engine) builds(path string) bool {
 
 func (mu *Engine) runOnFile(fileName string) {
 	idPath := filepath.ToSlash(filepath.Join(mu.module.CallingDir, fileName))
-	if mu.mutantID != "" && MutantIDFile(mu.mutantID) != idPath {
+	if mu.mutantID != "" && !strings.HasPrefix(mu.mutantID, idPath+":") {
 		return
 	}
 	src, _ := mu.fs.Open(fileName)
@@ -192,24 +192,27 @@ func (mu *Engine) runOnFile(fileName string) {
 
 	evaluated := append(evaluatedCases(set, file, mu.codeData.Cov), funcLitGaps(set, file, mu.codeData.Cov)...)
 	directives := buildDirectiveIndex(set, file)
-	ids := newMutantIDs(idPath, file)
+	ids := newMutantIDs(idPath)
 
 	skip := map[ast.Node]bool{}
-	ast.Inspect(file, func(node ast.Node) bool {
-		if skip[node] {
-			return false
-		}
-		for _, e := range typeSetExprs(node) {
-			skip[e] = true
-		}
-		n, ok := NewTokenNode(node)
-		if !ok {
-			return true
-		}
-		mu.findMutations(fileName, set, file, n, evaluated, directives, ids)
+	for _, scope := range declScopes(file) {
+		ids.decl = scope.name
+		ast.Inspect(scope.node, func(node ast.Node) bool {
+			if skip[node] {
+				return false
+			}
+			for _, e := range typeSetExprs(node) {
+				skip[e] = true
+			}
+			n, ok := NewTokenNode(node)
+			if !ok {
+				return true
+			}
+			mu.findMutations(fileName, set, file, n, evaluated, directives, ids)
 
-		return true
-	})
+			return true
+		})
+	}
 }
 
 // typeSetExprs returns the expressions under node that denote type sets: the embedded elements of
@@ -267,7 +270,7 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		mutantType := mt
 		tm := NewTokenMutant(pkg, set, file, node)
 		tm.SetType(mutantType)
-		tm.SetID(ids.next(node.TokPos, mutantType))
+		tm.SetID(ids.next(mutantType))
 		if mu.mutantID != "" && tm.ID() != mu.mutantID {
 			continue
 		}

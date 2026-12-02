@@ -186,11 +186,17 @@ func scopeToMutant(mod gomodule.GoModule, prefix string) (gomodule.GoModule, str
 	}
 	mod.CallingDir = "."
 	discovery := engine.New(mod, engine.CodeData{Exclusion: exclude}, nil)
-	id, err := engine.MatchMutantID(discovery.MutantIDs(), prefix)
+	files := map[string]string{}
+	var ids []string
+	for _, m := range discovery.Discover() {
+		files[m.ID()] = m.Position().Filename
+		ids = append(ids, m.ID())
+	}
+	id, err := engine.MatchMutantID(ids, prefix)
 	if err != nil {
 		return mod, "", err
 	}
-	mod.CallingDir = filepath.Dir(filepath.FromSlash(engine.MutantIDFile(id)))
+	mod.CallingDir = filepath.Dir(filepath.FromSlash(files[id]))
 
 	return mod, id, nil
 }
