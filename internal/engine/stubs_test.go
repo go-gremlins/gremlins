@@ -134,14 +134,14 @@ func (j *executorStub) Start(_ *workerpool.Worker) {
 }
 
 type mutantStub struct {
-	worDir         string
-	pkg            string
-	position       token.Position
-	status         mutator.Status
-	mutType        mutator.Type
-	applyCalled    bool
-	rollbackCalled bool
-	testsRun       []string
+	worDir      string
+	pkg         string
+	position    token.Position
+	status      mutator.Status
+	mutType     mutator.Type
+	overlay     string
+	applyCalled bool
+	testsRun    []string
 
 	hasApplyError bool
 }
@@ -182,19 +182,13 @@ func (m *mutantStub) Workdir() string {
 	return m.worDir
 }
 
-func (m *mutantStub) Apply() error {
+func (m *mutantStub) Apply(_ string) (string, error) {
 	m.applyCalled = true
 	if m.hasApplyError {
-		return errors.New("test error")
+		return "", errors.New("test error")
 	}
 
-	return nil
-}
-
-func (m *mutantStub) Rollback() error {
-	m.rollbackCalled = true
-
-	return nil
+	return m.overlay, nil
 }
 
 func (*mutantStub) OrigSnippet() []byte {

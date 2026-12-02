@@ -806,11 +806,7 @@ func (stubMutant) Workdir() string {
 	panic("implement me")
 }
 
-func (stubMutant) Apply() error {
-	panic("implement me")
-}
-
-func (stubMutant) Rollback() error {
+func (stubMutant) Apply(_ string) (string, error) {
 	panic("implement me")
 }
 
