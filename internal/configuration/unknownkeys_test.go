@@ -1,0 +1,116 @@
+/*
+ * Copyright 2026 The Gremlins Authors
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
+ */
+
+package configuration
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestLevenshtein(t *testing.T) {
+	testCases := []struct {
+		a, b string
+		want int
+	}{
+		{a: "", b: "", want: 0},
+		{a: "abc", b: "", want: 3},
+		{a: "workers", b: "worker", want: 1},
+		{a: "kitten", b: "sitting", want: 3},
+	}
+
+	for _, tc := range testCases {
+		if got := levenshtein(tc.a, tc.b); got != tc.want {
+			t.Errorf("levenshtein(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
+		}
+	}
+}
+
+func TestUnknownKeysError(t *testing.T) {
+	testCases := []struct {
+		name            string
+		keys            []string
+		wantContains    []string
+		wantNotContains []string
+		wantErr         bool
+	}{
+		{
+			name: "all known",
+			keys: []string{"unleash.workers", "mutants.invert-logical.enabled"},
+		},
+		{
+			name: "section prefixes",
+			keys: []string{"unleash", "unleash.threshold", "mutants.arithmetic-base"},
+		},
+		{
+			name:         "typo with a close known key",
+			keys:         []string{"unleash.worker"},
+			wantErr:      true,
+			wantContains: []string{`"unleash.worker"`, `did you mean "unleash.workers"`},
+		},
+		{
+			name:         "typo inside a mutant block",
+			keys:         []string{"mutants.arithmetic-base.enable"},
+			wantErr:      true,
+			wantContains: []string{`did you mean "mutants.arithmetic-base.enabled"`},
+		},
+		{
+			name:            "no close known key",
+			keys:            []string{"totally-unrelated"},
+			wantErr:         true,
+			wantContains:    []string{`"totally-unrelated"`},
+			wantNotContains: []string{"did you mean"},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := unknownKeysError(tc.keys)
+			if !tc.wantErr {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+
+				return
+			}
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			for _, s := range tc.wantContains {
+				if !strings.Contains(err.Error(), s) {
+					t.Errorf("error %q does not contain %q", err, s)
+				}
+			}
+			for _, s := range tc.wantNotContains {
+				if strings.Contains(err.Error(), s) {
+					t.Errorf("error %q contains %q", err, s)
+				}
+			}
+		})
+	}
+}
+
+func TestUnknownKeysErrorReportsAllSorted(t *testing.T) {
+	err := unknownKeysError([]string{"zzz", "aaa"})
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	msg := err.Error()
+	a, z := strings.Index(msg, `"aaa"`), strings.Index(msg, `"zzz"`)
+	if a < 0 || z < 0 || a > z {
+		t.Errorf("error %q should list \"aaa\" before \"zzz\"", msg)
+	}
+}
