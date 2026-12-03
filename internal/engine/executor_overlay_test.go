@@ -21,8 +21,10 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -210,6 +212,57 @@ func TestExecutorOverlayMatchesThroughASymlink(t *testing.T) {
 	}
 
 	got := runMutants(t, link, muts[:1])
+
+	if got[0] != mutator.Killed {
+		t.Errorf("got %s, want %s", got[0], mutator.Killed)
+	}
+}
+
+// TestExecutorOverlayMutatesACgoFile mutates a file whose cgo preamble
+// includes a header from the package directory: the overlaid copy lives
+// elsewhere, and the go command must still find the header.
+func TestExecutorOverlayMutatesACgoFile(t *testing.T) {
+	cc, err := exec.Command("go", "env", "CC").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath(strings.TrimSpace(string(cc))); err != nil {
+		t.Skip("no C compiler")
+	}
+	src := "package calc\n\n// #include \"add.h\"\nimport \"C\"\n\nfunc Add(a, b int) int { return int(C.add(C.int(a), C.int(b))) + a - a }\n"
+	dir := t.TempDir()
+	files := map[string]string{
+		"go.mod":       "module example.com/calc\n\ngo 1.21\n",
+		"add.h":        "static int add(int a, int b) { return a + b; }\n",
+		"calc.go":      src,
+		"calc_test.go": "package calc\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(1, 2) != 3 {\n\t\tt.Fatal(\"Add\")\n\t}\n}\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("CGO_ENABLED", "1")
+	set := token.NewFileSet()
+	f, err := parser.ParseFile(set, "calc.go", src, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Any arithmetic mutant of Add changes its result.
+	var node *ast.BinaryExpr
+	ast.Inspect(f, func(n ast.Node) bool {
+		if b, ok := n.(*ast.BinaryExpr); ok {
+			node = b
+		}
+
+		return true
+	})
+	tn, _ := engine.NewTokenNode(node)
+	m := engine.NewTokenMutant("example.com/calc", set, f, tn)
+	m.SetType(mutator.ArithmeticBase)
+	m.SetStatus(mutator.Runnable)
+
+	got := runMutants(t, dir, []*engine.TokenMutator{m})
 
 	if got[0] != mutator.Killed {
 		t.Errorf("got %s, want %s", got[0], mutator.Killed)

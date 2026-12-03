@@ -26,6 +26,12 @@ Before testing any mutant, Gremlins checks whether running the tests changed any
 they did, for example a test that creates a file in its package directory rather than in `t.TempDir()`, Gremlins logs
 what changed and runs one mutant at a time, so that those tests cannot collide.
 
+## Tests that read their own source
+
+Gremlins never changes a file on disk: it lays each mutated file over the original with `go test -overlay`, which
+applies to the build only. A test that reads a `.go` file of the module while it runs sees the original code, not the
+mutant.
+
 ## Timeout coefficient
 
 Another setting you may want to tweak is the _timeout coefficient_. This is the multiplier used to increase the
