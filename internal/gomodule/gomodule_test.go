@@ -19,6 +19,7 @@ package gomodule_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/go-gremlins/gremlins/internal/gomodule"
@@ -190,5 +191,150 @@ func TestPackagePatternsBecomeDirectories(t *testing.T) {
 				t.Errorf("Init(%q).CallingDir = %q, want %q", tc.path, mod.CallingDir, tc.want)
 			}
 		})
+	}
+}
+
+// newModule writes a module with the given directories and returns its root.
+func newModule(t *testing.T, dirs ...string) string {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range dirs {
+		if err := os.MkdirAll(filepath.Join(root, d), 0750); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return root
+}
+
+func TestInitWithSeveralTargets(t *testing.T) {
+	root := newModule(t, "a/x", "a/y", "b")
+	in := func(p ...string) string { return filepath.Join(append([]string{root}, p...)...) }
+
+	testCases := map[string]struct {
+		paths       []string
+		wantCalling string
+		wantTargets []string
+	}{
+		"one target has none": {
+			paths:       []string{in("a")},
+			wantCalling: "a",
+		},
+		"siblings share their parent": {
+			paths:       []string{in("a", "x"), in("a", "y")},
+			wantCalling: "a",
+			wantTargets: []string{"x", "y"},
+		},
+		"targets in different trees share the root": {
+			paths:       []string{in("a", "x"), in("b", "...")},
+			wantCalling: ".",
+			wantTargets: []string{filepath.Join("a", "x"), "b"},
+		},
+		"a target inside another is part of it": {
+			paths:       []string{in("a", "..."), in("a", "x")},
+			wantCalling: "a",
+		},
+		"a repeated target counts once": {
+			paths:       []string{in("b"), in("b")},
+			wantCalling: "b",
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			mod, err := gomodule.Init(tc.paths...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mod.CallingDir != tc.wantCalling {
+				t.Errorf("CallingDir = %q, want %q", mod.CallingDir, tc.wantCalling)
+			}
+			if !slices.Equal(mod.Targets, tc.wantTargets) {
+				t.Errorf("Targets = %q, want %q", mod.Targets, tc.wantTargets)
+			}
+		})
+	}
+}
+
+func TestInitRejectsTargetsInDifferentModules(t *testing.T) {
+	one, other := newModule(t), newModule(t)
+
+	if _, err := gomodule.Init(one, other); err == nil {
+		t.Error("expected an error")
+	}
+	if _, err := gomodule.Init(one, t.TempDir()); err == nil {
+		t.Error("expected an error for a target outside any module")
+	}
+	if _, err := gomodule.Init(); err == nil {
+		t.Error("expected an error with no target")
+	}
+}
+
+func TestPatterns(t *testing.T) {
+	testCases := map[string]struct {
+		mod  gomodule.GoModule
+		want []string
+	}{
+		"the root":        {mod: gomodule.GoModule{CallingDir: "."}, want: []string{"./..."}},
+		"one directory":   {mod: gomodule.GoModule{CallingDir: "a"}, want: []string{"./a/..."}},
+		"targets":         {mod: gomodule.GoModule{CallingDir: "a", Targets: []string{"x", "y"}}, want: []string{"./a/x/...", "./a/y/..."}},
+		"targets at root": {mod: gomodule.GoModule{CallingDir: ".", Targets: []string{"b"}}, want: []string{"./b/..."}},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			if got := tc.mod.Patterns(); !slices.Equal(got, tc.want) {
+				t.Errorf("Patterns() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCoversAndReaches(t *testing.T) {
+	all := gomodule.GoModule{CallingDir: "."}
+	some := gomodule.GoModule{CallingDir: ".", Targets: []string{filepath.Join("a", "x"), "b"}}
+
+	testCases := []struct {
+		path        string
+		covers      bool
+		reaches     bool
+		description string
+	}{
+		{path: ".", covers: false, reaches: true, description: "the walk starts above the targets"},
+		{path: "a", covers: false, reaches: true, description: "a parent of a target"},
+		{path: "a/x", covers: true, reaches: true, description: "a target"},
+		{path: "a/x/f.go", covers: true, reaches: true, description: "a file in a target"},
+		{path: "a/x/sub/f.go", covers: true, reaches: true, description: "a file below a target"},
+		{path: "a/xy/f.go", covers: false, reaches: false, description: "a sibling sharing a prefix"},
+		{path: "a/y", covers: false, reaches: false, description: "a sibling of a target"},
+		{path: "c.go", covers: false, reaches: false, description: "a file beside the targets"},
+		{path: "b/f.go", covers: true, reaches: true, description: "a file in the other target"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.description, func(t *testing.T) {
+			if got := some.Covers(tc.path); got != tc.covers {
+				t.Errorf("Covers(%q) = %v, want %v", tc.path, got, tc.covers)
+			}
+			if got := some.Reaches(tc.path); got != tc.reaches {
+				t.Errorf("Reaches(%q) = %v, want %v", tc.path, got, tc.reaches)
+			}
+			if !all.Covers(tc.path) || !all.Reaches(tc.path) {
+				t.Errorf("a module without targets must cover %q", tc.path)
+			}
+		})
+	}
+}
+
+func TestInitMixesRelativeAndAbsoluteTargets(t *testing.T) {
+	root := newModule(t, "a", "b")
+	t.Chdir(root)
+
+	mod, err := gomodule.Init("./a", filepath.Join(root, "b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mod.CallingDir != "." || !slices.Equal(mod.Targets, []string{"a", "b"}) {
+		t.Errorf("got CallingDir %q and Targets %q", mod.CallingDir, mod.Targets)
 	}
 }
