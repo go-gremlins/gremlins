@@ -146,6 +146,10 @@ type mutantStub struct {
 	hasApplyError bool
 }
 
+func (*mutantStub) ID() string {
+	return ""
+}
+
 func (m *mutantStub) Type() mutator.Type {
 	return m.mutType
 }
