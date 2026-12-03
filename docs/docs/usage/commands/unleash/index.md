@@ -9,6 +9,13 @@ To execute a mutation testing run just type
 gremlins unleash
 ```
 
+To test only some packages, name them. Each path covers its directory and everything below it, and several paths
+share one run: one coverage run, one test map and one report for all of them. The paths must be in the same module.
+
+```shell
+gremlins unleash ./internal/engine ./cmd/...
+```
+
 If the module build requires tags
 
 ```shell

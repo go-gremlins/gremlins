@@ -520,3 +520,29 @@ func TestTestSelectionFailsOutsideAModule(t *testing.T) {
 		t.Errorf("want an error about mapping tests, got %v", err)
 	}
 }
+
+func TestUnleashTakesSeveralTargets(t *testing.T) {
+	c, err := newUnleashCmd(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{nil, {"./a"}, {"./a", "./b", "./c/..."}} {
+		if err := c.cmd.Args(c.cmd, args); err != nil {
+			t.Errorf("Args(%q): %v", args, err)
+		}
+	}
+}
+
+func TestUnleashRejectsTargetsInDifferentModules(t *testing.T) {
+	one, other := t.TempDir(), t.TempDir()
+	for _, dir := range []string{one, other} {
+		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	err := runUnleash(context.Background())(nil, []string{one, other})
+	if err == nil || !strings.Contains(err.Error(), "not in module") {
+		t.Errorf("expected a module error, got %v", err)
+	}
+}

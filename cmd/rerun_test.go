@@ -45,6 +45,7 @@ func rerunModule(t *testing.T) string {
 		"go.mod":               "module example.com\n\ngo 1.21\n",
 		"calc/calc.go":         "package calc\n\nfunc Clamp(n int) int {\n\tif n < 0 {\n\t\treturn 0\n\t}\n\n\treturn n\n}\n\nfunc IsBig(n int) bool { return n > 100 }\n",
 		"calc/calc_test.go":    "package calc\n\nimport \"testing\"\n\nfunc TestClamp(t *testing.T) {\n\tif Clamp(-1) != 0 || Clamp(5) != 5 {\n\t\tt.Fail()\n\t}\n}\n",
+		"other/other.go":       "package other\n",
 		"calc/sub/sub.go":      "package sub\n\nfunc Neg(n int) bool { return n < 0 }\n",
 		"calc/sub/sub_test.go": "package sub\n\nimport \"testing\"\n\nfunc TestFails(t *testing.T) { t.Fail() }\n",
 	}
@@ -184,5 +185,24 @@ func TestMutantTimeout(t *testing.T) {
 	defer viper.Reset()
 	if got := mutantTimeout(); got != 30*time.Second {
 		t.Errorf("want --timeout-min, got %s", got)
+	}
+}
+
+func TestUnleashFindsTheMutantOutsideThePackagesGiven(t *testing.T) {
+	root := rerunModule(t)
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(wd) })
+	viper.Set(configuration.UnleashMutantKey, "calc/calc.go:Clamp:CONDITIONALS_NEGATION#1")
+	viper.Set(configuration.MutantTypeEnabledKey(mutator.ConditionalsNegation), true)
+	defer viper.Reset()
+	log.Init(io.Discard, io.Discard)
+	defer log.Reset()
+
+	err = runUnleash(context.Background())(nil, []string{filepath.Join(root, "calc", "sub"), filepath.Join(root, "other")})
+	if err != nil {
+		t.Errorf("want the mutant found and killed, got %v", err)
 	}
 }

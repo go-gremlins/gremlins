@@ -256,7 +256,8 @@ func (c *Coverage) executeCoverage() (time.Duration, error) {
 		args = append(args, "-coverpkg", c.coverPkg)
 	}
 
-	args = append(args, "-cover", "-coverprofile", c.filePath(), c.scanPath())
+	args = append(args, "-cover", "-coverprofile", c.filePath())
+	args = append(args, c.scanPath()...)
 	cmd := c.cmdContext("go", args...)
 
 	start := time.Now()
@@ -269,20 +270,19 @@ func (c *Coverage) executeCoverage() (time.Duration, error) {
 	return time.Since(start), nil
 }
 
-func (c *Coverage) scanPath() string {
-	path := "./..."
-	if !c.integrationMode {
-		switch {
-		case c.packageOnly && c.mod.CallingDir == ".":
-			path = "."
-		case c.packageOnly:
-			path = fmt.Sprintf("./%s", c.mod.CallingDir)
-		case c.mod.CallingDir != ".":
-			path = fmt.Sprintf("./%s/...", c.mod.CallingDir)
-		}
+func (c *Coverage) scanPath() []string {
+	if c.integrationMode {
+		return []string{"./..."}
+	}
+	if c.packageOnly && c.mod.CallingDir == "." {
+		return []string{"."}
+	}
+	if c.packageOnly {
+		// Go patterns are slash-separated on every platform.
+		return []string{"./" + filepath.ToSlash(c.mod.CallingDir)}
 	}
 
-	return path
+	return c.mod.Patterns()
 }
 
 func (c *Coverage) parse(data io.Reader) (Profile, error) {

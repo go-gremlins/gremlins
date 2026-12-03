@@ -81,9 +81,9 @@ const (
 
 func newUnleashCmd(ctx context.Context) (*unleashCmd, error) {
 	cmd := &cobra.Command{
-		Use:     fmt.Sprintf("%s [path]", commandName),
+		Use:     fmt.Sprintf("%s [path...]", commandName),
 		Aliases: []string{"run", "r"},
-		Args:    cobra.MaximumNArgs(1),
+		Args:    cobra.ArbitraryArgs,
 		Short:   "Unleash the gremlins",
 		Long:    longExplainer(),
 		RunE:    runUnleash(ctx),
@@ -101,6 +101,9 @@ func longExplainer() string {
 		Unleashes the gremlins and performs mutation testing on a Go module. It works by
 		first gathering the coverage of the test suite and then analysing the source
 		code to look for supported mutants.
+
+		With several paths, one run covers them all: coverage, the test map and the
+		report span every path, which must all be in the same module.
 
 		Unleash only tests covered mutants, since it doesn't make sense to test mutants 
 		that no test case is able to catch.
@@ -131,11 +134,11 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if memoryLimit != 0 && !engine.MemoryLimitEnforced {
 			log.Infof("--%s is not enforced on %s: test runs have no memory limit\n", paramTestMemoryLimit, runtime.GOOS)
 		}
-		path, _ := os.Getwd()
-		if len(args) > 0 {
-			path = args[0]
+		if len(args) == 0 {
+			path, _ := os.Getwd()
+			args = []string{path}
 		}
-		mod, err := gomodule.Init(path)
+		mod, err := gomodule.Init(args...)
 		if err != nil {
 			return fmt.Errorf("not in a Go module: %w", err)
 		}
@@ -184,7 +187,8 @@ func scopeToMutant(mod gomodule.GoModule, prefix string) (gomodule.GoModule, str
 	if err != nil {
 		return mod, "", err
 	}
-	mod.CallingDir = "."
+	// IDs are module-wide, whatever packages the run was given.
+	mod.CallingDir, mod.Targets = ".", nil
 	discovery := engine.New(mod, engine.CodeData{Exclusion: exclude}, nil)
 	files := map[string]string{}
 	var ids []string

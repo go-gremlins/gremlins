@@ -84,7 +84,9 @@ func TestNewWithCmd(t *testing.T) {
 	})
 }
 
-func TestNew_ModuleInRepoSubdirectory(t *testing.T) {
+// newRepo returns a git repository and helpers to write files and run git in it.
+func newRepo(t *testing.T) (string, func(name, content string), func(args ...string)) {
+	t.Helper()
 	repo := t.TempDir()
 	write := func(name, content string) {
 		t.Helper()
@@ -105,6 +107,12 @@ func TestNew_ModuleInRepoSubdirectory(t *testing.T) {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
+
+	return repo, write, git
+}
+
+func TestNew_ModuleInRepoSubdirectory(t *testing.T) {
+	repo, write, git := newRepo(t)
 	write("README.md", "readme\n")
 	write("mod/go.mod", "module example.com/mod\n")
 	write("mod/pkg/a.go", "package pkg\n\nvar a = 1\n")
@@ -126,6 +134,40 @@ func TestNew_ModuleInRepoSubdirectory(t *testing.T) {
 	}
 
 	want := Diff{"pkg/a.go": {{StartLine: 4, EndLine: 4}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// With several targets the diff is taken from the directory they share, so its
+// paths name every target the same way the engine's walk does.
+func TestNew_SeveralTargets(t *testing.T) {
+	repo, write, git := newRepo(t)
+	write("go.mod", "module example.com\n")
+	for _, f := range []string{"in/a/a.go", "in/b/b.go", "out/c.go"} {
+		write(f, "package p\n\nvar a = 1\n")
+	}
+	git("init", "-q")
+	git("add", ".")
+	git("commit", "-q", "-m", "init")
+	git("tag", "base")
+	for _, f := range []string{"in/a/a.go", "in/b/b.go", "out/c.go"} {
+		write(f, "package p\n\nvar a = 1\nvar b = 2\n")
+	}
+
+	viper.Set(configuration.UnleashDiffRef, "base")
+	defer viper.Reset()
+
+	mod, err := gomodule.Init(filepath.Join(repo, "in", "a"), filepath.Join(repo, "in", "b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := New(mod)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := Diff{"a/a.go": {{StartLine: 4, EndLine: 4}}, "b/b.go": {{StartLine: 4, EndLine: 4}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
