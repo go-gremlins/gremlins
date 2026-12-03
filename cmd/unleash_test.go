@@ -24,6 +24,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -539,5 +540,23 @@ func TestUnleashRejectsTargetsInDifferentModules(t *testing.T) {
 	err := runUnleash(context.Background())(nil, []string{one, other})
 	if err == nil || !strings.Contains(err.Error(), "not in module") {
 		t.Errorf("expected a module error, got %v", err)
+	}
+}
+
+// A setting that has a flag must be accepted in a config file too.
+func TestUnleashFlagKeysAreKnownToConfigFiles(t *testing.T) {
+	defer viper.Reset()
+	if _, err := newUnleashCmd(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newRootCmd(context.Background(), "1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+
+	known := configuration.KnownKeys()
+	for _, k := range viper.AllKeys() {
+		if !slices.Contains(known, k) {
+			t.Errorf("flag key %q is not in configuration.KnownKeys", k)
+		}
 	}
 }
