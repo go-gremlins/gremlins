@@ -16,8 +16,9 @@ jobs:
         uses: actions/setup-go@v6
         with:
           go-version-file: 'go.mod'
+      # The build under test, not the last release, so the check uses the
+      # engine the pull request ships.
+      - name: Build Gremlins
+        run: go build -o "$RUNNER_TEMP/gremlins" ./cmd/gremlins
       - name: Run Gremlins
-        uses: go-gremlins/gremlins-action@v2
-        with:
-          version: latest
-          # Temporarily without --silent, so a hung run shows its last mutant. Put it back once the hangs are understood.
+        run: '"$RUNNER_TEMP/gremlins" unleash --test-selection --silent'
