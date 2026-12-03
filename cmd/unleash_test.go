@@ -611,6 +611,7 @@ func TestRunTestsTheModulesMutants(t *testing.T) {
 	if diff := cmp.Diff([]mutator.Status{mutator.Killed}, got); diff != "" {
 		t.Errorf("statuses mismatch (-want +got):\n%s", diff)
 	}
+	//nolint:gosec // test code reading the module it wrote
 	if b, err := os.ReadFile(filepath.Join(root, "calc.go")); err != nil || string(b) != src {
 		t.Errorf("the source changed: %q, %v", b, err)
 	}
