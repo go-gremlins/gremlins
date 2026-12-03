@@ -83,7 +83,7 @@ func Initialize(name string) *Pool {
 		name: name,
 	}
 	p.workers = []*Worker{}
-	for i := range p.size {
+	for i := 0; i < p.size; i++ {
 		w := NewWorker(i, p.name)
 		p.workers = append(p.workers, w)
 	}
