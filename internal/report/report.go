@@ -423,11 +423,5 @@ func generateDiff(m mutator.Mutator) ([]string, error) {
 }
 
 func padding(s mutator.Status) string {
-	var pad string
-	padLen := 12 - len(s.String())
-	for i := 0; i < padLen; i++ {
-		pad += " "
-	}
-
-	return pad
+	return strings.Repeat(" ", 12-len(s.String()))
 }
