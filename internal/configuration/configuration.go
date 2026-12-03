@@ -77,6 +77,9 @@ const (
 // format:
 //
 //	GREMLINS_<COMMAND NAME>_<FLAG NAME>
+//
+// It returns an error when the config file it reads cannot be parsed or sets a
+// key Gremlins does not know; the error names the file and each unknown key.
 func Init(cPaths []string) error {
 	replacer := strings.NewReplacer(".", "_", "-", "_")
 	viper.SetEnvKeyReplacer(replacer)
@@ -101,7 +104,7 @@ func Init(cPaths []string) error {
 
 	_ = viper.ReadInConfig() // ignoring error if file not present
 
-	return nil
+	return checkConfigFile(viper.ConfigFileUsed())
 }
 
 // MutantTypeEnabledKey returns the configuration key for a mutant.
