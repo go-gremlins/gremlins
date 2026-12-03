@@ -47,6 +47,12 @@ func TestExitErr(t *testing.T) {
 			wantExitMsg:  "mutants in a --fail-on status",
 			wantExitCode: 12,
 		},
+		{
+			name:         "mutant-not-killed",
+			errorType:    execution.MutantNotKilled,
+			wantExitMsg:  "the mutant was not killed",
+			wantExitCode: 13,
+		},
 	}
 	for _, tc := range testCases {
 		tc := tc

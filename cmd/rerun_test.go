@@ -75,6 +75,8 @@ func TestUnleashRerunsOneMutantByID(t *testing.T) {
 	testCases := map[string]struct {
 		id       string
 		diff     string
+		dryRun   bool
+		exclude  []string
 		wantCode int
 		wantErr  string
 		wantLine string
@@ -99,6 +101,16 @@ func TestUnleashRerunsOneMutantByID(t *testing.T) {
 			wantCode: 13,
 			wantLine: "LIVED CONDITIONALS_NEGATION at calc.go:11:35",
 		},
+		"a dry run reports the mutant without a verdict": {
+			id:       "calc/calc.go:Clamp:CONDITIONALS_BOUNDARY#1",
+			dryRun:   true,
+			wantLine: "RUNNABLE CONDITIONALS_BOUNDARY at calc.go:4:7",
+		},
+		"invalid exclusion rules are an error": {
+			id:      "calc/calc.go:Clamp:CONDITIONALS_BOUNDARY#1",
+			exclude: []string{"("},
+			wantErr: "error parsing regexp",
+		},
 		"an unknown ID is an error": {
 			id:      "calc/calc.go:Clamp:INVERT_LOGICAL#1",
 			wantErr: `no mutant matches "calc/calc.go:Clamp:INVERT_LOGICAL#1"`,
@@ -112,6 +124,8 @@ func TestUnleashRerunsOneMutantByID(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			viper.Set(configuration.UnleashMutantKey, tc.id)
 			viper.Set(configuration.UnleashDiffRef, tc.diff)
+			viper.Set(configuration.UnleashDryRunKey, tc.dryRun)
+			viper.Set(configuration.UnleashExcludeFiles, tc.exclude)
 			viper.Set(configuration.MutantTypeEnabledKey(mutator.ConditionalsBoundary), true)
 			viper.Set(configuration.MutantTypeEnabledKey(mutator.ConditionalsNegation), true)
 			defer viper.Reset()
