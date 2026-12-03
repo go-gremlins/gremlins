@@ -26,6 +26,7 @@ import (
 type NodeToken struct {
 	tok    *token.Token
 	TokPos token.Pos
+	unary  bool
 }
 
 // NewTokenNode checks if the ast.Node implementation is supported by
@@ -35,6 +36,7 @@ type NodeToken struct {
 func NewTokenNode(n ast.Node) (*NodeToken, bool) {
 	var tok *token.Token
 	var pos token.Pos
+	var unary bool
 	switch n := n.(type) {
 	case *ast.AssignStmt:
 		tok = &n.Tok
@@ -51,6 +53,7 @@ func NewTokenNode(n ast.Node) (*NodeToken, bool) {
 	case *ast.UnaryExpr:
 		tok = &n.Op
 		pos = n.OpPos
+		unary = true
 	default:
 		return &NodeToken{}, false
 	}
@@ -58,7 +61,13 @@ func NewTokenNode(n ast.Node) (*NodeToken, bool) {
 	return &NodeToken{
 		tok:    tok,
 		TokPos: pos,
+		unary:  unary,
 	}, true
+}
+
+// IsUnary reports whether the token is the prefix operator of an *ast.UnaryExpr.
+func (n *NodeToken) IsUnary() bool {
+	return n.unary
 }
 
 // Tok returns the reference to the token.Token.
