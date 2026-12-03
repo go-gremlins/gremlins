@@ -1,4 +1,7 @@
 unleash:
+  exclude-files:
+    - "testdata/"
+  fail-on: errored
   threshold:
-    efficacy: 80
-    mutant-coverage: 90
+    efficacy: 90
+    mutant-coverage: 95
