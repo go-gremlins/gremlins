@@ -3,6 +3,9 @@ package diff
 
 import (
 	"go/token"
+	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/bluekeyes/go-gitdiff/gitdiff"
 )
@@ -70,6 +73,21 @@ func newChanges(file *gitdiff.File) (FileName, []Change) {
 	}
 
 	return FileName(file.NewName), changes
+}
+
+// ChangedGoFiles returns the sorted names of the non-test Go files with at
+// least one added or changed line: the files a run can mutate.
+func (d Diff) ChangedGoFiles() []string {
+	var names []string
+	for name, changes := range d {
+		n := string(name)
+		if len(changes) > 0 && filepath.Ext(n) == ".go" && !strings.HasSuffix(n, "_test.go") {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+
+	return names
 }
 
 // IsChanged returns true if the given position is within a changed region.

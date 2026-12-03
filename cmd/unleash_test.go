@@ -267,6 +267,33 @@ func TestUnleashSaysWhereTheTestMemoryLimitIsNotEnforced(t *testing.T) {
 	}
 }
 
+func TestUnleashWarnsOfADiffWithoutFailOn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		diff, failOn string
+		want         int
+	}{
+		"diff_without_fail_on": {diff: "main", want: 1},
+		"diff_with_fail_on":    {diff: "main", failOn: "timed-out"},
+		"no_diff":              {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			viper.Set(configuration.UnleashDiffRef, tc.diff)
+			viper.Set(configuration.UnleashFailOnKey, tc.failOn)
+			defer viper.Reset()
+			out := &bytes.Buffer{}
+			log.Init(out, io.Discard)
+			defer log.Reset()
+
+			// Not a module, so the run stops right after its checks.
+			_ = runUnleash(context.Background())(nil, []string{t.TempDir()})
+
+			if said := strings.Count(out.String(), "--diff without --fail-on"); said != tc.want {
+				t.Errorf("warned %d times, want %d:\n%s", said, tc.want, out.String())
+			}
+		})
+	}
+}
+
 func TestUnleashFlagsPropagateToConfiguration(t *testing.T) {
 	c, err := newUnleashCmd(context.Background())
 	if err != nil {

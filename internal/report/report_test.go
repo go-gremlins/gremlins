@@ -83,7 +83,8 @@ func TestReport(t *testing.T) {
 				"Killed: 0, Lived: 0, Not covered: 1\n" +
 				"Timed out: 0, Not viable: 0, Skipped: 0, Errored: 0\n" +
 				"Test efficacy: 0.00%\n" +
-				coverageLine,
+				coverageLine +
+				"No mutant was tested.\n",
 		},
 		{
 			name: "reports findings with timeouts",
@@ -115,10 +116,10 @@ func TestReport(t *testing.T) {
 				"Mutator coverage: 100.00%\n",
 		},
 		{
-			name:    "reports nothing if no result",
+			name:    "says nothing was tested if no result",
 			mutants: []mutator.Mutator{},
 			want: "\n" +
-				"No results to report.\n",
+				"No mutants in scope: nothing was tested.\n",
 		},
 	}
 	for _, tc := range nrTestCases {
@@ -459,6 +460,101 @@ func TestAssessmentFailOn(t *testing.T) {
 				t.Errorf("want exit code %d, got %d", tc.wantCode, exitErr.ExitCode())
 			}
 		})
+	}
+}
+
+func TestAssessmentNoVerdict(t *testing.T) {
+	// A run whose mutants all time out or error judged nothing, so it must not
+	// pass, whatever --fail-on says.
+	testCases := []struct {
+		name      string
+		statuses  []mutator.Status
+		threshold float64
+		wantCode  int
+	}{
+		{name: "every mutant timed out", statuses: []mutator.Status{mutator.TimedOut, mutator.TimedOut}, wantCode: 19},
+		{name: "every mutant timed out or errored", statuses: []mutator.Status{mutator.TimedOut, mutator.Errored, mutator.Skipped, mutator.NotCovered}, wantCode: 19},
+		{name: "no verdict comes before a threshold", statuses: []mutator.Status{mutator.Errored}, threshold: 50, wantCode: 19},
+		{name: "one killed mutant is a verdict", statuses: []mutator.Status{mutator.Killed, mutator.TimedOut}},
+		{name: "one lived mutant is a verdict", statuses: []mutator.Status{mutator.Lived, mutator.Errored}},
+		{name: "nothing tested is not a missing verdict", statuses: []mutator.Status{mutator.Skipped, mutator.NotCovered}},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			log.Init(&bytes.Buffer{}, &bytes.Buffer{})
+			defer log.Reset()
+
+			viper.Set(configuration.UnleashThresholdEfficacyKey, tc.threshold)
+			defer viper.Reset()
+
+			data := report.Results{Elapsed: 1 * time.Minute}
+			for _, st := range tc.statuses {
+				data.Mutants = append(data.Mutants, stubMutant{status: st, mutantType: mutator.ConditionalsNegation, position: fakePosition})
+			}
+
+			assertExitCode(t, report.Do(data), tc.wantCode)
+		})
+	}
+}
+
+func TestAssessmentDiffMatchedNoFile(t *testing.T) {
+	out := &bytes.Buffer{}
+	eOut := &bytes.Buffer{}
+	log.Init(out, eOut)
+	defer log.Reset()
+
+	data := report.Results{
+		Mutants: []mutator.Mutator{
+			stubMutant{status: mutator.Skipped, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+		},
+		DiffUnmatched: []string{"pkg/a.go", "pkg/b.go"},
+		Elapsed:       1 * time.Minute,
+	}
+
+	assertExitCode(t, report.Do(data), 20)
+	for _, name := range data.DiffUnmatched {
+		if !strings.Contains(eOut.String(), name) {
+			t.Errorf("want %s named in the error output, got %q", name, eOut.String())
+		}
+	}
+}
+
+func TestReportSaysWhenNothingWasTested(t *testing.T) {
+	out := &bytes.Buffer{}
+	log.Init(out, &bytes.Buffer{})
+	defer log.Reset()
+
+	data := report.Results{
+		Mutants: []mutator.Mutator{
+			stubMutant{status: mutator.Skipped, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+			stubMutant{status: mutator.NotCovered, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+		},
+		Elapsed: 1 * time.Minute,
+	}
+
+	if err := report.Do(data); err != nil {
+		t.Errorf("expected no error, got %v", err)
+	}
+	if want := "No mutant was tested.\n"; !strings.HasSuffix(out.String(), want) {
+		t.Errorf("want the report to end with %q, got %q", want, out.String())
+	}
+}
+
+func assertExitCode(t *testing.T, err error, want int) {
+	t.Helper()
+	if want == 0 {
+		if err != nil {
+			t.Errorf("expected no error, got %v", err)
+		}
+
+		return
+	}
+	var exitErr *execution.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("expected an ExitError with code %d, got %v", want, err)
+	}
+	if exitErr.ExitCode() != want {
+		t.Errorf("want exit code %d, got %d", want, exitErr.ExitCode())
 	}
 }
 

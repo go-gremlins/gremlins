@@ -27,6 +27,23 @@ whose `//go:build` line is false there, or whose name ends in another platform's
 `proc_windows.go` on Linux), is left out of the run: no test run there can reach its code, so its mutants would
 only count as not covered. To test such a file, run Gremlins where it is built, or with the tag that builds it.
 
+## Exit codes
+
+The exit code is a stable contract: CI and scripts can rely on it.
+
+| Code | Meaning                                                                                       |
+|------|-----------------------------------------------------------------------------------------------|
+| 0    | The run passed, or no mutant was in scope (the report says nothing was tested)                |
+| 1    | An error stopped the run                                                                      |
+| 10   | Test efficacy is below `--threshold-efficacy`                                                 |
+| 11   | Mutator coverage is below `--threshold-mcover`                                                |
+| 12   | A mutant ended in a status listed in `--fail-on`                                              |
+| 19   | Mutants were run, but every one ended `TIMED OUT` or `ERRORED`: the tests judged none of them |
+| 20   | `--diff` changed Go files, but none of them is a file the run walked; the files are listed    |
+
+Codes 13 to 18 are reserved for the per-status results of a single-mutant run. Code 19 is returned whatever
+`--fail-on` says, and before a threshold failure.
+
 ## Flags
 
 `unleash` supports several flags to fine tune its behaviour.
@@ -165,6 +182,10 @@ gremlins unleash -E "_(gen|wrap).go$" -E "^(generate|wrap)/" -E "internal/super_
 
 Run tests only for mutants inside code changes between current state and git reference (branch or commit).
 The default is each mutant covered by tests.
+
+If the diff changes Go files but none of them is a file the run walks, for example because the paths do not meet,
+the run lists them and exits with code 20. Without `--fail-on`, a `--diff` run can pass while its changed mutants
+time out or error, so Gremlins warns about it.
 
 #### Branch merge base
 
