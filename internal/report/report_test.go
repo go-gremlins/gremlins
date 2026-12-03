@@ -687,10 +687,28 @@ func TestMutantLog(t *testing.T) {
 	}
 }
 
+func TestMutantLogShowsTheID(t *testing.T) {
+	out := &bytes.Buffer{}
+	log.Init(out, &bytes.Buffer{})
+	defer log.Reset()
+
+	report.Mutant(stubMutant{
+		id:         "aFolder/aFile.go:f:CONDITIONALS_BOUNDARY#1",
+		status:     mutator.Lived,
+		mutantType: mutator.ConditionalsBoundary,
+		position:   fakePosition,
+	})
+
+	want := "       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3 [aFolder/aFile.go:f:CONDITIONALS_BOUNDARY#1]\n"
+	if got := out.String(); got != want {
+		t.Error(cmp.Diff(want, got))
+	}
+}
+
 func TestReportToFile(t *testing.T) {
 	outFile := "findings.json"
 	mutants := []mutator.Mutator{
-		stubMutant{status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: newPosition("file1.go", 3, 10)},
+		stubMutant{id: "file1.go:f:CONDITIONALS_NEGATION#1", status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: newPosition("file1.go", 3, 10)},
 		stubMutant{status: mutator.Lived, mutantType: mutator.ArithmeticBase, position: newPosition("file1.go", 8, 20)},
 		stubMutant{status: mutator.NotCovered, mutantType: mutator.IncrementDecrement, position: newPosition("file1.go", 7, 40)},
 		stubMutant{status: mutator.NotViable, mutantType: mutator.InvertAssignments, position: newPosition("file1.go", 8, 10)},
@@ -803,12 +821,17 @@ func sortMutation(x, y internal.Mutation) bool {
 }
 
 type stubMutant struct {
+	id             string
 	position       token.Position
 	status         mutator.Status
 	mutantType     mutator.Type
 	originSnippet  []byte
 	mutatedSnippet []byte
 	testsRun       []string
+}
+
+func (s stubMutant) ID() string {
+	return s.id
 }
 
 func (s stubMutant) Type() mutator.Type {
@@ -847,11 +870,7 @@ func (stubMutant) Workdir() string {
 	panic("implement me")
 }
 
-func (stubMutant) Apply() error {
-	panic("implement me")
-}
-
-func (stubMutant) Rollback() error {
+func (stubMutant) Apply(_ string) (string, error) {
 	panic("implement me")
 }
 

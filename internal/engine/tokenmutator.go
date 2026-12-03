@@ -18,6 +18,7 @@ package engine
 
 import (
 	"bytes"
+	"encoding/json"
 	"go/ast"
 	"go/printer"
 	"go/token"
@@ -34,20 +35,19 @@ import (
 // than one mutation is applied to the same file before writing it. For this
 // reason, TokenMutator contains a cache of locks, one for each file.
 // Every time a mutation is about to being applied, a lock is acquired for
-// the file it is operating on. Once the file is written and the token is
-// rolled back, the lock is released.
+// the file it is operating on. Once the mutated file is written and the token
+// is put back, the lock is released.
 // Keeping a lock per file instead of a lock per TokenMutator allows to apply
 // mutations on different files in parallel.
 type TokenMutator struct {
-	pkg         string
-	fs          *token.FileSet
-	file        *ast.File
-	tokenNode   *NodeToken
-	workDir     string
-	origFile    []byte
-	status      mutator.Status
-	mutantType  mutator.Type
-	actualToken token.Token
+	pkg        string
+	id         string
+	fs         *token.FileSet
+	file       *ast.File
+	tokenNode  *NodeToken
+	workDir    string
+	status     mutator.Status
+	mutantType mutator.Type
 
 	origSnippet    []byte
 	mutatedSnippet []byte
@@ -62,6 +62,16 @@ func NewTokenMutant(pkg string, set *token.FileSet, file *ast.File, node *NodeTo
 		file:      file,
 		tokenNode: node,
 	}
+}
+
+// ID returns the mutant's stable ID.
+func (m *TokenMutator) ID() string {
+	return m.id
+}
+
+// SetID sets the mutant's stable ID.
+func (m *TokenMutator) SetID(id string) {
+	m.id = id
 }
 
 // Type returns the mutator.Type of the mutant.Mutator.
@@ -99,59 +109,61 @@ func (m *TokenMutator) Pkg() string {
 	return m.pkg
 }
 
-// Apply saves the original token.Token of the mutator.Mutator and sets the
-// current token from the tokenMutations table.
-// Apply overwrites the source code file with the mutated one. It also
-// stores the original file in the TokenMutator in order to allow
-// Rollback to put it back later.
+// Apply writes the mutated file into dir and, beside it, the go command
+// overlay file that lays it over the original, and returns the overlay's
+// path. The source file itself is never written, so there is nothing to roll
+// back.
 //
-// Apply also puts back the original Token after the mutated file write.
-// This is done in order to facilitate the atomicity of the operation,
-// avoiding locking in a method and unlocking in another.
-func (m *TokenMutator) Apply() error {
+// The token is mutated and put back under the file's lock, because the AST is
+// shared by every mutant of the file.
+func (m *TokenMutator) Apply(dir string) (string, error) {
 	fileLock(m.Position().Filename).Lock()
 	defer fileLock(m.Position().Filename).Unlock()
 
-	filename := filepath.Join(m.workDir, m.Position().Filename)
-	var err error
+	// The go command matches overlay keys against absolute paths.
+	filename, err := filepath.Abs(filepath.Join(m.workDir, m.Position().Filename))
+	if err != nil {
+		return "", err
+	}
 	//nolint:gosec // filename is internally constructed, not user input
-	m.origFile, err = os.ReadFile(filename)
+	orig, err := os.ReadFile(filename)
 	if err != nil {
-		return err
+		return "", err
 	}
+	m.origSnippet = extractSnippet(orig, m.Position().Line, 3)
 
-	m.origSnippet = extractSnippet(m.origFile, m.Position().Line, 3)
-
-	m.actualToken = m.tokenNode.Tok()
-	m.tokenNode.SetTok(tokenMutations[m.Type()][m.tokenNode.Tok()])
-
-	if err = m.writeMutatedFile(filename); err != nil {
-		return err
-	}
-
-	// Rollback here to facilitate the atomicity of the operation.
-	m.tokenNode.SetTok(m.actualToken)
-
-	return nil
-}
-
-func (m *TokenMutator) writeMutatedFile(filename string) error {
-	w := &bytes.Buffer{}
-	err := printer.Fprint(w, m.fs, m.file)
-	if err != nil {
-		return err
-	}
-
-	payload := w.Bytes()
-
-	err = os.WriteFile(filename, payload, 0o600)
-	if err != nil {
-		return err
-	}
-
+	payload := m.mutatedFile()
 	m.mutatedSnippet = extractSnippet(payload, m.Position().Line, 3)
 
-	return nil
+	mutated := filepath.Join(dir, filepath.Base(filename))
+	if err := os.WriteFile(mutated, payload, 0o600); err != nil {
+		return "", err
+	}
+
+	return writeOverlay(dir, map[string]string{filename: mutated})
+}
+
+// mutatedFile prints the file with the token mutated, and puts the token back.
+func (m *TokenMutator) mutatedFile() []byte {
+	actual := m.tokenNode.Tok()
+	m.tokenNode.SetTok(tokenMutations[m.Type()][actual])
+	defer m.tokenNode.SetTok(actual)
+
+	// The printer fails only on its writer, and a bytes.Buffer never does.
+	w := &bytes.Buffer{}
+	_ = printer.Fprint(w, m.fs, m.file)
+
+	return w.Bytes()
+}
+
+// writeOverlay writes into dir the go command overlay file that replaces
+// each key of replace with its value, and returns its path.
+func writeOverlay(dir string, replace map[string]string) (string, error) {
+	// A map of strings always marshals.
+	data, _ := json.Marshal(struct{ Replace map[string]string }{replace})
+	overlay := filepath.Join(dir, "overlay.json")
+
+	return overlay, os.WriteFile(overlay, data, 0o600)
 }
 
 var (
@@ -186,32 +198,16 @@ func cachedLock(filename string) (*sync.Mutex, bool) {
 	return lock, ok
 }
 
-// Rollback puts back the original file after the test and cleans up the
-// TokenMutator to free memory.
-func (m *TokenMutator) Rollback() error {
-	defer m.resetOrigFile()
-	filename := filepath.Join(m.workDir, m.Position().Filename)
-
-	return os.WriteFile(filename, m.origFile, 0o600)
-}
-
-// SetWorkdir sets the base path on which to Apply and Rollback operations.
-//
-// By default, TokenMutator will operate on the same source on which the analysis
-// was performed. Changing the workdir will prevent the modifications of the
-// original files.
+// SetWorkdir sets the directory holding the source the TokenMutator mutates:
+// its file is read from there, and the overlay Apply writes replaces it there.
+// By default, it is the directory the process runs in.
 func (m *TokenMutator) SetWorkdir(path string) {
 	m.workDir = path
 }
 
-// Workdir returns the current working dir in which the Mutator will apply its mutations.
+// Workdir returns the directory holding the source the TokenMutator mutates.
 func (m *TokenMutator) Workdir() string {
 	return m.workDir
-}
-
-func (m *TokenMutator) resetOrigFile() {
-	var zeroByte []byte
-	m.origFile = zeroByte
 }
 
 // OrigSnippet returns the original code snippet around the mutation point.

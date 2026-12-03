@@ -160,6 +160,10 @@ type fakeMutant struct {
 	id   int
 }
 
+func (fakeMutant) ID() string {
+	panic("not used in test")
+}
+
 func (fakeMutant) Type() mutator.Type {
 	panic("not used in test")
 }
@@ -196,11 +200,7 @@ func (fakeMutant) Workdir() string {
 	panic("not used in test")
 }
 
-func (fakeMutant) Apply() error {
-	panic("not used in test")
-}
-
-func (fakeMutant) Rollback() error {
+func (fakeMutant) Apply(_ string) (string, error) {
 	panic("not used in test")
 }
 
