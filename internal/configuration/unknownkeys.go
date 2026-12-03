@@ -21,6 +21,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/spf13/viper"
+
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
@@ -137,4 +139,23 @@ func levenshtein(a, b string) int {
 	}
 
 	return prev[len(b)]
+}
+
+// checkConfigFile returns an error naming every unknown key in the config
+// file at path, or nil when path is empty or every key is known. The file is
+// read on its own so keys set by flags, env vars or defaults are not checked.
+func checkConfigFile(path string) error {
+	if path == "" {
+		return nil
+	}
+	v := viper.New()
+	v.SetConfigFile(path)
+	if err := v.ReadInConfig(); err != nil {
+		return err
+	}
+	if err := unknownKeysError(v.AllKeys()); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+
+	return nil
 }

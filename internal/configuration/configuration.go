@@ -101,7 +101,7 @@ func Init(cPaths []string) error {
 
 	_ = viper.ReadInConfig() // ignoring error if file not present
 
-	return nil
+	return checkConfigFile(viper.ConfigFileUsed())
 }
 
 // MutantTypeEnabledKey returns the configuration key for a mutant.
