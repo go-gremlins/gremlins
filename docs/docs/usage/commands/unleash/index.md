@@ -574,6 +574,20 @@ be anywhere; without it, only the scanned packages are mapped.
     as a database or the clock; delete the cache directory to force a full re-map.
 [//]: # (@formatter:on)
 
+#### Map workers
+
+:material-flag: `--map-workers` · :material-sign-direction: Default: `1`
+
+Building the map runs a package's tests one at a time. With `--map-workers N` it runs up to N of
+them at once, each still in its own process with its own profile, so the map is the same. Above
+1, a test that fails or skips beside the others is re-run alone, and only its alone run is
+recorded: a shared database, port or memory limit can make a test fail or skip under load. Raise
+it only as far as the suite can take N copies of a test at once.
+
+```shell
+gremlins unleash --test-selection --map-workers 4
+```
+
 ### Threshold efficacy
 
 :material-flag: `--threshold-efficacy` · :material-sign-direction: Default: 0

@@ -149,6 +149,11 @@ func TestUnleash(t *testing.T) {
 			defValue: "true",
 		},
 		{
+			name:     "map-workers",
+			flagType: "int",
+			defValue: "1",
+		},
+		{
 			name:      "output",
 			shorthand: "o",
 			flagType:  "string",

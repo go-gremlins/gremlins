@@ -11,6 +11,7 @@ unleash:
   timeout-coefficient: 0 #(3)
   timeout-min: 0s #(4)
   test-memory-limit: ""
+  map-workers: 1 #(8)
   fail-on: "" #(7)
   threshold: #(5)
     efficacy: 0
