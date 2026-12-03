@@ -27,6 +27,21 @@ whose `//go:build` line is false there, or whose name ends in another platform's
 `proc_windows.go` on Linux), is left out of the run: no test run there can reach its code, so its mutants would
 only count as not covered. To test such a file, run Gremlins where it is built, or with the tag that builds it.
 
+## Mutant IDs
+
+Every mutant has an ID, printed after it in the console and written as `id` in the [JSON output](#output):
+
+```
+       LIVED CONDITIONALS_BOUNDARY at cli.go:42:9 [internal/cli/cli.go:parseArgs:CONDITIONALS_BOUNDARY#2]
+```
+
+It is made of the file, relative to the module root; the enclosing function (`Type.Method` for a method, the
+declared name for a package-level `var`, `const` or `type`); the mutant type; and `#n`, counting the mutants of that
+type in that function in source order. The ID stays the same across runs, whatever directory Gremlins is run from,
+and across edits outside the function, including ones that move its lines. It changes when the file is renamed or
+moved, when the function or its receiver type is renamed, or when a mutant of the same type is added or removed
+earlier in the same function.
+
 ## Flags
 
 `unleash` supports several flags to fine tune its behaviour.
@@ -423,6 +438,8 @@ The output file in JSON format and has the following structure:
       "file_name": "myFile.go",
       "mutations": [
         {
+          "id": "myFile.go:parseArgs:CONDITIONALS_NEGATION#1",
+          //(5)
           "line": 10,
           "column": 8,
           "type": "CONDITIONALS_NEGATION",
@@ -440,6 +457,7 @@ The output file in JSON format and has the following structure:
 2. This is a percentage expressed as floating point number.
 3. NOT VIABLE mutants are excluded from all the calculations.
 4. The elapsed time is expressed in seconds, expressed as floating point number.
+5. The mutant's stable ID, also printed after each mutant in the console. See [Mutant IDs](#mutant-ids).
 
 [//]: # (@formatter:off)
 !!! warning
@@ -527,9 +545,10 @@ survives, the report names the tests that ran against it:
 
 Go's coverage profile does not record which test executed a block, so Gremlins builds a map
 first: it compiles each package's test binary once and runs each test on its own with coverage.
-The map is cached under `gremlins/testmap` in your user cache directory, one file per module
-checkout, and a package is re-mapped only when its test binary's build ID changes. On an unchanged
-tree the map costs one compile per package and no test runs.
+The map is cached under `gremlins/testmap` in your user cache directory, one file per package
+of each module checkout, so a run scoped to one package keeps the rest of the map. A package is
+re-mapped only when its test binary's build ID changes. On an unchanged tree the map costs one
+compile per package and no test runs.
 
 ```shell
 gremlins unleash --test-selection

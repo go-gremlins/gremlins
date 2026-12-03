@@ -8,6 +8,8 @@ on:
 jobs:
   gremlins:
     runs-on: ubuntu-latest
+    # A normal run takes about 6 minutes; a hung one held the runner for hours and blocked merges.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
       - name: Set up Go

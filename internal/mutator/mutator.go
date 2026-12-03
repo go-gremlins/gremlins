@@ -139,6 +139,10 @@ func (mt Type) String() string {
 
 // Mutator represents a possible mutation of the source code.
 type Mutator interface {
+	// ID returns the mutant's stable ID: path:function:TYPE#n, with the path
+	// relative to the module root and n counting that type in the function.
+	ID() string
+
 	// Type returns the Type of the Mutator.
 	Type() Type
 

@@ -41,6 +41,7 @@ import (
 // mutations on different files in parallel.
 type TokenMutator struct {
 	pkg        string
+	id         string
 	fs         *token.FileSet
 	file       *ast.File
 	tokenNode  *NodeToken
@@ -61,6 +62,16 @@ func NewTokenMutant(pkg string, set *token.FileSet, file *ast.File, node *NodeTo
 		file:      file,
 		tokenNode: node,
 	}
+}
+
+// ID returns the mutant's stable ID.
+func (m *TokenMutator) ID() string {
+	return m.id
+}
+
+// SetID sets the mutant's stable ID.
+func (m *TokenMutator) SetID(id string) {
+	m.id = id
 }
 
 // Type returns the mutator.Type of the mutant.Mutator.

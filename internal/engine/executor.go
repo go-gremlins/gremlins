@@ -303,8 +303,9 @@ func (m *mutantExecutor) runTests(rootDir, overlay, pkg string) mutator.Status {
 		switch {
 		case status != mutator.Errored:
 		case code != 1:
-			// No verdict is exit 1 or a signal (a negative code). The error carries the signal name ("signal: killed"), which tells an
-			// OOM kill apart from a crash.
+			// No verdict is exit 1 or a signal (a negative code). The error
+			// carries the signal name ("signal: killed"), which tells an OOM
+			// kill apart from a crash.
 			log.Errorf("test run for %s reached no verdict: %v\n", m.mutant.Position(), exitErr)
 		case out.sawSignalledTestBinary():
 			log.Errorf("test run for %s reached no verdict: the test binary was terminated by a signal\n",
