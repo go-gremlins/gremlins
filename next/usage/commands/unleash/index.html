@@ -1753,6 +1753,10 @@ If <code>unleash</code> is too long to type for you, you can use its aliases <co
 <p>To execute a mutation testing run just type</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash
 </code></pre></div>
+<p>To test only some packages, name them. Each path covers its directory and everything below it, and several paths
+share one run: one coverage run, one test map and one report for all of them. The paths must be in the same module.</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>./internal/engine<span class="w"> </span>./cmd/...
+</code></pre></div>
 <p>If the module build requires tags</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--tags<span class="w"> </span><span class="s2">"tag1,tag2"</span>
 </code></pre></div>
