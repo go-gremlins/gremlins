@@ -306,3 +306,47 @@ func TestTokenMutatorRecordsTheTestsRun(t *testing.T) {
 		t.Errorf("TestsRun() mismatch (-want +got):\n%s", diff)
 	}
 }
+
+func TestTokenMutatorApplyReturnsItsErrors(t *testing.T) {
+	testCases := map[string]func(t *testing.T, srcDir string) (dir string){
+		"the source file is missing": func(t *testing.T, srcDir string) string {
+			t.Helper()
+			if err := os.Remove(filepath.Join(srcDir, "sourceFile.go")); err != nil {
+				t.Fatal(err)
+			}
+
+			return t.TempDir()
+		},
+		"the directory is missing": func(t *testing.T, _ string) string {
+			t.Helper()
+
+			return filepath.Join(t.TempDir(), "missing")
+		},
+		"the overlay file cannot be written": func(t *testing.T, _ string) string {
+			t.Helper()
+			dir := t.TempDir()
+			if err := os.Mkdir(filepath.Join(dir, "overlay.json"), 0o750); err != nil {
+				t.Fatal(err)
+			}
+
+			return dir
+		},
+	}
+	for name, setup := range testCases {
+		t.Run(name, func(t *testing.T) {
+			srcDir := t.TempDir()
+			set, f, nodes := parseBinaryExprs(t, srcDir, "sourceFile.go", "package main\n\nvar a = 1 + 2\n")
+			mut := engine.NewTokenMutant("example.com/test", set, f, nodes[0])
+			mut.SetType(mutator.ArithmeticBase)
+			mut.SetWorkdir(srcDir)
+			dir := setup(t, srcDir)
+
+			if _, err := mut.Apply(dir); err == nil {
+				t.Error("want an error, got none")
+			}
+			if nodes[0].Tok() != token.ADD {
+				t.Errorf("the shared AST kept the mutated token %s", nodes[0].Tok())
+			}
+		})
+	}
+}
