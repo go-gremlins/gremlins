@@ -1214,6 +1214,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#mutant-ids" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Mutant IDs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#flags" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1764,6 +1775,16 @@ share one run: one coverage run, one test map and one report for all of them. Th
 whose <code>//go:build</code> line is false there, or whose name ends in another platform's <code>_GOOS</code> or <code>_GOARCH</code> suffix (such as
 <code>proc_windows.go</code> on Linux), is left out of the run: no test run there can reach its code, so its mutants would
 only count as not covered. To test such a file, run Gremlins where it is built, or with the tag that builds it.</p>
+<h2 id="mutant-ids">Mutant IDs<a class="headerlink" href="#mutant-ids" title="Permanent link">&para;</a></h2>
+<p>Every mutant has an ID, printed after it in the console and written as <code>id</code> in the <a href="#output">JSON output</a>:</p>
+<div class="highlight"><pre><span></span><code>       LIVED CONDITIONALS_BOUNDARY at cli.go:42:9 [internal/cli/cli.go:parseArgs:CONDITIONALS_BOUNDARY#2]
+</code></pre></div>
+<p>It is made of the file, relative to the module root; the enclosing function (<code>Type.Method</code> for a method, the
+declared name for a package-level <code>var</code>, <code>const</code> or <code>type</code>); the mutant type; and <code>#n</code>, counting the mutants of that
+type in that function in source order. The ID stays the same across runs, whatever directory Gremlins is run from,
+and across edits outside the function, including ones that move its lines. It changes when the file is renamed or
+moved, when the function or its receiver type is renamed, or when a mutant of the same type is added or removed
+earlier in the same function.</p>
 <h2 id="flags">Flags<a class="headerlink" href="#flags" title="Permanent link">&para;</a></h2>
 <p><code>unleash</code> supports several flags to fine tune its behaviour.</p>
 <h3 id="arithmetic-base">Arithmetic base<a class="headerlink" href="#arithmetic-base" title="Permanent link">&para;</a></h3>
@@ -2000,6 +2021,8 @@ slightly different results depending on your test suite.</p>
 <span class="w">      </span><span class="nt">"file_name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"myFile.go"</span><span class="p">,</span>
 <span class="w">      </span><span class="nt">"mutations"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
 <span class="w">        </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"myFile.go:parseArgs:CONDITIONALS_NEGATION#1"</span><span class="p">,</span>
+<span class="w">          </span><span class="c1">//(5)</span>
 <span class="w">          </span><span class="nt">"line"</span><span class="p">:</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"column"</span><span class="p">:</span><span class="w"> </span><span class="mi">8</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"CONDITIONALS_NEGATION"</span><span class="p">,</span>
@@ -2015,6 +2038,7 @@ slightly different results depending on your test suite.</p>
 <li>This is a percentage expressed as floating point number.</li>
 <li>NOT VIABLE mutants are excluded from all the calculations.</li>
 <li>The elapsed time is expressed in seconds, expressed as floating point number.</li>
+<li>The mutant's stable ID, also printed after each mutant in the console. See <a href="#mutant-ids">Mutant IDs</a>.</li>
 </ol>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
