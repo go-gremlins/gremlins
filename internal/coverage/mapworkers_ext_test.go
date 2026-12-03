@@ -17,6 +17,7 @@
 package coverage_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"go/token"
 	"io/fs"
@@ -33,6 +34,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/coverage"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
+	"github.com/go-gremlins/gremlins/internal/log"
 )
 
 const (
@@ -344,5 +346,36 @@ func TestARerunIsLoggedWithItsCause(t *testing.T) {
 				t.Errorf("want %q in the log, got:\n%s", tc.want, out)
 			}
 		})
+	}
+}
+
+// A test whose profile has nowhere to go cannot be mapped, so its package runs
+// its whole suite.
+func TestATestWithNoProfileDirectoryLeavesThePackageUnmapped(t *testing.T) {
+	tm := buildMap(t, "TestTestMapHelperProcessNoWorkDir")
+	if tm.Mapped(rootPkg) || tm.Mapped("example.com/vm") {
+		t.Error("want both packages unmapped")
+	}
+}
+
+// The test binaries run in their package directories, so a relative work dir
+// must still give them a profile path they can write.
+func TestARelativeWorkDirStillMaps(t *testing.T) {
+	log.Init(&bytes.Buffer{}, &bytes.Buffer{})
+	t.Cleanup(log.Reset)
+	root := fixtureRoot(t)
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("work", 0o750); err != nil {
+		t.Fatal(err)
+	}
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	cov := coverage.NewWithCmd(fakeGoCommand(helperProcess, root), "work", mod,
+		coverage.WithTestMapCacheDir(t.TempDir()), coverage.WithMapWorkers(2))
+	tm, err := cov.BuildTestMap()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tm.Mapped(rootPkg) || tm.Len() != 3 {
+		t.Errorf("want every test mapped, got %d", tm.Len())
 	}
 }

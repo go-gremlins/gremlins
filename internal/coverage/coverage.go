@@ -46,6 +46,7 @@ type Result struct {
 type Coverage struct {
 	cmdContext execContext
 	workDir    string
+	mapDir     string // workDir made absolute, for the test map
 	path       string
 	fileName   string
 	mod        gomodule.GoModule
@@ -105,9 +106,17 @@ func NewWithCmd(cmdContext execContext, workdir string, mod gomodule.GoModule, o
 	profileElapsed := configuration.Get[string](configuration.UnleashCoverageElapsedKey)
 	mapWorkers := max(configuration.Get[int](configuration.UnleashMapWorkersKey), 1)
 
+	// The test map's binaries run in their package directories, so the paths
+	// it hands them need an absolute work dir.
+	mapDir := workdir
+	if abs, err := filepath.Abs(workdir); err == nil {
+		mapDir = abs
+	}
+
 	c := &Coverage{
 		cmdContext:      cmdContext,
 		workDir:         workdir,
+		mapDir:          mapDir,
 		path:            "./...",
 		fileName:        "coverage",
 		mod:             mod,

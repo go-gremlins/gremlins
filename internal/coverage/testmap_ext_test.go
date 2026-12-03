@@ -359,6 +359,13 @@ func TestTestMapHelperProcessMissingProfile(t *testing.T) {
 	respondAsGo(t, fault{noProfileTest: "TestRangeAscending"})
 }
 
+func TestTestMapHelperProcessNoWorkDir(t *testing.T) {
+	if os.Getenv("GO_TEST_PROCESS") != "1" {
+		return
+	}
+	respondAsGo(t, fault{noWorkDir: true})
+}
+
 func TestTestMapHelperProcessNoBuildID(t *testing.T) {
 	if os.Getenv("GO_TEST_PROCESS") != "1" {
 		return
@@ -379,8 +386,10 @@ type fault struct {
 	noProfileTest   string
 	uncompilablePkg string
 	unlistablePkg   string
-	requiredTags    string
-	noBuildID       bool
+	// noWorkDir removes Gremlins' work dir once the tests are listed.
+	noWorkDir    bool
+	requiredTags string
+	noBuildID    bool
 }
 
 func fail(msg string) {
@@ -439,6 +448,9 @@ func respondAsGo(t *testing.T, f fault) {
 	}
 
 	if hasFlag(os.Args, "-test.list") {
+		if f.noWorkDir {
+			_ = os.RemoveAll(filepath.Dir(cmd)) // #nosec G703 - the work dir of this test's own build
+		}
 		if f.unlistablePkg != "" && strings.HasSuffix(cmd, binaryName(f.unlistablePkg)) {
 			fail("cannot list")
 		}

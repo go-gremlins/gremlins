@@ -393,14 +393,9 @@ const testTimeout = 10 * time.Minute
 // reported a skip. Only beside other tests is it run with -test.v, which a skip
 // report needs, so one worker runs the command it always ran.
 func (c *Coverage) profileForTest(pkg *testPackage, name string) (Profile, bool, error) {
-	// The binary runs in the package directory, as under `go test`, so the
-	// profile path must be absolute. Each run gets a fresh directory: tests run
-	// at once, and one that writes no profile must find none.
-	workDir, err := filepath.Abs(c.workDir)
-	if err != nil {
-		return nil, false, err
-	}
-	dir, err := os.MkdirTemp(workDir, "testmap-")
+	// Each run gets a fresh directory under the absolute work dir: tests run at
+	// once, and one that writes no profile must find none.
+	dir, err := os.MkdirTemp(c.mapDir, "testmap-")
 	if err != nil {
 		return nil, false, err
 	}
