@@ -18,6 +18,7 @@ package gomodule
 
 import (
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -45,7 +46,7 @@ func TakeSnapshot(root string, skip ...string) Snapshot {
 			return filepath.SkipDir
 		}
 		if err == nil {
-			s.add(root, path, d)
+			s.add(root, path)
 		}
 
 		return nil
@@ -54,9 +55,11 @@ func TakeSnapshot(root string, skip ...string) Snapshot {
 	return s
 }
 
-// add records d at path under root, unless it cannot be read.
-func (s Snapshot) add(root, path string, d fs.DirEntry) {
-	info, err := d.Info()
+// add records path under root, unless it cannot be read. It asks the file
+// itself: on Windows a directory listing can hold a stale modification time
+// for a subdirectory.
+func (s Snapshot) add(root, path string) {
+	info, err := os.Lstat(path)
 	rel, relErr := filepath.Rel(root, path)
 	if err == nil && relErr == nil {
 		s[rel] = entry{mod: info.ModTime(), size: info.Size()}

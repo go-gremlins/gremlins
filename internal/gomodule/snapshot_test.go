@@ -88,6 +88,13 @@ func TestSnapshotChanged(t *testing.T) {
 			},
 			want: []string{"pkg"},
 		},
+		"a file created": {
+			touch: func(t *testing.T, root string) {
+				t.Helper()
+				write(t, filepath.Join(root, "pkg", "golden.txt"))
+			},
+			want: []string{"pkg", filepath.Join("pkg", "golden.txt")},
+		},
 		"a file removed": {
 			touch: func(t *testing.T, root string) {
 				t.Helper()
