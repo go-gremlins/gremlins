@@ -28,6 +28,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -177,15 +178,41 @@ func runTests(m *testing.M) int {
 }
 
 // copyFixture copies a fixture module to a temporary directory, so runs do not
-// share a module and nothing is written into the repository.
+// share a module and nothing is written into the repository. Fixture sources
+// end in _go, so that gremlins does not mutate them when it runs on itself.
 func copyFixture(t *testing.T, name string) string {
 	t.Helper()
-	dir := t.TempDir()
-	if err := os.CopyFS(dir, os.DirFS(filepath.Join("testdata", name))); err != nil {
+	src := filepath.Join("testdata", name)
+	dst := t.TempDir()
+	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, path)
+		if d.IsDir() {
+			return os.MkdirAll(filepath.Join(dst, rel), 0o750)
+		}
+		data, err := os.ReadFile(path) //nolint:gosec // fixture files
+		if err != nil {
+			return err
+		}
+
+		return os.WriteFile(filepath.Join(dst, goName(rel)), data, 0o600) //nolint:gosec // a path inside the test's own temporary directory
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	return dir
+	return dst
+}
+
+// goName turns a fixture's name_go back into name.go.
+func goName(name string) string {
+	if base, ok := strings.CutSuffix(name, "_go"); ok {
+		return base + ".go"
+	}
+
+	return name
 }
 
 // mutantStatuses reads the JSON report as "file:line:col TYPE STATUS" lines.
@@ -234,7 +261,7 @@ func assertSameTree(t *testing.T, want, got string) {
 				return err
 			}
 			rel, _ := filepath.Rel(root, path)
-			files[filepath.ToSlash(rel)] = string(data)
+			files[goName(filepath.ToSlash(rel))] = string(data)
 
 			return nil
 		})
