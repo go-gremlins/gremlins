@@ -159,6 +159,50 @@ func init() { _ = limit > 2 }
 	}
 }
 
+func TestMutantIDNamesTheDeclaration(t *testing.T) {
+	src := `package calc
+
+import "strings"
+
+const N = 4
+
+func (p (*Paren)) Inc() int { return p.n + 1 }
+
+type Stack[T any] struct{ items []T }
+
+func (s *Stack[T]) Grow() int { return len(s.items) + 1 }
+
+func (p Pair[K, V]) Sum() int { return p.a + p.b }
+
+var (
+	a = N + 1
+	b = N + 2
+)
+
+type Buf [N + 1]byte
+`
+	got := mutantIDs(t, ".", "calc.go", src)
+	want := []string{
+		"calc.go:Buf:ARITHMETIC_BASE#1",
+		"calc.go:Pair.Sum:ARITHMETIC_BASE#1",
+		"calc.go:Paren.Inc:ARITHMETIC_BASE#1",
+		"calc.go:Stack.Grow:ARITHMETIC_BASE#1",
+		"calc.go:a:ARITHMETIC_BASE#1",
+		"calc.go:b:ARITHMETIC_BASE#1",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got\n%q\nwant\n%q", got, want)
+	}
+}
+
+func TestMutantIDOfAReceiverWithoutATypeName(t *testing.T) {
+	// Go rejects a slice receiver, but the parser keeps the method, so its mutants still get an ID.
+	got := mutantIDs(t, ".", "calc.go", "package calc\n\nfunc (s []int) Bad() int { return 1 + 2 }\n")
+	if want := []string{"calc.go:.Bad:ARITHMETIC_BASE#1"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestWithMutantIDRunsOnlyThatMutant(t *testing.T) {
 	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
 	defer viperReset()
@@ -296,49 +340,5 @@ func TestMatchMutantID(t *testing.T) {
 				t.Errorf("want %q, got %q (%v)", tc.want, got, err)
 			}
 		})
-	}
-}
-
-func TestMutantIDNamesTheDeclaration(t *testing.T) {
-	src := `package calc
-
-import "strings"
-
-const N = 4
-
-func (p (*Paren)) Inc() int { return p.n + 1 }
-
-type Stack[T any] struct{ items []T }
-
-func (s *Stack[T]) Grow() int { return len(s.items) + 1 }
-
-func (p Pair[K, V]) Sum() int { return p.a + p.b }
-
-var (
-	a = N + 1
-	b = N + 2
-)
-
-type Buf [N + 1]byte
-`
-	got := mutantIDs(t, ".", "calc.go", src)
-	want := []string{
-		"calc.go:Buf:ARITHMETIC_BASE#1",
-		"calc.go:Pair.Sum:ARITHMETIC_BASE#1",
-		"calc.go:Paren.Inc:ARITHMETIC_BASE#1",
-		"calc.go:Stack.Grow:ARITHMETIC_BASE#1",
-		"calc.go:a:ARITHMETIC_BASE#1",
-		"calc.go:b:ARITHMETIC_BASE#1",
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("got\n%q\nwant\n%q", got, want)
-	}
-}
-
-func TestMutantIDOfAReceiverWithoutATypeName(t *testing.T) {
-	// Go rejects a slice receiver, but the parser keeps the method, so its mutants still get an ID.
-	got := mutantIDs(t, ".", "calc.go", "package calc\n\nfunc (s []int) Bad() int { return 1 + 2 }\n")
-	if want := []string{"calc.go:.Bad:ARITHMETIC_BASE#1"}; !slices.Equal(got, want) {
-		t.Errorf("got %q, want %q", got, want)
 	}
 }

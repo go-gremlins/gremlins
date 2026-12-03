@@ -200,11 +200,7 @@ func (fakeMutant) Workdir() string {
 	panic("not used in test")
 }
 
-func (fakeMutant) Apply() error {
-	panic("not used in test")
-}
-
-func (fakeMutant) Rollback() error {
+func (fakeMutant) Apply(_ string) (string, error) {
 	panic("not used in test")
 }
 

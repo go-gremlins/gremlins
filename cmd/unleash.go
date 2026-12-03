@@ -293,6 +293,24 @@ func cleanUp(wd string) {
 	}
 }
 
+// guardWorkers runs one mutant at a time when the unmutated runs of the tests
+// changed the module: every worker tests its mutant in the module itself, so
+// two of them running such tests at once could collide.
+func guardWorkers(changed []string) {
+	if len(changed) == 0 || configuration.Get[int](configuration.UnleashWorkersKey) == 1 {
+		return
+	}
+	shown := changed
+	more := ""
+	if len(changed) > 3 {
+		shown = changed[:3]
+		more = fmt.Sprintf(" and %d more", len(changed)-3)
+	}
+	log.Infof("the tests wrote into the module (%s%s): running one mutant at a time, so that workers cannot collide\n",
+		strings.Join(shown, ", "), more)
+	configuration.Set(configuration.UnleashWorkersKey, 1)
+}
+
 func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantSelection) (report.Results, error) {
 	var fDiff diff.Diff
 	var covOpts []coverage.Option
@@ -318,6 +336,9 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		return report.Results{}, err
 	}
 
+	// The workers share the module, so a suite that writes into it could
+	// collide with itself.
+	before := gomodule.TakeSnapshot(mod.Root, workDir)
 	cProfile, err := c.Run()
 	if err != nil {
 		return report.Results{}, fmt.Errorf("failed to gather coverage: %w", err)
@@ -342,8 +363,9 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		// mutants' tests reach, so each is tested.
 		covered = nil
 	}
+	guardWorkers(before.Changed(gomodule.TakeSnapshot(mod.Root, workDir)))
 
-	wdDealer := workdir.NewCachedDealer(workDir, mod.Root)
+	wdDealer := workdir.NewCachedDealer(workDir)
 	defer wdDealer.Clean()
 
 	jDealer := engine.NewExecutorDealer(mod, wdDealer, cProfile.Elapsed, opts...)

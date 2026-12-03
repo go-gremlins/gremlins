@@ -568,9 +568,10 @@ survives, the report names the tests that ran against it:
 
 Go's coverage profile does not record which test executed a block, so Gremlins builds a map
 first: it compiles each package's test binary once and runs each test on its own with coverage.
-The map is cached under `gremlins/testmap` in your user cache directory, one file per module
-checkout, and a package is re-mapped only when its test binary's build ID changes. On an unchanged
-tree the map costs one compile per package and no test runs.
+The map is cached under `gremlins/testmap` in your user cache directory, one file per package
+of each module checkout, so a run scoped to one package keeps the rest of the map. A package is
+re-mapped only when its test binary's build ID changes. On an unchanged tree the map costs one
+compile per package and no test runs.
 
 ```shell
 gremlins unleash --test-selection

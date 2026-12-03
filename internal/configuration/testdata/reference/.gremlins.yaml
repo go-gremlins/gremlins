@@ -1,0 +1,43 @@
+silent: false
+unleash:
+  integration: false
+  dry-run: false
+  tags: ""
+  output: ""
+  diff: ""
+  output-statuses: ""
+  workers: 0 #(1)
+  test-cpu: 0 #(2)
+  timeout-coefficient: 0 #(3)
+  timeout-min: 0s #(4)
+  test-memory-limit: ""
+  fail-on: "" #(7)
+  threshold: #(5)
+    efficacy: 0
+    mutant-coverage: 0
+  exclude-files: [] #(6)
+
+mutants:
+  arithmetic-base:
+    enabled: true
+  conditionals-boundary:
+    enabled: true
+  conditionals-negation:
+    enabled: true
+  increment-decrement:
+    enabled: true
+  invert-assignments:
+    enabled: false
+  invert-bitwise:
+    enabled: false
+  invert-bwassign:
+    enabled: false
+  invert-negatives:
+    enabled: true
+  invert-logical:
+    enabled: false
+  invert-loopctrl:
+    enabled: false
+  remove-self-assignments:
+    enabled: false
+
