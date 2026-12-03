@@ -417,16 +417,7 @@ mutant run, and a mutant the map says no test reaches is NOT COVERED without run
 derive a timeout from, a mutant times out after `--timeout-min`, or 5 minutes when it is not set.
 
 The status of each mutant is printed, and `--output` writes the usual JSON report. The exit code is 0 when every
-mutant is KILLED. Otherwise it is the code of the most urgent status among them, in this order:
-
-| Status      | Exit code |
-|-------------|-----------|
-| ERRORED     | 17        |
-| TIMED OUT   | 15        |
-| NOT VIABLE  | 16        |
-| SKIPPED     | 18        |
-| NOT COVERED | 14        |
-| LIVED       | 13        |
+mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, see [Exit codes](../../exit-codes.md)).
 
 Thresholds and `--fail-on` do not apply. An ID that matches no mutant, or a prefix that matches several, is an error
 that names the candidates, so a stale ID never passes by testing nothing. IDs change when the code they name changes
