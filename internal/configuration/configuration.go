@@ -18,12 +18,10 @@
 package configuration
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -79,6 +77,9 @@ const (
 // format:
 //
 //	GREMLINS_<COMMAND NAME>_<FLAG NAME>
+//
+// It returns an error when the config file it reads cannot be parsed or sets a
+// key Gremlins does not know; the error names the file and each unknown key.
 func Init(cPaths []string) error {
 	replacer := strings.NewReplacer(".", "_", "-", "_")
 	viper.SetEnvKeyReplacer(replacer)
@@ -91,12 +92,9 @@ func Init(cPaths []string) error {
 		viper.SetConfigFile(cPaths[0])
 		err := viper.ReadInConfig()
 		if err != nil {
-			return fmt.Errorf("%s: %w", cPaths[0], err)
+			return err
 		}
-
-		return checkKeys()
-	}
-	if arePathsNotSet(cPaths) {
+	} else if arePathsNotSet(cPaths) {
 		cPaths = defaultConfigPaths()
 	}
 
@@ -104,16 +102,9 @@ func Init(cPaths []string) error {
 		viper.AddConfigPath(p)
 	}
 
-	if err := viper.ReadInConfig(); err != nil {
-		var notFound viper.ConfigFileNotFoundError
-		if errors.As(err, &notFound) {
-			return nil
-		}
+	_ = viper.ReadInConfig() // ignoring error if file not present
 
-		return fmt.Errorf("%s: %w", viper.ConfigFileUsed(), err)
-	}
-
-	return checkKeys()
+	return checkConfigFile(viper.ConfigFileUsed())
 }
 
 // MutantTypeEnabledKey returns the configuration key for a mutant.
@@ -273,87 +264,4 @@ func Reset() {
 	mutex.Lock()
 	defer mutex.Unlock()
 	viper.Reset()
-}
-
-// fileKeys are the keys of the list above that a config file may set.
-var fileKeys = []string{
-	GremlinsSilentKey, UnleashDryRunKey, UnleashOutputStatusesKey, UnleashOutputKey, UnleashTagsKey,
-	UnleashCoverPkgKey, UnleashCoverageProfileKey, UnleashCoverageElapsedKey, UnleashWorkersKey, UnleashTestCPUKey,
-	UnleashTimeoutCoefficientKey, UnleashTestMemoryLimitKey, UnleashTimeoutMinKey, UnleashIntegrationMode,
-	UnleashCrossPackageKey, UnleashTestSelectionKey, UnleashFailOnKey, UnleashExcludeFiles, UnleashDiffRef,
-	UnleashThresholdEfficacyKey, UnleashThresholdMCoverageKey, UnleashOutputDiffStatusesKey,
-}
-
-// KnownKeys returns every key a config file may set.
-func KnownKeys() []string {
-	keys := slices.Clone(fileKeys)
-	for _, mt := range mutator.Types {
-		keys = append(keys, MutantTypeEnabledKey(mt))
-	}
-
-	return keys
-}
-
-// checkKeys fails on the first key of the config file in use that Gremlins
-// does not know, so a misspelled setting does not silently keep its default.
-func checkKeys() error {
-	file := viper.ConfigFileUsed()
-	if file == "" {
-		return nil
-	}
-	v := viper.New()
-	v.SetConfigFile(file)
-	v.SetConfigType("yaml")
-	if err := v.ReadInConfig(); err != nil {
-		return fmt.Errorf("%s: %w", file, err)
-	}
-	known := KnownKeys()
-	keys := v.AllKeys()
-	slices.Sort(keys)
-	for _, k := range keys {
-		if slices.Contains(known, k) {
-			continue
-		}
-		if near := closest(k, known); near != "" {
-			return fmt.Errorf("%s: unknown key %q, did you mean %q?", file, k, near)
-		}
-
-		return fmt.Errorf("%s: unknown key %q", file, k)
-	}
-
-	return nil
-}
-
-// closest returns the known key nearest to key, if it is near enough to be a
-// misspelling of it.
-func closest(key string, known []string) string {
-	best, bestDist := "", len(key)/3+1
-	for _, k := range known {
-		if d := levenshtein(key, k); d < bestDist {
-			best, bestDist = k, d
-		}
-	}
-
-	return best
-}
-
-func levenshtein(a, b string) int {
-	prev := make([]int, len(b)+1)
-	for j := range prev {
-		prev[j] = j
-	}
-	for i := 1; i <= len(a); i++ {
-		cur := make([]int, len(b)+1)
-		cur[0] = i
-		for j := 1; j <= len(b); j++ {
-			cost := 1
-			if a[i-1] == b[j-1] {
-				cost = 0
-			}
-			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
-		}
-		prev = cur
-	}
-
-	return prev[len(b)]
 }

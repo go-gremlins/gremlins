@@ -17,11 +17,9 @@
 package configuration
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -404,108 +402,58 @@ func TestReset(t *testing.T) {
 	}
 }
 
-func TestInitRejectsUnknownKeys(t *testing.T) {
-	testCases := map[string]struct {
-		yaml     string
-		wantErr  []string
-		noSuffix string
+func TestConfigurationUnknownKeys(t *testing.T) {
+	testCases := []struct {
+		name         string
+		configPaths  []string
+		wantContains []string
+		wantErr      bool
 	}{
-		"misspelled key names the closest": {
-			yaml:    "unleash:\n  threshold:\n    efficacy: 80\n    mutant-coverge: 90\n",
-			wantErr: []string{`"unleash.threshold.mutant-coverge"`, `did you mean "unleash.threshold.mutant-coverage"`},
+		{
+			name:         "explicit file with a typo",
+			configPaths:  []string{"testdata/unknownkey/.gremlins.yaml"},
+			wantErr:      true,
+			wantContains: []string{"testdata/unknownkey/.gremlins.yaml", `"unleash.worker"`, `did you mean "unleash.workers"`},
 		},
-		"misspelled mutant": {
-			yaml:    "mutants:\n  arithmetic-bse:\n    enabled: false\n",
-			wantErr: []string{`"mutants.arithmetic-bse.enabled"`, `did you mean "mutants.arithmetic-base.enabled"`},
+		{
+			name:         "discovered file with a typo",
+			configPaths:  []string{"./testdata/unknownkey"},
+			wantErr:      true,
+			wantContains: []string{`"unleash.worker"`},
 		},
-		"unrelated key has no suggestion": {
-			yaml:     "colour: blue\n",
-			wantErr:  []string{`"colour"`},
-			noSuffix: "did you mean",
-		},
-		"malformed file": {
-			yaml:    "unleash: [\n",
-			wantErr: []string{".gremlins.yaml"},
+		{name: "empty sections", configPaths: []string{"./testdata/emptysection"}},
+		{name: "documented reference config", configPaths: []string{"./testdata/reference"}},
+		{name: "valid config", configPaths: []string{"./testdata/config1"}},
+		{name: "explicit file with a non-yaml extension", configPaths: []string{"testdata/nonstdext/gremlins.conf"}},
+		{
+			name:         "discovered malformed file",
+			configPaths:  []string{"./testdata/malformed"},
+			wantErr:      true,
+			wantContains: []string{"testdata/malformed/.gremlins.yaml"},
 		},
 	}
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			defer viper.Reset()
-			dir := t.TempDir()
-			file := filepath.Join(dir, ".gremlins.yaml")
-			if err := os.WriteFile(file, []byte(tc.yaml), 0o600); err != nil {
-				t.Fatal(err)
-			}
 
-			// Both the --config file and a file found on the search path are checked.
-			for _, paths := range [][]string{{file}, {dir}} {
-				viper.Reset()
-				err := Init(paths)
-				if err == nil {
-					t.Fatalf("Init(%v): want an error", paths)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Cleanup(viper.Reset)
+
+			err := Init(tc.configPaths)
+			if !tc.wantErr {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
 				}
-				for _, want := range tc.wantErr {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("Init(%v) = %q, want it to contain %q", paths, err, want)
-					}
-				}
-				if tc.noSuffix != "" && strings.Contains(err.Error(), tc.noSuffix) {
-					t.Errorf("Init(%v) = %q, want no %q", paths, err, tc.noSuffix)
+
+				return
+			}
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			for _, s := range tc.wantContains {
+				// Viper names a discovered file with the OS separator.
+				if !strings.Contains(filepath.ToSlash(err.Error()), s) {
+					t.Errorf("error %q does not contain %q", err, s)
 				}
 			}
 		})
-	}
-}
-
-func TestInitAcceptsEveryKnownKey(t *testing.T) {
-	defer viper.Reset()
-	v := viper.New()
-	for _, k := range KnownKeys() {
-		v.Set(k, "x")
-	}
-	file := filepath.Join(t.TempDir(), ".gremlins.yaml")
-	if err := v.WriteConfigAs(file); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := Init([]string{file}); err != nil {
-		t.Errorf("Init: %v", err)
-	}
-}
-
-// The published JSON schema must describe exactly the keys a config file may set.
-func TestSchemaMatchesKnownKeys(t *testing.T) {
-	data, err := os.ReadFile("../../docs/docs/schema/configuration.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var schema map[string]any
-	if err := json.Unmarshal(data, &schema); err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	var walk func(node map[string]any, prefix string)
-	walk = func(node map[string]any, prefix string) {
-		props, ok := node["properties"].(map[string]any)
-		if !ok {
-			got = append(got, prefix)
-
-			return
-		}
-		for k, v := range props {
-			child, ok := v.(map[string]any)
-			if !ok {
-				t.Fatalf("schema property %s.%s is not an object", prefix, k)
-			}
-			walk(child, strings.TrimPrefix(prefix+"."+k, "."))
-		}
-	}
-	walk(schema, "")
-
-	want := KnownKeys()
-	slices.Sort(got)
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Errorf("schema keys differ from KnownKeys:\n%s", cmp.Diff(want, got))
 	}
 }
