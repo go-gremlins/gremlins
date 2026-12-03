@@ -19,9 +19,11 @@ package engine_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -37,87 +39,117 @@ import (
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
-func TestApplyAndRollback(t *testing.T) {
-	t.Run("applies and rolls back", func(t *testing.T) {
-		wdDealer := newWdDealerStub(t)
-		tmpDir, _ := wdDealer.Get("")
-		mod := gomodule.GoModule{
-			Name:       "example.com",
-			Root:       tmpDir,
-			CallingDir: ".",
+func TestExecutorAppliesTheMutantThroughAnOverlay(t *testing.T) {
+	t.Run("passes the mutant's overlay to go test, in the module", func(t *testing.T) {
+		viperSet(map[string]any{configuration.UnleashDryRunKey: false})
+		defer viperReset()
+		overlayDir := t.TempDir()
+		wdDealer := &dealerStub{fnGet: func(string) (string, error) { return overlayDir, nil }}
+		root := t.TempDir()
+		if err := os.Mkdir(filepath.Join(root, "pkg"), 0o750); err != nil {
+			t.Fatal(err)
 		}
-		mjd := engine.NewExecutorDealer(mod, wdDealer, expectedTimeout, engine.WithExecContext(fakeExecCommandSuccess))
+		mod := gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "pkg"}
+		holder := &commandHolder{}
+		mjd := engine.NewExecutorDealer(mod, wdDealer, expectedTimeout,
+			engine.WithExecContext(fakeExecCommandSuccessWithHolder(holder)))
+		overlay := filepath.Join(overlayDir, "overlay.json")
 		mut := &mutantStub{
 			status:  mutator.Runnable,
 			mutType: mutator.ConditionalsBoundary,
-			pkg:     "example.com",
+			pkg:     "example.com/pkg",
+			overlay: overlay,
 		}
-		outCh := make(chan mutator.Mutator)
+		outCh := make(chan mutator.Mutator, 1)
 		wg := sync.WaitGroup{}
 		wg.Add(1)
-		executor := mjd.NewExecutor(mut, outCh, &wg)
-		w := &workerpool.Worker{
-			Name: "test",
-			ID:   1,
-		}
-		go func() {
-			<-outCh
-			close(outCh)
-		}()
-
-		executor.Start(w)
-
+		mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
 		wg.Wait()
+		gotDir := holder.cmd.Dir
 
 		if !mut.applyCalled {
 			t.Errorf("expected apply to be called")
 		}
-
-		if !mut.rollbackCalled {
-			t.Errorf("expected rollback to be called")
+		wantDir := filepath.Join(root, "pkg")
+		if gotDir != wantDir || mut.Workdir() != wantDir {
+			t.Errorf("want go test and the mutant in the module's %s, got %s and %s", wantDir, gotDir, mut.Workdir())
+		}
+		if !strings.Contains(strings.Join(holder.args, " "), "-overlay "+overlay+" ") {
+			t.Errorf("want -overlay %s, got %v", overlay, holder.args)
+		}
+		// os/exec passes the last of duplicate keys. An inherited PWD naming
+		// another directory makes the go command resolve symlinks in its
+		// working directory (macOS's /var), and the overlay keys stop matching.
+		pwd := ""
+		for _, v := range holder.cmd.Env {
+			if strings.HasPrefix(v, "PWD=") {
+				pwd = v
+			}
+		}
+		if pwd != "PWD="+wantDir {
+			t.Errorf("want PWD=%s, got %q", wantDir, pwd)
+		}
+		if got := (<-outCh).Status(); got != mutator.Lived {
+			t.Errorf("got %s, want %s", got, mutator.Lived)
 		}
 	})
 
-	t.Run("does nothing if apply goes to error", func(t *testing.T) {
+	t.Run("a mutant that cannot be applied is ERRORED, and reported", func(t *testing.T) {
+		viperSet(map[string]any{configuration.UnleashDryRunKey: false})
+		defer viperReset()
 		wdDealer := newWdDealerStub(t)
-		tmpDir, _ := wdDealer.Get("")
-		mod := gomodule.GoModule{
-			Name:       "example.com",
-			Root:       tmpDir,
-			CallingDir: ".",
-		}
-		mjd := engine.NewExecutorDealer(mod, wdDealer, expectedTimeout, engine.WithExecContext(fakeExecCommandSuccess))
+		mod := gomodule.GoModule{Name: "example.com", Root: t.TempDir(), CallingDir: "."}
+		holder := &commandHolder{}
+		mjd := engine.NewExecutorDealer(mod, wdDealer, expectedTimeout,
+			engine.WithExecContext(fakeExecCommandSuccessWithHolder(holder)))
 		mut := &mutantStub{
 			status:        mutator.Runnable,
 			mutType:       mutator.ConditionalsBoundary,
 			pkg:           "example.com",
 			hasApplyError: true,
 		}
-		outCh := make(chan mutator.Mutator)
+		outCh := make(chan mutator.Mutator, 1)
 		wg := sync.WaitGroup{}
 		wg.Add(1)
-		executor := mjd.NewExecutor(mut, outCh, &wg)
-		w := &workerpool.Worker{
-			Name: "test",
-			ID:   1,
-		}
-		go func() {
-			<-outCh
-			close(outCh)
-		}()
-
-		executor.Start(w)
-
+		mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
 		wg.Wait()
 
-		if !mut.applyCalled {
-			t.Errorf("expected apply to be called")
+		select {
+		case got := <-outCh:
+			if got.Status() != mutator.Errored {
+				t.Errorf("got %s, want %s", got.Status(), mutator.Errored)
+			}
+		default:
+			t.Fatal("the mutant was dropped from the results")
 		}
-
-		if mut.rollbackCalled {
-			t.Errorf("expected rollback not to be called")
+		if holder.cmd != nil {
+			t.Errorf("go test ran on a mutant that was not applied: %v", holder.args)
 		}
 	})
+}
+
+func TestExecutorPanicsWithoutAWorkerDirectory(t *testing.T) {
+	viperSet(map[string]any{configuration.UnleashDryRunKey: false})
+	defer viperReset()
+	logged := &bytes.Buffer{}
+	log.Init(logged, logged)
+	defer log.Reset()
+	wdDealer := &dealerStub{fnGet: func(string) (string, error) { return "", errors.New("no space left") }}
+	mod := gomodule.GoModule{Name: "example.com", Root: t.TempDir(), CallingDir: "."}
+	mjd := engine.NewExecutorDealer(mod, wdDealer, expectedTimeout, engine.WithExecContext(fakeExecCommandSuccess))
+	mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ConditionalsBoundary, pkg: "example.com"}
+	wg := sync.WaitGroup{}
+	wg.Add(1)
+
+	defer func() {
+		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "no space left") {
+			t.Errorf("want a panic naming the error, got %v", r)
+		}
+		if !strings.Contains(logged.String(), "failed to get working directory for worker test-1") {
+			t.Errorf("the log does not name the worker: %q", logged.String())
+		}
+	}()
+	mjd.NewExecutor(mut, make(chan mutator.Mutator, 1), &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
 }
 
 type execContext = func(ctx context.Context, name string, args ...string) *exec.Cmd
@@ -235,10 +267,6 @@ func TestMutatorTestExecution(t *testing.T) {
 			case tc.wantLog == "" && strings.Contains(logged.String(), "reached no verdict"):
 				t.Errorf("a run with a verdict logged no verdict:\n%s", logged.String())
 			}
-			if strings.Contains(logged.String(), "failed to restore") {
-				t.Errorf("a rollback that succeeded logged a failure:\n%s", logged.String())
-			}
-
 			if tc.mutantStatus != mutator.NotCovered {
 				goTmpDirEnv := fmt.Sprintf("GOTMPDIR=%s", wdDealer.WorkDir())
 				// os/exec passes the last of duplicate keys; an earlier
@@ -639,7 +667,7 @@ func TestMutatorRunInTheCorrectFolder(t *testing.T) {
 			t.Errorf("expected working dir to be %s, got %s", holder.cmd.Dir, mut.Workdir())
 		}
 	})
-	t.Run("integration mode: mutation should run in the wd root folder", func(t *testing.T) {
+	t.Run("integration mode: mutation should run in the module root folder", func(t *testing.T) {
 		viperSet(map[string]any{
 			configuration.UnleashIntegrationMode: true,
 		})
@@ -650,13 +678,11 @@ func TestMutatorRunInTheCorrectFolder(t *testing.T) {
 			Root:       ".",
 			CallingDir: callingDir,
 		}
-		wantRootDir := "/tmp/static"
-		wdDealer := &dealerStub{
-			t: nil,
-			fnGet: func(_ string) (string, error) {
-				return wantRootDir, nil
-			},
+		wantRootDir, err := filepath.Abs(".")
+		if err != nil {
+			t.Fatal(err)
 		}
+		wdDealer := newWdDealerStub(t)
 
 		holder := &commandHolder{}
 		mjd := engine.NewExecutorDealer(mod, wdDealer, expectedTimeout,
