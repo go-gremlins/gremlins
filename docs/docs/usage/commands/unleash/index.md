@@ -42,6 +42,34 @@ and across edits outside the function, including ones that move its lines. It ch
 moved, when the function or its receiver type is renamed, or when a mutant of the same type is added or removed
 earlier in the same function.
 
+## Exit codes
+
+Every exit code `unleash` uses. Scripts and agents can rely on them: a code
+keeps its meaning across releases.
+
+| Code | Meaning                                                  |
+|------|----------------------------------------------------------|
+| 0    | The run passed; with `--mutant`, every mutant was KILLED |
+| 1    | Gremlins could not run (see below)                       |
+| 10   | Efficacy is below `--threshold-efficacy`                 |
+| 11   | Mutant coverage is below `--threshold-mcover`            |
+| 12   | A mutant ended in a status listed in `--fail-on`         |
+| 13   | `--mutant`: a mutant LIVED                               |
+| 14   | `--mutant`: a mutant is NOT COVERED                      |
+| 15   | `--mutant`: a mutant TIMED OUT                           |
+| 16   | `--mutant`: a mutant is NOT VIABLE                       |
+| 17   | `--mutant`: a mutant ERRORED                             |
+| 18   | `--mutant`: a mutant was SKIPPED                         |
+
+Gremlins could not run (1): an invalid flag or configuration, no Go module,
+a coverage run that failed, or a `--mutant` ID that matches no mutant or
+several.
+
+When [`--mutant`](#mutant) selects mutants that end differently, the code is
+that of the most urgent status: ERRORED (17), TIMED OUT (15), NOT VIABLE (16),
+SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes
+before one that needs a test.
+
 ## Flags
 
 `unleash` supports several flags to fine tune its behaviour.
@@ -417,7 +445,7 @@ mutant run, and a mutant the map says no test reaches is NOT COVERED without run
 derive a timeout from, a mutant times out after `--timeout-min`, or 5 minutes when it is not set.
 
 The status of each mutant is printed, and `--output` writes the usual JSON report. The exit code is 0 when every
-mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, see [Exit codes](../../exit-codes.md)).
+mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, see [Exit codes](#exit-codes)).
 
 Thresholds and `--fail-on` do not apply. An ID that matches no mutant, or a prefix that matches several, is an error
 that names the candidates, so a stale ID never passes by testing nothing. IDs change when the code they name changes
