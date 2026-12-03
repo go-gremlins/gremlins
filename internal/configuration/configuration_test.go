@@ -424,6 +424,13 @@ func TestConfigurationUnknownKeys(t *testing.T) {
 		{name: "empty sections", configPaths: []string{"./testdata/emptysection"}},
 		{name: "documented reference config", configPaths: []string{"./testdata/reference"}},
 		{name: "valid config", configPaths: []string{"./testdata/config1"}},
+		{name: "explicit file with a non-yaml extension", configPaths: []string{"testdata/nonstdext/gremlins.conf"}},
+		{
+			name:         "discovered malformed file",
+			configPaths:  []string{"./testdata/malformed"},
+			wantErr:      true,
+			wantContains: []string{"testdata/malformed/.gremlins.yaml"},
+		},
 	}
 
 	for _, tc := range testCases {

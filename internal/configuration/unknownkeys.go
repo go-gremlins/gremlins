@@ -142,16 +142,18 @@ func levenshtein(a, b string) int {
 }
 
 // checkConfigFile returns an error naming every unknown key in the config
-// file at path, or nil when path is empty or every key is known. The file is
-// read on its own so keys set by flags, env vars or defaults are not checked.
+// file at path, or a parse error naming the file; nil when path is empty or
+// every key is known. The file is read on its own so keys set by flags, env
+// vars or defaults are not checked.
 func checkConfigFile(path string) error {
 	if path == "" {
 		return nil
 	}
 	v := viper.New()
 	v.SetConfigFile(path)
+	v.SetConfigType("yaml") // as Init does, so --config accepts any extension
 	if err := v.ReadInConfig(); err != nil {
-		return err
+		return fmt.Errorf("%s: %w", path, err)
 	}
 	if err := unknownKeysError(v.AllKeys()); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
