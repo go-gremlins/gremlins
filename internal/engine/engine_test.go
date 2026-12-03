@@ -20,7 +20,9 @@ import (
 	"context"
 	"go/token"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -773,5 +775,55 @@ func TestPackageDiscovery(t *testing.T) {
 				t.Errorf("want %q, got %q", tc.wantPath, got)
 			}
 		})
+	}
+}
+
+// openRecorder records every name opened in the fs it wraps.
+type openRecorder struct {
+	fs.FS
+	opened []string
+}
+
+func (o *openRecorder) Open(name string) (fs.File, error) {
+	o.opened = append(o.opened, name)
+
+	return o.FS.Open(name)
+}
+
+func TestMutatesOnlyTheTargets(t *testing.T) {
+	file, err := os.ReadFile("testdata/fixtures/geq_go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sys := &openRecorder{FS: fstest.MapFS{
+		"a/x/f.go":   {Data: file},
+		"a/x/s/f.go": {Data: file},
+		"a/y/f.go":   {Data: file},
+		"b/f.go":     {Data: file},
+		"bb/f.go":    {Data: file},
+		"f.go":       {Data: file},
+	}}
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: ".", Targets: []string{filepath.Join("a", "x"), "b"}}
+	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
+	defer viperReset()
+
+	jds := newJobDealerStub(t)
+	mut := engine.New(mod, engine.CodeData{}, jds, engine.WithDirFs(sys))
+	_ = mut.Run(context.Background())
+
+	var got []string
+	for _, m := range jds.gotMutants {
+		got = append(got, m.Pkg())
+	}
+	slices.Sort(got)
+	got = slices.Compact(got)
+	want := []string{"example.com/a/x", "example.com/a/x/s", "example.com/b"}
+	if !slices.Equal(got, want) {
+		t.Errorf("mutated %q, want %q", got, want)
+	}
+	for _, name := range sys.opened {
+		if name == "a/y" || name == "bb" {
+			t.Errorf("walked into %s, which holds no target", name)
+		}
 	}
 }
