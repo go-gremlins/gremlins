@@ -121,10 +121,7 @@ func (m *TokenMutator) Apply(dir string) (string, error) {
 	}
 	m.origSnippet = extractSnippet(orig, m.Position().Line, 3)
 
-	payload, err := m.mutatedFile()
-	if err != nil {
-		return "", err
-	}
+	payload := m.mutatedFile()
 	m.mutatedSnippet = extractSnippet(payload, m.Position().Line, 3)
 
 	mutated := filepath.Join(dir, filepath.Base(filename))
@@ -136,26 +133,23 @@ func (m *TokenMutator) Apply(dir string) (string, error) {
 }
 
 // mutatedFile prints the file with the token mutated, and puts the token back.
-func (m *TokenMutator) mutatedFile() ([]byte, error) {
+func (m *TokenMutator) mutatedFile() []byte {
 	actual := m.tokenNode.Tok()
 	m.tokenNode.SetTok(tokenMutations[m.Type()][actual])
 	defer m.tokenNode.SetTok(actual)
 
+	// The printer fails only on its writer, and a bytes.Buffer never does.
 	w := &bytes.Buffer{}
-	if err := printer.Fprint(w, m.fs, m.file); err != nil {
-		return nil, err
-	}
+	_ = printer.Fprint(w, m.fs, m.file)
 
-	return w.Bytes(), nil
+	return w.Bytes()
 }
 
 // writeOverlay writes into dir the go command overlay file that replaces
 // each key of replace with its value, and returns its path.
 func writeOverlay(dir string, replace map[string]string) (string, error) {
-	data, err := json.Marshal(struct{ Replace map[string]string }{replace})
-	if err != nil {
-		return "", err
-	}
+	// A map of strings always marshals.
+	data, _ := json.Marshal(struct{ Replace map[string]string }{replace})
 	overlay := filepath.Join(dir, "overlay.json")
 
 	return overlay, os.WriteFile(overlay, data, 0o600)
