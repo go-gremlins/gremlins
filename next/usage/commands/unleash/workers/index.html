@@ -603,6 +603,28 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#tests-that-write-into-the-module" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tests that write into the module
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tests-that-read-their-own-source" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tests that read their own source
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#timeout-coefficient" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1283,6 +1305,28 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#tests-that-write-into-the-module" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tests that write into the module
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tests-that-read-their-own-source" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tests that read their own source
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#timeout-coefficient" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1339,6 +1383,15 @@ of the machine.</p>
 <p>The symptom of a run excessively stressed is the number of mutants going into <code>TIMED OUT</code>. You should tweak the two
 values above until your runs stabilize on a low and constant number of <code>TIMED OUT</code> mutants. To understand what could be
 your correct value, you can run Gremlins with a single worker and see the results.</p>
+<h2 id="tests-that-write-into-the-module">Tests that write into the module<a class="headerlink" href="#tests-that-write-into-the-module" title="Permanent link">&para;</a></h2>
+<p>Every worker runs its mutant's tests in the module itself, so two workers can run the same test at the same time.
+Before testing any mutant, Gremlins checks whether running the tests changed any file or directory in the module. If
+they did, for example a test that creates a file in its package directory rather than in <code>t.TempDir()</code>, Gremlins logs
+what changed and runs one mutant at a time, so that those tests cannot collide.</p>
+<h2 id="tests-that-read-their-own-source">Tests that read their own source<a class="headerlink" href="#tests-that-read-their-own-source" title="Permanent link">&para;</a></h2>
+<p>Gremlins never changes a file on disk: it lays each mutated file over the original with <code>go test -overlay</code>, which
+applies to the build only. A test that reads a <code>.go</code> file of the module while it runs sees the original code, not the
+mutant.</p>
 <h2 id="timeout-coefficient">Timeout coefficient<a class="headerlink" href="#timeout-coefficient" title="Permanent link">&para;</a></h2>
 <p>Another setting you may want to tweak is the <em>timeout coefficient</em>. This is the multiplier used to increase the
 estimated time it takes to do a run of the tests. The default value should be ok, but if you see too much tests timing
