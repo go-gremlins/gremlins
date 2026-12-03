@@ -6,6 +6,7 @@ unleash:
   output: ""
   diff: ""
   output-statuses: ""
+  coverage-profile-out: ""
   workers: 0 #(1)
   test-cpu: 0 #(2)
   timeout-coefficient: 0 #(3)

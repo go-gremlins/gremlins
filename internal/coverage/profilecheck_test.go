@@ -240,3 +240,14 @@ func TestCoverageFingerprintCoversWhatTheRunDependsOn(t *testing.T) {
 		})
 	}
 }
+
+// --coverage-profile-out has a config key, so a config file may set it.
+func TestCoverageProfileOutIsAKnownConfigKey(t *testing.T) {
+	defer viper.Reset()
+	file := filepath.Join(t.TempDir(), ".gremlins.yaml")
+	writeFile(t, file, "unleash:\n  coverage-profile-out: coverage.out\n")
+
+	if err := configuration.Init([]string{file}); err != nil {
+		t.Errorf("a config setting coverage-profile-out is refused: %v", err)
+	}
+}
