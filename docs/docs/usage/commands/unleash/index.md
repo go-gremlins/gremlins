@@ -166,6 +166,8 @@ gremlins unleash -E "_(gen|wrap).go$" -E "^(generate|wrap)/" -E "internal/super_
 Run tests only for mutants inside code changes between current state and git reference (branch or commit).
 The default is each mutant covered by tests.
 
+If nothing changed against the reference, no mutant is tested: the run says so and exits with code 0.
+
 #### Branch merge base
 
 ```shell
