@@ -449,7 +449,8 @@ func TestConfigurationUnknownKeys(t *testing.T) {
 				t.Fatal("expected an error")
 			}
 			for _, s := range tc.wantContains {
-				if !strings.Contains(err.Error(), s) {
+				// Viper names a discovered file with the OS separator.
+				if !strings.Contains(filepath.ToSlash(err.Error()), s) {
 					t.Errorf("error %q does not contain %q", err, s)
 				}
 			}
