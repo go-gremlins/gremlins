@@ -46,8 +46,22 @@ func TestCoverageRun(t *testing.T) {
 		name     string
 		callPath string
 		wantPath string
+		targets  []string
 		intMode  bool
 	}{
+		{
+			name:     "several targets, normal mode",
+			callPath: "test",
+			targets:  []string{"a", "b"},
+			wantPath: "./test/a/... ./test/b/...",
+		},
+		{
+			name:     "several targets, integration mode",
+			callPath: "test",
+			targets:  []string{"a", "b"},
+			wantPath: "./...",
+			intMode:  true,
+		},
 		{
 			name:     "from root, normal mode",
 			callPath: ".",
@@ -90,6 +104,7 @@ func TestCoverageRun(t *testing.T) {
 				Name:       "example.com",
 				Root:       ".",
 				CallingDir: tc.callPath,
+				Targets:    tc.targets,
 			}
 			cov := coverage.NewWithCmd(fakeExecCommandSuccess(holder), wantWorkdir, mod)
 

@@ -107,10 +107,13 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 	mu.mutantStream = make(chan mutator.Mutator)
 	go func() {
 		defer close(mu.mutantStream)
-		_ = fs.WalkDir(mu.fs, ".", func(path string, _ fs.DirEntry, _ error) error {
+		_ = fs.WalkDir(mu.fs, ".", func(path string, d fs.DirEntry, _ error) error {
+			if d != nil && d.IsDir() && !mu.module.Reaches(path) {
+				return fs.SkipDir
+			}
 			isGoCode := filepath.Ext(path) == ".go" && !strings.HasSuffix(path, "_test.go")
 
-			if isGoCode && !mu.codeData.Exclusion.IsFileExcluded(path) && mu.builds(path) {
+			if isGoCode && mu.module.Covers(path) && !mu.codeData.Exclusion.IsFileExcluded(path) && mu.builds(path) {
 				mu.runOnFile(path)
 			}
 

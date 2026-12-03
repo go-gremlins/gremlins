@@ -55,6 +55,9 @@ const buildIDsEnv = "GREMLINS_TEST_BUILD_IDS"
 // cache hit from a rebuild.
 const invocationLogEnv = "GREMLINS_TEST_INVOCATION_LOG"
 
+// listOnlyEnv narrows the faked `go list` to one package, as a scoped run sees it.
+const listOnlyEnv = "GREMLINS_TEST_LIST_ONLY"
+
 func fixtureRoot(t *testing.T) string {
 	t.Helper()
 
@@ -249,10 +252,10 @@ const (
 )
 
 func fakeGoCommand(helper, pkgRoot string) func(command string, args ...string) *exec.Cmd {
-	return fakeGoCommandWith(helper, pkgRoot, "", "")
+	return fakeGoCommandWith(helper, pkgRoot, "", "", "")
 }
 
-func fakeGoCommandWith(helper, pkgRoot, buildIDs, logPath string) func(command string, args ...string) *exec.Cmd {
+func fakeGoCommandWith(helper, pkgRoot, buildIDs, logPath, listOnly string) func(command string, args ...string) *exec.Cmd {
 	return func(command string, args ...string) *exec.Cmd {
 		cs := []string{"-test.run=" + helper, "--", command}
 		cs = append(cs, args...)
@@ -266,6 +269,7 @@ func fakeGoCommandWith(helper, pkgRoot, buildIDs, logPath string) func(command s
 			pkgDirsEnv + "=" + pkgRoot,
 			buildIDsEnv + "=" + buildIDs,
 			invocationLogEnv + "=" + logPath,
+			listOnlyEnv + "=" + listOnly,
 		}
 
 		return cmd
@@ -351,7 +355,23 @@ func fail(msg string) {
 	os.Exit(1) // skipcq: RVV-A0003
 }
 
+// listPackagesAsGo writes what `go list -f` would, narrowed to one package when
+// only is set.
+//
 //nolint:cyclop,gocognit // it stands in for several commands; splitting it hides the shape
+func listPackagesAsGo(root, only string) {
+	lines := []struct{ path, dir, counts string }{
+		{"example.com", "root", "2\t0"},
+		{"example.com/vm", "vm", "1\t0"},
+		{"example.com/empty", "empty", "0\t0"},
+	}
+	for _, l := range lines {
+		if only == "" || l.path == only {
+			fmt.Fprintf(os.Stdout, "%s\t%s\t%s\n", l.path, filepath.Join(root, l.dir), l.counts)
+		}
+	}
+}
+
 func respondAsGo(t *testing.T, f fault) {
 	t.Helper()
 
@@ -371,9 +391,7 @@ func respondAsGo(t *testing.T, f fault) {
 	}
 
 	if cmd == "go" && hasFlag(os.Args, "list") {
-		fmt.Fprintf(os.Stdout, "example.com\t%s\t2\t0\n", filepath.Join(root, "root"))
-		fmt.Fprintf(os.Stdout, "example.com/vm\t%s\t1\t0\n", filepath.Join(root, "vm"))
-		fmt.Fprintf(os.Stdout, "example.com/empty\t%s\t0\t0\n", filepath.Join(root, "empty"))
+		listPackagesAsGo(root, os.Getenv(listOnlyEnv))
 		os.Exit(0) // skipcq: RVV-A0003
 	}
 
