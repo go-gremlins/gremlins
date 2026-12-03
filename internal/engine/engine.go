@@ -107,10 +107,13 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 	mu.mutantStream = make(chan mutator.Mutator)
 	go func() {
 		defer close(mu.mutantStream)
-		_ = fs.WalkDir(mu.fs, ".", func(path string, _ fs.DirEntry, _ error) error {
+		_ = fs.WalkDir(mu.fs, ".", func(path string, d fs.DirEntry, _ error) error {
+			if d != nil && d.IsDir() && !mu.module.Reaches(path) {
+				return fs.SkipDir
+			}
 			isGoCode := filepath.Ext(path) == ".go" && !strings.HasSuffix(path, "_test.go")
 
-			if isGoCode && !mu.codeData.Exclusion.IsFileExcluded(path) && mu.builds(path) {
+			if isGoCode && mu.module.Covers(path) && !mu.codeData.Exclusion.IsFileExcluded(path) && mu.builds(path) {
 				mu.runOnFile(path)
 			}
 
@@ -158,23 +161,27 @@ func (mu *Engine) runOnFile(fileName string) {
 
 	evaluated := append(evaluatedCases(set, file, mu.codeData.Cov), funcLitGaps(set, file, mu.codeData.Cov)...)
 	directives := buildDirectiveIndex(set, file)
+	ids := newMutantIDs(filepath.ToSlash(filepath.Join(mu.module.CallingDir, fileName)))
 
 	skip := map[ast.Node]bool{}
-	ast.Inspect(file, func(node ast.Node) bool {
-		if skip[node] {
-			return false
-		}
-		for _, e := range typeSetExprs(node) {
-			skip[e] = true
-		}
-		n, ok := NewTokenNode(node)
-		if !ok {
-			return true
-		}
-		mu.findMutations(fileName, set, file, n, evaluated, directives)
+	for _, scope := range declScopes(file) {
+		ids.decl = scope.name
+		ast.Inspect(scope.node, func(node ast.Node) bool {
+			if skip[node] {
+				return false
+			}
+			for _, e := range typeSetExprs(node) {
+				skip[e] = true
+			}
+			n, ok := NewTokenNode(node)
+			if !ok {
+				return true
+			}
+			mu.findMutations(fileName, set, file, n, evaluated, directives, ids)
 
-		return true
-	})
+			return true
+		})
+	}
 }
 
 // typeSetExprs returns the expressions under node that denote type sets: the embedded elements of
@@ -218,7 +225,7 @@ func fieldTypes(fields *ast.FieldList) []ast.Expr {
 	return types
 }
 
-func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, evaluated []span, directives *directiveIndex) {
+func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, evaluated []span, directives *directiveIndex, ids *mutantIDs) {
 	mutantTypes, ok := TokenMutantType[node.Tok()]
 	if !ok {
 		return
@@ -232,6 +239,7 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		mutantType := mt
 		tm := NewTokenMutant(pkg, set, file, node)
 		tm.SetType(mutantType)
+		tm.SetID(ids.next(mutantType))
 		pos := set.Position(node.TokPos)
 		if directives.isSuppressed(pos, mutantType) {
 			tm.SetStatus(mutator.Skipped)

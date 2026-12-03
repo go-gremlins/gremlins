@@ -116,14 +116,11 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 		return nil, err
 	}
 
-	key := cacheKey(c.cacheScope(), c.buildTags)
-	path, pathErr := c.cachePath()
-	cache := &mapCache{Version: cacheVersion, Key: key, Packages: map[string]cachedPackage{}}
-	if pathErr == nil {
-		cache = loadCache(path, key)
+	// Without a cache directory the map is still built, just not remembered.
+	cacheDir, err := c.cacheDirPath(cacheKey(c.cacheScope(), c.buildTags))
+	if err != nil {
+		cacheDir = ""
 	}
-	// Rebuilt from this run, so packages that went away drop out.
-	next := &mapCache{Version: cacheVersion, Key: key, Packages: map[string]cachedPackage{}}
 
 	tm := &TestMap{
 		profiles: make(map[TestID]Profile),
@@ -140,18 +137,13 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 
 			continue
 		}
-		res := c.mapPackage(&pkg, tm, cache, next)
+		res := c.mapPackage(&pkg, tm, cacheDir)
 		done += res.tests
 		if res.cached {
 			reused += res.tests
 		}
 		if res.mapped {
 			tm.mapped[pkg.importPath] = struct{}{}
-		}
-	}
-	if pathErr == nil {
-		if err := next.save(path); err != nil {
-			log.Errorf("cannot write the test map cache: %v\n", err)
 		}
 	}
 	log.Infof("Mapped %d of %d tests in %s (%d reused from the cache)\n", tm.Len(), done, time.Since(start), reused)
@@ -167,8 +159,8 @@ type mapResult struct {
 }
 
 // mapPackage maps a package's tests, unless the cache holds a mapping made from
-// a binary with the same build ID.
-func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cache, next *mapCache) mapResult {
+// a binary with the same build ID. An empty cacheDir means no cache.
+func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) mapResult {
 	binary, err := c.compileTests(pkg.importPath)
 	if err != nil {
 		log.Errorf("cannot compile the tests of %s, so it will run its whole suite: %v\n", pkg.importPath, err)
@@ -186,12 +178,11 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cache, next *mapCac
 		log.Errorf("cannot identify the test binary of %s, so its mapping will not be cached: %v\n",
 			pkg.importPath, err)
 	}
-	if id != "" {
-		if entry, ok := cache.Packages[pkg.importPath]; ok && entry.BuildID == id {
+	if id != "" && cacheDir != "" {
+		if entry, ok := loadCachedPackage(cacheDir, pkg.importPath); ok && entry.BuildID == id {
 			for name, profile := range c.fromCache(entry.Tests) {
 				tm.profiles[TestID{Pkg: pkg.importPath, Name: name}] = profile
 			}
-			next.Packages[pkg.importPath] = entry
 
 			return mapResult{tests: len(entry.Tests), cached: true, mapped: true}
 		}
@@ -224,8 +215,11 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cache, next *mapCac
 	for name, profile := range mapped {
 		tm.profiles[TestID{Pkg: pkg.importPath, Name: name}] = profile
 	}
-	if id != "" {
-		next.Packages[pkg.importPath] = cachedPackage{BuildID: id, Tests: c.toCache(mapped)}
+	if id != "" && cacheDir != "" {
+		entry := cachedPackage{Version: cacheVersion, ImportPath: pkg.importPath, BuildID: id, Tests: c.toCache(mapped)}
+		if err := entry.save(cacheDir); err != nil {
+			log.Errorf("cannot write the test map cache for %s: %v\n", pkg.importPath, err)
+		}
 	}
 
 	return mapResult{tests: len(names), mapped: true}
@@ -235,9 +229,9 @@ const wholeModule = "./..."
 
 // mapScope is the whole module with --cross-package, since a covering test can
 // be anywhere, and the scanned path otherwise.
-func (c *Coverage) mapScope() string {
+func (c *Coverage) mapScope() []string {
 	if c.crossPackage {
-		return wholeModule
+		return []string{wholeModule}
 	}
 
 	return c.scanPath()
@@ -251,7 +245,8 @@ func (c *Coverage) listPackages() ([]testPackage, error) {
 	if c.buildTags != "" {
 		args = append(args, "-tags", c.buildTags)
 	}
-	args = append(args, "-f", goListFormat, c.mapScope())
+	args = append(args, "-f", goListFormat)
+	args = append(args, c.mapScope()...)
 	out, err := c.cmdContext("go", args...).CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("impossible to list the packages of the module: %w\n%s", err, out)
