@@ -318,3 +318,31 @@ func TestOnlyConcurrentMappingRunsVerbose(t *testing.T) {
 		t.Errorf("two workers: want every run with -test.v, got %d", n)
 	}
 }
+
+// The log says how many tests run at once, and only when it is more than one.
+func TestMapWorkersAreLoggedAboveOne(t *testing.T) {
+	_, serial := buildMapLogged(t, helperProcess, "", nil)
+	if strings.Contains(serial, "Running up to") {
+		t.Errorf("one worker: want no workers line, got:\n%s", serial)
+	}
+	_, concurrent := buildMapLogged(t, helperProcess, "", nil, coverage.WithMapWorkers(2))
+	if !strings.Contains(concurrent, "Running up to 2 of a package's tests at a time") {
+		t.Errorf("two workers: want the workers line, got:\n%s", concurrent)
+	}
+}
+
+// The log says why a test is re-run alone.
+func TestARerunIsLoggedWithItsCause(t *testing.T) {
+	cases := map[string]struct{ env, want string }{
+		"failed":  {failOnceEnv + "=" + rangeAscending, "re-running example.com.TestRangeAscending alone: it failed beside other tests"},
+		"skipped": {skipOnceEnv + "=" + rangeDescending, "re-running example.com.TestRangeDescending alone: it skipped beside other tests"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, out := buildMapLogged(t, helperProcess, "", []string{tc.env}, coverage.WithMapWorkers(2))
+			if !strings.Contains(out, tc.want) {
+				t.Errorf("want %q in the log, got:\n%s", tc.want, out)
+			}
+		})
+	}
+}

@@ -95,7 +95,18 @@ func buildMap(t *testing.T, helper string, opts ...coverage.Option) *coverage.Te
 func buildMapEnv(t *testing.T, helper, logPath string, env []string, opts ...coverage.Option) *coverage.TestMap {
 	t.Helper()
 
-	log.Init(&bytes.Buffer{}, &bytes.Buffer{})
+	tm, _ := buildMapLogged(t, helper, logPath, env, opts...)
+
+	return tm
+}
+
+// buildMapLogged is buildMapEnv that also returns what the map logged.
+func buildMapLogged(t *testing.T, helper, logPath string, env []string, opts ...coverage.Option) (*coverage.TestMap, string) {
+	t.Helper()
+
+	out := &bytes.Buffer{}
+	log.Reset() // Init keeps an earlier logger, which would take this one's lines
+	log.Init(out, &bytes.Buffer{})
 	t.Cleanup(log.Reset)
 
 	root := fixtureRoot(t)
@@ -110,7 +121,7 @@ func buildMapEnv(t *testing.T, helper, logPath string, env []string, opts ...cov
 		t.Fatalf("BuildTestMap() error: %v", err)
 	}
 
-	return tm
+	return tm, out.String()
 }
 
 func TestBuildTestMap(t *testing.T) {
