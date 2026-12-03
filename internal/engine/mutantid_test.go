@@ -25,6 +25,7 @@ import (
 	"testing/fstest"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
+	"github.com/go-gremlins/gremlins/internal/coverage"
 	"github.com/go-gremlins/gremlins/internal/engine"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -169,7 +170,7 @@ func TestWithMutantIDRunsOnlyThatMutant(t *testing.T) {
 	}
 	want := "calc/calc.go:Max:CONDITIONALS_BOUNDARY#1"
 	jds := newJobDealerStub(t)
-	mut := engine.New(mod, engine.CodeData{}, jds, engine.WithDirFs(fsys), engine.WithMutantID(want))
+	mut := engine.New(mod, engine.CodeData{}, jds, engine.WithDirFs(fsys), engine.WithMutantIDs(want))
 	res := mut.Run(context.Background())
 
 	if len(res.Mutants) != 1 || res.Mutants[0].ID() != want {
@@ -192,11 +193,45 @@ func TestWithMutantIDRunsTheMutantWithoutCoverage(t *testing.T) {
 		"calc.go:Min:CONDITIONALS_BOUNDARY#1": mutator.Skipped,
 	}
 	for id, want := range testCases {
-		mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(fsys), engine.WithMutantID(id))
+		mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(fsys), engine.WithMutantIDs(id))
 		res := mut.Run(context.Background())
 		if len(res.Mutants) != 1 || res.Mutants[0].Status() != want {
 			t.Errorf("%s: want one %s mutant, got %v", id, want, res.Mutants)
 		}
+	}
+}
+
+func TestWithMutantIDsRunsEachOfThem(t *testing.T) {
+	viperSet(map[string]any{})
+	defer viperReset()
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	fsys := fstest.MapFS{
+		"a/a.go": {Data: []byte("package a\n\nfunc Max(a, b int) bool { return a > b }\n")},
+		"b/b.go": {Data: []byte("package b\n\nfunc Max(a, b int) bool { return a > b }\n")},
+	}
+	want := []string{"a/a.go:Max:CONDITIONALS_BOUNDARY#1", "b/b.go:Max:CONDITIONALS_NEGATION#1"}
+	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(fsys), engine.WithMutantIDs(want...))
+	var got []string
+	for _, m := range mut.Run(context.Background()).Mutants {
+		got = append(got, m.ID())
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestWithMutantIDsFollowsTheCoverageItIsGiven(t *testing.T) {
+	viperSet(map[string]any{})
+	defer viperReset()
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	fsys := fstest.MapFS{"calc.go": {Data: []byte("package calc\n\nfunc Max(a, b int) bool { return a > b }\n")}}
+	codeData := engine.CodeData{Cov: coverage.Profile{}}
+	mut := engine.New(mod, codeData, newJobDealerStub(t), engine.WithDirFs(fsys), engine.WithMutantIDs("calc.go:Max:CONDITIONALS_BOUNDARY#1"))
+	res := mut.Run(context.Background())
+
+	if len(res.Mutants) != 1 || res.Mutants[0].Status() != mutator.NotCovered {
+		t.Errorf("want one NOT COVERED mutant, got %v", res.Mutants)
 	}
 }
 

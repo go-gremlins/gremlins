@@ -408,19 +408,32 @@ gremlins unleash --invert_negatives=false
 
 :material-flag: `--mutant` · :material-sign-direction: Default: empty
 
-Tests only the mutant with this [ID](#mutant-ids), so a test written to kill it can be checked in seconds instead of
-rerunning everything. A unique prefix of the ID is enough. The run skips the coverage run and `--diff` and runs the
-mutant's package tests once, so a mutant no test reaches is LIVED rather than NOT COVERED. With no coverage run to
-derive a timeout from, the mutant times out after `--timeout-min`, or 5 minutes when it is not set.
+Tests only the mutants with these [IDs](#mutant-ids), comma-separated, so a test written to kill one can be checked in
+seconds instead of rerunning everything. A unique prefix of an ID is enough.
 
-It exits with code 0 if the mutant is KILLED and 13 otherwise (LIVED, TIMED OUT, NOT VIABLE, SKIPPED or ERRORED).
-Thresholds and `--fail-on` do not apply.
+There is no coverage run, and `--diff` does not apply. Without `--test-selection`, each mutant's package tests run once
+against it, so a mutant no test reaches is LIVED. With `--test-selection`, only the tests the test map lists for the
+mutant run, and a mutant the map says no test reaches is NOT COVERED without running anything. With no coverage run to
+derive a timeout from, a mutant times out after `--timeout-min`, or 5 minutes when it is not set.
 
-An ID that matches no mutant, or a prefix that matches several, is an error that names the candidates. IDs change
-when the code they name changes (see [Mutant IDs](#mutant-ids)), so rerun Gremlins to list the current ones.
+The status of each mutant is printed, and `--output` writes the usual JSON report. The exit code is 0 when every
+mutant is KILLED. Otherwise it is the code of the most urgent status among them, in this order:
+
+| Status      | Exit code |
+|-------------|-----------|
+| ERRORED     | 17        |
+| TIMED OUT   | 15        |
+| NOT VIABLE  | 16        |
+| SKIPPED     | 18        |
+| NOT COVERED | 14        |
+| LIVED       | 13        |
+
+Thresholds and `--fail-on` do not apply. An ID that matches no mutant, or a prefix that matches several, is an error
+that names the candidates, so a stale ID never passes by testing nothing. IDs change when the code they name changes
+(see [Mutant IDs](#mutant-ids)), so rerun Gremlins to list the current ones.
 
 ```shell
-gremlins unleash --mutant 'internal/cli/cli.go:parseArgs:CONDITIONALS_BOUNDARY#2'
+gremlins unleash --mutant 'internal/cli/cli.go:parseArgs:CONDITIONALS_BOUNDARY#2,internal/cli/cli.go:parseArgs:CONDITIONALS_NEGATION#1'
 ```
 
 ### Output

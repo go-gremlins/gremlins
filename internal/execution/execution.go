@@ -29,8 +29,18 @@ func (e ErrorType) String() string {
 		return "below mutant coverage-threshold"
 	case FailOnStatus:
 		return "mutants in a --fail-on status"
-	case MutantNotKilled:
-		return "the mutant was not killed"
+	case MutantLived:
+		return "a mutant lived"
+	case MutantNotCovered:
+		return "a mutant is not covered"
+	case MutantTimedOut:
+		return "a mutant timed out"
+	case MutantNotViable:
+		return "a mutant is not viable"
+	case MutantErrored:
+		return "a mutant errored"
+	case MutantSkipped:
+		return "a mutant was skipped"
 	}
 	panic("this should not happen")
 }
@@ -47,16 +57,30 @@ const (
 	// listed in --fail-on.
 	FailOnStatus
 
-	// MutantNotKilled is the error type raised when the mutant selected with
-	// --mutant is not killed.
-	MutantNotKilled
+	// MutantLived is raised when a mutant selected with --mutant LIVED.
+	MutantLived
+	// MutantNotCovered is raised when a mutant selected with --mutant is NOT COVERED.
+	MutantNotCovered
+	// MutantTimedOut is raised when a mutant selected with --mutant TIMED OUT.
+	MutantTimedOut
+	// MutantNotViable is raised when a mutant selected with --mutant is NOT VIABLE.
+	MutantNotViable
+	// MutantErrored is raised when a mutant selected with --mutant ERRORED.
+	MutantErrored
+	// MutantSkipped is raised when a mutant selected with --mutant is SKIPPED.
+	MutantSkipped
 )
 
 var errorMapping = map[ErrorType]int{
 	EfficacyThreshold:       10,
 	MutantCoverageThreshold: 11,
 	FailOnStatus:            12,
-	MutantNotKilled:         13,
+	MutantLived:             13,
+	MutantNotCovered:        14,
+	MutantTimedOut:          15,
+	MutantNotViable:         16,
+	MutantErrored:           17,
+	MutantSkipped:           18,
 }
 
 // ExitError is a special Error that is raised when special conditions require

@@ -18,11 +18,13 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
+	"path"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -142,11 +144,13 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if err != nil {
 			return fmt.Errorf("not in a Go module: %w", err)
 		}
-		mutantID := configuration.Get[string](configuration.UnleashMutantKey)
-		if mutantID != "" {
-			if mod, mutantID, err = scopeToMutant(mod, mutantID); err != nil {
-				return err
-			}
+		prefixes, err := mutantPrefixes()
+		if err != nil {
+			return err
+		}
+		mod, sel, err := selectMutants(mod, prefixes)
+		if err != nil {
+			return err
 		}
 
 		workDir, err := os.MkdirTemp(os.TempDir(), "gremlins-")
@@ -160,7 +164,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		cancelled := false
 		var results report.Results
 		go runWithCancel(ctx, wg, func(c context.Context) {
-			results, err = run(c, mod, workDir, mutantID)
+			results, err = run(c, mod, workDir, sel)
 		}, func() {
 			cancelled = true
 		})
@@ -172,20 +176,52 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 			return nil
 		}
 		err = report.Do(results)
-		if mutantID == "" || configuration.Get[bool](configuration.UnleashDryRunKey) {
+		if len(sel.ids) == 0 || configuration.Get[bool](configuration.UnleashDryRunKey) {
 			return err
 		}
+		statuses := make([]mutator.Status, 0, len(results.Mutants))
+		for _, m := range results.Mutants {
+			statuses = append(statuses, m.Status())
+		}
 
-		return mutantVerdict(results)
+		return mutantVerdict(statuses)
 	}
 }
 
-// scopeToMutant resolves an ID or unique ID prefix against the whole module and
-// moves the calling directory to the mutant's package.
-func scopeToMutant(mod gomodule.GoModule, prefix string) (gomodule.GoModule, string, error) {
+// mutantSelection is what --mutant picked: the IDs, and the packages that hold
+// them as directories relative to the module root.
+type mutantSelection struct {
+	ids  []string
+	dirs []string
+}
+
+// mutantPrefixes are the comma-separated IDs or ID prefixes of --mutant.
+func mutantPrefixes() ([]string, error) {
+	flag := configuration.Get[string](configuration.UnleashMutantKey)
+	var prefixes []string
+	for _, p := range strings.Split(flag, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			prefixes = append(prefixes, p)
+		}
+	}
+	if prefixes == nil && strings.TrimSpace(flag) != "" {
+		// Running everything in place of the mutants asked for would pass on nothing.
+		return nil, fmt.Errorf("--mutant %q names no mutant", flag)
+	}
+
+	return prefixes, nil
+}
+
+// selectMutants resolves each ID or unique ID prefix against the whole module.
+// Without any, the run is not narrowed and mod is returned as it is.
+func selectMutants(mod gomodule.GoModule, prefixes []string) (gomodule.GoModule, mutantSelection, error) {
+	var sel mutantSelection
+	if prefixes == nil {
+		return mod, sel, nil
+	}
 	exclude, err := exclusion.New()
 	if err != nil {
-		return mod, "", err
+		return mod, sel, err
 	}
 	// IDs are module-wide, whatever packages the run was given.
 	mod.CallingDir, mod.Targets = ".", nil
@@ -196,22 +232,47 @@ func scopeToMutant(mod gomodule.GoModule, prefix string) (gomodule.GoModule, str
 		files[m.ID()] = m.Position().Filename
 		ids = append(ids, m.ID())
 	}
-	id, err := engine.MatchMutantID(ids, prefix)
-	if err != nil {
-		return mod, "", err
+	for _, prefix := range prefixes {
+		id, err := engine.MatchMutantID(ids, prefix)
+		if err != nil {
+			return mod, sel, err
+		}
+		sel.ids = append(sel.ids, id)
+		if dir := path.Dir(files[id]); !slices.Contains(sel.dirs, dir) {
+			sel.dirs = append(sel.dirs, dir)
+		}
 	}
-	mod.CallingDir = filepath.Dir(filepath.FromSlash(files[id]))
 
-	return mod, id, nil
+	return mod, sel, nil
 }
 
-// mutantVerdict passes a --mutant run only when its mutant was killed.
-func mutantVerdict(results report.Results) error {
-	if len(results.Mutants) == 1 && results.Mutants[0].Status() == mutator.Killed {
-		return nil
+// mutantVerdicts are the exit codes of a --mutant run, most urgent first: a
+// run with no verdict comes before a mutant that needs a test.
+var mutantVerdicts = []struct {
+	status mutator.Status
+	exit   execution.ErrorType
+}{
+	{mutator.Errored, execution.MutantErrored},
+	{mutator.TimedOut, execution.MutantTimedOut},
+	{mutator.NotViable, execution.MutantNotViable},
+	{mutator.Skipped, execution.MutantSkipped},
+	{mutator.NotCovered, execution.MutantNotCovered},
+	{mutator.Lived, execution.MutantLived},
+}
+
+// mutantVerdict passes a --mutant run only when every mutant was killed, and
+// otherwise exits with the code of the most urgent status.
+func mutantVerdict(statuses []mutator.Status) error {
+	if len(statuses) == 0 {
+		return errors.New("no mutant was tested")
+	}
+	for _, v := range mutantVerdicts {
+		if slices.Contains(statuses, v.status) {
+			return execution.NewExitErr(v.exit)
+		}
 	}
 
-	return execution.NewExitErr(execution.MutantNotKilled)
+	return nil
 }
 
 func runWithCancel(ctx context.Context, wg *sync.WaitGroup, runner func(c context.Context), onCancel func()) {
@@ -232,16 +293,16 @@ func cleanUp(wd string) {
 	}
 }
 
-func run(ctx context.Context, mod gomodule.GoModule, workDir, mutantID string) (report.Results, error) {
+func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantSelection) (report.Results, error) {
 	var fDiff diff.Diff
 	var covOpts []coverage.Option
 	var engineOpts []engine.Option
 	var opts []engine.ExecutorDealerOption
-	if mutantID != "" {
-		// A single mutant is tested whatever the coverage says, so it skips the
-		// coverage run and --diff, and maps only its own package's tests.
-		covOpts = append(covOpts, coverage.WithoutProfile(), coverage.WithPackageOnly())
-		engineOpts = append(engineOpts, engine.WithMutantID(mutantID))
+	if len(sel.ids) > 0 {
+		// Selected mutants skip the coverage run and --diff, and map only their
+		// own packages' tests.
+		covOpts = append(covOpts, coverage.WithoutProfile(), coverage.WithPackages(sel.dirs...))
+		engineOpts = append(engineOpts, engine.WithMutantIDs(sel.ids...))
 		opts = append(opts, engine.WithTimeout(mutantTimeout()))
 	} else {
 		var err error
@@ -269,12 +330,17 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir, mutantID string) (
 	if graph != nil {
 		opts = append(opts, engine.WithDependents(graph))
 	}
-	selection, covered, err := testSelection(c, cProfile.Profile)
+	testMap, covered, err := testSelection(c, cProfile.Profile)
 	if err != nil {
 		return report.Results{}, err
 	}
-	if selection != nil {
-		opts = append(opts, selection)
+	if testMap != nil {
+		opts = append(opts, engine.WithTestSelection(testMap))
+	}
+	if sel.ids != nil && !mapsAll(testMap, mod, sel.dirs) {
+		// Without a map that saw every selected package, nothing says what the
+		// mutants' tests reach, so each is tested.
+		covered = nil
 	}
 
 	wdDealer := workdir.NewCachedDealer(workDir, mod.Root)
@@ -320,9 +386,23 @@ func dependents(mod gomodule.GoModule) (*deps.Graph, error) {
 	return graph, nil
 }
 
-// testSelection builds the test map when --test-selection is on and returns the
-// executor option and the profile widened by what the map saw.
-func testSelection(c *coverage.Coverage, profile coverage.Profile) (engine.ExecutorDealerOption, coverage.Profile, error) {
+// mapsAll reports whether the test map saw every test of the packages in dirs.
+func mapsAll(testMap *coverage.TestMap, mod gomodule.GoModule, dirs []string) bool {
+	if testMap == nil {
+		return false
+	}
+	for _, dir := range dirs {
+		if !testMap.Mapped(path.Join(mod.Name, dir)) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// testSelection builds the test map when --test-selection is on and returns it
+// with the profile widened by what the map saw.
+func testSelection(c *coverage.Coverage, profile coverage.Profile) (*coverage.TestMap, coverage.Profile, error) {
 	if !configuration.Get[bool](configuration.UnleashTestSelectionKey) {
 		return nil, profile, nil
 	}
@@ -337,7 +417,7 @@ func testSelection(c *coverage.Coverage, profile coverage.Profile) (engine.Execu
 		return nil, nil, fmt.Errorf("failed to map tests to the code they execute: %w", err)
 	}
 	// Widen the profile rather than replace it, so unmapped packages stay runnable.
-	return engine.WithTestSelection(testMap), coverage.Merge(profile, testMap.Union()), nil
+	return testMap, coverage.Merge(profile, testMap.Union()), nil
 }
 
 func setFlagsOnCmd(cmd *cobra.Command) error {

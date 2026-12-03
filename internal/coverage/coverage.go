@@ -55,7 +55,7 @@ type Coverage struct {
 	cacheDir        string
 	crossPackage    bool
 	integrationMode bool
-	packageOnly     bool
+	packages        []string
 	withoutProfile  bool
 
 	// When profilePath is set, Run parses that pre-computed profile instead
@@ -78,11 +78,11 @@ func WithTestMapCacheDir(dir string) Option {
 	}
 }
 
-// WithPackageOnly gathers the coverage of the calling directory's package
-// alone, without the packages below it.
-func WithPackageOnly() Option {
+// WithPackages gathers the coverage of these packages alone, without the
+// packages below them. Each is a directory relative to the module root.
+func WithPackages(dirs ...string) Option {
 	return func(c *Coverage) *Coverage {
-		c.packageOnly = true
+		c.packages = dirs
 
 		return c
 	}
@@ -274,12 +274,19 @@ func (c *Coverage) scanPath() []string {
 	if c.integrationMode {
 		return []string{"./..."}
 	}
-	if c.packageOnly && c.mod.CallingDir == "." {
-		return []string{"."}
-	}
-	if c.packageOnly {
-		// Go patterns are slash-separated on every platform.
-		return []string{"./" + filepath.ToSlash(c.mod.CallingDir)}
+	if len(c.packages) > 0 {
+		paths := make([]string, 0, len(c.packages))
+		for _, dir := range c.packages {
+			if dir == "." {
+				paths = append(paths, ".")
+
+				continue
+			}
+			// Go patterns are slash-separated on every platform.
+			paths = append(paths, "./"+filepath.ToSlash(dir))
+		}
+
+		return paths
 	}
 
 	return c.mod.Patterns()

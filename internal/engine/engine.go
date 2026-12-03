@@ -29,6 +29,7 @@ import (
 	"os"
 	pathpkg "path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -57,8 +58,8 @@ type Engine struct {
 	logger       report.MutantLogger
 	// build decides which files the go command compiles here; the others are not mutated.
 	build build.Context
-	// mutantID, when set, restricts the run to the mutant with that ID.
-	mutantID string
+	// mutantIDs, when set, restricts the run to the mutants with these IDs.
+	mutantIDs []string
 }
 
 // CodeData is used to check if the mutant should be executed.
@@ -101,10 +102,10 @@ func WithDirFs(dirFS fs.FS) Option {
 	}
 }
 
-// WithMutantID restricts the run to the mutant with the given ID.
-func WithMutantID(id string) Option {
+// WithMutantIDs restricts the run to the mutants with the given IDs.
+func WithMutantIDs(ids ...string) Option {
 	return func(m Engine) Engine {
-		m.mutantID = id
+		m.mutantIDs = ids
 
 		return m
 	}
@@ -185,7 +186,9 @@ func (mu *Engine) builds(path string) bool {
 
 func (mu *Engine) runOnFile(fileName string) {
 	idPath := filepath.ToSlash(filepath.Join(mu.module.CallingDir, fileName))
-	if mu.mutantID != "" && !strings.HasPrefix(mu.mutantID, idPath+":") {
+	if len(mu.mutantIDs) > 0 && !slices.ContainsFunc(mu.mutantIDs, func(id string) bool {
+		return strings.HasPrefix(id, idPath+":")
+	}) {
 		return
 	}
 	src, _ := mu.fs.Open(fileName)
@@ -274,14 +277,16 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		tm := NewTokenMutant(pkg, set, file, node)
 		tm.SetType(mutantType)
 		tm.SetID(ids.next(mutantType))
-		if mu.mutantID != "" && tm.ID() != mu.mutantID {
+		if len(mu.mutantIDs) > 0 && !slices.Contains(mu.mutantIDs, tm.ID()) {
 			continue
 		}
 		pos := set.Position(node.TokPos)
 		if directives.isSuppressed(pos, mutantType) {
 			tm.SetStatus(mutator.Skipped)
 		} else {
-			tm.SetStatus(mu.mutationStatus(pos, mu.mutantID != "" || inSpans(evaluated, node.TokPos)))
+			// A selected mutant with no coverage to consult is tested.
+			unknown := mu.mutantIDs != nil && mu.codeData.Cov == nil
+			tm.SetStatus(mu.mutationStatus(pos, unknown || inSpans(evaluated, node.TokPos)))
 		}
 
 		mu.mutantStream <- tm
