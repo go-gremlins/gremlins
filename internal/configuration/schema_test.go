@@ -66,6 +66,7 @@ func TestDocsReferenceListsEveryKnownKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	page = bytes.ReplaceAll(page, []byte("\r\n"), []byte("\n")) // a Windows checkout may convert line endings
 	_, after, ok := bytes.Cut(page, []byte("### Reference"))
 	if !ok {
 		t.Fatal("no Reference section in the configuration docs")
