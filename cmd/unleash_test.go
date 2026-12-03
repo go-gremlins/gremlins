@@ -574,3 +574,44 @@ func TestGuardWorkers(t *testing.T) {
 		})
 	}
 }
+
+// TestRunTestsTheModulesMutants runs a real module through run: its one
+// mutant is killed, and the source is left as it was.
+func TestRunTestsTheModulesMutants(t *testing.T) {
+	root := t.TempDir()
+	src := "package calc\n\nfunc Add(a, b int) int { return a + b }\n"
+	files := map[string]string{
+		"go.mod":       "module example.com/calc\n\ngo 1.21\n",
+		"calc.go":      src,
+		"calc_test.go": "package calc\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(1, 2) != 3 {\n\t\tt.Fatal(\"Add\")\n\t}\n}\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(root)
+	viper.Set(configuration.UnleashWorkersKey, 1)
+	viper.Set(configuration.MutantTypeEnabledKey(mutator.ArithmeticBase), true)
+	defer viper.Reset()
+	mod, err := gomodule.Init(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	results, err := run(context.Background(), mod, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got []mutator.Status
+	for _, m := range results.Mutants {
+		got = append(got, m.Status())
+	}
+	if diff := cmp.Diff([]mutator.Status{mutator.Killed}, got); diff != "" {
+		t.Errorf("statuses mismatch (-want +got):\n%s", diff)
+	}
+	if b, err := os.ReadFile(filepath.Join(root, "calc.go")); err != nil || string(b) != src {
+		t.Errorf("the source changed: %q, %v", b, err)
+	}
+}
