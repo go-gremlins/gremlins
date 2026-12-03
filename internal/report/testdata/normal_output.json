@@ -26,6 +26,7 @@
       "file_name": "file1.go",
       "mutations": [
         {
+          "id": "file1.go:f:CONDITIONALS_NEGATION#1",
           "line": 10,
           "column": 3,
           "type": "CONDITIONALS_NEGATION",

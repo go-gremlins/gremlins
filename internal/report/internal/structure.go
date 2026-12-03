@@ -40,6 +40,7 @@ type OutputFile struct {
 
 // Mutation represents a single mutation in the OutputResult data structure.
 type Mutation struct {
+	ID     string `json:"id,omitempty"`
 	Type   string `json:"type"`
 	Status string `json:"status"`
 	Line   int    `json:"line"`
