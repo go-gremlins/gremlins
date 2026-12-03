@@ -30,6 +30,7 @@ type OutputResult struct {
 	MutantsNotCovered int          `json:"mutants_not_covered"`
 	ElapsedTime       float64      `json:"elapsed_time"`
 	MutatorStatistics MutatorType  `json:"mutator_statistics"`
+	BaselineVerified  bool         `json:"baseline_verified"`
 }
 
 // OutputFile represents a single file in the OutputResult data structure.

@@ -1,0 +1,242 @@
+/*
+ * Copyright 2026 The Gremlins Authors
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
+ */
+
+package coverage_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/spf13/viper"
+
+	"github.com/go-gremlins/gremlins/internal/configuration"
+	"github.com/go-gremlins/gremlins/internal/coverage"
+	"github.com/go-gremlins/gremlins/internal/gomodule"
+)
+
+const (
+	checkSrc  = "package p\n\nfunc Clamp(x int) int {\n\tif x < 0 {\n\t\treturn 0\n\t}\n\n\treturn x\n}\n"
+	checkTest = "package p\n\nimport \"testing\"\n\nfunc TestClamp(t *testing.T) {\n\tif Clamp(-1) != 0 {\n\t\tt.Fail()\n\t}\n}\n"
+)
+
+// writeModule writes a one-package module and returns its root.
+func writeModule(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	for name, data := range map[string]string{
+		"go.mod":          "module example.com\n\ngo 1.22\n",
+		"p/clamp.go":      checkSrc,
+		"p/clamp_test.go": checkTest,
+	} {
+		p := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return root
+}
+
+func writeFile(t *testing.T, path, data string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A profile without a Gremlins fingerprint is checked against the tree: a file
+// it names must exist and no block may end past the end of its file.
+func TestCoverageRefusesAProfileThatDoesNotMatchTheTree(t *testing.T) {
+	testCases := map[string]struct {
+		profile string
+		wantErr string
+	}{
+		"block past the end of the file": {
+			profile: "mode: set\nexample.com/p/clamp.go:3.24,4.12 1 1\nexample.com/p/clamp.go:40.2,42.3 1 1\n",
+			wantErr: "p/clamp.go",
+		},
+		"file no longer exists": {
+			profile: "mode: set\nexample.com/p/gone.go:3.24,4.12 1 1\n",
+			wantErr: "p/gone.go",
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			root := writeModule(t)
+			t.Chdir(root)
+			profile := filepath.Join(t.TempDir(), "coverage.out")
+			writeFile(t, profile, tc.profile)
+			viper.Set(configuration.UnleashCoverageProfileKey, profile)
+			viper.Set(configuration.UnleashCoverageElapsedKey, "1s")
+			defer viper.Reset()
+
+			cov := coverage.New(t.TempDir(), gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."})
+			_, err := cov.Run()
+
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("want an error naming %s, got %v", tc.wantErr, err)
+			}
+		})
+	}
+}
+
+func TestCoverageProfileWithoutFingerprintIsNotVerified(t *testing.T) {
+	root := writeModule(t)
+	t.Chdir(root)
+	profile := filepath.Join(t.TempDir(), "coverage.out")
+	writeFile(t, profile, "mode: set\nexample.com/p/clamp.go:3.24,4.12 1 1\n")
+	viper.Set(configuration.UnleashCoverageProfileKey, profile)
+	viper.Set(configuration.UnleashCoverageElapsedKey, "1s")
+	defer viper.Reset()
+
+	got, err := coverage.New(t.TempDir(), gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."}).Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.BaselineUnverified {
+		t.Error("a profile Gremlins did not gather counts as a verified baseline")
+	}
+}
+
+// A profile Gremlins saved after a green coverage run carries the tree it came
+// from: reused on that tree it is a verified baseline, on any other it is refused.
+func TestCoverageSavedProfileIsTiedToItsTree(t *testing.T) {
+	root := writeModule(t)
+	t.Chdir(root)
+	mod := gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."}
+	saved := filepath.Join(t.TempDir(), "coverage.out")
+	viper.Set(configuration.UnleashCoverageProfileOutKey, saved)
+	defer viper.Reset()
+
+	gathered, err := coverage.New(t.TempDir(), mod).Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gathered.BaselineUnverified {
+		t.Error("a coverage run is not a verified baseline")
+	}
+
+	viper.Reset()
+	viper.Set(configuration.UnleashCoverageProfileKey, saved)
+	reused, err := coverage.New(t.TempDir(), mod).Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reused.BaselineUnverified {
+		t.Error("a saved profile reused on its own tree is not verified")
+	}
+	if reused.Elapsed != gathered.Elapsed {
+		t.Errorf("reused elapsed %v, want the saved %v", reused.Elapsed, gathered.Elapsed)
+	}
+
+	// An edit that keeps every block inside its file still changes the tree.
+	writeFile(t, filepath.Join(root, "p", "clamp.go"), strings.Replace(checkSrc, "x < 0", "x <= 0", 1))
+	if _, err := coverage.New(t.TempDir(), mod).Run(); err == nil || !strings.Contains(err.Error(), "fingerprint") {
+		t.Errorf("want a fingerprint error after the tree changed, got %v", err)
+	}
+}
+
+func TestCoverageProfileIsNotSavedFromARedRun(t *testing.T) {
+	root := writeModule(t)
+	t.Chdir(root)
+	writeFile(t, filepath.Join(root, "p", "clamp_test.go"), strings.Replace(checkTest, "!= 0", "!= 1", 1))
+	saved := filepath.Join(t.TempDir(), "coverage.out")
+	viper.Set(configuration.UnleashCoverageProfileOutKey, saved)
+	defer viper.Reset()
+
+	if _, err := coverage.New(t.TempDir(), gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."}).Run(); err == nil {
+		t.Fatal("a red coverage run passed")
+	}
+	if _, err := os.Stat(saved); !os.IsNotExist(err) {
+		t.Errorf("a profile was saved from a red run: %v", err)
+	}
+}
+
+func TestCoverageFingerprintCoversWhatTheRunDependsOn(t *testing.T) {
+	testCases := map[string]struct {
+		change  func(t *testing.T, root, profile string)
+		wantErr string
+	}{
+		"a change outside Go files and testdata is ignored": {
+			change: func(t *testing.T, root, _ string) {
+				t.Helper()
+				writeFile(t, filepath.Join(root, "README.md"), "changed\n")
+				if err := os.MkdirAll(filepath.Join(root, ".cache"), 0o750); err != nil {
+					t.Fatal(err)
+				}
+				writeFile(t, filepath.Join(root, ".cache", "x.go"), "package x\n")
+			},
+		},
+		"testdata changed": {
+			change: func(t *testing.T, root, _ string) {
+				t.Helper()
+				if err := os.MkdirAll(filepath.Join(root, "p", "testdata"), 0o750); err != nil {
+					t.Fatal(err)
+				}
+				writeFile(t, filepath.Join(root, "p", "testdata", "in.txt"), "new\n")
+			},
+			wantErr: "fingerprint",
+		},
+		"build tags changed": {
+			change: func(t *testing.T, _, _ string) {
+				t.Helper()
+				viper.Set(configuration.UnleashTagsKey, "other")
+			},
+			wantErr: "fingerprint",
+		},
+		"fingerprint unreadable": {
+			change: func(t *testing.T, _, profile string) {
+				t.Helper()
+				writeFile(t, profile+".gremlins.json", "{")
+			},
+			wantErr: ".gremlins.json",
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			root := writeModule(t)
+			t.Chdir(root)
+			mod := gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."}
+			savedProfile := filepath.Join(t.TempDir(), "coverage.out")
+			viper.Set(configuration.UnleashCoverageProfileOutKey, savedProfile)
+			defer viper.Reset()
+			if _, err := coverage.New(t.TempDir(), mod).Run(); err != nil {
+				t.Fatal(err)
+			}
+			viper.Reset()
+			viper.Set(configuration.UnleashCoverageProfileKey, savedProfile)
+
+			tc.change(t, root, savedProfile)
+			_, err := coverage.New(t.TempDir(), mod).Run()
+
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Errorf("want no error, got %v", err)
+				}
+
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("want an error with %q, got %v", tc.wantErr, err)
+			}
+		})
+	}
+}

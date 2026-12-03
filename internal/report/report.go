@@ -48,6 +48,9 @@ type Results struct {
 	Module  string
 	Mutants []mutator.Mutator
 	Elapsed time.Duration
+	// BaselineUnverified is set when nothing showed the unmutated suite
+	// passing on this tree: a reused coverage profile with no fingerprint.
+	BaselineUnverified bool
 }
 
 type reportStatus struct {
@@ -69,6 +72,8 @@ type reportStatus struct {
 
 	tEfficacy float64
 	mCovered  float64
+
+	baselineUnverified bool
 }
 
 func newReport(results Results) (*reportStatus, bool) {
@@ -76,8 +81,9 @@ func newReport(results Results) (*reportStatus, bool) {
 		return nil, false
 	}
 	rep := &reportStatus{
-		module:  results.Module,
-		elapsed: durafmt.Parse(results.Elapsed).LimitFirstN(2),
+		module:             results.Module,
+		elapsed:            durafmt.Parse(results.Elapsed).LimitFirstN(2),
+		baselineUnverified: results.BaselineUnverified,
 	}
 	rep.files = make(map[string][]internal.Mutation)
 	for _, m := range results.Mutants {
@@ -163,6 +169,9 @@ func (r *reportStatus) reportFindings() {
 	} else {
 		r.fullRunReport()
 	}
+	if r.baselineUnverified {
+		log.Infoln("Baseline: not verified, the reused coverage profile has no Gremlins fingerprint")
+	}
 	r.fileReport()
 }
 
@@ -186,6 +195,7 @@ func (r *reportStatus) fileReport() {
 			MutantsNotCovered: r.notCovered,
 			ElapsedTime:       r.elapsed.Duration().Seconds(),
 			MutatorStatistics: r.mutatorStatistics,
+			BaselineVerified:  !r.baselineUnverified,
 			Files:             files,
 		}
 
