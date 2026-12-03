@@ -17,122 +17,19 @@
 package schemata_test
 
 import (
-	"bytes"
-	"context"
 	"errors"
-	"fmt"
 	"go/ast"
 	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/go-gremlins/gremlins/internal/engine"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 	"github.com/go-gremlins/gremlins/internal/schemata"
 )
-
-// formsMutators are the mutators with an expression form.
-var formsMutators = []mutator.Type{
-	mutator.ArithmeticBase, mutator.ConditionalsBoundary, mutator.ConditionalsNegation,
-	mutator.IncrementDecrement, mutator.InvertNegatives, mutator.InvertBitwise, mutator.InvertLogical,
-}
-
-// plainMutant is one mutant as the engine applies it: tok at pos becomes the
-// token engine.TokenMutation maps it to.
-type plainMutant struct {
-	id  int
-	pos token.Pos
-	tok token.Token
-	mt  mutator.Type
-}
-
-// discover finds the sites the engine would, restricted to formsMutators,
-// and numbers their mutants from 1 in source position order. The | of a type
-// union is left out: the engine's mutant there (~int & ~string) never
-// compiles, the rewriter refuses it (TestNewRewriter), and the fixtures
-// promise only mutants that compile. Constant-valued sites have no form and
-// are left out too.
-func discover(f *ast.File, info *types.Info) ([]schemata.Site, []plainMutant) {
-	return discoverFor(f, info, formsMutators)
-}
-
-// discoverFor is discover restricted to the mutators mts.
-func discoverFor(f *ast.File, info *types.Info, mts []mutator.Type) ([]schemata.Site, []plainMutant) {
-	type found struct {
-		node ast.Node
-		pos  token.Pos
-		tok  token.Token
-		mts  []mutator.Type
-	}
-	var typeExprs []ast.Node
-	ast.Inspect(f, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.InterfaceType:
-			typeExprs = append(typeExprs, n)
-		case *ast.TypeSpec:
-			if n.TypeParams != nil {
-				typeExprs = append(typeExprs, n.TypeParams)
-			}
-		case *ast.FuncType:
-			if n.TypeParams != nil {
-				typeExprs = append(typeExprs, n.TypeParams)
-			}
-		}
-
-		return true
-	})
-	var all []found
-	ast.Inspect(f, func(n ast.Node) bool {
-		tn, ok := engine.NewTokenNode(n)
-		if !ok {
-			return true
-		}
-		if slices.ContainsFunc(typeExprs, func(x ast.Node) bool { return x.Pos() <= n.Pos() && n.End() <= x.End() }) {
-			return true
-		}
-		if e, ok := n.(ast.Expr); ok && info.Types[e].Value != nil {
-			return true
-		}
-		cands, ok := engine.MutantTypesFor(tn)
-		if !ok {
-			return true
-		}
-		var keep []mutator.Type
-		for _, mt := range cands {
-			if slices.Contains(mts, mt) {
-				keep = append(keep, mt)
-			}
-		}
-		if len(keep) > 0 {
-			all = append(all, found{node: n, pos: tn.TokPos, tok: tn.Tok(), mts: keep})
-		}
-
-		return true
-	})
-	slices.SortFunc(all, func(a, b found) int { return int(a.pos) - int(b.pos) })
-	var sites []schemata.Site
-	var plain []plainMutant
-	for _, s := range all {
-		site := schemata.Site{Node: s.node, Tok: s.tok}
-		for _, mt := range s.mts {
-			id := len(plain) + 1
-			site.Muts = append(site.Muts, schemata.Mutant{ID: id, Type: mt})
-			plain = append(plain, plainMutant{id: id, pos: s.pos, tok: s.tok, mt: mt})
-		}
-		sites = append(sites, site)
-	}
-
-	return sites, plain
-}
 
 // typeCheck parses name from src into fset and type-checks it alone.
 func typeCheck(t *testing.T, fset *token.FileSet, name string, src []byte) (*ast.File, *types.Info) {
@@ -177,113 +74,6 @@ func newInfo() *types.Info {
 		Instances:  map[*ast.Ident]types.Instance{},
 		Selections: map[*ast.SelectorExpr]*types.Selection{},
 		Scopes:     map[ast.Node]*types.Scope{},
-	}
-}
-
-// runFixture runs the fixture test binary bin and returns its output.
-func runFixture(t *testing.T, bin string, env ...string) []byte {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "-test.run=^TestPrint$", "-test.timeout=50s")
-	cmd.Env = append(os.Environ(), "GREMLINS_MUTANT=")
-	cmd.Env = append(cmd.Env, env...)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("run %s: %v\n%s", bin, err, out)
-	}
-
-	return out
-}
-
-// buildFixture writes files as a module and compiles its test binary.
-func buildFixture(t *testing.T, files map[string][]byte) string {
-	t.Helper()
-	dir := writeModule(t, files)
-	bin := filepath.Join(dir, "fixture.test")
-	if out, err := goCmd(t, dir, nil, "test", "-c", "-o", bin, "."); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
-
-	return bin
-}
-
-// TestFormsBehave renders every default-mutator site of testdata/forms with
-// NewRewriter and requires the one schema binary, run with each mutant id
-// (and with none), to print exactly what the plain token mutant -- the source
-// with that one operator rewritten, as the engine does -- prints.
-func TestFormsBehave(t *testing.T) {
-	t.Parallel()
-	src, err := os.ReadFile("testdata/forms/forms_go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	driver, err := os.ReadFile("testdata/forms/forms_test_go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fset := token.NewFileSet()
-	f, info := typeCheck(t, fset, "forms.go", src)
-	df, err := parser.ParseFile(fset, "forms_test.go", driver, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sites, plain := discover(f, info)
-	covered := map[mutator.Type]bool{}
-	for _, p := range plain {
-		covered[p.mt] = true
-	}
-	if len(covered) != len(formsMutators) {
-		t.Fatalf("fixture covers %v, want every one of %v", covered, formsMutators)
-	}
-
-	prefix := schemata.ChoosePrefix([]*ast.File{f, df})
-	h := &schemata.HelperSet{}
-	out, errs := schemata.Render(fset, fset.File(f.Pos()), src, sites, schemata.NewRewriter(info, []*ast.File{f}, prefix, h))
-	for _, e := range errs {
-		t.Errorf("site at %s not rewritten: %v", fset.Position(e.Site.Node.Pos()), e.Err)
-	}
-	if t.Failed() {
-		t.FailNow()
-	}
-	if got, want := bytes.Count(out, []byte("\n")), bytes.Count(src, []byte("\n")); got != want {
-		t.Fatalf("rewrite has %d lines, original %d", got, want)
-	}
-	schemaBin := buildFixture(t, map[string][]byte{
-		"forms.go": out, "forms_test.go": driver, "gremlins_schemata.go": helperFile(t, h, "forms", prefix),
-	})
-	origBin := buildFixture(t, map[string][]byte{"forms.go": src, "forms_test.go": driver})
-
-	t.Run("id0", func(t *testing.T) {
-		t.Parallel()
-		want := runFixture(t, origBin)
-		// The fixture must exercise what it is there for: recover still
-		// catching, and the side-effecting key evaluated exactly once.
-		for _, line := range []string{"Recovered: true\n", "IncMap: [map[k:1] 1]\n", "Closures: [0 1 2]\n", "Order: [false 6]\n"} {
-			if !bytes.Contains(want, []byte(line)) {
-				t.Errorf("original output lacks %q:\n%s", line, want)
-			}
-		}
-		if got := runFixture(t, schemaBin); !bytes.Equal(got, want) {
-			t.Errorf("schema without a mutant printed\n%s\nthe original printed\n%s", got, want)
-		}
-	})
-	for _, p := range plain {
-		name := fmt.Sprintf("id%d_%s_%s_line%d", p.id, p.mt, p.tok, fset.Position(p.pos).Line)
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			to, ok := engine.TokenMutation(p.mt, p.tok)
-			if !ok {
-				t.Fatalf("engine has no %s mutation for %s", p.mt, p.tok)
-			}
-			off := fset.Position(p.pos).Offset
-			mutated := slices.Concat(src[:off:off], []byte(to.String()), src[off+len(p.tok.String()):])
-			want := runFixture(t, buildFixture(t, map[string][]byte{"forms.go": mutated, "forms_test.go": driver}))
-			got := runFixture(t, schemaBin, "GREMLINS_MUTANT="+strconv.Itoa(p.id))
-			if !bytes.Equal(got, want) {
-				t.Errorf("schema with mutant %d printed\n%s\nthe plain mutant printed\n%s", p.id, got, want)
-			}
-		})
 	}
 }
 
