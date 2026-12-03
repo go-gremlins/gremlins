@@ -19,6 +19,7 @@ package engine_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -125,6 +126,30 @@ func TestExecutorAppliesTheMutantThroughAnOverlay(t *testing.T) {
 			t.Errorf("go test ran on a mutant that was not applied: %v", holder.args)
 		}
 	})
+}
+
+func TestExecutorPanicsWithoutAWorkerDirectory(t *testing.T) {
+	viperSet(map[string]any{configuration.UnleashDryRunKey: false})
+	defer viperReset()
+	logged := &bytes.Buffer{}
+	log.Init(logged, logged)
+	defer log.Reset()
+	wdDealer := &dealerStub{fnGet: func(string) (string, error) { return "", errors.New("no space left") }}
+	mod := gomodule.GoModule{Name: "example.com", Root: t.TempDir(), CallingDir: "."}
+	mjd := engine.NewExecutorDealer(mod, wdDealer, expectedTimeout, engine.WithExecContext(fakeExecCommandSuccess))
+	mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ConditionalsBoundary, pkg: "example.com"}
+	wg := sync.WaitGroup{}
+	wg.Add(1)
+
+	defer func() {
+		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "no space left") {
+			t.Errorf("want a panic naming the error, got %v", r)
+		}
+		if !strings.Contains(logged.String(), "failed to get working directory for worker test-1") {
+			t.Errorf("the log does not name the worker: %q", logged.String())
+		}
+	}()
+	mjd.NewExecutor(mut, make(chan mutator.Mutator, 1), &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
 }
 
 type execContext = func(ctx context.Context, name string, args ...string) *exec.Cmd

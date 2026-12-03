@@ -23,6 +23,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 
@@ -348,5 +349,30 @@ func TestTokenMutatorApplyReturnsItsErrors(t *testing.T) {
 				t.Errorf("the shared AST kept the mutated token %s", nodes[0].Tok())
 			}
 		})
+	}
+}
+
+// TestTokenMutatorApplyFailsWithoutAWorkingDirectory makes the relative
+// workdir impossible to resolve: the process's directory is gone.
+func TestTokenMutatorApplyFailsWithoutAWorkingDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows cannot remove the working directory")
+	}
+	srcDir := t.TempDir()
+	set, f, nodes := parseBinaryExprs(t, srcDir, "sourceFile.go", "package main\n\nvar a = 1 + 2\n")
+	gone := filepath.Join(t.TempDir(), "gone")
+	if err := os.Mkdir(gone, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(gone)
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	mut := engine.NewTokenMutant("example.com/test", set, f, nodes[0])
+	mut.SetType(mutator.ArithmeticBase)
+	mut.SetWorkdir(".")
+
+	if _, err := mut.Apply(t.TempDir()); err == nil {
+		t.Error("want an error, got none")
 	}
 }
