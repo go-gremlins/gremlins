@@ -229,9 +229,9 @@ const wholeModule = "./..."
 
 // mapScope is the whole module with --cross-package, since a covering test can
 // be anywhere, and the scanned path otherwise.
-func (c *Coverage) mapScope() string {
+func (c *Coverage) mapScope() []string {
 	if c.crossPackage {
-		return wholeModule
+		return []string{wholeModule}
 	}
 
 	return c.scanPath()
@@ -245,7 +245,8 @@ func (c *Coverage) listPackages() ([]testPackage, error) {
 	if c.buildTags != "" {
 		args = append(args, "-tags", c.buildTags)
 	}
-	args = append(args, "-f", goListFormat, c.mapScope())
+	args = append(args, "-f", goListFormat)
+	args = append(args, c.mapScope()...)
 	out, err := c.cmdContext("go", args...).CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("impossible to list the packages of the module: %w\n%s", err, out)
