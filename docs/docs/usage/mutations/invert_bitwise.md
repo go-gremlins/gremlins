@@ -30,3 +30,7 @@ _Invert bitwise_ will perform inversions on basic bit operations.
     ```go
     a := 1 | 2
     ```
+
+!!! note "Only the infix operators"
+    In prefix position `&x` is address-of and `^x` is bitwise complement, so
+    they are left alone: mutating them would only produce code that does not compile.
