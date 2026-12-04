@@ -23,10 +23,10 @@ func TestDiff_IsChanged(t *testing.T) {
 			want: true,
 		},
 		{
-			name: "must be changed on empty Diff",
+			name: "must be unchanged on empty Diff",
 			d:    map[FileName][]Change{},
 			pos:  token.Position{},
-			want: true,
+			want: false,
 		},
 		{
 			name: "must be changed if in range",
