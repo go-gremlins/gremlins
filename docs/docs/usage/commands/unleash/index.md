@@ -27,6 +27,36 @@ whose `//go:build` line is false there, or whose name ends in another platform's
 `proc_windows.go` on Linux), is left out of the run: no test run there can reach its code, so its mutants would
 only count as not covered. To test such a file, run Gremlins where it is built, or with the tag that builds it.
 
+## Exit codes
+
+Every exit code `unleash` uses. Scripts and agents can rely on them: a code keeps its meaning across releases.
+
+| Code | Meaning                                                                                                                  |
+|------|--------------------------------------------------------------------------------------------------------------------------|
+| 0    | The run passed, or no mutant was in scope (the report says nothing was tested); with `--mutant`, every mutant was KILLED |
+| 1    | Gremlins could not run (see below)                                                                                       |
+| 10   | Test efficacy is below `--threshold-efficacy`                                                                            |
+| 11   | Mutator coverage is below `--threshold-mcover`                                                                           |
+| 12   | A mutant ended in a status listed in `--fail-on`                                                                         |
+| 13   | `--mutant`: a mutant LIVED                                                                                               |
+| 14   | `--mutant`: a mutant is NOT COVERED                                                                                      |
+| 15   | `--mutant`: a mutant TIMED OUT                                                                                           |
+| 16   | `--mutant`: a mutant is NOT VIABLE                                                                                       |
+| 17   | `--mutant`: a mutant ERRORED                                                                                             |
+| 18   | `--mutant`: a mutant was SKIPPED                                                                                         |
+| 19   | Mutants were run, but every one ended `TIMED OUT` or `ERRORED`: the tests judged none of them                            |
+| 20   | `--diff` changed Go files, but none of them is a file the run walked; the files are listed                               |
+
+Gremlins could not run (1): an invalid flag or configuration, no Go module, a coverage run that failed, or a
+`--mutant` ID that matches no mutant or several.
+
+Code 19 is returned whatever `--fail-on` says, and before a threshold failure.
+
+With [`--mutant`](#mutant), the code comes from the selected mutants (0, or 13 to 18) rather than from the
+thresholds, `--fail-on` or code 19. When they end differently, it is that of the most urgent status: ERRORED (17),
+TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes before
+one that needs a test.
+
 ## Mutant IDs
 
 Every mutant has an ID, printed after it in the console and written as `id` in the [JSON output](#output):
@@ -41,34 +71,6 @@ type in that function in source order. The ID stays the same across runs, whatev
 and across edits outside the function, including ones that move its lines. It changes when the file is renamed or
 moved, when the function or its receiver type is renamed, or when a mutant of the same type is added or removed
 earlier in the same function.
-
-## Exit codes
-
-Every exit code `unleash` uses. Scripts and agents can rely on them: a code
-keeps its meaning across releases.
-
-| Code | Meaning                                                  |
-|------|----------------------------------------------------------|
-| 0    | The run passed; with `--mutant`, every mutant was KILLED |
-| 1    | Gremlins could not run (see below)                       |
-| 10   | Efficacy is below `--threshold-efficacy`                 |
-| 11   | Mutant coverage is below `--threshold-mcover`            |
-| 12   | A mutant ended in a status listed in `--fail-on`         |
-| 13   | `--mutant`: a mutant LIVED                               |
-| 14   | `--mutant`: a mutant is NOT COVERED                      |
-| 15   | `--mutant`: a mutant TIMED OUT                           |
-| 16   | `--mutant`: a mutant is NOT VIABLE                       |
-| 17   | `--mutant`: a mutant ERRORED                             |
-| 18   | `--mutant`: a mutant was SKIPPED                         |
-
-Gremlins could not run (1): an invalid flag or configuration, no Go module,
-a coverage run that failed, or a `--mutant` ID that matches no mutant or
-several.
-
-When [`--mutant`](#mutant) selects mutants that end differently, the code is
-that of the most urgent status: ERRORED (17), TIMED OUT (15), NOT VIABLE (16),
-SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes
-before one that needs a test.
 
 ## Flags
 
@@ -208,6 +210,12 @@ gremlins unleash -E "_(gen|wrap).go$" -E "^(generate|wrap)/" -E "internal/super_
 
 Run tests only for mutants inside code changes between current state and git reference (branch or commit).
 The default is each mutant covered by tests.
+
+If nothing changed against the reference, no mutant is tested: the run says so and exits with code 0.
+
+If the diff changes Go files but none of them is a file the run walks, for example because the paths do not meet,
+the run lists them and exits with code 20. Without `--fail-on`, a `--diff` run can pass while its changed mutants
+time out or error, so Gremlins warns about it.
 
 #### Branch merge base
 

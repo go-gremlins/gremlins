@@ -41,6 +41,10 @@ func (e ErrorType) String() string {
 		return "a mutant errored"
 	case MutantSkipped:
 		return "a mutant was skipped"
+	case NoVerdict:
+		return "no mutant reached a verdict"
+	case DiffMatchedNoFile:
+		return "the diff matched no file"
 	}
 	panic("this should not happen")
 }
@@ -69,6 +73,14 @@ const (
 	MutantErrored
 	// MutantSkipped is raised when a mutant selected with --mutant is SKIPPED.
 	MutantSkipped
+
+	// NoVerdict is the error type raised when mutants were run but every one
+	// ended TIMED OUT or ERRORED, so the tests judged none of them.
+	NoVerdict
+
+	// DiffMatchedNoFile is the error type raised when --diff changed Go files
+	// but none of them is a file the run walked.
+	DiffMatchedNoFile
 )
 
 var errorMapping = map[ErrorType]int{
@@ -81,6 +93,8 @@ var errorMapping = map[ErrorType]int{
 	MutantNotViable:         16,
 	MutantErrored:           17,
 	MutantSkipped:           18,
+	NoVerdict:               19,
+	DiffMatchedNoFile:       20,
 }
 
 // ExitError is a special Error that is raised when special conditions require

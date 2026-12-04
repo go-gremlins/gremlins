@@ -132,25 +132,36 @@ func (mu *Engine) Discover() []mutator.Mutator {
 // For each file it will scan for tokenMutations and gather all the mutants found.
 func (mu *Engine) Run(ctx context.Context) report.Results {
 	mu.mutantStream = make(chan mutator.Mutator)
+	unmatched := make(chan []string, 1)
 	go func() {
 		defer close(mu.mutantStream)
-		mu.walk()
+		unmatched <- mu.diffUnmatched(mu.walk())
 	}()
 
 	start := time.Now()
 	res := mu.executeTests(ctx)
+	select {
+	case res.DiffUnmatched = <-unmatched:
+	default: // cancelled before the walk finished
+	}
 	res.Elapsed = time.Since(start)
 	res.Module = mu.module.Name
 
 	return res
 }
 
-func (mu *Engine) walk() {
+// walk sends the mutants of every file the run covers and returns the Go
+// files it walked.
+func (mu *Engine) walk() map[string]bool {
+	walked := map[string]bool{}
 	_ = fs.WalkDir(mu.fs, ".", func(path string, d fs.DirEntry, _ error) error {
 		if d != nil && d.IsDir() && !mu.module.Reaches(path) {
 			return fs.SkipDir
 		}
 		isGoCode := filepath.Ext(path) == ".go" && !strings.HasSuffix(path, "_test.go")
+		if isGoCode {
+			walked[path] = true
+		}
 
 		if isGoCode && mu.module.Covers(path) && !mu.codeData.Exclusion.IsFileExcluded(path) && mu.builds(path) {
 			mu.runOnFile(path)
@@ -158,6 +169,21 @@ func (mu *Engine) walk() {
 
 		return nil
 	})
+
+	return walked
+}
+
+// diffUnmatched returns the Go files the diff changed when none of them was
+// walked, which means the diff's paths and the run's do not meet.
+func (mu *Engine) diffUnmatched(walked map[string]bool) []string {
+	changed := mu.codeData.Diff.ChangedGoFiles()
+	for _, name := range changed {
+		if walked[name] {
+			return nil
+		}
+	}
+
+	return changed
 }
 
 // buildContext is go/build's default context (GOOS, GOARCH, cgo) plus the

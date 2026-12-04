@@ -100,7 +100,9 @@ func TestUnleashEndToEnd(t *testing.T) {
 			want: []string{
 				"drain.go:6:4 INCREMENT_DECREMENT TIMED OUT",
 			},
-			wantExit: 12,
+			// The only mutant timed out, so no mutant reached a verdict: that
+			// exit code comes before the one --fail-on asks for.
+			wantExit: 19,
 		},
 	}
 

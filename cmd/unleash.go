@@ -136,6 +136,9 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if memoryLimit != 0 && !engine.MemoryLimitEnforced {
 			log.Infof("--%s is not enforced on %s: test runs have no memory limit\n", paramTestMemoryLimit, runtime.GOOS)
 		}
+		if configuration.Get[string](configuration.UnleashDiffRef) != "" && configuration.Get[string](configuration.UnleashFailOnKey) == "" {
+			log.Infoln("Warning: --diff without --fail-on: the run can pass while changed mutants time out or error")
+		}
 		if len(args) == 0 {
 			path, _ := os.Getwd()
 			args = []string{path}
