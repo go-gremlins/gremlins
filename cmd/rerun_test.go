@@ -333,3 +333,28 @@ func TestUnleashWithoutMutantStillUsesCoverage(t *testing.T) {
 		}
 	}
 }
+
+// A killed mutant must not hide a report that could not be written: a later
+// CI step would read a missing or stale file.
+func TestUnleashMutantFailsWhenTheOutputCannotBeWritten(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go tool")
+	}
+	root := rerunModule(t)
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(wd) })
+	viper.Set(configuration.UnleashMutantKey, "calc/calc.go:Clamp:CONDITIONALS_NEGATION#1")
+	viper.Set(configuration.MutantTypeEnabledKey(mutator.ConditionalsNegation), true)
+	viper.Set(configuration.UnleashOutputKey, filepath.Join(root, "no", "such", "dir", "report.json"))
+	defer viper.Reset()
+	log.Init(io.Discard, io.Discard)
+	defer log.Reset()
+
+	err = runUnleash(context.Background())(nil, []string{root})
+	if err == nil || !strings.Contains(err.Error(), "--output") {
+		t.Errorf("want the --output write error, got %v", err)
+	}
+}
