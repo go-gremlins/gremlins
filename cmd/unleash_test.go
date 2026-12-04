@@ -953,3 +953,22 @@ func TestRunWithCancel(t *testing.T) {
 		}
 	})
 }
+
+func TestTestMapCacheOptions(t *testing.T) {
+	t.Run("none without a configured cache directory", func(t *testing.T) {
+		defer viper.Reset()
+
+		if got := testMapCacheOptions(); len(got) != 0 {
+			t.Errorf("want no coverage option, got %d", len(got))
+		}
+	})
+
+	t.Run("one when a cache directory is configured", func(t *testing.T) {
+		viper.Set(configuration.GremlinsCacheDirKey, t.TempDir())
+		defer viper.Reset()
+
+		if got := testMapCacheOptions(); len(got) != 1 {
+			t.Errorf("want one coverage option, got %d", len(got))
+		}
+	})
+}

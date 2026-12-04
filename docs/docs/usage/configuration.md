@@ -48,6 +48,7 @@ A config file that is not valid YAML is an error too.
 
 ```yaml
 silent: false
+cache-dir: "" #(15)
 unleash:
   integration: false
   dry-run: false
@@ -133,6 +134,10 @@ mutants:
     [`unleash` command](commands/unleash/index.md#cache-dir).
 14. By default `false`. Set to `true` to run a mutant that times out once
     more, alone, before it is reported.
+15. By default empty, which means the user cache directory (`os.UserCacheDir`, such as `~/.cache`
+    on Linux). Set it, or the `GREMLINS_CACHE_DIR` environment variable, to keep the test map in one
+    fixed place, for example to save and restore it in CI. This is the test map cache; `unleash.cache-dir`
+    is the separate mutant verdict cache.
 
 For further information check the specific command documentation.
 

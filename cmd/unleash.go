@@ -371,6 +371,17 @@ func guardWorkers(changed []string) {
 	configuration.Set(configuration.UnleashWorkersKey, 1)
 }
 
+// testMapCacheOptions points the test map cache at the configured cache
+// directory (cache-dir, or GREMLINS_CACHE_DIR), when there is one.
+func testMapCacheOptions() []coverage.Option {
+	dir := configuration.Get[string](configuration.GremlinsCacheDirKey)
+	if dir == "" {
+		return nil
+	}
+
+	return []coverage.Option{coverage.WithTestMapCacheDir(dir)}
+}
+
 func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantSelection) (report.Results, error) {
 	var fDiff diff.Diff
 	var covOpts []coverage.Option
@@ -389,6 +400,7 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		}
 	}
 
+	covOpts = append(covOpts, testMapCacheOptions()...)
 	c := coverage.New(workDir, mod, covOpts...)
 
 	exclude, err := exclusion.New()
