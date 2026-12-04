@@ -55,6 +55,15 @@
             "2m42s"
           ]
         },
+        "coverage-profile-out": {
+          "title": "Coverage profile out",
+          "description": "Save the coverage profile of a green run here, with a fingerprint of the tree",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "coverage.out"
+          ]
+        },
         "output": {
           "title": "Output",
           "description": "The output file for machine readable results",
@@ -63,6 +72,13 @@
           "examples": [
             "output.json"
           ]
+        },
+        "map-workers": {
+          "title": "Map workers",
+          "description": "How many of a package's tests the test-selection map runs at once",
+          "type": "integer",
+          "default": 1,
+          "minimum": 1
         },
         "threshold": {
           "title": "Thresholds",

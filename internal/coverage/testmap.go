@@ -17,6 +17,7 @@
 package coverage
 
 import (
+	"bytes"
 	"fmt"
 	"go/token"
 	"os"
@@ -25,6 +26,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-gremlins/gremlins/internal/log"
@@ -128,6 +130,9 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 	}
 
 	log.Infof("Mapping the tests of %d packages to the code they execute...\n", len(pkgs))
+	if c.mapWorkers > 1 {
+		log.Infof("Running up to %d of a package's tests at a time\n", c.mapWorkers)
+	}
 
 	done, reused := 0, 0
 	for _, pkg := range pkgs {
@@ -197,16 +202,22 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 
 	complete := true
 	mapped := make(map[string]Profile, len(names))
+	results := c.runTests(pkg, names)
+	// Read in the listed order, not the order the runs finished in.
 	for _, name := range names {
-		profile, err := c.profileForTest(pkg, name)
-		if err != nil {
+		r := results[name]
+		// A package already lost is not worth the re-runs.
+		if complete {
+			r = c.aloneIfBent(pkg, name, r)
+		}
+		if r.err != nil {
 			log.Errorf("cannot map %s.%s, so %s will run its whole suite: %v\n",
-				pkg.importPath, name, pkg.importPath, err)
+				pkg.importPath, name, pkg.importPath, r.err)
 			complete = false
 
 			continue
 		}
-		mapped[name] = profile
+		mapped[name] = r.profile
 	}
 	// Selecting from half a package would skip the other half.
 	if !complete {
@@ -223,6 +234,57 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 	}
 
 	return mapResult{tests: len(names), mapped: true}
+}
+
+// testRun is what one test's mapping run executed, or why it could not be
+// mapped. skipped is known only beside other tests, where the run is verbose.
+type testRun struct {
+	profile Profile
+	err     error
+	skipped bool
+}
+
+func (c *Coverage) runTest(pkg *testPackage, name string) testRun {
+	profile, skipped, err := c.profileForTest(pkg, name)
+
+	return testRun{profile: profile, err: err, skipped: skipped}
+}
+
+// runTests runs the named tests, at most mapWorkers at a time, each in its own
+// process with its own profile.
+func (c *Coverage) runTests(pkg *testPackage, names []string) map[string]testRun {
+	results := make(map[string]testRun, len(names))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, c.mapWorkers)
+	for _, name := range names {
+		slots <- struct{}{}
+		wg.Go(func() {
+			r := c.runTest(pkg, name)
+			mu.Lock()
+			results[name] = r
+			mu.Unlock()
+			<-slots
+		})
+	}
+	wg.Wait()
+
+	return results
+}
+
+// aloneIfBent re-runs alone a test that failed or skipped beside others, so a
+// mapping never comes from a run that shared load (a database, memory) bent.
+func (c *Coverage) aloneIfBent(pkg *testPackage, name string, r testRun) testRun {
+	if c.mapWorkers <= 1 || (r.err == nil && !r.skipped) {
+		return r
+	}
+	what := "skipped"
+	if r.err != nil {
+		what = "failed"
+	}
+	log.Infof("re-running %s.%s alone: it %s beside other tests\n", pkg.importPath, name, what)
+
+	return c.runTest(pkg, name)
 }
 
 const wholeModule = "./..."
@@ -327,35 +389,49 @@ func parseTestNames(out string) []string {
 // testTimeout matches `go test`'s default, so a hanging test cannot stall the map.
 const testTimeout = 10 * time.Minute
 
-func (c *Coverage) profileForTest(pkg *testPackage, name string) (Profile, error) {
-	// The binary runs in the package directory, as under `go test`, so the
-	// profile path must be absolute.
-	file, err := filepath.Abs(filepath.Join(c.workDir, "testmap.cov"))
+// profileForTest runs one test and records what it executed, and whether it
+// reported a skip. Only beside other tests is it run with -test.v, which a skip
+// report needs, so one worker runs the command it always ran.
+func (c *Coverage) profileForTest(pkg *testPackage, name string) (Profile, bool, error) {
+	// Each run gets a fresh directory under the absolute work dir: tests run at
+	// once, and one that writes no profile must find none.
+	dir, err := os.MkdirTemp(c.mapDir, "testmap-")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	// A test that writes no profile must not be credited with the previous one.
-	_ = os.Remove(file)
+	defer func() {
+		_ = os.RemoveAll(dir)
+	}()
+	file := filepath.Join(dir, "profile.cov")
 
-	cmd := c.cmdContext(pkg.binary,
-		"-test.run", "^"+regexp.QuoteMeta(name)+"$",
+	args := []string{
+		"-test.run", "^" + regexp.QuoteMeta(name) + "$",
 		"-test.timeout", testTimeout.String(),
-		"-test.coverprofile", file)
+		"-test.coverprofile", file,
+	}
+	if c.mapWorkers > 1 {
+		args = append(args, "-test.v")
+	}
+	cmd := c.cmdContext(pkg.binary, args...)
 	cmd.Dir = pkg.dir
 
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("%w\n%s", err, out)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, false, fmt.Errorf("%w\n%s", err, out)
 	}
+	skipped := bytes.Contains(out, []byte("--- SKIP: "))
 
 	f, err := os.Open(file) //nolint:gosec // G304: the path is Gremlins' own working directory
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer func(f *os.File) {
 		_ = f.Close()
 	}(f)
 
-	return c.parse(f)
+	profile, err := c.parse(f)
+
+	return profile, skipped, err
 }
 
 // testMapCoverPkg is the coverage scope a package's tests are mapped under: the

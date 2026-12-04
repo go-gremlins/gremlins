@@ -47,7 +47,13 @@ var (
 type Results struct {
 	Module  string
 	Mutants []mutator.Mutator
-	Elapsed time.Duration
+	// DiffUnmatched lists the Go files --diff changed when none of them is a
+	// file the run walked.
+	DiffUnmatched []string
+	Elapsed       time.Duration
+	// BaselineUnverified is set when nothing showed the unmutated suite
+	// passing on this tree: a reused coverage profile with no fingerprint.
+	BaselineUnverified bool
 }
 
 type reportStatus struct {
@@ -69,6 +75,8 @@ type reportStatus struct {
 
 	tEfficacy float64
 	mCovered  float64
+
+	baselineUnverified bool
 }
 
 func newReport(results Results) (*reportStatus, bool) {
@@ -76,8 +84,9 @@ func newReport(results Results) (*reportStatus, bool) {
 		return nil, false
 	}
 	rep := &reportStatus{
-		module:  results.Module,
-		elapsed: durafmt.Parse(results.Elapsed).LimitFirstN(2),
+		module:             results.Module,
+		elapsed:            durafmt.Parse(results.Elapsed).LimitFirstN(2),
+		baselineUnverified: results.BaselineUnverified,
 	}
 	rep.files = make(map[string][]internal.Mutation)
 	for _, m := range results.Mutants {
@@ -164,6 +173,9 @@ func (r *reportStatus) reportFindings() {
 	} else {
 		r.fullRunReport()
 	}
+	if r.baselineUnverified {
+		log.Infoln("Baseline: not verified, the reused coverage profile has no Gremlins fingerprint")
+	}
 	r.fileReport()
 }
 
@@ -187,6 +199,7 @@ func (r *reportStatus) fileReport() {
 			MutantsNotCovered: r.notCovered,
 			ElapsedTime:       r.elapsed.Duration().Seconds(),
 			MutatorStatistics: r.mutatorStatistics,
+			BaselineVerified:  !r.baselineUnverified,
 			Files:             files,
 		}
 
@@ -234,6 +247,9 @@ func (r *reportStatus) fullRunReport() {
 func (r *reportStatus) assess(tEfficacy, rCoverage float64) error {
 	if r.isDryRun() {
 		return nil
+	}
+	if r.killed+r.lived == 0 && r.timedOut+r.errored > 0 {
+		return execution.NewExitErr(execution.NoVerdict)
 	}
 
 	et := configuration.Get[float64](configuration.UnleashThresholdEfficacyKey)
@@ -301,13 +317,21 @@ func (r *reportStatus) count(st mutator.Status) int {
 // chosen io.Writer, so it is necessary to call log.Init before
 // the report generation.
 func Do(results Results) error {
+	if len(results.DiffUnmatched) > 0 {
+		log.Errorf("\nThe diff changed Go files, but none of them is in the run: %s\n", strings.Join(results.DiffUnmatched, ", "))
+
+		return execution.NewExitErr(execution.DiffMatchedNoFile)
+	}
 	rep, ok := newReport(results)
 	if !ok {
-		log.Infoln("\nNo results to report.")
+		log.Infoln("\nNo mutants in scope: nothing was tested.")
 
 		return nil
 	}
 	rep.reportFindings()
+	if !rep.isDryRun() && rep.killed+rep.lived+rep.timedOut+rep.errored+rep.notViable == 0 {
+		log.Infoln("No mutant was tested.")
+	}
 
 	return rep.assess(rep.tEfficacy, rep.mCovered)
 }

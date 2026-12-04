@@ -55,6 +55,7 @@ const (
 	paramBuildTags          = "tags"
 	paramCoverPackages      = "coverpkg"
 	paramCoverageProfile    = "coverage-profile"
+	paramCoverageProfileOut = "coverage-profile-out"
 	paramCoverageElapsed    = "coverage-elapsed"
 	paramDryRun             = "dry-run"
 	paramOutputStatuses     = "output-statuses"
@@ -68,6 +69,7 @@ const (
 	paramTestMemoryLimit    = "test-memory-limit"
 	paramCrossPackage       = "cross-package"
 	paramTestSelection      = "test-selection"
+	paramMapWorkers         = "map-workers"
 	paramFailOn             = "fail-on"
 	paramTimeoutMin         = "timeout-min"
 
@@ -130,6 +132,9 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		log.Infoln("Starting...")
 		if memoryLimit != 0 && !engine.MemoryLimitEnforced {
 			log.Infof("--%s is not enforced on %s: test runs have no memory limit\n", paramTestMemoryLimit, runtime.GOOS)
+		}
+		if configuration.Get[string](configuration.UnleashDiffRef) != "" && configuration.Get[string](configuration.UnleashFailOnKey) == "" {
+			log.Infoln("Warning: --diff without --fail-on: the run can pass while changed mutants time out or error")
 		}
 		if len(args) == 0 {
 			path, _ := os.Getwd()
@@ -254,6 +259,7 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string) (report.Res
 
 	mut := engine.New(mod, codeData, jDealer)
 	results := mut.Run(ctx)
+	results.BaselineUnverified = cProfile.BaselineUnverified
 
 	return results, nil
 }
@@ -311,8 +317,9 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramOutputDiffStatuses, CfgKey: configuration.UnleashOutputDiffStatusesKey, DefaultV: "", Usage: "print diff for mutants with these statuses, allowed values - 'lk'"},
 		{Name: paramBuildTags, CfgKey: configuration.UnleashTagsKey, Shorthand: "t", DefaultV: "", Usage: "a comma-separated list of build tags"},
 		{Name: paramCoverPackages, CfgKey: configuration.UnleashCoverPkgKey, DefaultV: "", Usage: "a comma-separated list of package patterns"},
-		{Name: paramCoverageProfile, CfgKey: configuration.UnleashCoverageProfileKey, DefaultV: "", Usage: "reuse a pre-computed coverage profile instead of gathering coverage (requires --coverage-elapsed)"},
-		{Name: paramCoverageElapsed, CfgKey: configuration.UnleashCoverageElapsedKey, DefaultV: "", Usage: "how long the test run that produced --coverage-profile took, e.g. '2m42s'"},
+		{Name: paramCoverageProfile, CfgKey: configuration.UnleashCoverageProfileKey, DefaultV: "", Usage: "reuse a pre-computed coverage profile instead of gathering coverage (requires --coverage-elapsed unless Gremlins saved it)"},
+		{Name: paramCoverageElapsed, CfgKey: configuration.UnleashCoverageElapsedKey, DefaultV: "", Usage: "how long the test run that produced --coverage-profile took, e.g. '2m42s'; read from the profile's fingerprint when Gremlins saved it"},
+		{Name: paramCoverageProfileOut, CfgKey: configuration.UnleashCoverageProfileOutKey, DefaultV: "", Usage: "save the coverage profile of a green run here, with a fingerprint of the tree, for a later --coverage-profile"},
 		{Name: paramDiff, CfgKey: configuration.UnleashDiffRef, Shorthand: "D", DefaultV: "", Usage: "diff branch or commit"},
 		{Name: paramOutput, CfgKey: configuration.UnleashOutputKey, Shorthand: "o", DefaultV: "", Usage: "set the output file for machine readable results"},
 		{Name: paramIntegrationMode, CfgKey: configuration.UnleashIntegrationMode, Shorthand: "i", DefaultV: false, Usage: "makes Gremlins run the complete test suite for each mutation"},
@@ -326,6 +333,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramFailOn, CfgKey: configuration.UnleashFailOnKey, DefaultV: "", Usage: "a comma-separated list of statuses that fail the run when any mutant ends in one, allowed values - 'timed-out', 'errored'"},
 		{Name: paramCrossPackage, CfgKey: configuration.UnleashCrossPackageKey, DefaultV: false, Usage: "also run the tests of the packages that depend on the mutated one"},
 		{Name: paramTestSelection, CfgKey: configuration.UnleashTestSelectionKey, DefaultV: false, Usage: "run only the tests that execute the mutated line"},
+		{Name: paramMapWorkers, CfgKey: configuration.UnleashMapWorkersKey, DefaultV: 1, Usage: "how many of a package's tests --test-selection's map runs at once, each in its own process; above 1, a test that fails or skips beside others is re-run alone"},
 		{Name: paramTimeoutMin, CfgKey: configuration.UnleashTimeoutMinKey, DefaultV: time.Duration(0), Usage: "the floor under each mutant's timeout, regardless of how fast the test suite is"},
 	}
 

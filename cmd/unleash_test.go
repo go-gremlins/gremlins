@@ -149,6 +149,11 @@ func TestUnleash(t *testing.T) {
 			defValue: "true",
 		},
 		{
+			name:     "map-workers",
+			flagType: "int",
+			defValue: "1",
+		},
+		{
 			name:      "output",
 			shorthand: "o",
 			flagType:  "string",
@@ -264,6 +269,33 @@ func TestUnleashSaysWhereTheTestMemoryLimitIsNotEnforced(t *testing.T) {
 	said := strings.Count(out.String(), "--test-memory-limit is not enforced")
 	if want := map[bool]int{true: 0, false: 1}[engine.MemoryLimitEnforced]; said != want {
 		t.Errorf("said %d times that the limit is not enforced, want %d:\n%s", said, want, out.String())
+	}
+}
+
+func TestUnleashWarnsOfADiffWithoutFailOn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		diff, failOn string
+		want         int
+	}{
+		"diff_without_fail_on": {diff: "main", want: 1},
+		"diff_with_fail_on":    {diff: "main", failOn: "timed-out"},
+		"no_diff":              {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			viper.Set(configuration.UnleashDiffRef, tc.diff)
+			viper.Set(configuration.UnleashFailOnKey, tc.failOn)
+			defer viper.Reset()
+			out := &bytes.Buffer{}
+			log.Init(out, io.Discard)
+			defer log.Reset()
+
+			// Not a module, so the run stops right after its checks.
+			_ = runUnleash(context.Background())(nil, []string{t.TempDir()})
+
+			if said := strings.Count(out.String(), "--diff without --fail-on"); said != tc.want {
+				t.Errorf("warned %d times, want %d:\n%s", said, tc.want, out.String())
+			}
+		})
 	}
 }
 

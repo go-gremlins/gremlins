@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -178,14 +179,19 @@ func TestNew_SeveralTargets(t *testing.T) {
 }
 
 type mock struct {
-	calls     int
-	callName  string
-	callArgs  []string
-	output    []byte
-	outputErr error
+	calls      int
+	callName   string
+	callArgs   []string
+	output     []byte
+	outputErr  error
+	lsFiles    []byte
+	lsFilesErr error
 }
 
 func (m *mock) call(name string, args ...string) execCmd {
+	if slices.Contains(args, "ls-files") {
+		return lsFilesCmd{m}
+	}
 	m.calls++
 	m.callName = name
 	m.callArgs = args
@@ -195,6 +201,12 @@ func (m *mock) call(name string, args ...string) execCmd {
 
 func (m *mock) CombinedOutput() ([]byte, error) {
 	return m.output, m.outputErr
+}
+
+type lsFilesCmd struct{ m *mock }
+
+func (c lsFilesCmd) CombinedOutput() ([]byte, error) {
+	return c.m.lsFiles, c.m.lsFilesErr
 }
 
 const (
@@ -224,6 +236,50 @@ index 54051bc..b92c425 100644
  )
 `
 )
+
+// A file git does not track yet is new code, so all of it is changed; a file
+// git ignores is not part of the change.
+func TestNew_UntrackedFilesAreChanged(t *testing.T) {
+	repo, write, git := newRepo(t)
+	write("go.mod", "module example.com\n")
+	write(".gitignore", "ignored.go\n")
+	write("a.go", "package p\n\nvar a = 1\n")
+	git("init", "-q")
+	git("add", ".")
+	git("commit", "-q", "-m", "init")
+	git("tag", "base")
+	write("a.go", "package p\n\nvar a = 1\nvar d = 4\n")
+	write("pkg/new.go", "package pkg\n\nvar b = 2\n")
+	write("ignored.go", "package p\n\nvar c = 3\n")
+
+	viper.Set(configuration.UnleashDiffRef, "base")
+	defer viper.Reset()
+
+	got, err := New(gomodule.GoModule{Root: repo, CallingDir: "."})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !got.IsChanged(token.Position{Filename: "pkg/new.go", Line: 3}) {
+		t.Error("a line of an untracked file is not changed")
+	}
+	if got.IsChanged(token.Position{Filename: "ignored.go", Line: 3}) {
+		t.Error("a line of an ignored file is changed")
+	}
+	if got.IsChanged(token.Position{Filename: "a.go", Line: 3}) {
+		t.Error("an unchanged line of a tracked file is changed")
+	}
+}
+
+func TestNewWithCmd_UntrackedFilesFail(t *testing.T) {
+	viper.Set(configuration.UnleashDiffRef, "base")
+	defer viper.Reset()
+	m := &mock{lsFilesErr: errors.New("boom")}
+
+	if _, err := NewWithCmd(m.call, gomodule.GoModule{Root: ".", CallingDir: "."}); err == nil || !strings.Contains(err.Error(), "ls-files") {
+		t.Errorf("want an ls-files error, got %v", err)
+	}
+}
 
 // With --diff set and nothing changed against the ref, no position is changed:
 // an empty diff must not stand for "no diff requested", which mutates everything.
