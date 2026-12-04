@@ -156,7 +156,7 @@ unleash:
   test efficacy, 11 for mutator coverage. The report prints every matched
   package with its counts, and names the package and the threshold it missed:
 
-  ```
+  ```text
   example.com/app/billing: efficacy 50.00% (1/2), mutator coverage 100.00% (2/2)
   example.com/app/billing: efficacy 50.00% (1/2) is below 100.00%
   ```
