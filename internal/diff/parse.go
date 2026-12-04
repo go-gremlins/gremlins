@@ -3,8 +3,10 @@ package diff
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/bluekeyes/go-gitdiff/gitdiff"
 
@@ -48,9 +50,22 @@ func NewWithCmd[T execCmd](cmdContext func(name string, args ...string) T, mod g
 		return nil, fmt.Errorf("an error occured while parsing diff: %w", err)
 	}
 
-	if len(files) == 0 {
+	d := newDiff(files)
+
+	// git diff leaves out files git does not track yet; all of such a file is new.
+	untracked, err := cmdContext("git", "-C", target, "ls-files", "-z", "--others", "--exclude-standard").CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("an error occured while calling git ls-files: %w\n\n%s", err, untracked)
+	}
+	for _, name := range strings.Split(string(untracked), "\x00") {
+		if name != "" {
+			d[FileName(name)] = []Change{{StartLine: 1, EndLine: math.MaxInt}}
+		}
+	}
+
+	if len(d) == 0 {
 		log.Infof("No changes against %s: no mutant will be tested.\n", diffRef)
 	}
 
-	return newDiff(files), nil
+	return d, nil
 }
