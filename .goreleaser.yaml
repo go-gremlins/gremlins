@@ -22,6 +22,12 @@ builds:
     ignore:
       - goos: darwin
         goarch: "386"
+archives:
+  - formats: [tar.gz]
+    # winget and Scoop can't install tar.gz.
+    format_overrides:
+      - goos: windows
+        formats: [zip]
 release:
   github:
   draft: true
