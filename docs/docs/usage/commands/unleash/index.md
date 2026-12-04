@@ -31,15 +31,15 @@ only count as not covered. To test such a file, run Gremlins where it is built, 
 
 The exit code is a stable contract: CI and scripts can rely on it.
 
-| Code | Meaning                                                                                       |
-|------|-----------------------------------------------------------------------------------------------|
-| 0    | The run passed, or no mutant was in scope (the report says nothing was tested)                |
-| 1    | An error stopped the run                                                                      |
-| 10   | Test efficacy is below `--threshold-efficacy`                                                 |
-| 11   | Mutator coverage is below `--threshold-mcover`                                                |
-| 12   | A mutant ended in a status listed in `--fail-on`                                              |
-| 19   | Mutants were run, but every one ended `TIMED OUT` or `ERRORED`: the tests judged none of them |
-| 20   | `--diff` changed Go files, but none of them is a file the run walked; the files are listed    |
+| Code | Meaning                                                                                                     |
+|------|-------------------------------------------------------------------------------------------------------------|
+| 0    | The run passed, or no mutant was in scope (the report says nothing was tested)                              |
+| 1    | An error stopped the run                                                                                    |
+| 10   | Test efficacy is below `--threshold-efficacy`                                                               |
+| 11   | Mutator coverage is below `--threshold-mcover`                                                              |
+| 12   | A mutant ended in a status listed in `--fail-on`                                                            |
+| 19   | Mutants were run, but every one ended `TIMED OUT`, `ERRORED` or `NOT VIABLE`: the tests judged none of them |
+| 20   | `--diff` changed Go files, but none of them is a file the run walked; the files are listed                  |
 
 Codes 13 to 18 are reserved for the per-status results of a single-mutant run. Code 19 is returned whatever
 `--fail-on` says, and before a threshold failure.
