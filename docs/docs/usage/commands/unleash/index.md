@@ -44,7 +44,7 @@ Every exit code `unleash` uses. Scripts and agents can rely on them: a code keep
 | 16   | `--mutant`: a mutant is NOT VIABLE                                                                                       |
 | 17   | `--mutant`: a mutant ERRORED                                                                                             |
 | 18   | `--mutant`: a mutant was SKIPPED                                                                                         |
-| 19   | Mutants were run, but every one ended `TIMED OUT` or `ERRORED`: the tests judged none of them                            |
+| 19   | Mutants were run, but every one ended `TIMED OUT`, `ERRORED` or `NOT VIABLE`: the tests judged none of them              |
 | 20   | `--diff` changed Go files, but none of them is a file the run walked; the files are listed                               |
 | 130  | The run was interrupted by SIGINT or SIGTERM before it finished                                                          |
 
