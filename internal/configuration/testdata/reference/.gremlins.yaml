@@ -6,6 +6,12 @@ unleash:
   output: ""
   diff: ""
   output-statuses: ""
+  output-diff-statuses: ""
+  coverpkg: ""
+  coverage-profile: ""
+  coverage-elapsed: ""
+  cross-package: false
+  test-selection: false
   workers: 0 #(1)
   test-cpu: 0 #(2)
   timeout-coefficient: 0 #(3)

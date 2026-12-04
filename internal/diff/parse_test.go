@@ -1,17 +1,21 @@
 package diff
 
 import (
+	"bytes"
 	"errors"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/spf13/viper"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
+	"github.com/go-gremlins/gremlins/internal/log"
 )
 
 func TestNewWithCmd(t *testing.T) {
@@ -220,3 +224,33 @@ index 54051bc..b92c425 100644
  )
 `
 )
+
+// With --diff set and nothing changed against the ref, no position is changed:
+// an empty diff must not stand for "no diff requested", which mutates everything.
+func TestNew_NoChangesMutatesNothing(t *testing.T) {
+	repo, write, git := newRepo(t)
+	write("go.mod", "module example.com\n")
+	write("a.go", "package p\n\nvar a = 1\n")
+	git("init", "-q")
+	git("add", ".")
+	git("commit", "-q", "-m", "init")
+	git("tag", "base")
+
+	viper.Set(configuration.UnleashDiffRef, "base")
+	defer viper.Reset()
+	out := &bytes.Buffer{}
+	log.Init(out, &bytes.Buffer{})
+	defer log.Reset()
+
+	got, err := New(gomodule.GoModule{Root: repo, CallingDir: "."})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.IsChanged(token.Position{Filename: "a.go", Line: 3}) {
+		t.Error("an unchanged line counts as changed")
+	}
+	if want := "No changes against base"; !strings.Contains(out.String(), want) {
+		t.Errorf("want %q in the output, got %q", want, out.String())
+	}
+}
