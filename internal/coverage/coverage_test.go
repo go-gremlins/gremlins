@@ -131,6 +131,36 @@ func TestCoverageRun(t *testing.T) {
 	}
 }
 
+func TestCoverageWithPackagesScansOnlyThosePackages(t *testing.T) {
+	holder := &commandHolder{}
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	cov := coverage.NewWithCmd(fakeExecCommandSuccess(holder), "workdir", mod, coverage.WithPackages("test/pkg", "."))
+
+	_, _ = cov.Run()
+
+	args := holder.events[len(holder.events)-1].args
+	if got := strings.Join(args[len(args)-2:], " "); got != "./test/pkg ." {
+		t.Errorf("want ./test/pkg and ., got %q", got)
+	}
+}
+
+func TestCoverageWithoutProfileRunsNoTests(t *testing.T) {
+	holder := &commandHolder{}
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "pkg"}
+	cov := coverage.NewWithCmd(fakeExecCommandSuccess(holder), "workdir", mod, coverage.WithoutProfile())
+
+	got, err := cov.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(holder.events) != 1 || strings.Join(holder.events[0].args, " ") != "mod download" {
+		t.Errorf("want only go mod download, got %v", holder.events)
+	}
+	if len(got.Profile) != 0 || got.Elapsed != 0 {
+		t.Errorf("want an empty result, got %v", got)
+	}
+}
+
 func TestCoverageRunFails(t *testing.T) {
 	mod := gomodule.GoModule{
 		Name:       "example.com",

@@ -25,6 +25,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -106,6 +107,11 @@ func TestUnleash(t *testing.T) {
 			shorthand: "d",
 			flagType:  "bool",
 			defValue:  "false",
+		},
+		{
+			name:     "mutant",
+			flagType: "string",
+			defValue: "",
 		},
 		{
 			name:     "increment-decrement",
@@ -632,7 +638,7 @@ func TestRunTestsTheModulesMutants(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	results, err := run(context.Background(), mod, t.TempDir())
+	results, err := run(context.Background(), mod, t.TempDir(), mutantSelection{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -676,7 +682,11 @@ func TestUnleashRejectsTargetsInDifferentModules(t *testing.T) {
 	}
 }
 
-// A setting that has a flag must be accepted in a config file too.
+// flagOnlyKeys are bound to a flag on purpose without a config file key.
+var flagOnlyKeys = []string{configuration.UnleashMutantKey}
+
+// A setting that has a flag must be accepted in a config file too, unless it
+// is one of flagOnlyKeys.
 func TestUnleashFlagKeysAreKnownToConfigFiles(t *testing.T) {
 	defer viper.Reset()
 	if _, err := newUnleashCmd(context.Background()); err != nil {
@@ -687,7 +697,9 @@ func TestUnleashFlagKeysAreKnownToConfigFiles(t *testing.T) {
 	}
 	file := viper.New()
 	for _, k := range viper.AllKeys() {
-		file.Set(k, "x")
+		if !slices.Contains(flagOnlyKeys, k) {
+			file.Set(k, "x")
+		}
 	}
 	path := filepath.Join(t.TempDir(), ".gremlins.yaml")
 	if err := file.WriteConfigAs(path); err != nil {
