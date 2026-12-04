@@ -46,7 +46,7 @@ var fakePosition = newPosition("aFolder/aFile.go", 3, 12)
 func TestReport(t *testing.T) {
 	const (
 		testingLine  = "Mutation testing completed in 2 minutes 22 seconds\n"
-		coverageLine = "Mutator coverage: 0.00%\n"
+		coverageLine = "Mutator coverage: 0.00% (0/0)\n"
 	)
 
 	nrTestCases := []struct {
@@ -69,8 +69,8 @@ func TestReport(t *testing.T) {
 				testingLine +
 				"Killed: 1, Lived: 1, Not covered: 1\n" +
 				"Timed out: 1, Not viable: 1, Skipped: 1, Errored: 0\n" +
-				"Test efficacy: 50.00%\n" +
-				"Mutator coverage: 66.67%\n",
+				"Test efficacy: 50.00% (1/2)\n" +
+				"Mutator coverage: 66.67% (2/3)\n",
 		},
 		{
 			name: "reports findings with no coverage",
@@ -82,8 +82,8 @@ func TestReport(t *testing.T) {
 				testingLine +
 				"Killed: 0, Lived: 0, Not covered: 1\n" +
 				"Timed out: 0, Not viable: 0, Skipped: 0, Errored: 0\n" +
-				"Test efficacy: 0.00%\n" +
-				coverageLine +
+				"Test efficacy: 0.00% (0/0)\n" +
+				"Mutator coverage: 0.00% (0/1)\n" +
 				"No mutant was tested.\n",
 		},
 		{
@@ -97,7 +97,7 @@ func TestReport(t *testing.T) {
 				testingLine +
 				"Killed: 0, Lived: 0, Not covered: 0\n" +
 				"Timed out: 2, Not viable: 0, Skipped: 0, Errored: 0\n" +
-				"Test efficacy: 0.00%\n" +
+				"Test efficacy: 0.00% (0/0)\n" +
 				coverageLine,
 		},
 		{
@@ -112,8 +112,8 @@ func TestReport(t *testing.T) {
 				testingLine +
 				"Killed: 1, Lived: 1, Not covered: 0\n" +
 				"Timed out: 0, Not viable: 0, Skipped: 0, Errored: 1\n" +
-				"Test efficacy: 50.00%\n" +
-				"Mutator coverage: 100.00%\n",
+				"Test efficacy: 50.00% (1/2)\n" +
+				"Mutator coverage: 100.00% (2/2)\n",
 		},
 		{
 			name:    "says nothing was tested if no result",
@@ -159,7 +159,7 @@ func TestReport(t *testing.T) {
 				// Limit the time reporting to the first two units (millis are excluded)
 				"Dry run completed in 2 minutes 22 seconds\n" +
 				"Runnable: 2, Not covered: 1\n" +
-				"Mutator coverage: 66.67%\n",
+				"Mutator coverage: 66.67% (2/3)\n",
 		},
 		{
 			name: "reports coverage zero in dry-run with timeout",

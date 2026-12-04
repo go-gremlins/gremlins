@@ -72,6 +72,8 @@ unleash:
   threshold: #(5)
     efficacy: 0
     mutant-coverage: 0
+    min-mutants: 0
+    packages: {} #(9)
   exclude-files: [] #(6)
 
 mutants:
@@ -113,6 +115,8 @@ mutants:
    values are `timed-out` and `errored`, comma-separated.
 8. By default `1`: the test map of `test-selection` runs a package's tests
    one at a time.
+9. By default empty: the thresholds hold for the run as a whole. See
+   [Package thresholds](#package-thresholds).
 
 For further information check the specific command documentation.
 
@@ -122,6 +126,51 @@ For further information check the specific command documentation.
     can be found at [{{ config.site_url }}/schema/configuration.json]({{ config.site_url }}/schema/configuration.json). 
 
 [//]: # (@formatter:on)
+
+### Package thresholds
+
+The thresholds are scored over the whole run, so one weak package can hide
+behind strong ones. `packages` gives single packages their own thresholds:
+
+```yaml
+unleash:
+  threshold:
+    efficacy: 90
+    mutant-coverage: 90
+    packages:
+      github.com/acme/app/internal/billing/...:
+        efficacy: 100
+        mutant-coverage: 100
+      github.com/acme/app/internal/billing/legacy:
+        efficacy: 80
+```
+
+- A key is an import path. A key ending in `/...` matches that package and
+  every package below it. When several keys match a package, the most
+  specific one wins: an exact key, then the longest `/...` key.
+- Each matched package is scored on its own mutants, against the thresholds
+  of its key. A threshold the key leaves out is the run-wide one, and a key
+  with no thresholds at all holds the package to the run-wide ones on its own.
+  The run-wide thresholds still hold for the run as a whole.
+- A package below a threshold fails the run with the usual exit code: 10 for
+  test efficacy, 11 for mutator coverage. The report prints every matched
+  package with its counts, and names the package and the threshold it missed:
+
+  ```
+  github.com/acme/app/internal/billing: efficacy 50.00% (1/2), mutator coverage 100.00% (2/2)
+  github.com/acme/app/internal/billing: efficacy 50.00% (1/2) is below 100.00%
+  ```
+
+- A key that matches no package in the module is an error, so a typo or a
+  moved package cannot drop its threshold. A run that does not reach a key's
+  packages, such as `gremlins unleash ./cmd` or a `--diff` run, skips it.
+- With `--diff`, a package may have a mutant or two in the run, so one LIVED
+  mutant reads as 0% or 50%. `min-mutants` holds a package to its thresholds
+  only when it has at least that many mutants (KILLED, LIVED or NOT COVERED);
+  by default `0`, every package is held.
+
+The keys are matched without regard to case, as the configuration file does
+not keep it.
 
 ## Environment variables
 

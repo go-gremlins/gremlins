@@ -110,6 +110,60 @@
                 81.2,
                 10
               ]
+            },
+            "min-mutants": {
+              "title": "Minimum mutants",
+              "description": "How many mutants a package in the packages map needs before its thresholds hold",
+              "type": "integer",
+              "default": 0,
+              "minimum": 0,
+              "examples": [
+                0,
+                5
+              ]
+            },
+            "packages": {
+              "title": "Package thresholds",
+              "description": "Thresholds for single packages, keyed by import path; a key ending in /... matches the package and every package below it, the most specific key wins, and a threshold left out is the run-wide one",
+              "type": "object",
+              "default": {},
+              "additionalProperties": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "efficacy": {
+                    "title": "Test efficacy",
+                    "description": "Test efficacy threshold for the package",
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "examples": [
+                      100
+                    ]
+                  },
+                  "mutant-coverage": {
+                    "title": "Mutant-coverage",
+                    "description": "Mutant coverage threshold for the package",
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "examples": [
+                      100
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "examples": [
+                {
+                  "github.com/acme/app/internal/billing/...": {
+                    "efficacy": 100,
+                    "mutant-coverage": 100
+                  }
+                }
+              ]
             }
           },
           "additionalProperties": false
