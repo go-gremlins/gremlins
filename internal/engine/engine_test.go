@@ -928,3 +928,31 @@ func TestMutatesAnUntrackedFileUnderDiff(t *testing.T) {
 		}
 	}
 }
+
+// A minus sign gets one mutant: both mutators would turn it into a plus.
+func TestEachMinusSignGetsOneMutant(t *testing.T) {
+	t.Parallel()
+	testCases := map[string]struct {
+		fixture string
+		want    mutator.Type
+	}{
+		"unary minus":  {fixture: "testdata/fixtures/negative_sub_go", want: mutator.InvertNegatives},
+		"binary minus": {fixture: "testdata/fixtures/sub_go", want: mutator.ArithmeticBase},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			viperSet(map[string]any{configuration.UnleashDryRunKey: true})
+			defer viperReset()
+			mapFS, mod, c := loadFixture(tc.fixture, ".")
+			defer c()
+
+			mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(mapFS))
+			got := mut.Run(context.Background()).Mutants
+
+			if len(got) != 1 || got[0].Type() != tc.want {
+				t.Errorf("expected one %s mutant, got %v", tc.want, got)
+			}
+		})
+	}
+}
