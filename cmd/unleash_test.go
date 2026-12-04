@@ -682,6 +682,20 @@ func TestUnleashRejectsTargetsInDifferentModules(t *testing.T) {
 	}
 }
 
+func TestUnleashRejectsAPackageThresholdThatMatchesNoPackage(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	viper.Set(configuration.UnleashThresholdPackagesKey, map[string]any{"example.com/gone": nil})
+	defer viper.Reset()
+
+	err := runUnleash(context.Background())(nil, []string{dir})
+	if err == nil || !strings.Contains(err.Error(), `"example.com/gone" matches no package in module example.com`) {
+		t.Errorf("expected a package threshold error, got %v", err)
+	}
+}
+
 // flagOnlyKeys are bound to a flag on purpose without a config file key.
 var flagOnlyKeys = []string{configuration.UnleashMutantKey}
 
