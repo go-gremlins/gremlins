@@ -47,7 +47,10 @@ var (
 type Results struct {
 	Module  string
 	Mutants []mutator.Mutator
-	Elapsed time.Duration
+	// DiffUnmatched lists the Go files --diff changed when none of them is a
+	// file the run walked.
+	DiffUnmatched []string
+	Elapsed       time.Duration
 }
 
 type reportStatus struct {
@@ -235,6 +238,9 @@ func (r *reportStatus) assess(tEfficacy, rCoverage float64) error {
 	if r.isDryRun() {
 		return nil
 	}
+	if r.killed+r.lived == 0 && r.timedOut+r.errored > 0 {
+		return execution.NewExitErr(execution.NoVerdict)
+	}
 
 	et := configuration.Get[float64](configuration.UnleashThresholdEfficacyKey)
 	if et == 0 {
@@ -301,13 +307,21 @@ func (r *reportStatus) count(st mutator.Status) int {
 // chosen io.Writer, so it is necessary to call log.Init before
 // the report generation.
 func Do(results Results) error {
+	if len(results.DiffUnmatched) > 0 {
+		log.Errorf("\nThe diff changed Go files, but none of them is in the run: %s\n", strings.Join(results.DiffUnmatched, ", "))
+
+		return execution.NewExitErr(execution.DiffMatchedNoFile)
+	}
 	rep, ok := newReport(results)
 	if !ok {
-		log.Infoln("\nNo results to report.")
+		log.Infoln("\nNo mutants in scope: nothing was tested.")
 
 		return nil
 	}
 	rep.reportFindings()
+	if !rep.isDryRun() && rep.killed+rep.lived+rep.timedOut+rep.errored+rep.notViable == 0 {
+		log.Infoln("No mutant was tested.")
+	}
 
 	return rep.assess(rep.tEfficacy, rep.mCovered)
 }
