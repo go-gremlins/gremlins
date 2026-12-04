@@ -153,32 +153,29 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 
 		wg := &sync.WaitGroup{}
 		wg.Add(1)
-		cancelled := false
 		var results report.Results
 		go runWithCancel(ctx, wg, func(c context.Context) {
 			results, err = run(c, mod, workDir)
-		}, func() {
-			cancelled = true
 		})
 		wg.Wait()
+		// An interrupted run has judged only part of the module, so it must not pass.
+		if ctx.Err() != nil {
+			return fmt.Errorf("run interrupted: %w", ctx.Err())
+		}
 		if err != nil {
 			return err
-		}
-		if cancelled {
-			return nil
 		}
 
 		return report.Do(results)
 	}
 }
 
-func runWithCancel(ctx context.Context, wg *sync.WaitGroup, runner func(c context.Context), onCancel func()) {
+func runWithCancel(ctx context.Context, wg *sync.WaitGroup, runner func(c context.Context)) {
 	c, cancel := context.WithCancel(ctx)
 	go func() {
 		<-ctx.Done()
 		log.Infof("\nShutting down gracefully...\n")
 		cancel()
-		onCancel()
 	}()
 	runner(c)
 	wg.Done()

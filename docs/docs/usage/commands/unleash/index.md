@@ -40,6 +40,7 @@ The exit code is a stable contract: CI and scripts can rely on it.
 | 12   | A mutant ended in a status listed in `--fail-on`                                              |
 | 19   | Mutants were run, but every one ended `TIMED OUT` or `ERRORED`: the tests judged none of them |
 | 20   | `--diff` changed Go files, but none of them is a file the run walked; the files are listed    |
+| 130  | The run was interrupted by SIGINT or SIGTERM before it finished                               |
 
 Codes 13 to 18 are reserved for the per-status results of a single-mutant run. Code 19 is returned whatever
 `--fail-on` says, and before a threshold failure.
