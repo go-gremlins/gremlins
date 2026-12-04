@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -326,6 +327,30 @@ func fakeExecCommandFailure(run int) execContext {
 	}
 }
 
+// profileTree returns a module root holding the files testdata/valid/coverage
+// names, long enough for its blocks, so the profile matches the tree.
+func profileTree(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Run moves into the module root. Registered after TempDir, so the directory
+	// is restored before the root is removed, which Windows needs.
+	t.Chdir(wd)
+	if err := os.MkdirAll(filepath.Join(root, "path"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"file1.go", "file2.go"} {
+		if err := os.WriteFile(filepath.Join(root, "path", f), []byte(strings.Repeat("\n", 60)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return root
+}
+
 func TestCoverageReusesProvidedProfile(t *testing.T) {
 	viper.Set(configuration.UnleashCoverageProfileKey, "testdata/valid/coverage")
 	viper.Set(configuration.UnleashCoverageElapsedKey, "2m42s")
@@ -334,7 +359,7 @@ func TestCoverageReusesProvidedProfile(t *testing.T) {
 	holder := &commandHolder{}
 	mod := gomodule.GoModule{
 		Name:       "example.com",
-		Root:       ".",
+		Root:       profileTree(t),
 		CallingDir: "path",
 	}
 	cov := coverage.NewWithCmd(fakeExecCommandSuccess(holder), "workdir", mod)
@@ -405,6 +430,8 @@ func TestCoverageProvidedProfileFails(t *testing.T) {
 		viper.Set(configuration.UnleashCoverageProfileKey, "testdata/valid/coverage")
 		viper.Set(configuration.UnleashCoverageElapsedKey, "1s")
 		defer viper.Reset()
+		mod := mod
+		mod.Root = profileTree(t)
 
 		cov := coverage.NewWithCmd(fakeExecCommandFailure(0), "workdir", mod)
 
