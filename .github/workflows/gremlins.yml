@@ -20,4 +20,4 @@ jobs:
         uses: go-gremlins/gremlins-action@v2
         with:
           version: latest
-          # Temporarily without --silent, so a hung run shows its last mutant. Put it back once the hangs are understood.
+          args: --silent
