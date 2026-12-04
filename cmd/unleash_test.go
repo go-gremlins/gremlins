@@ -647,3 +647,27 @@ func TestUnleashRejectsTargetsInDifferentModules(t *testing.T) {
 		t.Errorf("expected a module error, got %v", err)
 	}
 }
+
+// A setting that has a flag must be accepted in a config file too.
+func TestUnleashFlagKeysAreKnownToConfigFiles(t *testing.T) {
+	defer viper.Reset()
+	if _, err := newUnleashCmd(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newRootCmd(context.Background(), "1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	file := viper.New()
+	for _, k := range viper.AllKeys() {
+		file.Set(k, "x")
+	}
+	path := filepath.Join(t.TempDir(), ".gremlins.yaml")
+	if err := file.WriteConfigAs(path); err != nil {
+		t.Fatal(err)
+	}
+	viper.Reset()
+
+	if err := configuration.Init([]string{path}); err != nil {
+		t.Errorf("a config file setting every flag's key is refused: %v", err)
+	}
+}
