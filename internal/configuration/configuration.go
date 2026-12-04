@@ -35,6 +35,7 @@ import (
 )
 
 // This is the list of the keys available in config files and as flags.
+// cache-dir is the exception: it is set from the config file or GREMLINS_CACHE_DIR, and has no flag.
 const (
 	GremlinsSilentKey = "silent"
 	// GremlinsCacheDirKey is where Gremlins keeps its caches, instead of the

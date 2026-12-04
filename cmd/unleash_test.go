@@ -971,4 +971,44 @@ func TestTestMapCacheOptions(t *testing.T) {
 			t.Errorf("want one coverage option, got %d", len(got))
 		}
 	})
+
+	t.Run("a relative cache directory is made absolute", func(t *testing.T) {
+		root := t.TempDir()
+		t.Chdir(root)
+		viper.Set(configuration.GremlinsCacheDirKey, "cache")
+		defer viper.Reset()
+
+		got, err := testMapCacheDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := filepath.Join(root, "cache")
+		if got != want {
+			t.Errorf("want absolute cache dir %q, got %q", want, got)
+		}
+	})
+}
+
+func TestModuleSnapshotSkipsACacheDirectoryInsideTheModule(t *testing.T) {
+	root := t.TempDir()
+	work := filepath.Join(root, "work")
+	cache := filepath.Join(root, "cache")
+	for _, dir := range []string{work, cache} {
+		if err := os.Mkdir(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "a.go"), []byte("package a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	before := moduleSnapshot(root, work, cache)
+	if err := os.WriteFile(filepath.Join(cache, "map.bin"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got := before.Changed(moduleSnapshot(root, work, cache))
+	if len(got) != 0 {
+		t.Errorf("cache writes inside the module counted as a change: %v", got)
+	}
 }
