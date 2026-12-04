@@ -827,16 +827,16 @@ func TestReportToFile(t *testing.T) {
 		}
 	})
 
-	// In this case we don't want to stop the execution with an error, but we just want to log the fact.
-	t.Run("it doesn't report error when file is not writeable, but doesn't write file", func(t *testing.T) {
+	// A CI step after the run reads the file, so a run that cannot write it must fail.
+	t.Run("it reports an error when the file is not writeable", func(t *testing.T) {
 		outDir, cl := notWriteableDir(t)
 		defer cl()
 		output := filepath.Join(outDir, outFile)
 		viper.Set(configuration.UnleashOutputKey, output)
 		defer viper.Reset()
 
-		if err := report.Do(data); err != nil {
-			t.Fatal("error not expected")
+		if err := report.Do(data); err == nil {
+			t.Fatal("expected an error")
 		}
 
 		//nolint:gosec // test code reading test output
