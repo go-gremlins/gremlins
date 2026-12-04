@@ -34,6 +34,7 @@ const maxSuggestionDistance = 3
 func knownKeys() []string {
 	keys := []string{
 		GremlinsSilentKey,
+		GremlinsCacheDirKey,
 		UnleashDryRunKey,
 		UnleashOutputStatusesKey,
 		UnleashOutputKey,
