@@ -634,7 +634,11 @@ first: it compiles each package's test binary once and runs each test on its own
 The map is cached under `gremlins/testmap` in your user cache directory, one file per package
 of each module checkout, so a run scoped to one package keeps the rest of the map. A package is
 re-mapped only when its test binary's build ID changes. On an unchanged tree the map costs one
-compile per package and no test runs.
+compile per package and no test runs. When a package's own functions change, only the tests
+that executed a changed function, and the changed tests themselves, are re-mapped. Any other
+change re-maps the whole package: to a constant, variable, type, import or test helper, to a
+method's or init's presence, to `TestMain`, to a dependency, an embedded file or the build
+settings, and any change under `--cross-package` or `--coverpkg`.
 
 ```shell
 gremlins unleash --test-selection
