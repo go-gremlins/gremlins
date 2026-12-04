@@ -1303,6 +1303,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#coverage-profile-out" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Coverage profile out
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#coverage-elapsed" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1886,12 +1897,33 @@ is covered, since there is no point mutating code no test exercises. A caller
 that has just run that suite itself — a CI pipeline with its own coverage gate,
 for instance — is paying for it twice, and on a large suite the coverage run can
 cost more than the mutation testing that follows it.</p>
-<p>The profile must describe the current state of the source, so it is up to the
-caller to be sure it is fresh: Gremlins reads it as given. A stale profile
-silently mutates the wrong lines.</p>
-<p>Requires <code>--coverage-elapsed</code>.</p>
+<p>The coverage run is also the baseline check: if the unmutated tests fail, the
+run stops. Reusing a profile skips that run, so Gremlins checks the profile
+instead:</p>
+<ul>
+<li>A profile saved by <a href="#coverage-profile-out"><code>--coverage-profile-out</code></a> carries a
+  fingerprint of the tree and settings of the green run that produced it. It is
+  refused if any Go file, <code>go.mod</code>, <code>go.sum</code> or <code>testdata</code> file has changed
+  since, or if the build tags, cover packages or paths differ. The baseline is
+  verified.</li>
+<li>Any other profile is refused if it names a file the module does not hold, or
+  a block past the end of its file. Nothing shows that the suite it came from
+  passed, so the summary says <code>Baseline: not verified</code> and the JSON output has
+  <code>"baseline_verified": false</code>.</li>
+</ul>
+<p>Requires <code>--coverage-elapsed</code>, unless Gremlins saved the profile.</p>
 <div class="highlight"><pre><span></span><code>go<span class="w"> </span><span class="nb">test</span><span class="w"> </span>./...<span class="w"> </span>-coverprofile<span class="w"> </span>coverage.out<span class="w"> </span>-count<span class="o">=</span><span class="m">1</span>
 gremlins<span class="w"> </span>unleash<span class="w"> </span>--coverage-profile<span class="w"> </span>coverage.out<span class="w"> </span>--coverage-elapsed<span class="w"> </span>2m42s
+</code></pre></div>
+<h3 id="coverage-profile-out">Coverage profile out<a class="headerlink" href="#coverage-profile-out" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--coverage-profile-out</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
+<p>Saves the coverage profile of a green coverage run at this path, with a
+fingerprint next to it (<code>&lt;path&gt;.gremlins.json</code>) that records the tree, the
+settings and the run's duration. A later run passes the same path to
+<code>--coverage-profile</code> to skip the coverage run with a verified baseline. A run
+whose tests fail saves nothing.</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--coverage-profile-out<span class="w"> </span>coverage.out<span class="w"> </span>./internal/engine
+gremlins<span class="w"> </span>unleash<span class="w"> </span>--coverage-profile<span class="w"> </span>coverage.out<span class="w"> </span>./internal/engine
 </code></pre></div>
 <h3 id="coverage-elapsed">Coverage elapsed<a class="headerlink" href="#coverage-elapsed" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--coverage-elapsed</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
@@ -2091,6 +2123,7 @@ slightly different results depending on your test suite.</p>
 <span class="w">  </span><span class="c1">//(3)</span>
 <span class="w">  </span><span class="nt">"mutants_not_covered"</span><span class="p">:</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"elapsed_time"</span><span class="p">:</span><span class="w"> </span><span class="mf">123.456</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"baseline_verified"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
 <span class="w">  </span><span class="c1">//(4)</span>
 <span class="w">  </span><span class="nt">"files"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
 <span class="w">    </span><span class="p">{</span>
