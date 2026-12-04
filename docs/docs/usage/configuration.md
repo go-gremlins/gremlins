@@ -138,10 +138,10 @@ unleash:
     efficacy: 90
     mutant-coverage: 90
     packages:
-      github.com/acme/app/internal/billing/...:
+      example.com/app/billing/...:
         efficacy: 100
         mutant-coverage: 100
-      github.com/acme/app/internal/billing/legacy:
+      example.com/app/billing/legacy:
         efficacy: 80
 ```
 
@@ -157,8 +157,8 @@ unleash:
   package with its counts, and names the package and the threshold it missed:
 
   ```
-  github.com/acme/app/internal/billing: efficacy 50.00% (1/2), mutator coverage 100.00% (2/2)
-  github.com/acme/app/internal/billing: efficacy 50.00% (1/2) is below 100.00%
+  example.com/app/billing: efficacy 50.00% (1/2), mutator coverage 100.00% (2/2)
+  example.com/app/billing: efficacy 50.00% (1/2) is below 100.00%
   ```
 
 - A key that matches no package in the module is an error, so a typo or a
