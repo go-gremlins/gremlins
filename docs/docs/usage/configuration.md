@@ -48,6 +48,7 @@ A config file that is not valid YAML is an error too.
 
 ```yaml
 silent: false
+cache-dir: "" #(9)
 unleash:
   integration: false
   dry-run: false
@@ -113,6 +114,9 @@ mutants:
    values are `timed-out` and `errored`, comma-separated.
 8. By default `1`: the test map of `test-selection` runs a package's tests
    one at a time.
+9. By default empty, which means the user cache directory (`os.UserCacheDir`, such as `~/.cache`
+   on Linux). Set it, or the `GREMLINS_CACHE_DIR` environment variable, to keep the caches in one
+   fixed place, for example to save and restore them in CI.
 
 For further information check the specific command documentation.
 
