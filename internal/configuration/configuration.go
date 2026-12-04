@@ -43,6 +43,7 @@ const (
 	UnleashCoverPkgKey           = "unleash.coverpkg"
 	UnleashCoverageProfileKey    = "unleash.coverage-profile"
 	UnleashCoverageElapsedKey    = "unleash.coverage-elapsed"
+	UnleashCoverageProfileOutKey = "unleash.coverage-profile-out"
 	UnleashWorkersKey            = "unleash.workers"
 	UnleashTestCPUKey            = "unleash.test-cpu"
 	UnleashTimeoutCoefficientKey = "unleash.timeout-coefficient"

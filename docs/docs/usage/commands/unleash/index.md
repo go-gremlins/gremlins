@@ -116,15 +116,40 @@ that has just run that suite itself — a CI pipeline with its own coverage gate
 for instance — is paying for it twice, and on a large suite the coverage run can
 cost more than the mutation testing that follows it.
 
-The profile must describe the current state of the source, so it is up to the
-caller to be sure it is fresh: Gremlins reads it as given. A stale profile
-silently mutates the wrong lines.
+The coverage run is also the baseline check: if the unmutated tests fail, the
+run stops. Reusing a profile skips that run, so Gremlins checks the profile
+instead:
 
-Requires `--coverage-elapsed`.
+- A profile saved by [`--coverage-profile-out`](#coverage-profile-out) carries a
+  fingerprint of the tree and settings of the green run that produced it. It is
+  refused if any Go file, `go.mod`, `go.sum` or `testdata` file has changed
+  since, or if the build tags, cover packages or paths differ. The baseline is
+  verified.
+- Any other profile is refused if it names a file the module does not hold, or
+  a block past the end of its file. Nothing shows that the suite it came from
+  passed, so the summary says `Baseline: not verified` and the JSON output has
+  `"baseline_verified": false`.
+
+Requires `--coverage-elapsed`, unless Gremlins saved the profile.
 
 ```shell
 go test ./... -coverprofile coverage.out -count=1
 gremlins unleash --coverage-profile coverage.out --coverage-elapsed 2m42s
+```
+
+### Coverage profile out
+
+:material-flag: `--coverage-profile-out` · :material-sign-direction: Default: empty
+
+Saves the coverage profile of a green coverage run at this path, with a
+fingerprint next to it (`<path>.gremlins.json`) that records the tree, the
+settings and the run's duration. A later run passes the same path to
+`--coverage-profile` to skip the coverage run with a verified baseline. A run
+whose tests fail saves nothing.
+
+```shell
+gremlins unleash --coverage-profile-out coverage.out ./internal/engine
+gremlins unleash --coverage-profile coverage.out ./internal/engine
 ```
 
 ### Coverage elapsed
@@ -458,6 +483,7 @@ The output file in JSON format and has the following structure:
   //(3)
   "mutants_not_covered": 10,
   "elapsed_time": 123.456,
+  "baseline_verified": true,
   //(4)
   "files": [
     {

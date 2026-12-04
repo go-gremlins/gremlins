@@ -59,6 +59,7 @@ unleash:
   coverpkg: ""
   coverage-profile: ""
   coverage-elapsed: ""
+  coverage-profile-out: ""
   cross-package: false
   test-selection: false
   workers: 0 #(1)
