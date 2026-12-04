@@ -198,6 +198,8 @@ gremlins unleash -E "_(gen|wrap).go$" -E "^(generate|wrap)/" -E "internal/super_
 Run tests only for mutants inside code changes between current state and git reference (branch or commit).
 The default is each mutant covered by tests.
 
+If nothing changed against the reference, no mutant is tested: the run says so and exits with code 0.
+
 If the diff changes Go files but none of them is a file the run walks, for example because the paths do not meet,
 the run lists them and exits with code 20. Without `--fail-on`, a `--diff` run can pass while its changed mutants
 time out or error, so Gremlins warns about it.

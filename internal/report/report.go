@@ -436,12 +436,8 @@ func generateDiff(m mutator.Mutator) ([]string, error) {
 	return diffBuilder, nil
 }
 
+// padding right-aligns a status in 12 columns. strings.Repeat has no loop for
+// a mutant to make endless, which would grow the string until memory ran out.
 func padding(s mutator.Status) string {
-	var pad string
-	padLen := 12 - len(s.String())
-	for i := 0; i < padLen; i++ {
-		pad += " "
-	}
-
-	return pad
+	return strings.Repeat(" ", max(12-len(s.String()), 0))
 }

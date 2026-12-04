@@ -91,9 +91,10 @@ func (d Diff) ChangedGoFiles() []string {
 }
 
 // IsChanged returns true if the given position is within a changed region.
-// If the diff is empty, it returns true for all positions.
+// A nil Diff means no diff was requested and returns true for all positions;
+// an empty one means nothing changed and returns false.
 func (d Diff) IsChanged(pos token.Position) bool {
-	if len(d) == 0 {
+	if d == nil {
 		return true
 	}
 
