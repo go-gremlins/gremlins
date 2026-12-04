@@ -76,6 +76,21 @@ import (
 func TestKilled(t *testing.T) { _ = syscall.Kill(os.Getpid(), syscall.SIGKILL) }
 `
 
+// endlessTest never ends, as under a mutant that breaks a loop's exit.
+const endlessTest = `package probe
+
+import (
+	"testing"
+	"time"
+)
+
+func TestEndless(t *testing.T) {
+	for {
+		time.Sleep(time.Millisecond)
+	}
+}
+`
+
 // TestVerdictsFromRealGoTest runs the real go command, because what decides
 // a verdict is what go test prints and the code it exits with, and go exits 1
 // for a failing test, a build failure and a go command that never ran a test.
@@ -85,10 +100,17 @@ func TestVerdictsFromRealGoTest(t *testing.T) {
 	}
 
 	testCases := []struct {
-		files map[string]string
-		name  string
-		want  mutator.Status
+		files   map[string]string
+		name    string
+		timeout time.Duration
+		want    mutator.Status
 	}{
+		{
+			name:    "a test run past -timeout is RUN TIMED OUT",
+			files:   map[string]string{"probe_test.go": endlessTest},
+			timeout: 2 * time.Second,
+			want:    mutator.RunTimedOut,
+		},
 		{
 			name:  "a mutant that does not compile is NOT VIABLE (#321)",
 			files: map[string]string{"probe.go": probeSource, "probe_test.go": probeTest},
@@ -102,9 +124,10 @@ func TestVerdictsFromRealGoTest(t *testing.T) {
 	}
 	if runtime.GOOS != "windows" {
 		testCases = append(testCases, struct {
-			files map[string]string
-			name  string
-			want  mutator.Status
+			files   map[string]string
+			name    string
+			timeout time.Duration
+			want    mutator.Status
 		}{
 			name:  "a test binary killed by a signal is ERRORED",
 			files: map[string]string{"probe_test.go": killedTest},
@@ -114,14 +137,18 @@ func TestVerdictsFromRealGoTest(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := runRealGoTest(t, tc.files); got != tc.want {
+			var opts []engine.ExecutorDealerOption
+			if tc.timeout > 0 {
+				opts = append(opts, engine.WithTimeout(tc.timeout))
+			}
+			if got := runRealGoTest(t, tc.files, opts...); got != tc.want {
 				t.Errorf("got %s, want %s", got, tc.want)
 			}
 		})
 	}
 }
 
-func runRealGoTest(t *testing.T, files map[string]string) mutator.Status {
+func runRealGoTest(t *testing.T, files map[string]string, opts ...engine.ExecutorDealerOption) mutator.Status {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -142,7 +169,7 @@ func runRealGoTest(t *testing.T, files map[string]string) mutator.Status {
 
 	wdDealer := &dealerStub{fnGet: func(string) (string, error) { return dir, nil }}
 	mod := gomodule.GoModule{Name: "probe", Root: dir, CallingDir: "."}
-	mjd := engine.NewExecutorDealer(mod, wdDealer, time.Second)
+	mjd := engine.NewExecutorDealer(mod, wdDealer, time.Second, opts...)
 	mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ArithmeticBase, pkg: "probe"}
 
 	outCh := make(chan mutator.Mutator, 1)

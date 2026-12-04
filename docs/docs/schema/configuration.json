@@ -174,6 +174,15 @@
             "30s"
           ]
         },
+        "compile-allowance": {
+          "title": "Compile allowance",
+          "description": "How long a mutant's tests may take to build, on top of the timeout on their run, with a unit; 0s uses the default",
+          "type": "string",
+          "default": "2m0s",
+          "examples": [
+            "5m"
+          ]
+        },
         "test-memory-limit": {
           "title": "Test memory limit",
           "description": "The cap on each mutant's test memory, in bytes with an optional M or G suffix",

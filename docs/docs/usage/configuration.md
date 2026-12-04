@@ -66,6 +66,7 @@ unleash:
   test-cpu: 0 #(2)
   timeout-coefficient: 0 #(3)
   timeout-min: 0s #(4)
+  compile-allowance: 2m0s #(9)
   test-memory-limit: ""
   map-workers: 1 #(8)
   fail-on: "" #(7)
@@ -113,6 +114,8 @@ mutants:
    values are `timed-out` and `errored`, comma-separated.
 8. By default `1`: the test map of `test-selection` runs a package's tests
    one at a time.
+9. By default `2m0s`: how long building a mutant's tests may take on top of
+   its timeout. `0s` uses the default.
 
 For further information check the specific command documentation.
 

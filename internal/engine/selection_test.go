@@ -24,7 +24,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -38,7 +37,7 @@ import (
 
 // wantTimeout is the -timeout go is given: the mutant's own bound plus the two
 // seconds that keep go's timeout from firing before Gremlins' own.
-var wantTimeout = (2*time.Second + expectedTimeout*engine.DefaultTimeoutCoefficient).String()
+var wantTimeout = (expectedTimeout * engine.DefaultTimeoutCoefficient).String()
 
 type selectorStub struct {
 	tests  []coverage.TestID

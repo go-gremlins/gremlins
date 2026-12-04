@@ -62,7 +62,8 @@ Gremlins will report each mutation as:
 - `KILLED`: The mutation has been caught by the test suite.
 - `LIVED`: The mutation hasn't been caught by the test suite.
 - `TIMED OUT`: The tests timed out while testing the mutation: the mutation actually made the tests fail, but not
-  explicitly.
+  explicitly. The deadline covers building the tests too.
+- `RUN TIMED OUT`: The tests started and ran past their timeout, as the test binary itself reported.
 - `NOT VIABLE`: The mutation makes the build fail.
 
 ## What inspired Gremlins

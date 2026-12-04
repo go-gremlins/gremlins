@@ -208,6 +208,11 @@ func TestUnleash(t *testing.T) {
 			defValue: "0s",
 		},
 		{
+			name:     "compile-allowance",
+			flagType: "duration",
+			defValue: "2m0s",
+		},
+		{
 			name:     "workers",
 			flagType: "int",
 			defValue: "0",
@@ -388,6 +393,16 @@ func TestUnleashRejectsATimeoutMinWithoutAUnit(t *testing.T) {
 	err := runUnleash(context.Background())(nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "timeout-min") {
 		t.Errorf("expected a timeout-min error, got %v", err)
+	}
+}
+
+func TestUnleashRejectsACompileAllowanceWithoutAUnit(t *testing.T) {
+	viper.Set(configuration.UnleashCompileAllowanceKey, 30)
+	defer viper.Reset()
+
+	err := runUnleash(context.Background())(nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "compile-allowance") {
+		t.Errorf("expected a compile-allowance error, got %v", err)
 	}
 }
 
