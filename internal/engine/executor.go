@@ -225,15 +225,6 @@ type mutantExecutor struct {
 // make it easy to distinguish failures from timeouts.
 func (m *mutantExecutor) Start(w *workerpool.Worker) {
 	defer m.wg.Done()
-	workerName := fmt.Sprintf("%s-%d", w.Name, w.ID)
-	rootDir, err := m.wdDealer.Get(workerName)
-	if err != nil {
-		log.Errorf("failed to get working directory for worker %s: %v", workerName, err)
-		panic(fmt.Sprintf("failed to get working directory for worker %s: %v", workerName, err))
-	}
-
-	workingDir := filepath.Join(rootDir, m.module.CallingDir)
-	m.mutant.SetWorkdir(workingDir)
 
 	if m.mutant.Status() == mutator.NotCovered || m.mutant.Status() == mutator.Skipped || m.dryRun {
 		m.outCh <- m.mutant
@@ -241,33 +232,49 @@ func (m *mutantExecutor) Start(w *workerpool.Worker) {
 		return
 	}
 
-	if err := m.mutant.Apply(); err != nil {
+	workerName := fmt.Sprintf("%s-%d", w.Name, w.ID)
+	overlayDir, err := m.wdDealer.Get(workerName)
+	if err != nil {
+		log.Errorf("failed to get working directory for worker %s: %v", workerName, err)
+		panic(fmt.Sprintf("failed to get working directory for worker %s: %v", workerName, err))
+	}
+
+	// The go command runs in the module itself, and the overlay lays the
+	// mutated file over the original.
+	rootDir, err := filepath.Abs(m.module.Root)
+	m.mutant.SetWorkdir(filepath.Join(rootDir, m.module.CallingDir))
+	overlay := ""
+	if err == nil {
+		overlay, err = m.mutant.Apply(overlayDir)
+	}
+	if err != nil {
 		log.Errorf("failed to apply mutation at %s - %s\n\t%v", m.mutant.Position(), m.mutant.Status(), err)
+		m.mutant.SetStatus(mutator.Errored)
+		m.outCh <- m.mutant
 
 		return
 	}
 
-	m.mutant.SetStatus(m.runTests(rootDir, m.mutant.Pkg()))
-
-	if err := m.mutant.Rollback(); err != nil {
-		// What should we do now?
-		log.Errorf("failed to restore mutation at %s - %s\n\t%v", m.mutant.Position(), m.mutant.Status(), err)
-	}
+	m.mutant.SetStatus(m.runTests(rootDir, overlay, m.mutant.Pkg()))
 
 	m.outCh <- m.mutant
 }
 
-func (m *mutantExecutor) runTests(rootDir, pkg string) mutator.Status {
+func (m *mutantExecutor) runTests(rootDir, overlay, pkg string) mutator.Status {
 	ctx, cancel := context.WithTimeout(context.Background(), m.testExecutionTime)
 	defer cancel()
 
-	cmd := m.execContext(ctx, "go", m.getTestArgs(m.selectTests(pkg))...)
+	cmd := m.execContext(ctx, "go", m.getTestArgs(overlay, m.selectTests(pkg))...)
 	cmd.Dir = m.mutant.Workdir()
 	if m.integrationMode {
 		cmd.Dir = rootDir
 	}
 	cmd.Env = append(cmd.Env, os.Environ()...)
 	cmd.Env = append(cmd.Env, fmt.Sprintf("GOTMPDIR=%s", m.wdDealer.WorkDir()))
+	// The inherited PWD names gremlins' directory: without one naming Dir, the
+	// go command resolves Dir's symlinks (macOS's /var) and the overlay's keys
+	// no longer match the files it reads.
+	cmd.Env = append(cmd.Env, "PWD="+cmd.Dir)
 
 	out := &outputScanner{}
 	cmd.Stdout = out
@@ -296,8 +303,9 @@ func (m *mutantExecutor) runTests(rootDir, pkg string) mutator.Status {
 		switch {
 		case status != mutator.Errored:
 		case code != 1:
-			// No verdict is exit 1 or a signal (a negative code). The error carries the signal name ("signal: killed"), which tells an
-			// OOM kill apart from a crash.
+			// No verdict is exit 1 or a signal (a negative code). The error
+			// carries the signal name ("signal: killed"), which tells an OOM
+			// kill apart from a crash.
 			log.Errorf("test run for %s reached no verdict: %v\n", m.mutant.Position(), exitErr)
 		case out.sawSignalledTestBinary():
 			log.Errorf("test run for %s reached no verdict: the test binary was terminated by a signal\n",
@@ -396,10 +404,13 @@ func within(tests []coverage.TestID, pkgs []string) []coverage.TestID {
 	return kept
 }
 
-func (m *mutantExecutor) getTestArgs(sel testRun) []string {
+func (m *mutantExecutor) getTestArgs(overlay string, sel testRun) []string {
 	// A mutant must be judged by tests that actually ran against it, never by a cached
 	// result: -count=1 makes the run ineligible for Go's test cache.
 	args := []string{"test", "-count=1"}
+	if overlay != "" {
+		args = append(args, "-overlay", overlay)
+	}
 	if m.buildTags != "" {
 		args = append(args, "-tags", m.buildTags)
 	}

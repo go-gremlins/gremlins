@@ -1,0 +1,104 @@
+/*
+ * Copyright 2026 The Gremlins Authors
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
+ */
+
+package engine
+
+import (
+	"fmt"
+	"go/ast"
+
+	"github.com/go-gremlins/gremlins/internal/mutator"
+)
+
+// mutantIDs names the mutants of one file as path:decl:TYPE#n, where n counts the
+// mutants of that type in the declaration, so edits outside it keep the ID.
+type mutantIDs struct {
+	count map[string]int
+	path  string
+	// decl is the declaration being walked.
+	decl string
+}
+
+func newMutantIDs(path string) *mutantIDs {
+	return &mutantIDs{path: path, count: map[string]int{}}
+}
+
+func (ids *mutantIDs) next(mt mutator.Type) string {
+	key := fmt.Sprintf("%s:%s:%s", ids.path, ids.decl, mt)
+	ids.count[key]++
+
+	return fmt.Sprintf("%s#%d", key, ids.count[key])
+}
+
+// declScope is a top-level declaration, or one spec of a var, const or type
+// group, and the name its mutants' IDs carry.
+type declScope struct {
+	node ast.Node
+	name string
+}
+
+func declScopes(file *ast.File) []declScope {
+	var scopes []declScope
+	for _, decl := range file.Decls {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			scopes = append(scopes, declScope{node: d, name: funcName(d)})
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				scopes = append(scopes, declScope{node: spec, name: specName(spec)})
+			}
+		}
+	}
+
+	return scopes
+}
+
+func funcName(d *ast.FuncDecl) string {
+	if d.Recv == nil || len(d.Recv.List) == 0 {
+		return d.Name.Name
+	}
+
+	return recvTypeName(d.Recv.List[0].Type) + "." + d.Name.Name
+}
+
+func recvTypeName(expr ast.Expr) string {
+	switch e := expr.(type) {
+	case *ast.StarExpr:
+		return recvTypeName(e.X)
+	case *ast.IndexExpr:
+		return recvTypeName(e.X)
+	case *ast.IndexListExpr:
+		return recvTypeName(e.X)
+	case *ast.ParenExpr:
+		return recvTypeName(e.X)
+	case *ast.Ident:
+		return e.Name
+	}
+
+	return ""
+}
+
+// specName is the name a var, const or type spec declares; imports have none.
+func specName(spec ast.Spec) string {
+	switch s := spec.(type) {
+	case *ast.ValueSpec:
+		return s.Names[0].Name
+	case *ast.TypeSpec:
+		return s.Name.Name
+	}
+
+	return ""
+}

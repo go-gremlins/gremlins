@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -398,5 +399,61 @@ func TestReset(t *testing.T) {
 
 	if got != false {
 		t.Errorf("expected config to be reset")
+	}
+}
+
+func TestConfigurationUnknownKeys(t *testing.T) {
+	testCases := []struct {
+		name         string
+		configPaths  []string
+		wantContains []string
+		wantErr      bool
+	}{
+		{
+			name:         "explicit file with a typo",
+			configPaths:  []string{"testdata/unknownkey/.gremlins.yaml"},
+			wantErr:      true,
+			wantContains: []string{"testdata/unknownkey/.gremlins.yaml", `"unleash.worker"`, `did you mean "unleash.workers"`},
+		},
+		{
+			name:         "discovered file with a typo",
+			configPaths:  []string{"./testdata/unknownkey"},
+			wantErr:      true,
+			wantContains: []string{`"unleash.worker"`},
+		},
+		{name: "empty sections", configPaths: []string{"./testdata/emptysection"}},
+		{name: "documented reference config", configPaths: []string{"./testdata/reference"}},
+		{name: "valid config", configPaths: []string{"./testdata/config1"}},
+		{name: "explicit file with a non-yaml extension", configPaths: []string{"testdata/nonstdext/gremlins.conf"}},
+		{
+			name:         "discovered malformed file",
+			configPaths:  []string{"./testdata/malformed"},
+			wantErr:      true,
+			wantContains: []string{"testdata/malformed/.gremlins.yaml"},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Cleanup(viper.Reset)
+
+			err := Init(tc.configPaths)
+			if !tc.wantErr {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+
+				return
+			}
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			for _, s := range tc.wantContains {
+				// Viper names a discovered file with the OS separator.
+				if !strings.Contains(filepath.ToSlash(err.Error()), s) {
+					t.Errorf("error %q does not contain %q", err, s)
+				}
+			}
+		})
 	}
 }

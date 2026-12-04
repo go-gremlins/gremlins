@@ -83,7 +83,8 @@ func Initialize(name string) *Pool {
 		name: name,
 	}
 	p.workers = []*Worker{}
-	for i := 0; i < p.size; i++ {
+	// A range has no counter for a mutant to turn into an endless, memory-eating loop.
+	for i := range p.size {
 		w := NewWorker(i, p.name)
 		p.workers = append(p.workers, w)
 	}

@@ -516,6 +516,107 @@ func TestTestSelectionFailsOutsideAModule(t *testing.T) {
 	}
 }
 
+func TestGuardWorkers(t *testing.T) {
+	testCases := map[string]struct {
+		changed     []string
+		workers     int
+		wantWorkers int
+		wantLog     string
+	}{
+		"tests that leave the module alone keep every worker": {
+			workers:     4,
+			wantWorkers: 4,
+		},
+		// Workers share the module, so tests writing into it could collide.
+		"tests that write into the module get one worker": {
+			changed:     []string{"pkg", filepath.Join("pkg", "golden.txt")},
+			workers:     4,
+			wantWorkers: 1,
+			wantLog:     "the tests wrote into the module (pkg, " + filepath.Join("pkg", "golden.txt") + ")",
+		},
+		// Zero means one worker per CPU.
+		"the default worker count is guarded too": {
+			changed:     []string{"pkg"},
+			wantWorkers: 1,
+			wantLog:     "the tests wrote into the module (pkg)",
+		},
+		"one worker needs no warning": {
+			changed:     []string{"pkg"},
+			workers:     1,
+			wantWorkers: 1,
+		},
+		"a long list is cut short": {
+			changed:     []string{"a", "b", "c", "d", "e"},
+			workers:     2,
+			wantWorkers: 1,
+			wantLog:     "(a, b, c and 2 more)",
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			viper.Set(configuration.UnleashWorkersKey, tc.workers)
+			defer viper.Reset()
+			out := &bytes.Buffer{}
+			log.Init(out, out)
+			defer log.Reset()
+
+			guardWorkers(tc.changed)
+
+			if got := configuration.Get[int](configuration.UnleashWorkersKey); got != tc.wantWorkers {
+				t.Errorf("workers = %d, want %d", got, tc.wantWorkers)
+			}
+			switch {
+			case tc.wantLog == "" && out.Len() > 0:
+				t.Errorf("want no log, got %q", out.String())
+			case !strings.Contains(out.String(), tc.wantLog):
+				t.Errorf("log %q does not contain %q", out.String(), tc.wantLog)
+			}
+		})
+	}
+}
+
+// TestRunTestsTheModulesMutants runs a real module through run: its one
+// mutant is killed, and the source is left as it was.
+func TestRunTestsTheModulesMutants(t *testing.T) {
+	root := t.TempDir()
+	src := "package calc\n\nfunc Add(a, b int) int { return a + b }\n"
+	files := map[string]string{
+		"go.mod":       "module example.com/calc\n\ngo 1.21\n",
+		"calc.go":      src,
+		"calc_test.go": "package calc\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(1, 2) != 3 {\n\t\tt.Fatal(\"Add\")\n\t}\n}\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(root)
+	viper.Set(configuration.UnleashWorkersKey, 1)
+	viper.Set(configuration.MutantTypeEnabledKey(mutator.ArithmeticBase), true)
+	defer viper.Reset()
+	mod, err := gomodule.Init(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	results, err := run(context.Background(), mod, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got []mutator.Status
+	for _, m := range results.Mutants {
+		got = append(got, m.Status())
+	}
+	if diff := cmp.Diff([]mutator.Status{mutator.Killed}, got); diff != "" {
+		t.Errorf("statuses mismatch (-want +got):\n%s", diff)
+	}
+	//nolint:gosec // test code reading the module it wrote
+	if b, err := os.ReadFile(filepath.Join(root, "calc.go")); err != nil || string(b) != src {
+		t.Errorf("the source changed: %q, %v", b, err)
+	}
+}
+
 func TestUnleashTakesSeveralTargets(t *testing.T) {
 	c, err := newUnleashCmd(context.Background())
 	if err != nil {
