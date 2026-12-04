@@ -83,7 +83,8 @@ func killsTheTree(t *testing.T, role string) {
 		t.Fatal(err)
 	}
 	trackProcessGroup(cmd)
-	t.Cleanup(func() { _ = killProcessGroup(cmd) })
+	// Kill the process itself too, so a broken killProcessGroup leaves no orphan.
+	t.Cleanup(func() { _ = killProcessGroup(cmd); _ = cmd.Process.Kill() })
 	line, err := bufio.NewReader(out).ReadString('\n')
 	child, convErr := strconv.Atoi(strings.TrimSpace(line))
 	if err != nil || convErr != nil {
@@ -99,15 +100,35 @@ func killsTheTree(t *testing.T, role string) {
 
 	if role == "leaver" {
 		_ = cmd.Wait()
+		_ = killProcessGroup(cmd)
+	} else {
+		_ = killProcessGroup(cmd)
+		waitKilled(t, cmd)
 	}
-	_ = killProcessGroup(cmd)
-	_ = cmd.Wait()
 
-	for deadline := time.Now().Add(10 * time.Second); processAlive(child); {
+	for deadline := time.Now().Add(killDeadline); processAlive(child); {
 		if time.Now().After(deadline) {
 			t.Fatal("the child of the killed process is still running")
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// killDeadline bounds how long a killed process may take to go. A kill takes
+// milliseconds; waiting without a bound turns a broken kill into a hang.
+const killDeadline = 5 * time.Second
+
+func waitKilled(t *testing.T, cmd *exec.Cmd) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(killDeadline):
+		t.Fatal("the killed process is still running")
 	}
 }
 

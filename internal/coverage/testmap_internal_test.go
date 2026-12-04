@@ -17,6 +17,7 @@
 package coverage
 
 import (
+	"go/token"
 	"os"
 	"path/filepath"
 	"slices"
@@ -303,5 +304,22 @@ func TestCachePathIsOutsideTheModule(t *testing.T) {
 	}
 	if keyed, _ := c.cacheDirPath("other"); keyed == path {
 		t.Error("two cache keys must not share a directory")
+	}
+}
+
+func TestTestsForOrdersByPackageBeforeName(t *testing.T) {
+	t.Parallel()
+
+	// The names sort the other way round from the packages, so ordering by name
+	// alone gives the wrong answer whatever order the map yields them in.
+	covered := Profile{"a.go": {{StartLine: 1, EndLine: 10}}}
+	tm := &TestMap{profiles: map[TestID]Profile{
+		{Pkg: "example.com/b", Name: "TestA"}: covered,
+		{Pkg: "example.com/a", Name: "TestB"}: covered,
+	}}
+
+	want := []TestID{{Pkg: "example.com/a", Name: "TestB"}, {Pkg: "example.com/b", Name: "TestA"}}
+	if diff := cmp.Diff(want, tm.TestsFor(token.Position{Filename: "a.go", Line: 5})); diff != "" {
+		t.Errorf("TestsFor() mismatch (-want +got):\n%s", diff)
 	}
 }
