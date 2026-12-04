@@ -1214,6 +1214,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#exit-codes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Exit codes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#mutant-ids" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1792,6 +1803,48 @@ share one run: one coverage run, one test map and one report for all of them. Th
 whose <code>//go:build</code> line is false there, or whose name ends in another platform's <code>_GOOS</code> or <code>_GOARCH</code> suffix (such as
 <code>proc_windows.go</code> on Linux), is left out of the run: no test run there can reach its code, so its mutants would
 only count as not covered. To test such a file, run Gremlins where it is built, or with the tag that builds it.</p>
+<h2 id="exit-codes">Exit codes<a class="headerlink" href="#exit-codes" title="Permanent link">&para;</a></h2>
+<p>The exit code is a stable contract: CI and scripts can rely on it.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>The run passed, or no mutant was in scope (the report says nothing was tested)</td>
+</tr>
+<tr>
+<td>1</td>
+<td>An error stopped the run</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Test efficacy is below <code>--threshold-efficacy</code></td>
+</tr>
+<tr>
+<td>11</td>
+<td>Mutator coverage is below <code>--threshold-mcover</code></td>
+</tr>
+<tr>
+<td>12</td>
+<td>A mutant ended in a status listed in <code>--fail-on</code></td>
+</tr>
+<tr>
+<td>19</td>
+<td>Mutants were run, but every one ended <code>TIMED OUT</code> or <code>ERRORED</code>: the tests judged none of them</td>
+</tr>
+<tr>
+<td>20</td>
+<td><code>--diff</code> changed Go files, but none of them is a file the run walked; the files are listed</td>
+</tr>
+</tbody>
+</table>
+<p>Codes 13 to 18 are reserved for the per-status results of a single-mutant run. Code 19 is returned whatever
+<code>--fail-on</code> says, and before a threshold failure.</p>
 <h2 id="mutant-ids">Mutant IDs<a class="headerlink" href="#mutant-ids" title="Permanent link">&para;</a></h2>
 <p>Every mutant has an ID, printed after it in the console and written as <code>id</code> in the <a href="#output">JSON output</a>:</p>
 <div class="highlight"><pre><span></span><code>       LIVED CONDITIONALS_BOUNDARY at cli.go:42:9 [internal/cli/cli.go:parseArgs:CONDITIONALS_BOUNDARY#2]
@@ -1884,6 +1937,9 @@ or combine this flag with <a href="#test-selection"><code>--test-selection</code
 <p>Run tests only for mutants inside code changes between current state and git reference (branch or commit).
 The default is each mutant covered by tests.</p>
 <p>If nothing changed against the reference, no mutant is tested: the run says so and exits with code 0.</p>
+<p>If the diff changes Go files but none of them is a file the run walks, for example because the paths do not meet,
+the run lists them and exits with code 20. Without <code>--fail-on</code>, a <code>--diff</code> run can pass while its changed mutants
+time out or error, so Gremlins warns about it.</p>
 <h4 id="branch-merge-base">Branch merge base<a class="headerlink" href="#branch-merge-base" title="Permanent link">&para;</a></h4>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--diff<span class="w"> </span><span class="s2">"origin/main"</span>
 </code></pre></div>
