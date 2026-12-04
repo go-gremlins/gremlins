@@ -19,6 +19,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"go/token"
 	"io"
@@ -708,5 +709,20 @@ func TestUnleashFlagKeysAreKnownToConfigFiles(t *testing.T) {
 
 	if err := configuration.Init([]string{path}); err != nil {
 		t.Errorf("a config file setting every flag's key is refused: %v", err)
+	}
+}
+
+func TestUnleashFailsAnInterruptedRun(t *testing.T) {
+	mod := t.TempDir()
+	if err := os.WriteFile(filepath.Join(mod, "go.mod"), []byte("module example.com\n\ngo 1.21\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(mod)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := runUnleash(ctx)(nil, []string{mod})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("expected a cancelled run to fail with context.Canceled, got %v", err)
 	}
 }

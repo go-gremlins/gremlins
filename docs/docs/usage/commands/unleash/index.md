@@ -46,6 +46,7 @@ Every exit code `unleash` uses. Scripts and agents can rely on them: a code keep
 | 18   | `--mutant`: a mutant was SKIPPED                                                                                         |
 | 19   | Mutants were run, but every one ended `TIMED OUT` or `ERRORED`: the tests judged none of them                            |
 | 20   | `--diff` changed Go files, but none of them is a file the run walked; the files are listed                               |
+| 130  | The run was interrupted by SIGINT or SIGTERM before it finished                                                          |
 
 Gremlins could not run (1): an invalid flag or configuration, no Go module, a coverage run that failed, or a
 `--mutant` ID that matches no mutant or several.
