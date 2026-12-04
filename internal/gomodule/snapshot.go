@@ -58,10 +58,7 @@ func TakeSnapshot(root string, skip ...string) Snapshot {
 		root = abs
 	}
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if path != root && slices.Contains(toolNames, d.Name()) {
+		if err == nil && path != root && slices.Contains(toolNames, d.Name()) {
 			// SkipDir on a file would skip the rest of its directory.
 			if d.IsDir() {
 				return filepath.SkipDir
@@ -69,10 +66,12 @@ func TakeSnapshot(root string, skip ...string) Snapshot {
 
 			return nil
 		}
-		if d.IsDir() && slices.Contains(skip, path) {
+		if err == nil && d.IsDir() && slices.Contains(skip, path) {
 			return filepath.SkipDir
 		}
-		s.add(root, path)
+		if err == nil {
+			s.add(root, path)
+		}
 
 		return nil
 	})
