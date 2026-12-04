@@ -184,6 +184,11 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if len(sel.ids) == 0 || configuration.Get[bool](configuration.UnleashDryRunKey) {
 			return err
 		}
+		// Only threshold exit codes give way to the mutants' verdict, not a failed report.
+		var exitErr *execution.ExitError
+		if err != nil && !errors.As(err, &exitErr) {
+			return err
+		}
 		statuses := make([]mutator.Status, 0, len(results.Mutants))
 		for _, m := range results.Mutants {
 			statuses = append(statuses, m.Status())
