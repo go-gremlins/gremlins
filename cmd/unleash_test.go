@@ -24,6 +24,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -675,7 +676,11 @@ func TestUnleashRejectsTargetsInDifferentModules(t *testing.T) {
 	}
 }
 
-// A setting that has a flag must be accepted in a config file too.
+// flagOnlyKeys are bound to a flag on purpose without a config file key.
+var flagOnlyKeys = []string{configuration.UnleashMutantKey}
+
+// A setting that has a flag must be accepted in a config file too, unless it
+// is one of flagOnlyKeys.
 func TestUnleashFlagKeysAreKnownToConfigFiles(t *testing.T) {
 	defer viper.Reset()
 	if _, err := newUnleashCmd(context.Background()); err != nil {
@@ -686,7 +691,9 @@ func TestUnleashFlagKeysAreKnownToConfigFiles(t *testing.T) {
 	}
 	file := viper.New()
 	for _, k := range viper.AllKeys() {
-		file.Set(k, "x")
+		if !slices.Contains(flagOnlyKeys, k) {
+			file.Set(k, "x")
+		}
 	}
 	path := filepath.Join(t.TempDir(), ".gremlins.yaml")
 	if err := file.WriteConfigAs(path); err != nil {
