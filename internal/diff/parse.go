@@ -48,5 +48,9 @@ func NewWithCmd[T execCmd](cmdContext func(name string, args ...string) T, mod g
 		return nil, fmt.Errorf("an error occured while parsing diff: %w", err)
 	}
 
+	if len(files) == 0 {
+		log.Infof("No changes against %s: no mutant will be tested.\n", diffRef)
+	}
+
 	return newDiff(files), nil
 }

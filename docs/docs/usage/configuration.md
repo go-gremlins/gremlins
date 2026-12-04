@@ -41,7 +41,10 @@ gremlins unleash --config=myConfig.yaml
 
 ### Reference
 
-Here is a complete configuration file with all the properties set to their defaults:
+Here is a complete configuration file with all the properties set to their
+defaults. A key that is not in it, such as a misspelled one, is an error:
+Gremlins names every unknown key and, when a known key is close, suggests it.
+A config file that is not valid YAML is an error too.
 
 ```yaml
 silent: false
@@ -52,7 +55,13 @@ unleash:
   output: ""
   diff: ""
   output-statuses: ""
+  output-diff-statuses: ""
+  coverpkg: ""
+  coverage-profile: ""
+  coverage-elapsed: ""
   coverage-profile-out: ""
+  cross-package: false
+  test-selection: false
   workers: 0 #(1)
   test-cpu: 0 #(2)
   timeout-coefficient: 0 #(3)
