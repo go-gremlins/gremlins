@@ -69,20 +69,104 @@ const (
 	failOnceEnv       = "GREMLINS_TEST_FAIL_ONCE"
 	skipOnceEnv       = "GREMLINS_TEST_SKIP_ONCE"
 	extraTestEnv      = "GREMLINS_TEST_EXTRA_TEST"
+	// goFlagsEnv is what the fake `go env` reports as GOFLAGS.
+	goFlagsEnv = "GREMLINS_TEST_GOFLAGS"
+	// editOnCompileEnv is "file|old|new": an edit the fake compile makes to a
+	// fixture file, as a developer saving during a run would.
+	editOnCompileEnv = "GREMLINS_TEST_EDIT_ON_COMPILE"
 )
 
 func fixtureRoot(t *testing.T) string {
 	t.Helper()
 
 	root := t.TempDir()
-	for _, d := range []string{"root", "vm", "empty"} {
+	for _, d := range []string{"root", "vm", "empty", "calc"} {
 		if err := os.MkdirAll(filepath.Join(root, d), 0o750); err != nil {
 			t.Fatalf("cannot create the fixture directory: %v", err)
 		}
 	}
+	writeFixture(t, filepath.Join(root, "vm", "vm.go"), vmSource)
+	writeFixture(t, filepath.Join(root, "calc", "calc.go"), calcSource)
+	writeFixture(t, filepath.Join(root, "calc", "double_test.go"), doubleTestSource)
+	writeFixture(t, filepath.Join(root, "calc", "triple_test.go"), tripleTestSource)
 
 	return root
 }
+
+func writeFixture(t *testing.T, path, content string) {
+	t.Helper()
+
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("cannot write the fixture source: %v", err)
+	}
+}
+
+// vmSource is the vm package, which calc's tests link.
+const vmSource = `package vm
+
+func Size(v []int) int {
+	return len(v)
+}
+`
+
+// The calc package is the fixture for re-mapping only the tests a change
+// reaches. Its profiles name only its own file, as a run without
+// --cross-package records them.
+const (
+	// calcSource declares Double over lines 3-5 and Triple over lines 7-9.
+	calcSource = `package calc
+
+func Double(n int) int {
+	return n * 2
+}
+
+func Triple(n int) int {
+	return n * 3
+}
+`
+	// calcSourceDoubleGrown adds a line to Double, which pushes Triple down by
+	// one without changing it.
+	calcSourceDoubleGrown = `package calc
+
+func Double(n int) int {
+	m := n
+	return m * 2
+}
+
+func Triple(n int) int {
+	return n * 3
+}
+`
+	doubleTestSource = `package calc
+
+import "testing"
+
+func TestDouble(t *testing.T) {
+	if Double(2) != 4 {
+		t.Fail()
+	}
+}
+`
+	tripleTestSource = `package calc
+
+import "testing"
+
+func TestTriple(t *testing.T) {
+	if Triple(2) != 6 {
+		t.Fail()
+	}
+}
+`
+	profileDouble = "mode: set\n" +
+		"example.com/calc/calc.go:3.24,5.2 1 1\n" +
+		"example.com/calc/calc.go:7.24,9.2 1 0\n"
+	profileTriple = "mode: set\n" +
+		"example.com/calc/calc.go:7.24,9.2 1 1\n"
+)
+
+// tripleEndLine is Triple's last line once Double has grown, which a kept
+// mapping covers only if it was moved with its code.
+const tripleEndLine = 10
 
 func buildMap(t *testing.T, helper string, opts ...coverage.Option) *coverage.TestMap {
 	t.Helper()
@@ -373,6 +457,20 @@ func TestTestMapHelperProcessNoBuildID(t *testing.T) {
 	respondAsGo(t, fault{noBuildID: true})
 }
 
+func TestTestMapHelperProcessNoDeps(t *testing.T) {
+	if os.Getenv("GO_TEST_PROCESS") != "1" {
+		return
+	}
+	respondAsGo(t, fault{noDeps: true})
+}
+
+func TestTestMapHelperProcessNoGoEnv(t *testing.T) {
+	if os.Getenv("GO_TEST_PROCESS") != "1" {
+		return
+	}
+	respondAsGo(t, fault{noGoEnv: true})
+}
+
 func TestTestMapHelperProcessRequiresTags(t *testing.T) {
 	if os.Getenv("GO_TEST_PROCESS") != "1" {
 		return
@@ -390,6 +488,8 @@ type fault struct {
 	noWorkDir    bool
 	requiredTags string
 	noBuildID    bool
+	noDeps       bool
+	noGoEnv      bool
 }
 
 func fail(msg string) {
@@ -406,9 +506,11 @@ func listPackagesAsGo(root, only string) {
 		{"example.com", "root", "2\t0"},
 		{"example.com/vm", "vm", "1\t0"},
 		{"example.com/empty", "empty", "0\t0"},
+		{"example.com/calc", "calc", "2\t0"},
 	}
 	for _, l := range lines {
-		if only == "" || l.path == only {
+		// calc is listed only when asked for, so the whole module keeps its shape.
+		if (only == "" && l.path != "example.com/calc") || l.path == only {
 			fmt.Fprintf(os.Stdout, "%s\t%s\t%s\n", l.path, filepath.Join(root, l.dir), l.counts)
 		}
 	}
@@ -432,6 +534,10 @@ func respondAsGo(t *testing.T, f fault) {
 		fail("build constraints exclude all Go files")
 	}
 
+	if cmd == "go" {
+		respondAboutTheBuild(root, f)
+	}
+
 	if cmd == "go" && hasFlag(os.Args, "list") {
 		listPackagesAsGo(root, os.Getenv(listOnlyEnv))
 		os.Exit(0) // skipcq: RVV-A0003
@@ -443,6 +549,7 @@ func respondAsGo(t *testing.T, f fault) {
 			fmt.Fprintln(os.Stderr, "build failed")
 			os.Exit(1) // skipcq: RVV-A0003
 		}
+		editOnCompile(root)
 		writeOrDie(out, "#!/bin/false\n")
 		os.Exit(0) // skipcq: RVV-A0003
 	}
@@ -454,9 +561,12 @@ func respondAsGo(t *testing.T, f fault) {
 		if f.unlistablePkg != "" && strings.HasSuffix(cmd, binaryName(f.unlistablePkg)) {
 			fail("cannot list")
 		}
-		if strings.HasSuffix(cmd, binaryName("example.com/vm")) {
+		switch {
+		case strings.HasSuffix(cmd, binaryName("example.com/vm")):
 			fmt.Fprint(os.Stdout, "TestSizeAscending\nwarning: GOCOVERDIR not set, no coverage data emitted\n")
-		} else {
+		case strings.HasSuffix(cmd, binaryName("example.com/calc")):
+			fmt.Fprint(os.Stdout, "TestDouble\nTestTriple\n")
+		default:
 			fmt.Fprint(os.Stdout, "TestRangeDescending\nTestRangeAscending\n")
 			if os.Getenv(extraTestEnv) != "" {
 				fmt.Fprint(os.Stdout, "TestRangeExtra\n")
@@ -485,6 +595,8 @@ func respondAsGo(t *testing.T, f fault) {
 		"TestRangeAscending":  profileRangeAscending,
 		"TestSizeAscending":   profileSizeAscending,
 		"TestRangeExtra":      profileRangeAscending,
+		"TestDouble":          profileDouble,
+		"TestTriple":          profileTriple,
 	}
 	profile, ok := profiles[run]
 	if !ok {
@@ -493,6 +605,65 @@ func respondAsGo(t *testing.T, f fault) {
 	}
 	writeOrDie(flagValue(os.Args, "-test.coverprofile"), profile)
 	os.Exit(0) // skipcq: RVV-A0003
+}
+
+// editOnCompile makes the edit editOnCompileEnv asks for, if any.
+func editOnCompile(root string) {
+	file, edit, ok := strings.Cut(os.Getenv(editOnCompileEnv), "|")
+	if !ok {
+		return
+	}
+	old, replacement, _ := strings.Cut(edit, "|")
+	path := filepath.Join(root, filepath.FromSlash(file))
+	data, err := os.ReadFile(path) // #nosec G304 G703 - the path is this test's own fixture root
+	if err != nil {
+		fail(err.Error())
+	}
+	writeOrDie(path, strings.Replace(string(data), old, replacement, 1))
+}
+
+// respondAboutTheBuild answers `go list -deps` and `go env`, if asked either.
+func respondAboutTheBuild(root string, f fault) {
+	if hasFlag(os.Args, "list") && hasFlag(os.Args, "-deps") {
+		if f.noDeps {
+			fail("cannot list the dependencies")
+		}
+		listDepsAsGo(root, os.Args[len(os.Args)-1])
+		os.Exit(0) // skipcq: RVV-A0003
+	}
+	if hasFlag(os.Args, "env") {
+		if f.noGoEnv {
+			fail("cannot read the environment")
+		}
+		// A toolchain and module cache the fixture is not inside.
+		fmt.Fprintf(os.Stdout, `{"GOROOT": "/nonexistent/goroot", "GOMODCACHE": "/nonexistent/modcache", "GOVERSION": "go-fixture", "GOFLAGS": %q}`,
+			os.Getenv(goFlagsEnv))
+		os.Exit(0) // skipcq: RVV-A0003
+	}
+}
+
+// listDepsAsGo writes what `go list -deps -test -f` would: each package's
+// directory and the files it embeds, with the diagnostics go mixes in.
+func listDepsAsGo(root, pkg string) {
+	dir := "root"
+	switch pkg {
+	case "example.com/vm":
+		dir = "vm"
+	case "example.com/calc":
+		dir = "calc"
+	}
+	line := filepath.Join(root, dir)
+	// #nosec G703 - the path is this test's own fixture root
+	if _, err := os.Stat(filepath.Join(root, dir, "data", "answer.txt")); err == nil {
+		line += "\tdata/answer.txt"
+	}
+	fmt.Fprintln(os.Stdout, line)
+	if pkg != "example.com/vm" {
+		fmt.Fprintln(os.Stdout, filepath.Join(root, "vm"))
+	}
+	fmt.Fprintln(os.Stdout, "/nonexistent/goroot/src/testing")
+	fmt.Fprintln(os.Stdout, "")
+	fmt.Fprintln(os.Stdout, "go: downloading example.com/thing v1.0.0")
 }
 
 // buildIDFor reports the build ID the test chose for the package this binary
