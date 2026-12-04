@@ -74,10 +74,28 @@ brew install gremlins
 
 ### :material-microsoft-windows: Windows
 
-As of now, only manual installation is supported.
-Download the appropriate release package from
-the [release page](https://github.com/go-gremlins/gremlins/releases/latest),
-extract the zip archive and copy the `.exe` file somewhere in your execution `PATH`.
+=== ":material-microsoft-windows: winget"
+
+    Install with [winget](https://learn.microsoft.com/windows/package-manager/winget/):
+
+    ```sh
+    winget install GoGremlins.Gremlins
+    ```
+
+=== ":material-bucket: Scoop"
+
+    Install with [Scoop](https://scoop.sh/) from the Gremlins bucket:
+
+    ```sh
+    scoop bucket add go-gremlins https://github.com/go-gremlins/scoop-bucket
+    scoop install gremlins
+    ```
+
+=== ":material-folder-zip: zip"
+
+    Download the zip archive for your architecture from
+    the [release page](https://github.com/go-gremlins/gremlins/releases/latest),
+    extract it and copy the `.exe` file somewhere in your execution `PATH`.
 
 ### :material-tools: mise
 

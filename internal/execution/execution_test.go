@@ -47,6 +47,42 @@ func TestExitErr(t *testing.T) {
 			wantExitMsg:  "mutants in a --fail-on status",
 			wantExitCode: 12,
 		},
+		{
+			name:         "mutant-lived",
+			errorType:    execution.MutantLived,
+			wantExitMsg:  "a mutant lived",
+			wantExitCode: 13,
+		},
+		{
+			name:         "mutant-not-covered",
+			errorType:    execution.MutantNotCovered,
+			wantExitMsg:  "a mutant is not covered",
+			wantExitCode: 14,
+		},
+		{
+			name:         "mutant-timed-out",
+			errorType:    execution.MutantTimedOut,
+			wantExitMsg:  "a mutant timed out",
+			wantExitCode: 15,
+		},
+		{
+			name:         "mutant-not-viable",
+			errorType:    execution.MutantNotViable,
+			wantExitMsg:  "a mutant is not viable",
+			wantExitCode: 16,
+		},
+		{
+			name:         "mutant-errored",
+			errorType:    execution.MutantErrored,
+			wantExitMsg:  "a mutant errored",
+			wantExitCode: 17,
+		},
+		{
+			name:         "mutant-skipped",
+			errorType:    execution.MutantSkipped,
+			wantExitMsg:  "a mutant was skipped",
+			wantExitCode: 18,
+		},
 	}
 	for _, tc := range testCases {
 		tc := tc

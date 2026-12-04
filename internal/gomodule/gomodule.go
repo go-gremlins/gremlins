@@ -46,8 +46,9 @@ func Init(paths ...string) (GoModule, error) {
 	var mod GoModule
 	dirs := make([]string, 0, len(paths))
 	for _, path := range paths {
-		if len(paths) > 1 && path != "" {
-			// Relative and absolute targets must agree on the module root.
+		if path != "" {
+			// The run later moves into the module root, so a relative root would
+			// point elsewhere; several targets must also agree on one root.
 			path, _ = filepath.Abs(path)
 		}
 		m, err := initOne(path)
@@ -190,7 +191,7 @@ func sanitizeCallingDir(dir string) string {
 }
 
 func modPkg(path string) (string, string, error) {
-	root := findModuleRoot(path)
+	root := FindRoot(path)
 	//nolint:gosec // root is internally determined, not user input
 	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
@@ -207,7 +208,9 @@ func modPkg(path string) (string, string, error) {
 	return packageName, root, nil
 }
 
-func findModuleRoot(path string) string {
+// FindRoot walks up from path and returns the first directory that
+// holds a go.mod file, or "" when there is none.
+func FindRoot(path string) string {
 	// Inspired by how Go itself finds the module root.
 	path = filepath.Clean(path)
 	for {

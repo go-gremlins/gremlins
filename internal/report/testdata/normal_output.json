@@ -8,6 +8,7 @@
   "mutants_not_viable": 2,
   "mutants_not_covered": 3,
   "elapsed_time": 142.123,
+  "baseline_verified": true,
   "mutator_statistics": {
     "arithmetic_base": 1,
     "conditionals_negation": 1,

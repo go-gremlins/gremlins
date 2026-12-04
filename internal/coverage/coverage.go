@@ -39,6 +39,9 @@ import (
 type Result struct {
 	Profile Profile
 	Elapsed time.Duration
+	// BaselineUnverified is set when the profile was reused without a
+	// fingerprint, so nothing shows the suite passed on this tree.
+	BaselineUnverified bool
 }
 
 // Coverage is responsible for executing a Go test with coverage via the Run() method,
@@ -56,6 +59,8 @@ type Coverage struct {
 	cacheDir        string
 	crossPackage    bool
 	integrationMode bool
+	packages        []string
+	withoutProfile  bool
 	// mapWorkers is how many of a package's tests the test map runs at once.
 	mapWorkers int
 
@@ -64,6 +69,11 @@ type Coverage struct {
 	// suite duration.
 	profilePath    string
 	profileElapsed string
+	// profileOut is where a green coverage run saves its profile, with a
+	// fingerprint of the tree, for a later --coverage-profile to reuse.
+	profileOut string
+	// root is the module root made absolute, for the fingerprint.
+	root string
 }
 
 // Option for the Coverage initialization.
@@ -74,6 +84,26 @@ type Option func(c *Coverage) *Coverage
 func WithTestMapCacheDir(dir string) Option {
 	return func(c *Coverage) *Coverage {
 		c.cacheDir = dir
+
+		return c
+	}
+}
+
+// WithPackages gathers the coverage of these packages alone, without the
+// packages below them. Each is a directory relative to the module root.
+func WithPackages(dirs ...string) Option {
+	return func(c *Coverage) *Coverage {
+		c.packages = dirs
+
+		return c
+	}
+}
+
+// WithoutProfile makes Run prepare the module without running its tests, for
+// a caller that does not need to know what they cover.
+func WithoutProfile() Option {
+	return func(c *Coverage) *Coverage {
+		c.withoutProfile = true
 
 		return c
 	}
@@ -104,6 +134,8 @@ func NewWithCmd(cmdContext execContext, workdir string, mod gomodule.GoModule, o
 	crossPackage := configuration.Get[bool](configuration.UnleashCrossPackageKey)
 	profilePath := configuration.Get[string](configuration.UnleashCoverageProfileKey)
 	profileElapsed := configuration.Get[string](configuration.UnleashCoverageElapsedKey)
+	profileOut := configuration.Get[string](configuration.UnleashCoverageProfileOutKey)
+	root, _ := filepath.Abs(mod.Root)
 	mapWorkers := max(configuration.Get[int](configuration.UnleashMapWorkersKey), 1)
 
 	// The test map's binaries run in their package directories, so the paths
@@ -127,6 +159,8 @@ func NewWithCmd(cmdContext execContext, workdir string, mod gomodule.GoModule, o
 		mapWorkers:      mapWorkers,
 		profilePath:     profilePath,
 		profileElapsed:  profileElapsed,
+		profileOut:      profileOut,
+		root:            root,
 	}
 	for _, opt := range opts {
 		c = opt(c)
@@ -144,11 +178,21 @@ func (c *Coverage) Run() (Result, error) {
 	if c.profilePath != "" {
 		return c.runFromProfile()
 	}
-	log.Infof("Gathering coverage... ")
+	if c.profileOut != "" {
+		out, err := filepath.Abs(c.profileOut)
+		if err != nil {
+			return Result{}, fmt.Errorf("impossible to resolve the coverage profile output path: %w", err)
+		}
+		c.profileOut = out
+	}
 	_ = os.Chdir(c.mod.Root)
 	if err := c.downloadModules(); err != nil {
 		return Result{}, fmt.Errorf("impossible to download modules: %w", err)
 	}
+	if c.withoutProfile {
+		return Result{}, nil
+	}
+	log.Infof("Gathering coverage... ")
 	elapsed, err := c.executeCoverage()
 	if err != nil {
 		return Result{}, fmt.Errorf("impossible to executeCoverage coverage: %w", err)
@@ -157,6 +201,11 @@ func (c *Coverage) Run() (Result, error) {
 	profile, err := c.profile()
 	if err != nil {
 		return Result{}, fmt.Errorf("an error occurred while generating coverage profile: %w", err)
+	}
+	if c.profileOut != "" {
+		if err := c.saveProfile(elapsed); err != nil {
+			return Result{}, fmt.Errorf("impossible to save the coverage profile: %w", err)
+		}
 	}
 
 	return Result{Profile: profile, Elapsed: elapsed}, nil
@@ -171,7 +220,21 @@ func (c *Coverage) Run() (Result, error) {
 // the per-mutant timeout, and guessing it low turns KILLED mutants into
 // spurious TIMED OUT ones.
 func (c *Coverage) runFromProfile() (Result, error) {
-	elapsed, err := time.ParseDuration(c.profileElapsed)
+	// Resolved before the chdir below, so a relative path is relative to the
+	// directory Gremlins was invoked from rather than the module root.
+	path, err := filepath.Abs(c.profilePath)
+	if err != nil {
+		return Result{}, fmt.Errorf("impossible to resolve the coverage profile path: %w", err)
+	}
+	saved, found, err := readFingerprint(path)
+	if err != nil {
+		return Result{}, err
+	}
+	elapsedFlag := c.profileElapsed
+	if elapsedFlag == "" {
+		elapsedFlag = saved.Elapsed
+	}
+	elapsed, err := time.ParseDuration(elapsedFlag)
 	if err != nil {
 		return Result{}, fmt.Errorf("coverage profile %q needs the duration of the test run that produced it: %w",
 			c.profilePath, err)
@@ -180,12 +243,8 @@ func (c *Coverage) runFromProfile() (Result, error) {
 		return Result{}, fmt.Errorf("coverage profile %q needs a positive duration for the test run that produced it, got %s",
 			c.profilePath, elapsed)
 	}
-
-	// Resolved before the chdir below, so a relative path is relative to the
-	// directory Gremlins was invoked from rather than the module root.
-	path, err := filepath.Abs(c.profilePath)
-	if err != nil {
-		return Result{}, fmt.Errorf("impossible to resolve the coverage profile path: %w", err)
+	if err := c.verifyProfile(path, saved, found); err != nil {
+		return Result{}, err
 	}
 
 	log.Infof("Reusing coverage profile %s (test run took %s)\n", c.profilePath, elapsed)
@@ -201,7 +260,30 @@ func (c *Coverage) runFromProfile() (Result, error) {
 		return Result{}, fmt.Errorf("an error occurred while reading coverage profile %q: %w", c.profilePath, err)
 	}
 
-	return Result{Profile: profile, Elapsed: elapsed}, nil
+	return Result{Profile: profile, Elapsed: elapsed, BaselineUnverified: !found}, nil
+}
+
+// verifyProfile refuses a profile saved from another tree or other settings.
+// A profile with no fingerprint is only checked against the tree: nothing
+// shows the suite was green when it was gathered.
+func (c *Coverage) verifyProfile(path string, saved fingerprint, found bool) error {
+	if !found {
+		if err := c.checkAgainstTree(path); err != nil {
+			return fmt.Errorf("coverage profile %q does not match the source: %w", c.profilePath, err)
+		}
+		log.Infof("Coverage profile %s has no Gremlins fingerprint: the baseline is not verified\n", c.profilePath)
+
+		return nil
+	}
+	current, err := c.currentFingerprint()
+	if err != nil {
+		return err
+	}
+	if saved.Tree != current.Tree || saved.Settings != current.Settings {
+		return fmt.Errorf("coverage profile %q: its fingerprint does not match this source tree and settings; gather it again", c.profilePath)
+	}
+
+	return nil
 }
 
 func (c *Coverage) profile() (Profile, error) {
@@ -270,6 +352,20 @@ func (c *Coverage) executeCoverage() (time.Duration, error) {
 func (c *Coverage) scanPath() []string {
 	if c.integrationMode {
 		return []string{"./..."}
+	}
+	if len(c.packages) > 0 {
+		paths := make([]string, 0, len(c.packages))
+		for _, dir := range c.packages {
+			if dir == "." {
+				paths = append(paths, ".")
+
+				continue
+			}
+			// Go patterns are slash-separated on every platform.
+			paths = append(paths, "./"+filepath.ToSlash(dir))
+		}
+
+		return paths
 	}
 
 	return c.mod.Patterns()

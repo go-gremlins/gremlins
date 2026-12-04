@@ -830,16 +830,16 @@ func TestReportToFile(t *testing.T) {
 		}
 	})
 
-	// In this case we don't want to stop the execution with an error, but we just want to log the fact.
-	t.Run("it doesn't report error when file is not writeable, but doesn't write file", func(t *testing.T) {
+	// A CI step after the run reads the file, so a run that cannot write it must fail.
+	t.Run("it reports an error when the file is not writeable", func(t *testing.T) {
 		outDir, cl := notWriteableDir(t)
 		defer cl()
 		output := filepath.Join(outDir, outFile)
 		viper.Set(configuration.UnleashOutputKey, output)
 		defer viper.Reset()
 
-		if err := report.Do(data); err != nil {
-			t.Fatal("error not expected")
+		if err := report.Do(data); err == nil {
+			t.Fatal("expected an error")
 		}
 
 		//nolint:gosec // test code reading test output
@@ -991,6 +991,47 @@ func TestMutantLogNamesTheTestsASurvivingMutantSurvived(t *testing.T) {
 
 			if got := out.String(); got != tc.want {
 				t.Errorf("\n got: %q\nwant: %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestReportSaysWhenTheBaselineIsNotVerified(t *testing.T) {
+	for name, unverified := range map[string]bool{"verified": false, "not_verified": true} {
+		t.Run(name, func(t *testing.T) {
+			out := &bytes.Buffer{}
+			log.Init(out, &bytes.Buffer{})
+			defer log.Reset()
+			output := filepath.Join(t.TempDir(), "out.json")
+			viper.Set(configuration.UnleashOutputKey, output)
+			defer viper.Reset()
+
+			data := report.Results{
+				Mutants: []mutator.Mutator{
+					stubMutant{status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+				},
+				BaselineUnverified: unverified,
+				Elapsed:            1 * time.Minute,
+			}
+			if err := report.Do(data); err != nil {
+				t.Fatal(err)
+			}
+
+			said := strings.Contains(out.String(), "Baseline: not verified")
+			if said != unverified {
+				t.Errorf("said the baseline is not verified: %v, want %v:\n%s", said, unverified, out.String())
+			}
+			//nolint:gosec // test output file
+			raw, err := os.ReadFile(output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got internal.OutputResult
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.BaselineVerified == unverified {
+				t.Errorf("baseline_verified = %v, want %v", got.BaselineVerified, !unverified)
 			}
 		})
 	}

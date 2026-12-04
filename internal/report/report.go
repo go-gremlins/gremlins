@@ -51,6 +51,9 @@ type Results struct {
 	// file the run walked.
 	DiffUnmatched []string
 	Elapsed       time.Duration
+	// BaselineUnverified is set when nothing showed the unmutated suite
+	// passing on this tree: a reused coverage profile with no fingerprint.
+	BaselineUnverified bool
 }
 
 type reportStatus struct {
@@ -72,6 +75,8 @@ type reportStatus struct {
 
 	tEfficacy float64
 	mCovered  float64
+
+	baselineUnverified bool
 }
 
 func newReport(results Results) (*reportStatus, bool) {
@@ -79,8 +84,9 @@ func newReport(results Results) (*reportStatus, bool) {
 		return nil, false
 	}
 	rep := &reportStatus{
-		module:  results.Module,
-		elapsed: durafmt.Parse(results.Elapsed).LimitFirstN(2),
+		module:             results.Module,
+		elapsed:            durafmt.Parse(results.Elapsed).LimitFirstN(2),
+		baselineUnverified: results.BaselineUnverified,
 	}
 	rep.files = make(map[string][]internal.Mutation)
 	for _, m := range results.Mutants {
@@ -161,16 +167,20 @@ func (*reportStatus) isDryRun() bool {
 	return configuration.Get[bool](configuration.UnleashDryRunKey)
 }
 
-func (r *reportStatus) reportFindings() {
+func (r *reportStatus) reportFindings() error {
 	if r.isDryRun() {
 		r.dryRunReport()
 	} else {
 		r.fullRunReport()
 	}
-	r.fileReport()
+	if r.baselineUnverified {
+		log.Infoln("Baseline: not verified, the reused coverage profile has no Gremlins fingerprint")
+	}
+
+	return r.fileReport()
 }
 
-func (r *reportStatus) fileReport() {
+func (r *reportStatus) fileReport() error {
 	if output := configuration.Get[string](configuration.UnleashOutputKey); output != "" {
 		files := make([]internal.OutputFile, 0, len(r.files))
 		for fName, mutations := range r.files {
@@ -190,23 +200,19 @@ func (r *reportStatus) fileReport() {
 			MutantsNotCovered: r.notCovered,
 			ElapsedTime:       r.elapsed.Duration().Seconds(),
 			MutatorStatistics: r.mutatorStatistics,
+			BaselineVerified:  !r.baselineUnverified,
 			Files:             files,
 		}
 
 		jsonResult, _ := json.Marshal(result)
+		// The mode is the one os.Create uses.
 		//nolint:gosec // output path is from configuration, not arbitrary user input
-		f, err := os.Create(output)
-		if err != nil {
-			log.Errorf("impossible to write file: %s\n", err)
+		if err := os.WriteFile(output, jsonResult, 0o666); err != nil {
+			return fmt.Errorf("impossible to write the --output file: %w", err)
 		}
-		defer func(f *os.File) {
-			_ = f.Close()
-		}(f)
-		if _, err := f.Write(jsonResult); err != nil {
-			log.Errorf("impossible to write file: %s\n", err)
-		}
-
 	}
+
+	return nil
 }
 
 func (r *reportStatus) dryRunReport() {
@@ -318,7 +324,9 @@ func Do(results Results) error {
 
 		return nil
 	}
-	rep.reportFindings()
+	if err := rep.reportFindings(); err != nil {
+		return err
+	}
 	if !rep.isDryRun() && rep.killed+rep.lived+rep.timedOut+rep.errored+rep.notViable == 0 {
 		log.Infoln("No mutant was tested.")
 	}

@@ -29,6 +29,18 @@ func (e ErrorType) String() string {
 		return "below mutant coverage-threshold"
 	case FailOnStatus:
 		return "mutants in a --fail-on status"
+	case MutantLived:
+		return "a mutant lived"
+	case MutantNotCovered:
+		return "a mutant is not covered"
+	case MutantTimedOut:
+		return "a mutant timed out"
+	case MutantNotViable:
+		return "a mutant is not viable"
+	case MutantErrored:
+		return "a mutant errored"
+	case MutantSkipped:
+		return "a mutant was skipped"
 	case NoVerdict:
 		return "no mutant reached a verdict"
 	case DiffMatchedNoFile:
@@ -49,6 +61,19 @@ const (
 	// listed in --fail-on.
 	FailOnStatus
 
+	// MutantLived is raised when a mutant selected with --mutant LIVED.
+	MutantLived
+	// MutantNotCovered is raised when a mutant selected with --mutant is NOT COVERED.
+	MutantNotCovered
+	// MutantTimedOut is raised when a mutant selected with --mutant TIMED OUT.
+	MutantTimedOut
+	// MutantNotViable is raised when a mutant selected with --mutant is NOT VIABLE.
+	MutantNotViable
+	// MutantErrored is raised when a mutant selected with --mutant ERRORED.
+	MutantErrored
+	// MutantSkipped is raised when a mutant selected with --mutant is SKIPPED.
+	MutantSkipped
+
 	// NoVerdict is the error type raised when mutants were run but every one
 	// ended TIMED OUT, ERRORED or NOT VIABLE, so the tests judged none of them.
 	NoVerdict
@@ -62,9 +87,14 @@ var errorMapping = map[ErrorType]int{
 	EfficacyThreshold:       10,
 	MutantCoverageThreshold: 11,
 	FailOnStatus:            12,
-	// 13 to 18 are the per-status results of --mutant.
-	NoVerdict:         19,
-	DiffMatchedNoFile: 20,
+	MutantLived:             13,
+	MutantNotCovered:        14,
+	MutantTimedOut:          15,
+	MutantNotViable:         16,
+	MutantErrored:           17,
+	MutantSkipped:           18,
+	NoVerdict:               19,
+	DiffMatchedNoFile:       20,
 }
 
 // ExitError is a special Error that is raised when special conditions require

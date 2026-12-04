@@ -19,11 +19,13 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"go/token"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -105,6 +107,11 @@ func TestUnleash(t *testing.T) {
 			shorthand: "d",
 			flagType:  "bool",
 			defValue:  "false",
+		},
+		{
+			name:     "mutant",
+			flagType: "string",
+			defValue: "",
 		},
 		{
 			name:     "increment-decrement",
@@ -631,7 +638,7 @@ func TestRunTestsTheModulesMutants(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	results, err := run(context.Background(), mod, t.TempDir())
+	results, err := run(context.Background(), mod, t.TempDir(), mutantSelection{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -675,7 +682,11 @@ func TestUnleashRejectsTargetsInDifferentModules(t *testing.T) {
 	}
 }
 
-// A setting that has a flag must be accepted in a config file too.
+// flagOnlyKeys are bound to a flag on purpose without a config file key.
+var flagOnlyKeys = []string{configuration.UnleashMutantKey}
+
+// A setting that has a flag must be accepted in a config file too, unless it
+// is one of flagOnlyKeys.
 func TestUnleashFlagKeysAreKnownToConfigFiles(t *testing.T) {
 	defer viper.Reset()
 	if _, err := newUnleashCmd(context.Background()); err != nil {
@@ -686,7 +697,9 @@ func TestUnleashFlagKeysAreKnownToConfigFiles(t *testing.T) {
 	}
 	file := viper.New()
 	for _, k := range viper.AllKeys() {
-		file.Set(k, "x")
+		if !slices.Contains(flagOnlyKeys, k) {
+			file.Set(k, "x")
+		}
 	}
 	path := filepath.Join(t.TempDir(), ".gremlins.yaml")
 	if err := file.WriteConfigAs(path); err != nil {
@@ -696,5 +709,20 @@ func TestUnleashFlagKeysAreKnownToConfigFiles(t *testing.T) {
 
 	if err := configuration.Init([]string{path}); err != nil {
 		t.Errorf("a config file setting every flag's key is refused: %v", err)
+	}
+}
+
+func TestUnleashFailsAnInterruptedRun(t *testing.T) {
+	mod := t.TempDir()
+	if err := os.WriteFile(filepath.Join(mod, "go.mod"), []byte("module example.com\n\ngo 1.21\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(mod)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := runUnleash(ctx)(nil, []string{mod})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("expected a cancelled run to fail with context.Canceled, got %v", err)
 	}
 }
