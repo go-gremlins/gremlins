@@ -657,6 +657,52 @@ func TestSkipNotDiffMutants(t *testing.T) {
 	}
 }
 
+// TestReportsADiffThatMatchesNoWalkedFile requires the changed Go files to be
+// named when none of them is a file the run walked: the run would otherwise
+// skip every mutant and pass without testing anything.
+func TestReportsADiffThatMatchesNoWalkedFile(t *testing.T) {
+	f, _ := os.Open("testdata/fixtures/geq_go")
+	file, _ := io.ReadAll(f)
+	sys := fstest.MapFS{
+		"file.go":                    {Data: file},
+		"other_" + otherOS() + ".go": {Data: file},
+	}
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	changed := []diff.Change{{StartLine: 1, EndLine: 100}}
+
+	testCases := map[string]struct {
+		diff diff.Diff
+		want []string
+	}{
+		"no_diff":           {},
+		"diff_matches":      {diff: diff.Diff{"file.go": changed, "gone.go": changed}},
+		"build_excluded":    {diff: diff.Diff{diff.FileName("other_" + otherOS() + ".go"): changed}},
+		"only_tests_change": {diff: diff.Diff{"file_test.go": changed, "README.md": changed}},
+		"only_deletions":    {diff: diff.Diff{"pkg/file.go": nil}},
+		"no_file_matches":   {diff: diff.Diff{"pkg/file.go": changed, "pkg/b.go": changed, "pkg/b_test.go": changed}, want: []string{"pkg/b.go", "pkg/file.go"}},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			viperSet(map[string]any{configuration.UnleashDryRunKey: true})
+			defer viperReset()
+			mut := engine.New(mod, engine.CodeData{Diff: tc.diff}, newJobDealerStub(t), engine.WithDirFs(sys))
+			res := mut.Run(context.Background())
+
+			if !slices.Equal(res.DiffUnmatched, tc.want) {
+				t.Errorf("DiffUnmatched = %v, want %v", res.DiffUnmatched, tc.want)
+			}
+		})
+	}
+}
+
+func otherOS() string {
+	if runtime.GOOS == "windows" {
+		return "linux"
+	}
+
+	return "windows"
+}
+
 // TestSkipsFilesTheBuildExcludes requires no mutants from files the go
 // command would not compile on this platform, by file name or //go:build
 // line; a file built only with a tag is mutated when --tags names it.

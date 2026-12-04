@@ -29,6 +29,10 @@ func (e ErrorType) String() string {
 		return "below mutant coverage-threshold"
 	case FailOnStatus:
 		return "mutants in a --fail-on status"
+	case NoVerdict:
+		return "no mutant reached a verdict"
+	case DiffMatchedNoFile:
+		return "the diff matched no file"
 	}
 	panic("this should not happen")
 }
@@ -44,12 +48,23 @@ const (
 	// FailOnStatus is the error type raised when a mutant ends in a status
 	// listed in --fail-on.
 	FailOnStatus
+
+	// NoVerdict is the error type raised when mutants were run but every one
+	// ended TIMED OUT or ERRORED, so the tests judged none of them.
+	NoVerdict
+
+	// DiffMatchedNoFile is the error type raised when --diff changed Go files
+	// but none of them is a file the run walked.
+	DiffMatchedNoFile
 )
 
 var errorMapping = map[ErrorType]int{
 	EfficacyThreshold:       10,
 	MutantCoverageThreshold: 11,
 	FailOnStatus:            12,
+	// 13 to 18 are the per-status results of --mutant.
+	NoVerdict:         19,
+	DiffMatchedNoFile: 20,
 }
 
 // ExitError is a special Error that is raised when special conditions require

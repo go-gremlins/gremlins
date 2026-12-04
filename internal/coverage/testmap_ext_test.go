@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/spf13/viper"
@@ -58,6 +59,18 @@ const invocationLogEnv = "GREMLINS_TEST_INVOCATION_LOG"
 // listOnlyEnv narrows the faked `go list` to one package, as a scoped run sees it.
 const listOnlyEnv = "GREMLINS_TEST_LIST_ONLY"
 
+// concurrencyDirEnv names a directory each test run marks itself running in for
+// a moment, appending to <dir>/peaks how many runs it saw at once. failOnceEnv
+// and skipOnceEnv name a test whose first run fails or skips, as one sharing a
+// resource with the tests beside it might, and whose later runs pass.
+// extraTestEnv adds a third test to the root package.
+const (
+	concurrencyDirEnv = "GREMLINS_TEST_CONCURRENCY_DIR"
+	failOnceEnv       = "GREMLINS_TEST_FAIL_ONCE"
+	skipOnceEnv       = "GREMLINS_TEST_SKIP_ONCE"
+	extraTestEnv      = "GREMLINS_TEST_EXTRA_TEST"
+)
+
 func fixtureRoot(t *testing.T) string {
 	t.Helper()
 
@@ -71,25 +84,44 @@ func fixtureRoot(t *testing.T) string {
 	return root
 }
 
-func buildMap(t *testing.T, helper string) *coverage.TestMap {
+func buildMap(t *testing.T, helper string, opts ...coverage.Option) *coverage.TestMap {
 	t.Helper()
 
-	log.Init(&bytes.Buffer{}, &bytes.Buffer{})
+	return buildMapEnv(t, helper, "", nil, opts...)
+}
+
+// buildMapEnv is buildMap with an invocation log and extra environment for the
+// fake go and the test binaries it stands in for.
+func buildMapEnv(t *testing.T, helper, logPath string, env []string, opts ...coverage.Option) *coverage.TestMap {
+	t.Helper()
+
+	tm, _ := buildMapLogged(t, helper, logPath, env, opts...)
+
+	return tm
+}
+
+// buildMapLogged is buildMapEnv that also returns what the map logged.
+func buildMapLogged(t *testing.T, helper, logPath string, env []string, opts ...coverage.Option) (*coverage.TestMap, string) {
+	t.Helper()
+
+	out := &bytes.Buffer{}
+	log.Reset() // Init keeps an earlier logger, which would take this one's lines
+	log.Init(out, &bytes.Buffer{})
 	t.Cleanup(log.Reset)
 
 	root := fixtureRoot(t)
 	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
 	// Every test gets its own cache directory: the real one belongs to whoever
 	// is running the suite, and a shared one would let one test answer another.
-	cov := coverage.NewWithCmd(fakeGoCommand(helper, root), t.TempDir(), mod,
-		coverage.WithTestMapCacheDir(t.TempDir()))
+	cov := coverage.NewWithCmd(fakeGoCommandWith(helper, root, "", logPath, "", env...), t.TempDir(), mod,
+		append([]coverage.Option{coverage.WithTestMapCacheDir(t.TempDir())}, opts...)...)
 
 	tm, err := cov.BuildTestMap()
 	if err != nil {
 		t.Fatalf("BuildTestMap() error: %v", err)
 	}
 
-	return tm
+	return tm, out.String()
 }
 
 func TestBuildTestMap(t *testing.T) {
@@ -255,7 +287,7 @@ func fakeGoCommand(helper, pkgRoot string) func(command string, args ...string) 
 	return fakeGoCommandWith(helper, pkgRoot, "", "", "")
 }
 
-func fakeGoCommandWith(helper, pkgRoot, buildIDs, logPath, listOnly string) func(command string, args ...string) *exec.Cmd {
+func fakeGoCommandWith(helper, pkgRoot, buildIDs, logPath, listOnly string, extraEnv ...string) func(command string, args ...string) *exec.Cmd {
 	return func(command string, args ...string) *exec.Cmd {
 		cs := []string{"-test.run=" + helper, "--", command}
 		cs = append(cs, args...)
@@ -271,6 +303,7 @@ func fakeGoCommandWith(helper, pkgRoot, buildIDs, logPath, listOnly string) func
 			invocationLogEnv + "=" + logPath,
 			listOnlyEnv + "=" + listOnly,
 		}
+		cmd.Env = append(cmd.Env, extraEnv...)
 
 		return cmd
 	}
@@ -326,6 +359,13 @@ func TestTestMapHelperProcessMissingProfile(t *testing.T) {
 	respondAsGo(t, fault{noProfileTest: "TestRangeAscending"})
 }
 
+func TestTestMapHelperProcessNoWorkDir(t *testing.T) {
+	if os.Getenv("GO_TEST_PROCESS") != "1" {
+		return
+	}
+	respondAsGo(t, fault{noWorkDir: true})
+}
+
 func TestTestMapHelperProcessNoBuildID(t *testing.T) {
 	if os.Getenv("GO_TEST_PROCESS") != "1" {
 		return
@@ -346,8 +386,10 @@ type fault struct {
 	noProfileTest   string
 	uncompilablePkg string
 	unlistablePkg   string
-	requiredTags    string
-	noBuildID       bool
+	// noWorkDir removes Gremlins' work dir once the tests are listed.
+	noWorkDir    bool
+	requiredTags string
+	noBuildID    bool
 }
 
 func fail(msg string) {
@@ -406,6 +448,9 @@ func respondAsGo(t *testing.T, f fault) {
 	}
 
 	if hasFlag(os.Args, "-test.list") {
+		if f.noWorkDir {
+			_ = os.RemoveAll(filepath.Dir(cmd)) // #nosec G703 - the work dir of this test's own build
+		}
 		if f.unlistablePkg != "" && strings.HasSuffix(cmd, binaryName(f.unlistablePkg)) {
 			fail("cannot list")
 		}
@@ -413,12 +458,21 @@ func respondAsGo(t *testing.T, f fault) {
 			fmt.Fprint(os.Stdout, "TestSizeAscending\nwarning: GOCOVERDIR not set, no coverage data emitted\n")
 		} else {
 			fmt.Fprint(os.Stdout, "TestRangeDescending\nTestRangeAscending\n")
+			if os.Getenv(extraTestEnv) != "" {
+				fmt.Fprint(os.Stdout, "TestRangeExtra\n")
+			}
 		}
 		os.Exit(0) // skipcq: RVV-A0003
 	}
 
 	run := strings.Trim(flagValue(os.Args, "-test.run"), "^$")
 	recordInvocation("run " + run)
+	recordInvocation("profile " + flagValue(os.Args, "-test.coverprofile"))
+	if hasFlag(os.Args, "-test.v") {
+		recordInvocation("verbose " + run)
+	}
+	markRunning(run)
+	failOrSkipOnce(root, run)
 	if run == f.noProfileTest {
 		os.Exit(0) // skipcq: RVV-A0003
 	}
@@ -430,6 +484,7 @@ func respondAsGo(t *testing.T, f fault) {
 		"TestRangeDescending": profileRangeDescending,
 		"TestRangeAscending":  profileRangeAscending,
 		"TestSizeAscending":   profileSizeAscending,
+		"TestRangeExtra":      profileRangeAscending,
 	}
 	profile, ok := profiles[run]
 	if !ok {
@@ -452,6 +507,56 @@ func buildIDFor(binary string) string {
 	}
 
 	return "buildid-of-" + filepath.Base(binary)
+}
+
+// failOrSkipOnce fails or skips the first run of the test failOnceEnv or
+// skipOnceEnv names, leaving a marker in root so its later runs pass.
+func failOrSkipOnce(root, run string) {
+	for _, once := range []struct{ env, what string }{{failOnceEnv, "failed"}, {skipOnceEnv, "skipped"}} {
+		if run == "" || run != os.Getenv(once.env) {
+			continue
+		}
+		marker := filepath.Join(root, "."+once.what+"-once-"+run)
+		// #nosec G703 - the path is this test's own fixture root
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			continue
+		}
+		writeOrDie(marker, "")
+		if once.what == "failed" {
+			fail("--- FAIL: " + run + " (once)")
+		}
+		// As the testing package reports a skip: only under -test.v.
+		if hasFlag(os.Args, "-test.v") {
+			fmt.Fprintln(os.Stdout, "--- SKIP: "+run+" (0.00s)")
+		}
+		writeOrDie(flagValue(os.Args, "-test.coverprofile"), "mode: set\n")
+		os.Exit(0) // skipcq: RVV-A0003
+	}
+}
+
+// markRunning holds a marker for this run in the concurrency directory long
+// enough for runs beside it to see it, and records how many it saw.
+func markRunning(run string) {
+	dir := os.Getenv(concurrencyDirEnv)
+	if dir == "" {
+		return
+	}
+	mine := filepath.Join(dir, run+".running")
+	writeOrDie(mine, "")
+	// Sampled for a second, so runs that start a little apart still meet.
+	seen := 0
+	for range 20 {
+		running, _ := filepath.Glob(filepath.Join(dir, "*.running"))
+		seen = max(seen, len(running))
+		time.Sleep(50 * time.Millisecond)
+	}
+	// #nosec G304 G703 - the path comes from the environment this test process was given
+	f, err := os.OpenFile(filepath.Join(dir, "peaks"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err == nil {
+		fmt.Fprintln(f, seen)
+		_ = f.Close()
+	}
+	_ = os.Remove(mine) // #nosec G703 - the marker this process wrote above
 }
 
 // recordInvocation appends to the file a test is watching, if it asked for one.

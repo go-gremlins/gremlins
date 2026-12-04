@@ -41,7 +41,10 @@ gremlins unleash --config=myConfig.yaml
 
 ### Reference
 
-Here is a complete configuration file with all the properties set to their defaults:
+Here is a complete configuration file with all the properties set to their
+defaults. A key that is not in it, such as a misspelled one, is an error:
+Gremlins names every unknown key and, when a known key is close, suggests it.
+A config file that is not valid YAML is an error too.
 
 ```yaml
 silent: false
@@ -52,11 +55,18 @@ unleash:
   output: ""
   diff: ""
   output-statuses: ""
+  output-diff-statuses: ""
+  coverpkg: ""
+  coverage-profile: ""
+  coverage-elapsed: ""
+  cross-package: false
+  test-selection: false
   workers: 0 #(1)
   test-cpu: 0 #(2)
   timeout-coefficient: 0 #(3)
   timeout-min: 0s #(4)
   test-memory-limit: ""
+  map-workers: 1 #(8)
   fail-on: "" #(7)
   threshold: #(5)
     efficacy: 0
@@ -100,6 +110,8 @@ mutants:
    see the [`//nomutant` directive](nomutant-directive.md).
 7. By default empty, which means no status fails the run by itself. Allowed
    values are `timed-out` and `errored`, comma-separated.
+8. By default `1`: the test map of `test-selection` runs a package's tests
+   one at a time.
 
 For further information check the specific command documentation.
 
