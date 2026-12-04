@@ -60,6 +60,8 @@ type Engine struct {
 	build build.Context
 	// mutantIDs, when set, restricts the run to the mutants with these IDs.
 	mutantIDs []string
+	// viability, when set, drops the mutants the compiler would reject.
+	viability Viability
 }
 
 // CodeData is used to check if the mutant should be executed.
@@ -77,14 +79,16 @@ type Option func(m Engine) Engine
 // It gets a fs.FS on which to perform the analysis, a CodeData to
 // check if the mutants are executable and a sets of Option.
 func New(mod gomodule.GoModule, codeData CodeData, jDealer ExecutorDealer, opts ...Option) Engine {
-	dirFS := os.DirFS(filepath.Join(mod.Root, mod.CallingDir))
+	dir := filepath.Join(mod.Root, mod.CallingDir)
+	tags := configuration.Get[string](configuration.UnleashTagsKey)
 	mut := Engine{
-		module:   mod,
-		jDealer:  jDealer,
-		codeData: codeData,
-		fs:       dirFS,
-		logger:   report.NewLogger(),
-		build:    buildContext(configuration.Get[string](configuration.UnleashTagsKey)),
+		module:    mod,
+		jDealer:   jDealer,
+		codeData:  codeData,
+		fs:        os.DirFS(dir),
+		logger:    report.NewLogger(),
+		build:     buildContext(tags),
+		viability: NewTypeViability(dir, tags),
 	}
 	for _, opt := range opts {
 		mut = opt(mut)
@@ -106,6 +110,16 @@ func WithDirFs(dirFS fs.FS) Option {
 func WithMutantIDs(ids ...string) Option {
 	return func(m Engine) Engine {
 		m.mutantIDs = ids
+
+		return m
+	}
+}
+
+// WithViability overrides the Viability asked before a mutant is emitted; nil
+// emits every mutant the token table maps.
+func WithViability(v Viability) Option {
+	return func(m Engine) Engine {
+		m.viability = v
 
 		return m
 	}
@@ -295,6 +309,9 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 	}
 
 	pkg := mu.pkgName(fileName)
+	pos := set.Position(node.TokPos)
+	// Read before the first mutant is sent: a worker may then mutate the token.
+	tok := node.Tok()
 	for _, mt := range mutantTypes {
 		if !configuration.Get[bool](configuration.MutantTypeEnabledKey(mt)) || !node.fits(mt) {
 			continue
@@ -306,7 +323,6 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		if len(mu.mutantIDs) > 0 && !slices.Contains(mu.mutantIDs, tm.ID()) {
 			continue
 		}
-		pos := set.Position(node.TokPos)
 		if directives.isSuppressed(pos, mutantType) {
 			tm.SetStatus(mutator.Skipped)
 		} else {
@@ -314,9 +330,22 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 			unknown := mu.mutantIDs != nil && mu.codeData.Cov == nil
 			tm.SetStatus(mu.mutationStatus(pos, unknown || inSpans(evaluated, node.TokPos)))
 		}
+		if !mu.viable(pos, tok, mt) {
+			continue
+		}
 
 		mu.mutantStream <- tm
 	}
+}
+
+// viable reports whether applying mt to tok at pos yields legal Go. A mutant
+// the run selected by ID is not asked about: the compiler adjudicates it.
+func (mu *Engine) viable(pos token.Position, tok token.Token, mt mutator.Type) bool {
+	if mu.viability == nil || len(mu.mutantIDs) > 0 {
+		return true
+	}
+
+	return mu.viability.Viable(pos, tokenMutations[mt][tok])
 }
 
 // pkgName is the import path of the package fileName (relative to the calling directory)

@@ -409,7 +409,7 @@ func TestMutatorRun(t *testing.T) {
 			if tc.wantTimeoutMin != 0 {
 				wantTimeout = 2*time.Second + tc.wantTimeoutMin
 			}
-			want := fmt.Sprintf("go test -count=1 -tags %s -timeout %s -failfast %s", tc.tags, wantTimeout, tc.wantPath)
+			want := fmt.Sprintf("go test -count=1 -vet=off -tags %s -timeout %s -failfast %s", tc.tags, wantTimeout, tc.wantPath)
 			got := fmt.Sprintf("go %v", strings.Join(holder.args, " "))
 
 			if !cmp.Equal(got, want) {
@@ -472,7 +472,7 @@ func TestCrossPackage(t *testing.T) {
 			wg.Wait()
 
 			wantTimeout := 2*time.Second + expectedTimeout*engine.DefaultTimeoutCoefficient
-			want := fmt.Sprintf("go test -count=1 -timeout %s -failfast %s", wantTimeout, tc.wantPkgs)
+			want := fmt.Sprintf("go test -count=1 -vet=off -timeout %s -failfast %s", wantTimeout, tc.wantPkgs)
 			got := "go " + strings.Join(holder.args, " ")
 			if got != want {
 				t.Errorf("\n+ %s\n- %s\n", got, want)

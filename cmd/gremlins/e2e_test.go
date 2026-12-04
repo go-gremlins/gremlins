@@ -59,8 +59,7 @@ func TestUnleashEndToEnd(t *testing.T) {
 				"calc.go:19:11 ARITHMETIC_BASE SKIPPED",
 				// Killed only by a test that reads testdata.
 				"greet/greet.go:8:11 CONDITIONALS_NEGATION KILLED",
-				// - on strings does not compile.
-				"greet/greet.go:9:26 ARITHMETIC_BASE NOT VIABLE",
+				// - on strings does not compile, so greet.go:9:26 has no mutant.
 			},
 			wantExit: 11,
 		},
@@ -68,8 +67,16 @@ func TestUnleashEndToEnd(t *testing.T) {
 			name:     "one package of the module",
 			fixture:  "basic",
 			pkg:      "./greet",
-			want:     []string{"greet.go:8:11 CONDITIONALS_NEGATION KILLED", "greet.go:9:26 ARITHMETIC_BASE NOT VIABLE"},
+			want:     []string{"greet.go:8:11 CONDITIONALS_NEGATION KILLED"},
 			wantExit: 0,
+		},
+		{
+			name:    "a mutant selected by ID is built even if it does not compile",
+			fixture: "basic",
+			args:    []string{"--mutant", "greet/greet.go:Greet:ARITHMETIC_BASE#1"},
+			// - on strings does not compile.
+			want:     []string{"greet/greet.go:9:26 ARITHMETIC_BASE NOT VIABLE"},
+			wantExit: 16,
 		},
 		{
 			name:     "integration mode runs every package's tests",

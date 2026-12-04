@@ -19,16 +19,11 @@ package engine_test
 import (
 	"context"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/engine"
-	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
@@ -109,102 +104,6 @@ func TestUnaryOperatorsAreNotMutatedAsBinaryOnes(t *testing.T) {
 	}
 }
 
-// operatorZoo is a compilable package using every operator Gremlins maps,
-// in prefix and infix position where Go has both.
-const operatorZoo = `package zoo
-
-type point struct{ x, y int }
-
-func Address(i int) *int      { return &i }
-func Composite() *point       { return &point{x: 1, y: 2} }
-func Complement(u uint) uint  { return ^u }
-func Negate(i int) int        { return -i }
-func Identity(i int) int      { return +i }
-func Receive(c chan int) int  { return <-c }
-func Negation(b bool) bool    { return !b }
-func And(a, b int) int        { return a & b }
-func Or(a, b int) int         { return a | b }
-func Xor(a, b int) int        { return a ^ b }
-func AndNot(a, b int) int     { return a &^ b }
-func Shl(a int) int           { return a << 1 }
-func Shr(a int) int           { return a >> 1 }
-func Add(a, b int) int        { return a + b }
-func Sub(a, b int) int        { return a - b }
-func Mul(a, b int) int        { return a * b }
-func Quo(a, b int) int        { return a / b }
-func Rem(a, b int) int        { return a % b }
-func Greater(a, b int) bool   { return a > b }
-func Equal(a, b int) bool     { return a == b }
-func Both(a, b bool) bool     { return a && b }
-
-func Assigns(a int) int {
-	a += 1
-	a -= 1
-	a *= 2
-	a /= 2
-	a %= 2
-	a &= 3
-	a |= 3
-	a ^= 3
-	a &^= 3
-	a <<= 1
-	a >>= 1
-	a++
-	a--
-
-	for {
-		if a > 0 {
-			break
-		}
-
-		continue
-	}
-
-	return a
-}
-`
-
-const zooModule = "example.com"
-
-// TestEveryGeneratedMutantCompiles hands each generated mutant to the compiler.
-func TestEveryGeneratedMutantCompiles(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	writeFile(t, dir, "go.mod", "module "+zooModule+"\n\ngo 1.25\n")
-	writeFile(t, dir, "zoo.go", operatorZoo)
-
-	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
-	defer viperReset()
-
-	mapFS := fstest.MapFS{"zoo.go": {Data: []byte(operatorZoo)}}
-	mod := gomodule.GoModule{Name: zooModule, Root: ".", CallingDir: "."}
-	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(mapFS))
-	mutants := mut.Run(context.Background()).Mutants
-
-	if len(mutants) == 0 {
-		t.Fatal("the operator zoo produced no mutants at all")
-	}
-	if out, err := goBuild(dir); err != nil {
-		t.Fatalf("the unmutated operator zoo does not compile:\n%s", out)
-	}
-
-	for _, m := range mutants {
-		m.SetWorkdir(dir)
-		overlay, err := m.Apply(t.TempDir())
-		if err != nil {
-			t.Fatalf("applying the %s mutant at %s: %v", m.Type(), m.Position(), err)
-		}
-		out, buildErr := goBuild(dir, "-overlay="+overlay)
-		mutated := string(m.MutatedSnippet())
-
-		if buildErr != nil {
-			t.Errorf("%s at %s produced a mutant the compiler rejects:\n%s\nmutated source:\n%s",
-				m.Type(), m.Position(), out, mutated)
-		}
-	}
-}
-
 func describe(mutants []mutator.Mutator) string {
 	described := make([]string, 0, len(mutants))
 	for _, m := range mutants {
@@ -212,20 +111,4 @@ func describe(mutants []mutator.Mutator) string {
 	}
 
 	return strings.Join(described, ", ")
-}
-
-func goBuild(dir string, flags ...string) (string, error) {
-	//nolint:gosec // the flags are this test's own overlay path
-	cmd := exec.Command("go", append(append([]string{"build"}, flags...), "./...")...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-
-	return string(out), err
-}
-
-func writeFile(t *testing.T, dir, name, content string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
 }

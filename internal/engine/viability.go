@@ -1,0 +1,257 @@
+/*
+ * Copyright 2022 The Gremlins Authors
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
+ */
+
+package engine
+
+import (
+	"go/ast"
+	"go/token"
+	"go/types"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sync"
+
+	"golang.org/x/tools/go/packages"
+
+	"github.com/go-gremlins/gremlins/internal/log"
+)
+
+// Viability answers whether rewriting one token leaves its package legal Go.
+// The token table only says which rewrites are meaningful for a token on its
+// own; whether the result compiles depends on operand types, constants and
+// the enclosing statements.
+type Viability interface {
+	// Viable reports whether replacing the token at pos with mutated leaves the
+	// token's package type-correct. It reports true whenever it cannot tell, so
+	// the compiler adjudicates the mutant as before.
+	Viable(pos token.Position, mutated token.Token) bool
+}
+
+// TypeViability answers Viable by type-checking the token's whole package with
+// the token rewritten: the error a mutation causes may surface elsewhere, as
+// when `7 * 24` becomes the constant 0 that a later division divides by.
+type TypeViability struct {
+	// root is the directory the engine's file positions are relative to.
+	root string
+	// tags are the build tags the package's tests run with.
+	tags string
+
+	// mu guards the caches and the in-place token rewrites of a check.
+	mu       sync.Mutex
+	packages map[string]*viabilityPackage
+	// reported holds the paths already logged as unchecked, to log each once.
+	reported map[string]bool
+}
+
+// NewTypeViability returns a Viability for the files under dir, loaded with
+// the given build tags. Nothing is loaded before the first Viable call.
+func NewTypeViability(dir, tags string) *TypeViability {
+	// go/packages reports absolute paths, and a module root may be relative.
+	// Without one, no position matches and every mutant is left to the compiler.
+	root, _ := filepath.Abs(dir)
+
+	return &TypeViability{
+		root:     root,
+		tags:     tags,
+		packages: make(map[string]*viabilityPackage),
+		reported: make(map[string]bool),
+	}
+}
+
+// viabilityPackage is one loaded package that type-checks clean, with an index
+// from source position to each mutable token in its syntax. A nil one in the
+// cache means the directory cannot be checked, and always yields viable.
+type viabilityPackage struct {
+	path     string
+	fset     *token.FileSet
+	files    []*ast.File
+	importer types.Importer
+	sizes    types.Sizes
+	tokens   map[tokenSite]*token.Token
+}
+
+// tokenSite is where a token is written: the engine and the checker parse the
+// same bytes into separate ASTs, and positions are what they share.
+type tokenSite struct {
+	file   string
+	line   int
+	column int
+}
+
+// Viable implements Viability.
+func (v *TypeViability) Viable(pos token.Position, mutated token.Token) bool {
+	file := pos.Filename
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(v.root, file)
+	}
+
+	v.mu.Lock()
+	defer v.mu.Unlock()
+
+	pkg := v.packageFor(file)
+	if pkg == nil {
+		return true
+	}
+	tok, ok := pkg.tokens[tokenSite{file: file, line: pos.Line, column: pos.Column}]
+	if !ok {
+		// Not a file the package is built from, or not a token where the
+		// engine saw one: either way this is no oracle for it.
+		v.unchecked(file, "the loaded package has no mutable token there")
+
+		return true
+	}
+
+	original := *tok
+	*tok = mutated
+	defer func() { *tok = original }()
+
+	return pkg.typeChecks()
+}
+
+// packageFor returns the loaded package owning file, loading it on first ask,
+// or nil when that package cannot be checked.
+func (v *TypeViability) packageFor(file string) *viabilityPackage {
+	dir := filepath.Dir(file)
+	if pkg, ok := v.packages[dir]; ok {
+		return pkg
+	}
+	pkg := v.load(dir, file)
+	v.packages[dir] = pkg
+
+	return pkg
+}
+
+func (v *TypeViability) load(dir, file string) *viabilityPackage {
+	// A file not on disk (a test's in-memory fs.FS) has no package to load.
+	if _, err := os.Stat(file); err != nil {
+		return nil
+	}
+
+	fset := token.NewFileSet()
+	cfg := &packages.Config{
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles |
+			packages.NeedImports | packages.NeedDeps | packages.NeedTypes | packages.NeedSyntax,
+		Dir:  dir,
+		Fset: fset,
+	}
+	if v.tags != "" {
+		cfg.BuildFlags = []string{"-tags", v.tags}
+	}
+
+	// A rejection is only trusted over a package that type-checks unmutated:
+	// a bad load (wrong tags, missing dependency) disables the check instead.
+	loaded, err := packages.Load(cfg, ".")
+	ok := err == nil && len(loaded) == 1 && len(loaded[0].Errors) == 0
+	var pkg *viabilityPackage
+	if ok {
+		pkg = newViabilityPackage(fset, loaded[0])
+		ok = pkg.typeChecks()
+	}
+	if !ok {
+		v.unchecked(dir, "the package does not load and type-check as it stands")
+
+		return nil
+	}
+
+	return pkg
+}
+
+func newViabilityPackage(fset *token.FileSet, loaded *packages.Package) *viabilityPackage {
+	pkg := &viabilityPackage{
+		path:     loaded.PkgPath,
+		fset:     fset,
+		files:    loaded.Syntax,
+		importer: dependencyImporter(loaded),
+		sizes:    types.SizesFor("gc", runtime.GOARCH),
+		tokens:   make(map[tokenSite]*token.Token),
+	}
+	for _, f := range pkg.files {
+		indexTokens(fset, f, pkg.tokens)
+	}
+
+	return pkg
+}
+
+// unchecked logs that the mutants under path are left to the compiler.
+func (v *TypeViability) unchecked(path, reason string) {
+	if v.reported[path] {
+		return
+	}
+	v.reported[path] = true
+	log.Infof("not type-checking mutants in %s (%s); the compiler adjudicates them instead\n", path, reason)
+}
+
+// typeChecks reports whether the package's files, as they stand, type-check.
+func (p *viabilityPackage) typeChecks() bool {
+	clean := true
+	conf := types.Config{
+		Importer: p.importer,
+		Sizes:    p.sizes,
+		// With a handler, go/types reports errors instead of panicking.
+		Error: func(error) { clean = false },
+		// No GoVersion: imposing a wrong one could reject legal source.
+	}
+	_, _ = conf.Check(p.path, p.fset, p.files, nil)
+
+	return clean
+}
+
+// indexTokens records each token the engine can mutate in file, read through
+// NewTokenNode so the two agree on what is mutable.
+func indexTokens(fset *token.FileSet, file *ast.File, out map[tokenSite]*token.Token) {
+	ast.Inspect(file, func(n ast.Node) bool {
+		node, ok := NewTokenNode(n)
+		if !ok {
+			return true
+		}
+		pos := fset.Position(node.TokPos)
+		out[tokenSite{file: pos.Filename, line: pos.Line, column: pos.Column}] = node.tok
+
+		return true
+	})
+}
+
+// dependencyImporter resolves imports from the types packages.Load built, so
+// a check costs only the package's own files.
+func dependencyImporter(root *packages.Package) types.Importer {
+	resolved := make(mapImporter)
+	var walk func(p *packages.Package)
+	walk = func(p *packages.Package) {
+		if _, seen := resolved[p.PkgPath]; seen {
+			return
+		}
+		resolved[p.PkgPath] = p.Types
+		for _, dep := range p.Imports {
+			walk(dep)
+		}
+	}
+	walk(root)
+
+	return resolved
+}
+
+type mapImporter map[string]*types.Package
+
+// Import implements types.Importer. A missing import fails the baseline check,
+// which disables the checker for the package.
+func (m mapImporter) Import(path string) (*types.Package, error) {
+	if pkg := m[path]; pkg != nil {
+		return pkg, nil
+	}
+
+	return nil, os.ErrNotExist
+}
