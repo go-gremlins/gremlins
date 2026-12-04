@@ -50,9 +50,13 @@ type TypeViability struct {
 	// tags are the build tags the package's tests run with.
 	tags string
 
-	// mu guards the caches and the in-place token rewrites of a check.
-	mu       sync.Mutex
-	packages map[string]*viabilityPackage
+	// mu guards the fields below and the in-place token rewrites of a check.
+	mu sync.Mutex
+	// dir and pkg are the package last asked about: each loaded package pins
+	// its dependencies' syntax and types, and the engine walks one directory
+	// at a time, so keeping every one grows with the module.
+	dir string
+	pkg *viabilityPackage
 	// reported holds the paths already logged as unchecked, to log each once.
 	reported map[string]bool
 }
@@ -67,14 +71,13 @@ func NewTypeViability(dir, tags string) *TypeViability {
 	return &TypeViability{
 		root:     root,
 		tags:     tags,
-		packages: make(map[string]*viabilityPackage),
 		reported: make(map[string]bool),
 	}
 }
 
 // viabilityPackage is one loaded package that type-checks clean, with an index
-// from source position to each mutable token in its syntax. A nil one in the
-// cache means the directory cannot be checked, and always yields viable.
+// from source position to each mutable token in its syntax. A nil one means the
+// directory cannot be checked, and always yields viable.
 type viabilityPackage struct {
 	path     string
 	fset     *token.FileSet
@@ -122,17 +125,15 @@ func (v *TypeViability) Viable(pos token.Position, mutated token.Token) bool {
 	return pkg.typeChecks()
 }
 
-// packageFor returns the loaded package owning file, loading it on first ask,
-// or nil when that package cannot be checked.
+// packageFor returns the package owning file, loading it unless it is the one
+// last asked about, or nil when that package cannot be checked.
 func (v *TypeViability) packageFor(file string) *viabilityPackage {
-	dir := filepath.Dir(file)
-	if pkg, ok := v.packages[dir]; ok {
-		return pkg
+	if dir := filepath.Dir(file); dir != v.dir {
+		v.dir, v.pkg = dir, nil // let the old package go before loading the next
+		v.pkg = v.load(dir, file)
 	}
-	pkg := v.load(dir, file)
-	v.packages[dir] = pkg
 
-	return pkg
+	return v.pkg
 }
 
 func (v *TypeViability) load(dir, file string) *viabilityPackage {
@@ -144,7 +145,7 @@ func (v *TypeViability) load(dir, file string) *viabilityPackage {
 	fset := token.NewFileSet()
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles |
-			packages.NeedImports | packages.NeedDeps | packages.NeedTypes | packages.NeedSyntax,
+			packages.NeedImports | packages.NeedTypes | packages.NeedSyntax,
 		Dir:  dir,
 		Fset: fset,
 	}
@@ -225,21 +226,13 @@ func indexTokens(fset *token.FileSet, file *ast.File, out map[tokenSite]*token.T
 	})
 }
 
-// dependencyImporter resolves imports from the types packages.Load built, so
-// a check costs only the package's own files.
+// dependencyImporter resolves the package's imports to the types go list
+// loaded from export data, so a check costs only the package's own files.
 func dependencyImporter(root *packages.Package) types.Importer {
 	resolved := make(mapImporter)
-	var walk func(p *packages.Package)
-	walk = func(p *packages.Package) {
-		if _, seen := resolved[p.PkgPath]; seen {
-			return
-		}
-		resolved[p.PkgPath] = p.Types
-		for _, dep := range p.Imports {
-			walk(dep)
-		}
+	for _, dep := range root.Types.Imports() {
+		resolved[dep.Path()] = dep
 	}
-	walk(root)
 
 	return resolved
 }

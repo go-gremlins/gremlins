@@ -103,3 +103,24 @@ func TestMapImporterFailsOnAMissingImport(t *testing.T) {
 		t.Errorf("want os.ErrNotExist, got %v", err)
 	}
 }
+
+// A loaded package pins its dependencies' syntax and types, so only the one
+// asked about last is kept; one asked about again is loaded again.
+func TestTypeViabilityKeepsOnlyThePackageItIsChecking(t *testing.T) {
+	t.Parallel()
+	root := writeModule(t, map[string]string{"a/a.go": plusSource, "b/b.go": "package b" + plusSource[len("package a"):]})
+	v := NewTypeViability(root, "")
+
+	for _, pkg := range []string{"a", "b", "a"} {
+		plus := token.Position{Filename: filepath.Join(root, pkg, pkg+".go"), Line: 4, Column: 11}
+		if !v.Viable(plus, token.SUB) {
+			t.Errorf("%s: x - 1 judged not viable", pkg)
+		}
+		if v.Viable(plus, token.LAND) {
+			t.Errorf("%s: x && 1 judged viable", pkg)
+		}
+		if v.dir != filepath.Join(root, pkg) || v.pkg == nil || v.pkg.path != "example.com/m/"+pkg {
+			t.Fatalf("after asking about %s, the checker holds %s (%v)", pkg, v.dir, v.pkg)
+		}
+	}
+}

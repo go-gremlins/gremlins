@@ -24,7 +24,10 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/go-gremlins/gremlins/internal/configuration"
+	"github.com/go-gremlins/gremlins/internal/diff"
 	"github.com/go-gremlins/gremlins/internal/engine"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -62,6 +65,29 @@ func viabilityRun(t *testing.T, codeData engine.CodeData, opts ...engine.Option)
 	mut := engine.New(mod, codeData, newJobDealerStub(t), opts...)
 
 	return mut.Run(context.Background()).Mutants, via.asked
+}
+
+// Outside a --diff every mutant is skipped, so whether it compiles is not
+// asked: each answer type-checks a whole package.
+func TestADiffRunAsksViabilityOnlyInsideTheDiff(t *testing.T) {
+	t.Parallel()
+	codeData := engine.CodeData{Diff: diff.Diff{"changed.go": {{StartLine: 1, EndLine: 100}}}}
+	mutants, asked := viabilityRun(t, codeData)
+
+	if d := cmp.Diff(map[string]bool{"changed.go": true}, asked); d != "" {
+		t.Errorf("want viability asked about the diff only (-want +got):\n%s", d)
+	}
+	if len(mutants) == 0 {
+		t.Fatal("want the mutants outside the diff reported")
+	}
+	for _, m := range mutants {
+		if m.Position().Filename == "changed.go" {
+			t.Errorf("want a non-viable mutant in the diff dropped, got %s at %s", m.Status(), m.Position())
+		}
+		if m.Status() != mutator.Skipped {
+			t.Errorf("want %s at %s skipped, got %s", m.Type(), m.Position(), m.Status())
+		}
+	}
 }
 
 // A mutant selected by ID is built whatever the check would say, so the ID

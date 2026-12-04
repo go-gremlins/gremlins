@@ -330,7 +330,7 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 			unknown := mu.mutantIDs != nil && mu.codeData.Cov == nil
 			tm.SetStatus(mu.mutationStatus(pos, unknown || inSpans(evaluated, node.TokPos)))
 		}
-		if !mu.viable(pos, tok, mt) {
+		if !mu.viable(tm.Status(), pos, tok, mt) {
 			continue
 		}
 
@@ -338,10 +338,11 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 	}
 }
 
-// viable reports whether applying mt to tok at pos yields legal Go. A mutant
-// the run selected by ID is not asked about: the compiler adjudicates it.
-func (mu *Engine) viable(pos token.Position, tok token.Token, mt mutator.Type) bool {
-	if mu.viability == nil || len(mu.mutantIDs) > 0 {
+// viable reports whether applying mt to tok at pos yields legal Go. A skipped
+// mutant (outside the diff, say) is not asked about, as the check type-checks
+// a whole package; nor is one the run selected by ID: the compiler judges it.
+func (mu *Engine) viable(status mutator.Status, pos token.Position, tok token.Token, mt mutator.Type) bool {
+	if mu.viability == nil || status == mutator.Skipped || len(mu.mutantIDs) > 0 {
 		return true
 	}
 
