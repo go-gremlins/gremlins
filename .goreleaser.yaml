@@ -22,6 +22,12 @@ builds:
     ignore:
       - goos: darwin
         goarch: "386"
+archives:
+  - formats: [tar.gz]
+    # winget and Scoop can't install tar.gz; gremlins-action still downloads it.
+    format_overrides:
+      - goos: windows
+        formats: [zip, tar.gz]
 release:
   github:
   draft: true

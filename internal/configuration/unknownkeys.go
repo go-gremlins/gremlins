@@ -41,6 +41,7 @@ func knownKeys() []string {
 		UnleashCoverPkgKey,
 		UnleashCoverageProfileKey,
 		UnleashCoverageElapsedKey,
+		UnleashCoverageProfileOutKey,
 		UnleashWorkersKey,
 		UnleashTestCPUKey,
 		UnleashTimeoutCoefficientKey,

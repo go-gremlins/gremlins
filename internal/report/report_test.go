@@ -992,3 +992,44 @@ func TestMutantLogNamesTheTestsASurvivingMutantSurvived(t *testing.T) {
 		})
 	}
 }
+
+func TestReportSaysWhenTheBaselineIsNotVerified(t *testing.T) {
+	for name, unverified := range map[string]bool{"verified": false, "not_verified": true} {
+		t.Run(name, func(t *testing.T) {
+			out := &bytes.Buffer{}
+			log.Init(out, &bytes.Buffer{})
+			defer log.Reset()
+			output := filepath.Join(t.TempDir(), "out.json")
+			viper.Set(configuration.UnleashOutputKey, output)
+			defer viper.Reset()
+
+			data := report.Results{
+				Mutants: []mutator.Mutator{
+					stubMutant{status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+				},
+				BaselineUnverified: unverified,
+				Elapsed:            1 * time.Minute,
+			}
+			if err := report.Do(data); err != nil {
+				t.Fatal(err)
+			}
+
+			said := strings.Contains(out.String(), "Baseline: not verified")
+			if said != unverified {
+				t.Errorf("said the baseline is not verified: %v, want %v:\n%s", said, unverified, out.String())
+			}
+			//nolint:gosec // test output file
+			raw, err := os.ReadFile(output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got internal.OutputResult
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.BaselineVerified == unverified {
+				t.Errorf("baseline_verified = %v, want %v", got.BaselineVerified, !unverified)
+			}
+		})
+	}
+}
