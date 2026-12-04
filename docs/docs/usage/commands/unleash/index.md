@@ -29,20 +29,33 @@ only count as not covered. To test such a file, run Gremlins where it is built, 
 
 ## Exit codes
 
-The exit code is a stable contract: CI and scripts can rely on it.
+Every exit code `unleash` uses. Scripts and agents can rely on them: a code keeps its meaning across releases.
 
-| Code | Meaning                                                                                       |
-|------|-----------------------------------------------------------------------------------------------|
-| 0    | The run passed, or no mutant was in scope (the report says nothing was tested)                |
-| 1    | An error stopped the run                                                                      |
-| 10   | Test efficacy is below `--threshold-efficacy`                                                 |
-| 11   | Mutator coverage is below `--threshold-mcover`                                                |
-| 12   | A mutant ended in a status listed in `--fail-on`                                              |
-| 19   | Mutants were run, but every one ended `TIMED OUT` or `ERRORED`: the tests judged none of them |
-| 20   | `--diff` changed Go files, but none of them is a file the run walked; the files are listed    |
+| Code | Meaning                                                                                                                  |
+|------|--------------------------------------------------------------------------------------------------------------------------|
+| 0    | The run passed, or no mutant was in scope (the report says nothing was tested); with `--mutant`, every mutant was KILLED |
+| 1    | Gremlins could not run (see below)                                                                                       |
+| 10   | Test efficacy is below `--threshold-efficacy`                                                                            |
+| 11   | Mutator coverage is below `--threshold-mcover`                                                                           |
+| 12   | A mutant ended in a status listed in `--fail-on`                                                                         |
+| 13   | `--mutant`: a mutant LIVED                                                                                               |
+| 14   | `--mutant`: a mutant is NOT COVERED                                                                                      |
+| 15   | `--mutant`: a mutant TIMED OUT                                                                                           |
+| 16   | `--mutant`: a mutant is NOT VIABLE                                                                                       |
+| 17   | `--mutant`: a mutant ERRORED                                                                                             |
+| 18   | `--mutant`: a mutant was SKIPPED                                                                                         |
+| 19   | Mutants were run, but every one ended `TIMED OUT` or `ERRORED`: the tests judged none of them                            |
+| 20   | `--diff` changed Go files, but none of them is a file the run walked; the files are listed                               |
 
-Codes 13 to 18 are reserved for the per-status results of a single-mutant run. Code 19 is returned whatever
-`--fail-on` says, and before a threshold failure.
+Gremlins could not run (1): an invalid flag or configuration, no Go module, a coverage run that failed, or a
+`--mutant` ID that matches no mutant or several.
+
+Code 19 is returned whatever `--fail-on` says, and before a threshold failure.
+
+With [`--mutant`](#mutant), the code comes from the selected mutants (0, or 13 to 18) rather than from the
+thresholds, `--fail-on` or code 19. When they end differently, it is that of the most urgent status: ERRORED (17),
+TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes before
+one that needs a test.
 
 ## Mutant IDs
 
@@ -222,9 +235,6 @@ gremlins unleash -E "_(gen|wrap).go$" -E "^(generate|wrap)/" -E "internal/super_
 
 Run tests only for mutants inside code changes between current state and git reference (branch or commit).
 The default is each mutant covered by tests.
-
-A file git does not track yet counts as changed in full, unless git ignores it, so a new file is tested before it is
-staged.
 
 If nothing changed against the reference, no mutant is tested: the run says so and exits with code 0.
 
@@ -455,6 +465,29 @@ Enables/disables the [INVERT NEGATIVES](../../mutations/invert_negatives.md) mut
 gremlins unleash --invert_negatives=false
 ```
 
+### Mutant
+
+:material-flag: `--mutant` · :material-sign-direction: Default: empty
+
+Tests only the mutants with these [IDs](#mutant-ids), comma-separated, so a test written to kill one can be checked in
+seconds instead of rerunning everything. A unique prefix of an ID is enough.
+
+There is no coverage run, and `--diff` does not apply. Without `--test-selection`, each mutant's package tests run once
+against it, so a mutant no test reaches is LIVED. With `--test-selection`, only the tests the test map lists for the
+mutant run, and a mutant the map says no test reaches is NOT COVERED without running anything. With no coverage run to
+derive a timeout from, a mutant times out after `--timeout-min`, or 5 minutes when it is not set.
+
+The status of each mutant is printed, and `--output` writes the usual JSON report. The exit code is 0 when every
+mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, see [Exit codes](#exit-codes)).
+
+Thresholds and `--fail-on` do not apply. An ID that matches no mutant, or a prefix that matches several, is an error
+that names the candidates, so a stale ID never passes by testing nothing. IDs change when the code they name changes
+(see [Mutant IDs](#mutant-ids)), so rerun Gremlins to list the current ones.
+
+```shell
+gremlins unleash --mutant 'internal/cli/cli.go:parseArgs:CONDITIONALS_BOUNDARY#2,internal/cli/cli.go:parseArgs:CONDITIONALS_NEGATION#1'
+```
+
 ### Output
 
 :material-flag: `--output`/`-o` · :material-sign-direction: Default: empty
@@ -625,20 +658,6 @@ be anywhere; without it, only the scanned packages are mapped.
     [integration mode](#integration-mode). The build ID cannot see state outside the build, such
     as a database or the clock; delete the cache directory to force a full re-map.
 [//]: # (@formatter:on)
-
-#### Map workers
-
-:material-flag: `--map-workers` · :material-sign-direction: Default: `1`
-
-Building the map runs a package's tests one at a time. With `--map-workers N` it runs up to N of
-them at once, each still in its own process with its own profile, so the map is the same. Above
-1, a test that fails or skips beside the others is re-run alone, and only its alone run is
-recorded: a shared database, port or memory limit can make a test fail or skip under load. Raise
-it only as far as the suite can take N copies of a test at once.
-
-```shell
-gremlins unleash --test-selection --map-workers 4
-```
 
 ### Threshold efficacy
 

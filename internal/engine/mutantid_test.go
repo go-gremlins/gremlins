@@ -18,13 +18,17 @@ package engine_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
+	"github.com/go-gremlins/gremlins/internal/coverage"
 	"github.com/go-gremlins/gremlins/internal/engine"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
+	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
 const idSource = `package calc
@@ -196,5 +200,145 @@ func TestMutantIDOfAReceiverWithoutATypeName(t *testing.T) {
 	got := mutantIDs(t, ".", "calc.go", "package calc\n\nfunc (s []int) Bad() int { return 1 + 2 }\n")
 	if want := []string{"calc.go:.Bad:ARITHMETIC_BASE#1"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestWithMutantIDRunsOnlyThatMutant(t *testing.T) {
+	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
+	defer viperReset()
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "calc"}
+	fsys := fstest.MapFS{
+		"calc.go":       {Data: []byte(idSource)},
+		"other.go":      {Data: []byte("package calc\n\nfunc Max(a, b int) bool { return a > b }\n")},
+		"sub/nested.go": {Data: []byte("package sub\n\nfunc Max(a, b int) bool { return a > b }\n")},
+	}
+	want := "calc/calc.go:Max:CONDITIONALS_BOUNDARY#1"
+	jds := newJobDealerStub(t)
+	mut := engine.New(mod, engine.CodeData{}, jds, engine.WithDirFs(fsys), engine.WithMutantIDs(want))
+	res := mut.Run(context.Background())
+
+	if len(res.Mutants) != 1 || res.Mutants[0].ID() != want {
+		ids := make([]string, 0, len(res.Mutants))
+		for _, m := range res.Mutants {
+			ids = append(ids, m.ID())
+		}
+		t.Errorf("want only %s, got %q", want, ids)
+	}
+}
+
+func TestWithMutantIDRunsTheMutantWithoutCoverage(t *testing.T) {
+	viperSet(map[string]any{})
+	defer viperReset()
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	src := "package calc\n\nfunc Max(a, b int) bool { return a > b }\n\n//nomutant:all\nfunc Min(a, b int) bool { return a < b }\n"
+	fsys := fstest.MapFS{"calc.go": {Data: []byte(src)}}
+	testCases := map[string]mutator.Status{
+		"calc.go:Max:CONDITIONALS_BOUNDARY#1": mutator.Runnable,
+		"calc.go:Min:CONDITIONALS_BOUNDARY#1": mutator.Skipped,
+	}
+	for id, want := range testCases {
+		mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(fsys), engine.WithMutantIDs(id))
+		res := mut.Run(context.Background())
+		if len(res.Mutants) != 1 || res.Mutants[0].Status() != want {
+			t.Errorf("%s: want one %s mutant, got %v", id, want, res.Mutants)
+		}
+	}
+}
+
+func TestWithMutantIDsRunsEachOfThem(t *testing.T) {
+	viperSet(map[string]any{})
+	defer viperReset()
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	fsys := fstest.MapFS{
+		"a/a.go": {Data: []byte("package a\n\nfunc Max(a, b int) bool { return a > b }\n")},
+		"b/b.go": {Data: []byte("package b\n\nfunc Max(a, b int) bool { return a > b }\n")},
+	}
+	want := []string{"a/a.go:Max:CONDITIONALS_BOUNDARY#1", "b/b.go:Max:CONDITIONALS_NEGATION#1"}
+	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(fsys), engine.WithMutantIDs(want...))
+	var got []string
+	for _, m := range mut.Run(context.Background()).Mutants {
+		got = append(got, m.ID())
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestWithMutantIDsFollowsTheCoverageItIsGiven(t *testing.T) {
+	viperSet(map[string]any{})
+	defer viperReset()
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	fsys := fstest.MapFS{"calc.go": {Data: []byte("package calc\n\nfunc Max(a, b int) bool { return a > b }\n")}}
+	codeData := engine.CodeData{Cov: coverage.Profile{}}
+	mut := engine.New(mod, codeData, newJobDealerStub(t), engine.WithDirFs(fsys), engine.WithMutantIDs("calc.go:Max:CONDITIONALS_BOUNDARY#1"))
+	res := mut.Run(context.Background())
+
+	if len(res.Mutants) != 1 || res.Mutants[0].Status() != mutator.NotCovered {
+		t.Errorf("want one NOT COVERED mutant, got %v", res.Mutants)
+	}
+}
+
+func TestDiscoverListsEveryMutant(t *testing.T) {
+	want := mutantIDs(t, ".", "calc/calc.go", idSource)
+	viperSet(map[string]any{})
+	defer viperReset()
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	fsys := fstest.MapFS{"calc/calc.go": {Data: []byte(idSource)}}
+	mut := engine.New(mod, engine.CodeData{}, nil, engine.WithDirFs(fsys))
+
+	var got []string
+	for _, m := range mut.Discover() {
+		got = append(got, m.ID())
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("got\n%q\nwant\n%q", got, want)
+	}
+}
+
+func TestMatchMutantID(t *testing.T) {
+	ids := []string{
+		"a.go:F:CONDITIONALS_BOUNDARY#1",
+		"a.go:F:CONDITIONALS_BOUNDARY#10",
+		"a.go:F:CONDITIONALS_NEGATION#1",
+		"b.go:G:INVERT_LOGICAL#1",
+	}
+	for i := 1; i <= 5; i++ {
+		ids = append(ids, fmt.Sprintf("m.go:F:INVERT_LOGICAL#%d", i), fmt.Sprintf("n.go:F:INVERT_LOGICAL#%d", i))
+	}
+	ids = append(ids, "n.go:F:INVERT_LOGICAL#6")
+	testCases := map[string]struct {
+		prefix  string
+		want    string
+		wantErr string
+		wantEnd bool // wantErr ends the message
+	}{
+		"an exact ID":                                  {prefix: "a.go:F:CONDITIONALS_NEGATION#1", want: "a.go:F:CONDITIONALS_NEGATION#1"},
+		"an exact ID that prefixes another":            {prefix: "a.go:F:CONDITIONALS_BOUNDARY#1", want: "a.go:F:CONDITIONALS_BOUNDARY#1"},
+		"a unique prefix":                              {prefix: "b.go", want: "b.go:G:INVERT_LOGICAL#1"},
+		"an ambiguous prefix names the match":          {prefix: "a.go:F:CONDITIONALS_B", wantErr: "matches 2 mutants: a.go:F:CONDITIONALS_BOUNDARY#1, a.go:F:CONDITIONALS_BOUNDARY#10"},
+		"five matches are all listed":                  {prefix: "m.go", wantErr: "m.go:F:INVERT_LOGICAL#4, m.go:F:INVERT_LOGICAL#5", wantEnd: true},
+		"more than five end the list with an ellipsis": {prefix: "n.go", wantErr: "n.go:F:INVERT_LOGICAL#5, ..."},
+		"an unknown ID":                                {prefix: "c.go:H:INVERT_LOGICAL#1", wantErr: `no mutant matches "c.go:H:INVERT_LOGICAL#1"`},
+		"an empty ID":                                  {prefix: "", wantErr: "no mutant matches"},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			got, err := engine.MatchMutantID(ids, tc.prefix)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("want an error containing %q, got %v", tc.wantErr, err)
+				}
+				if tc.wantEnd && !strings.HasSuffix(err.Error(), tc.wantErr) {
+					t.Errorf("want the error to end with %q, got %v", tc.wantErr, err)
+				}
+
+				return
+			}
+			if err != nil || got != tc.want {
+				t.Errorf("want %q, got %q (%v)", tc.want, got, err)
+			}
+		})
 	}
 }

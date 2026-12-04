@@ -18,10 +18,13 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +41,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/engine"
 	"github.com/go-gremlins/gremlins/internal/engine/workdir"
 	"github.com/go-gremlins/gremlins/internal/exclusion"
+	"github.com/go-gremlins/gremlins/internal/execution"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -72,6 +76,7 @@ const (
 	paramMapWorkers         = "map-workers"
 	paramFailOn             = "fail-on"
 	paramTimeoutMin         = "timeout-min"
+	paramMutant             = "mutant"
 
 	// Thresholds.
 	paramThresholdEfficacy  = "threshold-efficacy"
@@ -144,6 +149,14 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if err != nil {
 			return fmt.Errorf("not in a Go module: %w", err)
 		}
+		prefixes, err := mutantPrefixes()
+		if err != nil {
+			return err
+		}
+		mod, sel, err := selectMutants(mod, prefixes)
+		if err != nil {
+			return err
+		}
 
 		workDir, err := os.MkdirTemp(os.TempDir(), "gremlins-")
 		if err != nil {
@@ -156,7 +169,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		cancelled := false
 		var results report.Results
 		go runWithCancel(ctx, wg, func(c context.Context) {
-			results, err = run(c, mod, workDir)
+			results, err = run(c, mod, workDir, sel)
 		}, func() {
 			cancelled = true
 		})
@@ -167,9 +180,104 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if cancelled {
 			return nil
 		}
+		err = report.Do(results)
+		if len(sel.ids) == 0 || configuration.Get[bool](configuration.UnleashDryRunKey) {
+			return err
+		}
+		statuses := make([]mutator.Status, 0, len(results.Mutants))
+		for _, m := range results.Mutants {
+			statuses = append(statuses, m.Status())
+		}
 
-		return report.Do(results)
+		return mutantVerdict(statuses)
 	}
+}
+
+// mutantSelection is what --mutant picked: the IDs, and the packages that hold
+// them as directories relative to the module root.
+type mutantSelection struct {
+	ids  []string
+	dirs []string
+}
+
+// mutantPrefixes are the comma-separated IDs or ID prefixes of --mutant.
+func mutantPrefixes() ([]string, error) {
+	flag := configuration.Get[string](configuration.UnleashMutantKey)
+	var prefixes []string
+	for _, p := range strings.Split(flag, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			prefixes = append(prefixes, p)
+		}
+	}
+	if prefixes == nil && strings.TrimSpace(flag) != "" {
+		// Running everything in place of the mutants asked for would pass on nothing.
+		return nil, fmt.Errorf("--mutant %q names no mutant", flag)
+	}
+
+	return prefixes, nil
+}
+
+// selectMutants resolves each ID or unique ID prefix against the whole module.
+// Without any, the run is not narrowed and mod is returned as it is.
+func selectMutants(mod gomodule.GoModule, prefixes []string) (gomodule.GoModule, mutantSelection, error) {
+	var sel mutantSelection
+	if prefixes == nil {
+		return mod, sel, nil
+	}
+	exclude, err := exclusion.New()
+	if err != nil {
+		return mod, sel, err
+	}
+	// IDs are module-wide, whatever packages the run was given.
+	mod.CallingDir, mod.Targets = ".", nil
+	discovery := engine.New(mod, engine.CodeData{Exclusion: exclude}, nil)
+	files := map[string]string{}
+	var ids []string
+	for _, m := range discovery.Discover() {
+		files[m.ID()] = m.Position().Filename
+		ids = append(ids, m.ID())
+	}
+	for _, prefix := range prefixes {
+		id, err := engine.MatchMutantID(ids, prefix)
+		if err != nil {
+			return mod, sel, err
+		}
+		sel.ids = append(sel.ids, id)
+		if dir := path.Dir(files[id]); !slices.Contains(sel.dirs, dir) {
+			sel.dirs = append(sel.dirs, dir)
+		}
+	}
+
+	return mod, sel, nil
+}
+
+// mutantVerdicts are the exit codes of a --mutant run, most urgent first: a
+// run with no verdict comes before a mutant that needs a test.
+var mutantVerdicts = []struct {
+	status mutator.Status
+	exit   execution.ErrorType
+}{
+	{mutator.Errored, execution.MutantErrored},
+	{mutator.TimedOut, execution.MutantTimedOut},
+	{mutator.NotViable, execution.MutantNotViable},
+	{mutator.Skipped, execution.MutantSkipped},
+	{mutator.NotCovered, execution.MutantNotCovered},
+	{mutator.Lived, execution.MutantLived},
+}
+
+// mutantVerdict passes a --mutant run only when every mutant was killed, and
+// otherwise exits with the code of the most urgent status.
+func mutantVerdict(statuses []mutator.Status) error {
+	if len(statuses) == 0 {
+		return errors.New("no mutant was tested")
+	}
+	for _, v := range mutantVerdicts {
+		if slices.Contains(statuses, v.status) {
+			return execution.NewExitErr(v.exit)
+		}
+	}
+
+	return nil
 }
 
 func runWithCancel(ctx context.Context, wg *sync.WaitGroup, runner func(c context.Context), onCancel func()) {
@@ -208,13 +316,25 @@ func guardWorkers(changed []string) {
 	configuration.Set(configuration.UnleashWorkersKey, 1)
 }
 
-func run(ctx context.Context, mod gomodule.GoModule, workDir string) (report.Results, error) {
-	fDiff, err := diff.New(mod)
-	if err != nil {
-		return report.Results{}, err
+func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantSelection) (report.Results, error) {
+	var fDiff diff.Diff
+	var covOpts []coverage.Option
+	var engineOpts []engine.Option
+	var opts []engine.ExecutorDealerOption
+	if len(sel.ids) > 0 {
+		// Selected mutants skip the coverage run and --diff, and map only their
+		// own packages' tests.
+		covOpts = append(covOpts, coverage.WithoutProfile(), coverage.WithPackages(sel.dirs...))
+		engineOpts = append(engineOpts, engine.WithMutantIDs(sel.ids...))
+		opts = append(opts, engine.WithTimeout(mutantTimeout()))
+	} else {
+		var err error
+		if fDiff, err = diff.New(mod); err != nil {
+			return report.Results{}, err
+		}
 	}
 
-	c := coverage.New(workDir, mod)
+	c := coverage.New(workDir, mod, covOpts...)
 
 	exclude, err := exclusion.New()
 	if err != nil {
@@ -233,16 +353,20 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string) (report.Res
 	if err != nil {
 		return report.Results{}, err
 	}
-	var opts []engine.ExecutorDealerOption
 	if graph != nil {
 		opts = append(opts, engine.WithDependents(graph))
 	}
-	selection, covered, err := testSelection(c, cProfile.Profile)
+	testMap, covered, err := testSelection(c, cProfile.Profile)
 	if err != nil {
 		return report.Results{}, err
 	}
-	if selection != nil {
-		opts = append(opts, selection)
+	if testMap != nil {
+		opts = append(opts, engine.WithTestSelection(testMap))
+	}
+	if sel.ids != nil && !mapsAll(testMap, mod, sel.dirs) {
+		// Without a map that saw every selected package, nothing says what the
+		// mutants' tests reach, so each is tested.
+		covered = nil
 	}
 	guardWorkers(before.Changed(gomodule.TakeSnapshot(mod.Root, workDir)))
 
@@ -257,11 +381,22 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string) (report.Res
 		Exclusion: exclude,
 	}
 
-	mut := engine.New(mod, codeData, jDealer)
+	mut := engine.New(mod, codeData, jDealer, engineOpts...)
 	results := mut.Run(ctx)
 	results.BaselineUnverified = cProfile.BaselineUnverified
 
 	return results, nil
+}
+
+// mutantTimeout bounds a --mutant run: --timeout-min, or 5 minutes, since
+// without a coverage run there is no baseline to derive a timeout from.
+func mutantTimeout() time.Duration {
+	// runUnleash has already rejected a value it cannot read.
+	if d, _ := configuration.GetDuration(configuration.UnleashTimeoutMinKey); d > 0 {
+		return d
+	}
+
+	return 5 * time.Minute
 }
 
 // dependents returns the module's import graph when --cross-package is on, and
@@ -279,9 +414,23 @@ func dependents(mod gomodule.GoModule) (*deps.Graph, error) {
 	return graph, nil
 }
 
-// testSelection builds the test map when --test-selection is on and returns the
-// executor option and the profile widened by what the map saw.
-func testSelection(c *coverage.Coverage, profile coverage.Profile) (engine.ExecutorDealerOption, coverage.Profile, error) {
+// mapsAll reports whether the test map saw every test of the packages in dirs.
+func mapsAll(testMap *coverage.TestMap, mod gomodule.GoModule, dirs []string) bool {
+	if testMap == nil {
+		return false
+	}
+	for _, dir := range dirs {
+		if !testMap.Mapped(path.Join(mod.Name, dir)) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// testSelection builds the test map when --test-selection is on and returns it
+// with the profile widened by what the map saw.
+func testSelection(c *coverage.Coverage, profile coverage.Profile) (*coverage.TestMap, coverage.Profile, error) {
 	if !configuration.Get[bool](configuration.UnleashTestSelectionKey) {
 		return nil, profile, nil
 	}
@@ -296,7 +445,7 @@ func testSelection(c *coverage.Coverage, profile coverage.Profile) (engine.Execu
 		return nil, nil, fmt.Errorf("failed to map tests to the code they execute: %w", err)
 	}
 	// Widen the profile rather than replace it, so unmapped packages stay runnable.
-	return engine.WithTestSelection(testMap), coverage.Merge(profile, testMap.Union()), nil
+	return testMap, coverage.Merge(profile, testMap.Union()), nil
 }
 
 func setFlagsOnCmd(cmd *cobra.Command) error {
@@ -334,6 +483,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramCrossPackage, CfgKey: configuration.UnleashCrossPackageKey, DefaultV: false, Usage: "also run the tests of the packages that depend on the mutated one"},
 		{Name: paramTestSelection, CfgKey: configuration.UnleashTestSelectionKey, DefaultV: false, Usage: "run only the tests that execute the mutated line"},
 		{Name: paramMapWorkers, CfgKey: configuration.UnleashMapWorkersKey, DefaultV: 1, Usage: "how many of a package's tests --test-selection's map runs at once, each in its own process; above 1, a test that fails or skips beside others is re-run alone"},
+		{Name: paramMutant, CfgKey: configuration.UnleashMutantKey, DefaultV: "", Usage: "test only the mutant with this ID (or unique ID prefix), as printed after each mutant; exits 0 only if it is killed"},
 		{Name: paramTimeoutMin, CfgKey: configuration.UnleashTimeoutMinKey, DefaultV: time.Duration(0), Usage: "the floor under each mutant's timeout, regardless of how fast the test suite is"},
 	}
 
