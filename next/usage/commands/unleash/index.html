@@ -1676,6 +1676,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Test selection">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#map-workers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Map workers
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -2138,6 +2155,15 @@ runs its whole suite, as does a mutant the map names no test for. The flag has n
 <a href="#integration-mode">integration mode</a>. The build ID cannot see state outside the build, such
 as a database or the clock; delete the cache directory to force a full re-map.</p>
 </div>
+<h4 id="map-workers">Map workers<a class="headerlink" href="#map-workers" title="Permanent link">&para;</a></h4>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--map-workers</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>1</code></p>
+<p>Building the map runs a package's tests one at a time. With <code>--map-workers N</code> it runs up to N of
+them at once, each still in its own process with its own profile, so the map is the same. Above
+1, a test that fails or skips beside the others is re-run alone, and only its alone run is
+recorded: a shared database, port or memory limit can make a test fail or skip under load. Raise
+it only as far as the suite can take N copies of a test at once.</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--test-selection<span class="w"> </span>--map-workers<span class="w"> </span><span class="m">4</span>
+</code></pre></div>
 <h3 id="threshold-efficacy">Threshold efficacy<a class="headerlink" href="#threshold-efficacy" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--threshold-efficacy</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: 0</p>
 <p>When set, it makes Gremlins exit with an error (code 10) if the <em>test efficacy</em>

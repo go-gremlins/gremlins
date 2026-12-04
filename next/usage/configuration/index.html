@@ -1473,6 +1473,7 @@ A config file that is not valid YAML is an error too.</p>
 <span class="w">  </span><span class="nt">timeout-coefficient</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span><span class="w"> </span><span class="c1">#(3)</span>
 <span class="w">  </span><span class="nt">timeout-min</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0s</span><span class="w"> </span><span class="c1">#(4)</span>
 <span class="w">  </span><span class="nt">test-memory-limit</span><span class="p">:</span><span class="w"> </span><span class="s">""</span>
+<span class="w">  </span><span class="nt">map-workers</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span><span class="w"> </span><span class="c1">#(8)</span>
 <span class="w">  </span><span class="nt">fail-on</span><span class="p">:</span><span class="w"> </span><span class="s">""</span><span class="w"> </span><span class="c1">#(7)</span>
 <span class="w">  </span><span class="nt">threshold</span><span class="p">:</span><span class="w"> </span><span class="c1">#(5)</span>
 <span class="w">    </span><span class="nt">efficacy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span>
@@ -1515,6 +1516,8 @@ A config file that is not valid YAML is an error too.</p>
    see the <a href="../nomutant-directive/"><code>//nomutant</code> directive</a>.</li>
 <li>By default empty, which means no status fails the run by itself. Allowed
    values are <code>timed-out</code> and <code>errored</code>, comma-separated.</li>
+<li>By default <code>1</code>: the test map of <code>test-selection</code> runs a package's tests
+   one at a time.</li>
 </ol>
 <p>For further information check the specific command documentation.</p>
 <div class="admonition tip">
