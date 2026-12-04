@@ -296,7 +296,7 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 
 	pkg := mu.pkgName(fileName)
 	for _, mt := range mutantTypes {
-		if !configuration.Get[bool](configuration.MutantTypeEnabledKey(mt)) {
+		if !configuration.Get[bool](configuration.MutantTypeEnabledKey(mt)) || !node.fits(mt) {
 			continue
 		}
 		mutantType := mt
