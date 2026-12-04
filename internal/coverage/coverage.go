@@ -59,6 +59,8 @@ type Coverage struct {
 	cacheDir        string
 	crossPackage    bool
 	integrationMode bool
+	packages        []string
+	withoutProfile  bool
 	// mapWorkers is how many of a package's tests the test map runs at once.
 	mapWorkers int
 
@@ -82,6 +84,26 @@ type Option func(c *Coverage) *Coverage
 func WithTestMapCacheDir(dir string) Option {
 	return func(c *Coverage) *Coverage {
 		c.cacheDir = dir
+
+		return c
+	}
+}
+
+// WithPackages gathers the coverage of these packages alone, without the
+// packages below them. Each is a directory relative to the module root.
+func WithPackages(dirs ...string) Option {
+	return func(c *Coverage) *Coverage {
+		c.packages = dirs
+
+		return c
+	}
+}
+
+// WithoutProfile makes Run prepare the module without running its tests, for
+// a caller that does not need to know what they cover.
+func WithoutProfile() Option {
+	return func(c *Coverage) *Coverage {
+		c.withoutProfile = true
 
 		return c
 	}
@@ -163,11 +185,14 @@ func (c *Coverage) Run() (Result, error) {
 		}
 		c.profileOut = out
 	}
-	log.Infof("Gathering coverage... ")
 	_ = os.Chdir(c.mod.Root)
 	if err := c.downloadModules(); err != nil {
 		return Result{}, fmt.Errorf("impossible to download modules: %w", err)
 	}
+	if c.withoutProfile {
+		return Result{}, nil
+	}
+	log.Infof("Gathering coverage... ")
 	elapsed, err := c.executeCoverage()
 	if err != nil {
 		return Result{}, fmt.Errorf("impossible to executeCoverage coverage: %w", err)
@@ -327,6 +352,20 @@ func (c *Coverage) executeCoverage() (time.Duration, error) {
 func (c *Coverage) scanPath() []string {
 	if c.integrationMode {
 		return []string{"./..."}
+	}
+	if len(c.packages) > 0 {
+		paths := make([]string, 0, len(c.packages))
+		for _, dir := range c.packages {
+			if dir == "." {
+				paths = append(paths, ".")
+
+				continue
+			}
+			// Go patterns are slash-separated on every platform.
+			paths = append(paths, "./"+filepath.ToSlash(dir))
+		}
+
+		return paths
 	}
 
 	return c.mod.Patterns()
