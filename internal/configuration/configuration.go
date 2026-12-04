@@ -56,6 +56,7 @@ const (
 	UnleashTestSelectionKey      = "unleash.test-selection"
 	UnleashMapWorkersKey         = "unleash.map-workers"
 	UnleashFailOnKey             = "unleash.fail-on"
+	UnleashConfirmKillsKey       = "unleash.confirm-kills"
 	UnleashExcludeFiles          = "unleash.exclude-files"
 	UnleashDiffRef               = "unleash.diff"
 	UnleashThresholdEfficacyKey  = "unleash.threshold.efficacy"

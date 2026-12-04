@@ -78,6 +78,12 @@ func TestExitErr(t *testing.T) {
 			wantExitCode: 17,
 		},
 		{
+			name:         "mutant-flaky",
+			errorType:    execution.MutantFlaky,
+			wantExitMsg:  "a mutant's kill did not repeat",
+			wantExitCode: 21,
+		},
+		{
 			name:         "mutant-skipped",
 			errorType:    execution.MutantSkipped,
 			wantExitMsg:  "a mutant was skipped",

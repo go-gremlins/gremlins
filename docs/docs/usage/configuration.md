@@ -69,6 +69,7 @@ unleash:
   test-memory-limit: ""
   map-workers: 1 #(8)
   fail-on: "" #(7)
+  confirm-kills: 0 #(9)
   threshold: #(5)
     efficacy: 0
     mutant-coverage: 0
@@ -110,9 +111,10 @@ mutants:
    (single statement, block, or file) without editing the configuration,
    see the [`//nomutant` directive](nomutant-directive.md).
 7. By default empty, which means no status fails the run by itself. Allowed
-   values are `timed-out` and `errored`, comma-separated.
+   values are `timed-out`, `errored` and `flaky`, comma-separated.
 8. By default `1`: the test map of `test-selection` runs a package's tests
    one at a time.
+9. By default `0`, which means a kill is booked after one test run.
 
 For further information check the specific command documentation.
 

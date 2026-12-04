@@ -32,6 +32,8 @@ import "go/token"
 //   - Errored means that the test run for the TokenMutant reached no verdict at
 //     all — the test command was terminated by a signal rather than exiting on
 //     its own — so the mutant was neither killed nor did it survive.
+//   - Flaky means that the tests killed the TokenMutant, but a rerun of them
+//     with --confirm-kills passed.
 type Status int
 
 // Currently supported MutantStatus.
@@ -44,6 +46,7 @@ const (
 	NotViable
 	TimedOut
 	Errored
+	Flaky
 )
 
 func (ms Status) String() string {
@@ -64,6 +67,8 @@ func (ms Status) String() string {
 		return "TIMED OUT"
 	case Errored:
 		return "ERRORED"
+	case Flaky:
+		return "FLAKY"
 	default:
 		panic("this should not happen")
 	}

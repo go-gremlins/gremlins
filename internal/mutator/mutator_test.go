@@ -65,6 +65,11 @@ func TestStatusString(t *testing.T) {
 			expected:       "ERRORED",
 			mutationStatus: mutator.Errored,
 		},
+		{
+			name:           "Flaky",
+			expected:       "FLAKY",
+			mutationStatus: mutator.Flaky,
+		},
 	}
 	for _, tc := range testCases {
 		tc := tc

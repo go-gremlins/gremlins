@@ -72,6 +72,7 @@ type MutantExecutorDealer struct {
 	dryRun            bool
 	integrationMode   bool
 	testCPU           int
+	confirmKills      int
 }
 
 // ExecutorDealerOption is the defining option for the initialisation of a ExecutorDealer.
@@ -169,6 +170,7 @@ func NewExecutorDealer(mod gomodule.GoModule, wdd workdir.Dealer, elapsed time.D
 		testCPU:           testCPU,
 		testExecutionTime: timeout,
 		testMemoryLimit:   memoryLimit,
+		confirmKills:      configuration.Get[int](configuration.UnleashConfirmKillsKey),
 		execContext:       exec.CommandContext,
 	}
 
@@ -199,6 +201,7 @@ func (m MutantExecutorDealer) NewExecutor(mut mutator.Mutator, outCh chan<- muta
 		testCPU:           m.testCPU,
 		testExecutionTime: m.testExecutionTime,
 		testMemoryLimit:   m.testMemoryLimit,
+		confirmKills:      m.confirmKills,
 	}
 
 	return &mj
@@ -221,6 +224,7 @@ type mutantExecutor struct {
 	dryRun            bool
 	integrationMode   bool
 	testCPU           int
+	confirmKills      int
 }
 
 // Start is the implementation of the workerpool.Executor definition and is the
@@ -265,9 +269,29 @@ func (m *mutantExecutor) Start(w *workerpool.Worker) {
 		return
 	}
 
-	m.mutant.SetStatus(m.runTests(rootDir, overlay, m.mutant.Pkg()))
+	run := func() mutator.Status { return m.runTests(rootDir, overlay, m.mutant.Pkg()) }
+	m.mutant.SetStatus(m.confirmKill(run(), run))
 
 	m.outCh <- m.mutant
+}
+
+// confirmKill runs a KILLED mutant's tests again, up to --confirm-kills
+// times. A rerun that passes makes it FLAKY; one with no verdict keeps its own status.
+func (m *mutantExecutor) confirmKill(status mutator.Status, rerun func() mutator.Status) mutator.Status {
+	for i := 1; status == mutator.Killed && i <= m.confirmKills; i++ {
+		again := rerun()
+		if again == mutator.Killed {
+			continue
+		}
+		log.Errorf("mutant at %s was KILLED, then %s on rerun %d of %d\n", m.mutant.Position(), again, i, m.confirmKills)
+		if again == mutator.Lived {
+			return mutator.Flaky
+		}
+
+		return again
+	}
+
+	return status
 }
 
 func (m *mutantExecutor) runTests(rootDir, overlay, pkg string) mutator.Status {
