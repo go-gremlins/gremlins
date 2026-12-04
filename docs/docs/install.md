@@ -82,6 +82,15 @@ brew install gremlins
     winget install GoGremlins.Gremlins
     ```
 
+=== ":material-bucket: Scoop"
+
+    Install with [Scoop](https://scoop.sh/) from the Gremlins bucket:
+
+    ```sh
+    scoop bucket add go-gremlins https://github.com/go-gremlins/scoop-bucket
+    scoop install gremlins
+    ```
+
 === ":material-folder-zip: zip"
 
     Download the zip archive for your architecture from
