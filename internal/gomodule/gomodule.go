@@ -191,7 +191,7 @@ func sanitizeCallingDir(dir string) string {
 }
 
 func modPkg(path string) (string, string, error) {
-	root := findModuleRoot(path)
+	root := FindRoot(path)
 	//nolint:gosec // root is internally determined, not user input
 	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
@@ -208,7 +208,9 @@ func modPkg(path string) (string, string, error) {
 	return packageName, root, nil
 }
 
-func findModuleRoot(path string) string {
+// FindRoot walks up from path and returns the first directory that
+// holds a go.mod file, or "" when there is none.
+func FindRoot(path string) string {
 	// Inspired by how Go itself finds the module root.
 	path = filepath.Clean(path)
 	for {
