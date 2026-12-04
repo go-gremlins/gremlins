@@ -68,6 +68,9 @@ unleash:
   timeout-min: 0s #(4)
   test-memory-limit: ""
   map-workers: 1 #(8)
+  cache-dir: "" #(9)
+  cache-salt: ""
+  cache-env-ignore: ""
   fail-on: "" #(7)
   threshold: #(5)
     efficacy: 0
@@ -113,6 +116,8 @@ mutants:
    values are `timed-out` and `errored`, comma-separated.
 8. By default `1`: the test map of `test-selection` runs a package's tests
    one at a time.
+9. By default empty, which means no verdict cache. See the
+   [`unleash` command](commands/unleash/index.md#cache-dir).
 
 For further information check the specific command documentation.
 

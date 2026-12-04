@@ -73,6 +73,30 @@
             "output.json"
           ]
         },
+        "cache-dir": {
+          "title": "Cache dir",
+          "description": "A directory outside the module in which each mutant's verdict is kept and reused while nothing it depends on changes; empty means no cache",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "/home/user/.cache/gremlins"
+          ]
+        },
+        "cache-salt": {
+          "title": "Cache salt",
+          "description": "A string entered into every verdict cache key, for anything outside Gremlins' view that can change a verdict",
+          "type": "string",
+          "default": ""
+        },
+        "cache-env-ignore": {
+          "title": "Cache env ignore",
+          "description": "A comma-separated list of environment variables, by name or by a prefix ending in '*', left out of every verdict cache key",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "GITHUB_RUN_*,CI_JOB_ID"
+          ]
+        },
         "map-workers": {
           "title": "Map workers",
           "description": "How many of a package's tests the test-selection map runs at once",

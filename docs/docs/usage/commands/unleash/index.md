@@ -87,6 +87,66 @@ Enables/disables the [ARITHMETIC BASE](../../mutations/arithmetic_base.md) mutan
 gremlins unleash --arithmetic-base=false
 ```
 
+### Cache dir
+
+:material-flag: `--cache-dir` · :material-sign-direction: Default: `""` (no cache)
+
+A directory, outside the module, in which Gremlins keeps each mutant's verdict under a key
+derived from the content of everything the verdict depends on. A later run over the same content
+reuses the verdict instead of running the mutant's tests again.
+
+The key holds the Gremlins binary, the Go toolchain and its build environment, every variable of
+the environment but `PWD`, `OLDPWD`, `SHLVL`, `_`, `GOTMPDIR` and those
+[`--cache-env-ignore`](#cache-env-ignore) names, [`--cache-salt`](#cache-salt), `--tags`,
+`--test-cpu`, the tests that judge the mutant (with [`--test-selection`](#test-selection), the
+selected ones), the mutated file's content, and the content of the tested package's
+`go list -deps -test` closure: the files that build each package outside the module, every file
+of each package directory inside it, up to a nested module and leaving out hidden directories and
+other packages' test files, and `go.mod`, `go.sum` and any `go.work`.
+
+The test binary also runs with `-test.testlogfile`, the log `go test` keeps for its own result
+cache, and `-test.memprofile`, which the binary writes only once that log is complete. The entry
+records a digest of every file the tests opened or looked at, a missing one included, and of every
+variable they read; a lookup misses when any of them differs. Only `KILLED` and `LIVED` are kept,
+and only from a test binary that completed its log.
+
+```shell
+gremlins unleash --cache-dir="$HOME/.cache/gremlins"
+```
+
+[//]: # (@formatter:off)
+!!! note
+    The timeout is not part of the key, so a kept verdict is the one reached under the run that
+    kept it. The cache is not used in [integration mode](#integration-mode), nor for a mutant
+    whose tests span several packages under [`--cross-package`](#cross-package): every test
+    binary would write the same log.
+[//]: # (@formatter:on)
+
+### Cache env ignore
+
+:material-flag: `--cache-env-ignore` · :material-sign-direction: Default: `""`
+
+A comma-separated list of environment variables left out of every cache key, each a name or a
+prefix ending in `*`. Because the key holds the whole environment, a variable that changes on
+every run, such as a CI job's identifier, makes every lookup miss until it is listed here. List
+only variables nothing reads before a test starts: a test's own reads are still recorded.
+
+```shell
+gremlins unleash --cache-dir="$HOME/.cache/gremlins" --cache-env-ignore="GITHUB_RUN_*,CI_JOB_ID"
+```
+
+### Cache salt
+
+:material-flag: `--cache-salt` · :material-sign-direction: Default: `""`
+
+A string entered into every cache key, for what can change a verdict outside Gremlins' view:
+files an initialiser or a `TestMain` reads outside the closure's package directories, what a
+process started by a test reads, anything reached over a network, or a `go test -exec` wrapper.
+
+```shell
+gremlins unleash --cache-dir="$HOME/.cache/gremlins" --cache-salt="$(sha256sum testdata.db)"
+```
+
 ### Conditionals-boundary
 
 :material-flag: `--conditionals-boundary` · :material-sign-direction: Default: `true`

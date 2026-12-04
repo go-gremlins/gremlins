@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -77,6 +78,9 @@ const (
 	paramFailOn             = "fail-on"
 	paramTimeoutMin         = "timeout-min"
 	paramMutant             = "mutant"
+	paramCacheDir           = "cache-dir"
+	paramCacheSalt          = "cache-salt"
+	paramCacheEnvIgnore     = "cache-env-ignore"
 
 	// Thresholds.
 	paramThresholdEfficacy  = "threshold-efficacy"
@@ -148,6 +152,9 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		mod, err := gomodule.Init(args...)
 		if err != nil {
 			return fmt.Errorf("not in a Go module: %w", err)
+		}
+		if err := resolveCacheDir(mod.Root); err != nil {
+			return err
 		}
 		prefixes, err := mutantPrefixes()
 		if err != nil {
@@ -283,6 +290,29 @@ func mutantVerdict(statuses []mutator.Status) error {
 	return nil
 }
 
+// resolveCacheDir makes --cache-dir absolute before the coverage run changes
+// directory, and refuses one inside the module, where the tests run.
+func resolveCacheDir(modRoot string) error {
+	dir := configuration.Get[string](configuration.UnleashCacheDirKey)
+	if dir == "" {
+		return nil
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return fmt.Errorf("cannot resolve --%s: %w", paramCacheDir, err)
+	}
+	root, err := filepath.Abs(modRoot)
+	if err != nil {
+		return fmt.Errorf("cannot resolve the module root: %w", err)
+	}
+	if rel, err := filepath.Rel(root, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("--%s %s lies inside the module %s; put it outside", paramCacheDir, abs, root)
+	}
+	configuration.Set(configuration.UnleashCacheDirKey, abs)
+
+	return nil
+}
+
 func runWithCancel(ctx context.Context, wg *sync.WaitGroup, runner func(c context.Context)) {
 	c, cancel := context.WithCancel(ctx)
 	go func() {
@@ -385,6 +415,9 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 
 	mut := engine.New(mod, codeData, jDealer, engineOpts...)
 	results := mut.Run(ctx)
+	if hits, stores, ok := jDealer.CacheStats(); ok {
+		log.Infof("verdict cache: %d verdict(s) reused, %d stored\n", hits, stores)
+	}
 	results.BaselineUnverified = cProfile.BaselineUnverified
 
 	return results, nil
@@ -486,6 +519,9 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramTestSelection, CfgKey: configuration.UnleashTestSelectionKey, DefaultV: false, Usage: "run only the tests that execute the mutated line"},
 		{Name: paramMapWorkers, CfgKey: configuration.UnleashMapWorkersKey, DefaultV: 1, Usage: "how many of a package's tests --test-selection's map runs at once, each in its own process; above 1, a test that fails or skips beside others is re-run alone"},
 		{Name: paramMutant, CfgKey: configuration.UnleashMutantKey, DefaultV: "", Usage: "test only the mutant with this ID (or unique ID prefix), as printed after each mutant; exits 0 only if it is killed"},
+		{Name: paramCacheDir, CfgKey: configuration.UnleashCacheDirKey, DefaultV: "", Usage: "keep each mutant's verdict in this directory, outside the module, and reuse it while nothing it depends on changes; empty means no cache"},
+		{Name: paramCacheSalt, CfgKey: configuration.UnleashCacheSaltKey, DefaultV: "", Usage: "a string entered into every verdict cache key, for anything outside Gremlins' view that can change a verdict"},
+		{Name: paramCacheEnvIgnore, CfgKey: configuration.UnleashCacheEnvIgnoreKey, DefaultV: "", Usage: "a comma-separated list of environment variables, by name or by a prefix ending in '*', left out of every verdict cache key"},
 		{Name: paramTimeoutMin, CfgKey: configuration.UnleashTimeoutMinKey, DefaultV: time.Duration(0), Usage: "the floor under each mutant's timeout, regardless of how fast the test suite is"},
 	}
 
