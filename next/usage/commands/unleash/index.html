@@ -1936,6 +1936,8 @@ or combine this flag with <a href="#test-selection"><code>--test-selection</code
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--diff</code>/<code>-D</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
 <p>Run tests only for mutants inside code changes between current state and git reference (branch or commit).
 The default is each mutant covered by tests.</p>
+<p>A file git does not track yet counts as changed in full, unless git ignores it, so a new file is tested before it is
+staged.</p>
 <p>If nothing changed against the reference, no mutant is tested: the run says so and exits with code 0.</p>
 <p>If the diff changes Go files but none of them is a file the run walks, for example because the paths do not meet,
 the run lists them and exits with code 20. Without <code>--fail-on</code>, a <code>--diff</code> run can pass while its changed mutants
