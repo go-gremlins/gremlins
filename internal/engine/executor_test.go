@@ -304,7 +304,8 @@ func TestMutatorRun(t *testing.T) {
 		wantPath           string
 		timeoutCoefficient int
 		timeoutMin         time.Duration
-		wantTimeoutMin     time.Duration
+		wantBound          time.Duration
+		timeoutMax         time.Duration
 		intMode            bool
 	}{
 		{
@@ -339,7 +340,7 @@ func TestMutatorRun(t *testing.T) {
 			name:               "a timeout-min raises a bound the coefficient made too tight",
 			timeoutCoefficient: 1,
 			timeoutMin:         90 * time.Second,
-			wantTimeoutMin:     90 * time.Second,
+			wantBound:          90 * time.Second,
 			pkg:                "example.com/my/package",
 			callDir:            "test/dir",
 			tags:               "tag1,t1g2",
@@ -351,6 +352,38 @@ func TestMutatorRun(t *testing.T) {
 			name:               "a timeout-min below the coefficient's bound changes nothing",
 			timeoutCoefficient: 4,
 			timeoutMin:         time.Nanosecond,
+			pkg:                "example.com/my/package",
+			callDir:            "test/dir",
+			tags:               "tag1,t1g2",
+			wantPath:           "example.com/my/package",
+		},
+		{
+			// A slow suite must not give a runaway mutant all the time
+			// the coefficient allows.
+			name:               "a timeout-max lowers a bound the coefficient made too loose",
+			timeoutCoefficient: 4,
+			timeoutMax:         30 * time.Second,
+			wantBound:          30 * time.Second,
+			pkg:                "example.com/my/package",
+			callDir:            "test/dir",
+			tags:               "tag1,t1g2",
+			wantPath:           "example.com/my/package",
+		},
+		{
+			name:               "a timeout-max above the coefficient's bound changes nothing",
+			timeoutCoefficient: 4,
+			timeoutMax:         time.Hour,
+			pkg:                "example.com/my/package",
+			callDir:            "test/dir",
+			tags:               "tag1,t1g2",
+			wantPath:           "example.com/my/package",
+		},
+		{
+			name:               "a timeout-max equal to the floor keeps the floor",
+			timeoutCoefficient: 1,
+			timeoutMin:         90 * time.Second,
+			timeoutMax:         90 * time.Second,
+			wantBound:          90 * time.Second,
 			pkg:                "example.com/my/package",
 			callDir:            "test/dir",
 			tags:               "tag1,t1g2",
@@ -369,6 +402,9 @@ func TestMutatorRun(t *testing.T) {
 			}
 			if tc.timeoutMin != 0 {
 				settings[configuration.UnleashTimeoutMinKey] = tc.timeoutMin
+			}
+			if tc.timeoutMax != 0 {
+				settings[configuration.UnleashTimeoutMaxKey] = tc.timeoutMax
 			}
 			viperSet(settings)
 			defer viperReset()
@@ -406,8 +442,8 @@ func TestMutatorRun(t *testing.T) {
 			if tc.timeoutCoefficient != 0 {
 				wantTimeout = 2*time.Second + expectedTimeout*time.Duration(tc.timeoutCoefficient)
 			}
-			if tc.wantTimeoutMin != 0 {
-				wantTimeout = 2*time.Second + tc.wantTimeoutMin
+			if tc.wantBound != 0 {
+				wantTimeout = 2*time.Second + tc.wantBound
 			}
 			want := fmt.Sprintf("go test -count=1 -tags %s -timeout %s -failfast %s", tc.tags, wantTimeout, tc.wantPath)
 			got := fmt.Sprintf("go %v", strings.Join(holder.args, " "))
