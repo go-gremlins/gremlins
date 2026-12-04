@@ -68,6 +68,7 @@ const (
 	paramTestMemoryLimit    = "test-memory-limit"
 	paramCrossPackage       = "cross-package"
 	paramTestSelection      = "test-selection"
+	paramMapWorkers         = "map-workers"
 	paramFailOn             = "fail-on"
 	paramTimeoutMin         = "timeout-min"
 
@@ -326,6 +327,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramFailOn, CfgKey: configuration.UnleashFailOnKey, DefaultV: "", Usage: "a comma-separated list of statuses that fail the run when any mutant ends in one, allowed values - 'timed-out', 'errored'"},
 		{Name: paramCrossPackage, CfgKey: configuration.UnleashCrossPackageKey, DefaultV: false, Usage: "also run the tests of the packages that depend on the mutated one"},
 		{Name: paramTestSelection, CfgKey: configuration.UnleashTestSelectionKey, DefaultV: false, Usage: "run only the tests that execute the mutated line"},
+		{Name: paramMapWorkers, CfgKey: configuration.UnleashMapWorkersKey, DefaultV: 1, Usage: "how many of a package's tests --test-selection's map runs at once, each in its own process; above 1, a test that fails or skips beside others is re-run alone"},
 		{Name: paramTimeoutMin, CfgKey: configuration.UnleashTimeoutMinKey, DefaultV: time.Duration(0), Usage: "the floor under each mutant's timeout, regardless of how fast the test suite is"},
 	}
 
