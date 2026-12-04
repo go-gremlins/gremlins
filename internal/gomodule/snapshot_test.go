@@ -32,7 +32,10 @@ import (
 func module(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	for _, name := range []string{"go.mod", "a.go", "pkg/b.go", "pkg/testdata/in.txt", ".git/index"} {
+	for _, name := range []string{"go.mod", "a.go", "pkg/b.go", "pkg/testdata/in.txt", ".git/index",
+		".jj/repo/store", ".idea/workspace.xml", "vendor/example.com/m/m.go", "pkg/.DS_Store",
+		".cache/build.txt", "vendored/v.go", "my.idea",
+	} {
 		path := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 			t.Fatal(err)
@@ -111,6 +114,61 @@ func TestSnapshotChanged(t *testing.T) {
 				write(t, filepath.Join(root, ".git", "index"))
 			},
 		},
+		"a VCS folder": {
+			touch: func(t *testing.T, root string) {
+				t.Helper()
+				write(t, filepath.Join(root, ".jj", "repo", "store"))
+			},
+		},
+		"an editor folder": {
+			touch: func(t *testing.T, root string) {
+				t.Helper()
+				write(t, filepath.Join(root, ".idea", "workspace.xml"))
+			},
+		},
+		"the vendor folder": {
+			touch: func(t *testing.T, root string) {
+				t.Helper()
+				write(t, filepath.Join(root, "vendor", "example.com", "m", "m.go"))
+			},
+		},
+		"an OS file rewritten in place": {
+			touch: func(t *testing.T, root string) {
+				t.Helper()
+				write(t, filepath.Join(root, "pkg", ".DS_Store"))
+			},
+		},
+		// Its parent directory still changes: a false alarm kept on purpose,
+		// since explaining it away could hide a test's scratch file.
+		"a new OS file": {
+			touch: func(t *testing.T, root string) {
+				t.Helper()
+				write(t, filepath.Join(root, ".DS_Store"))
+			},
+			want: []string{"."},
+		},
+		"a sibling of a skipped file": {
+			touch: func(t *testing.T, root string) {
+				t.Helper()
+				write(t, filepath.Join(root, "pkg", "b.go"))
+			},
+			want: []string{filepath.Join("pkg", "b.go")},
+		},
+		"an unlisted dot-folder": {
+			touch: func(t *testing.T, root string) {
+				t.Helper()
+				write(t, filepath.Join(root, ".cache", "build.txt"))
+			},
+			want: []string{filepath.Join(".cache", "build.txt")},
+		},
+		"a near-miss name": {
+			touch: func(t *testing.T, root string) {
+				t.Helper()
+				write(t, filepath.Join(root, "vendored", "v.go"))
+				write(t, filepath.Join(root, "my.idea"))
+			},
+			want: []string{"my.idea", filepath.Join("vendored", "v.go")},
+		},
 		"the skipped directory": {
 			touch: func(t *testing.T, root string) {
 				t.Helper()
@@ -156,6 +214,22 @@ func TestSnapshotSkipsByAbsolutePath(t *testing.T) {
 	if _, ok := s["work"]; ok {
 		t.Errorf("the skipped directory is in the snapshot")
 	}
+	if _, ok := s["a.go"]; !ok {
+		t.Errorf("a.go is missing from the snapshot: %v", s)
+	}
+}
+
+// TestSnapshotWalksRootWithSkippedName checks that a module living in a folder
+// named like a skipped one is still walked.
+func TestSnapshotWalksRootWithSkippedName(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "vendor")
+	if err := os.Mkdir(root, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(root, "a.go"))
+
+	s := gomodule.TakeSnapshot(root)
+
 	if _, ok := s["a.go"]; !ok {
 		t.Errorf("a.go is missing from the snapshot: %v", s)
 	}
