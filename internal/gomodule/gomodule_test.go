@@ -338,3 +338,18 @@ func TestInitMixesRelativeAndAbsoluteTargets(t *testing.T) {
 		t.Errorf("got CallingDir %q and Targets %q", mod.CallingDir, mod.Targets)
 	}
 }
+
+func TestInitResolvesASingleRelativeTarget(t *testing.T) {
+	root := newModule(t, "a", "b")
+	t.Chdir(filepath.Join(root, "b"))
+
+	mod, err := gomodule.Init("../a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// After the coverage step moves into Root, a relative root like ".." would
+	// name the directory above the module.
+	if !filepath.IsAbs(mod.Root) || mod.CallingDir != "a" {
+		t.Errorf("got Root %q and CallingDir %q", mod.Root, mod.CallingDir)
+	}
+}
