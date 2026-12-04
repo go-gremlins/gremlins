@@ -17,11 +17,13 @@
 package engine_test
 
 import (
+	"bytes"
 	"context"
 	"go/token"
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -34,6 +36,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/diff"
 	"github.com/go-gremlins/gremlins/internal/engine"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
+	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
@@ -824,6 +827,58 @@ func TestMutatesOnlyTheTargets(t *testing.T) {
 	for _, name := range sys.opened {
 		if name == "a/y" || name == "bb" {
 			t.Errorf("walked into %s, which holds no target", name)
+		}
+	}
+}
+
+// TestMutatesAnUntrackedFileUnderDiff runs --diff where the only change is a
+// file git does not track yet: the run must not say nothing changed, and it
+// must mutate that file.
+func TestMutatesAnUntrackedFileUnderDiff(t *testing.T) {
+	repo := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		//nolint:gosec // G204: the test passes fixed git arguments
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module example.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("init", "-q")
+	git("add", ".")
+	git("commit", "-q", "-m", "init")
+	git("tag", "base")
+	if err := os.WriteFile(filepath.Join(repo, "new.go"), []byte("package p\n\nfunc f(a int) bool {\n\treturn a > 1\n}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	viperSet(map[string]any{configuration.UnleashDryRunKey: true, configuration.UnleashDiffRef: "base"})
+	defer viperReset()
+	out := &bytes.Buffer{}
+	log.Init(out, &bytes.Buffer{})
+	defer log.Reset()
+
+	mod := gomodule.GoModule{Name: expectedModule, Root: repo, CallingDir: "."}
+	d, err := diff.New(mod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mut := engine.New(mod, engine.CodeData{Diff: d}, newJobDealerStub(t), engine.WithDirFs(os.DirFS(repo)))
+	res := mut.Run(context.Background())
+
+	if strings.Contains(out.String(), "No changes against") {
+		t.Errorf("a run with a new file says nothing changed: %q", out.String())
+	}
+	if len(res.Mutants) == 0 {
+		t.Fatal("want mutants from the new file, got none")
+	}
+	for _, m := range res.Mutants {
+		if m.Position().Filename != "new.go" || m.Status() == mutator.Skipped {
+			t.Errorf("want a mutant of new.go that is not skipped, got %s %s", m.Position().Filename, m.Status())
 		}
 	}
 }

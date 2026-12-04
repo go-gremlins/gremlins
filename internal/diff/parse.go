@@ -63,5 +63,9 @@ func NewWithCmd[T execCmd](cmdContext func(name string, args ...string) T, mod g
 		}
 	}
 
+	if len(d) == 0 {
+		log.Infof("No changes against %s: no mutant will be tested.\n", diffRef)
+	}
+
 	return d, nil
 }

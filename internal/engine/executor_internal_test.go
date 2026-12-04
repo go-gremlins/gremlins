@@ -112,7 +112,7 @@ func TestGetTestArgs(t *testing.T) {
 				integrationMode:   tc.integrationMode,
 			}
 
-			if diff := cmp.Diff(tc.want, sut.getTestArgs(testRun{pkgs: []string{tc.pkg}, tests: tc.tests})); diff != "" {
+			if diff := cmp.Diff(tc.want, sut.getTestArgs("", testRun{pkgs: []string{tc.pkg}, tests: tc.tests})); diff != "" {
 				t.Errorf("getTestArgs() mismatch (-want +got):\n%s", diff)
 			}
 		})
