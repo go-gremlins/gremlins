@@ -29,6 +29,9 @@ type NodeToken struct {
 	tok    *token.Token
 	TokPos token.Pos
 	unary  bool
+	// sub is read once here: workers write mutated tokens into the shared AST
+	// while the walk goes on, so fits must not read the token later.
+	sub bool
 }
 
 // NewTokenNode checks if the ast.Node implementation is supported by
@@ -64,6 +67,7 @@ func NewTokenNode(n ast.Node) (*NodeToken, bool) {
 		tok:    tok,
 		TokPos: pos,
 		unary:  unary,
+		sub:    *tok == token.SUB,
 	}, true
 }
 
@@ -80,7 +84,7 @@ func (n *NodeToken) SetTok(t token.Token) {
 // fits reports whether mt suits the node: a minus sign is a negation or a
 // subtraction, and the mutators of both would turn it into the same plus.
 func (n *NodeToken) fits(mt mutator.Type) bool {
-	if n.Tok() != token.SUB {
+	if !n.sub {
 		return true
 	}
 
