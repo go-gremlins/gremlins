@@ -53,6 +53,7 @@ const (
 	UnleashIntegrationMode       = "unleash.integration"
 	UnleashCrossPackageKey       = "unleash.cross-package"
 	UnleashTestSelectionKey      = "unleash.test-selection"
+	UnleashMapWorkersKey         = "unleash.map-workers"
 	UnleashFailOnKey             = "unleash.fail-on"
 	UnleashExcludeFiles          = "unleash.exclude-files"
 	UnleashDiffRef               = "unleash.diff"

@@ -73,6 +73,13 @@
             "output.json"
           ]
         },
+        "map-workers": {
+          "title": "Map workers",
+          "description": "How many of a package's tests the test-selection map runs at once",
+          "type": "integer",
+          "default": 1,
+          "minimum": 1
+        },
         "threshold": {
           "title": "Thresholds",
           "description": "The thresholds under which Gremlins exits with an error",

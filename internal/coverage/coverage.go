@@ -49,6 +49,7 @@ type Result struct {
 type Coverage struct {
 	cmdContext execContext
 	workDir    string
+	mapDir     string // workDir made absolute, for the test map
 	path       string
 	fileName   string
 	mod        gomodule.GoModule
@@ -58,6 +59,8 @@ type Coverage struct {
 	cacheDir        string
 	crossPackage    bool
 	integrationMode bool
+	// mapWorkers is how many of a package's tests the test map runs at once.
+	mapWorkers int
 
 	// When profilePath is set, Run parses that pre-computed profile instead
 	// of gathering coverage itself, and reports profileElapsed as the test
@@ -84,6 +87,15 @@ func WithTestMapCacheDir(dir string) Option {
 	}
 }
 
+// WithMapWorkers sets how many tests the test map runs at once, at least 1.
+func WithMapWorkers(n int) Option {
+	return func(c *Coverage) *Coverage {
+		c.mapWorkers = max(n, 1)
+
+		return c
+	}
+}
+
 type execContext = func(name string, args ...string) *exec.Cmd
 
 // New instantiates a Coverage element using exec.Command as execContext,
@@ -102,10 +114,19 @@ func NewWithCmd(cmdContext execContext, workdir string, mod gomodule.GoModule, o
 	profileElapsed := configuration.Get[string](configuration.UnleashCoverageElapsedKey)
 	profileOut := configuration.Get[string](configuration.UnleashCoverageProfileOutKey)
 	root, _ := filepath.Abs(mod.Root)
+	mapWorkers := max(configuration.Get[int](configuration.UnleashMapWorkersKey), 1)
+
+	// The test map's binaries run in their package directories, so the paths
+	// it hands them need an absolute work dir.
+	mapDir := workdir
+	if abs, err := filepath.Abs(workdir); err == nil {
+		mapDir = abs
+	}
 
 	c := &Coverage{
 		cmdContext:      cmdContext,
 		workDir:         workdir,
+		mapDir:          mapDir,
 		path:            "./...",
 		fileName:        "coverage",
 		mod:             mod,
@@ -113,6 +134,7 @@ func NewWithCmd(cmdContext execContext, workdir string, mod gomodule.GoModule, o
 		coverPkg:        coverPkg,
 		crossPackage:    crossPackage,
 		integrationMode: integrationMode,
+		mapWorkers:      mapWorkers,
 		profilePath:     profilePath,
 		profileElapsed:  profileElapsed,
 		profileOut:      profileOut,
