@@ -34,3 +34,20 @@ _Invert loop control_ will perform inversions on control operations, which means
         break
     }
     ```
+
+## Skipped statements
+
+A `continue` or `break` that ends a `switch` or `select` case, with nothing after it in the
+loop body, gets no mutant. Inverting it only changes whether the case or the loop iteration
+is left, and either way the next iteration starts, so no test could tell the two apart.
+
+```go
+for _, line := range lines {
+    switch {
+    case line == "":
+        continue // not mutated: `break` would also start the next iteration
+    default:
+        out = append(out, line)
+    }
+}
+```

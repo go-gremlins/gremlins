@@ -1,0 +1,80 @@
+package main
+
+func main() {
+	words := []string{"a", "", "b"}
+	for _, w := range words {
+		switch {
+		case w == "":
+			continue
+		case w == "a":
+			break
+		default:
+			if w == "b" {
+				continue
+			} else {
+				break
+			}
+		}
+	}
+	for _, v := range []any{1, "a"} {
+	sw:
+		switch v.(type) {
+		case int:
+			break
+		case string:
+			continue
+		case bool:
+			break sw
+		}
+	}
+	for _, w := range words {
+		select {
+		default:
+			if w == "" {
+				continue
+			}
+		}
+	}
+	for _, w := range words {
+		switch w {
+		case "":
+			continue
+		}
+		println(w)
+	}
+outer:
+	for _, w := range words {
+		switch w {
+		case "":
+			continue outer
+		}
+	}
+	for _, w := range words {
+		if w == "" {
+			continue
+		}
+	}
+	for range words {
+		for _, w := range words {
+			switch w {
+			case "":
+				break
+			}
+		}
+		switch {
+		case len(words) > 0:
+			for range words {
+				continue
+			}
+		}
+	}
+	for _, w := range words {
+		switch w {
+		case "":
+			if len(w) == 0 {
+				continue
+			}
+			println(w)
+		}
+	}
+}
