@@ -624,6 +624,18 @@ func TestSkipTestAndNonGoFiles(t *testing.T) {
 	}
 }
 
+// TestDiscoverSurvivesAMissingRoot finds nothing, without failing, when the
+// walk cannot read its root.
+func TestDiscoverSurvivesAMissingRoot(t *testing.T) {
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	missing := os.DirFS(filepath.Join(t.TempDir(), "missing"))
+	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(missing))
+
+	if got := mut.Discover(); len(got) != 0 {
+		t.Errorf("found %d mutants under a missing root, want none", len(got))
+	}
+}
+
 func TestSkipNotDiffMutants(t *testing.T) {
 	t.Parallel()
 	f, _ := os.Open("testdata/fixtures/geq_go")
