@@ -785,7 +785,7 @@ func (l *lockedBuffer) String() string {
 
 func TestRunWithCancel(t *testing.T) {
 	const shutdown = "Shutting down gracefully"
-	t.Run("says so when cancelled during the run", func(*testing.T) {
+	t.Run("says so when cancelled during the run", func(t *testing.T) {
 		out := &lockedBuffer{}
 		log.Init(out, out)
 		defer log.Reset()
@@ -793,14 +793,13 @@ func TestRunWithCancel(t *testing.T) {
 		wg := &sync.WaitGroup{}
 		wg.Add(1)
 
-		runWithCancel(ctx, wg, func(c context.Context) {
-			cancel()
-			<-c.Done()
-			for !strings.Contains(out.String(), shutdown) {
-				time.Sleep(time.Millisecond)
-			}
-		})
+		runWithCancel(ctx, wg, func(context.Context) { cancel() })
 		wg.Wait()
+
+		// Said before it returns, so nothing logs once the run is over.
+		if !strings.Contains(out.String(), shutdown) {
+			t.Errorf("want %q, got %q", shutdown, out.String())
+		}
 	})
 	t.Run("is quiet when cancelled after the run", func(t *testing.T) {
 		out := &lockedBuffer{}
