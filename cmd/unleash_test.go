@@ -785,7 +785,7 @@ func (l *lockedBuffer) String() string {
 
 func TestRunWithCancel(t *testing.T) {
 	const shutdown = "Shutting down gracefully"
-	t.Run("says so when cancelled during the run", func(t *testing.T) {
+	t.Run("says so when cancelled during the run", func(*testing.T) {
 		out := &lockedBuffer{}
 		log.Init(out, out)
 		defer log.Reset()
