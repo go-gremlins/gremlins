@@ -76,6 +76,7 @@ const (
 	paramMapWorkers         = "map-workers"
 	paramFailOn             = "fail-on"
 	paramTimeoutMin         = "timeout-min"
+	paramCompileAllowance   = "compile-allowance"
 	paramMutant             = "mutant"
 
 	// Thresholds.
@@ -125,6 +126,9 @@ func longExplainer() string {
 func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) error {
 	return func(_ *cobra.Command, args []string) error {
 		if _, err := configuration.GetDuration(configuration.UnleashTimeoutMinKey); err != nil {
+			return err
+		}
+		if _, err := configuration.GetDuration(configuration.UnleashCompileAllowanceKey); err != nil {
 			return err
 		}
 		if _, err := report.FailOnStatuses(); err != nil {
@@ -262,6 +266,7 @@ var mutantVerdicts = []struct {
 }{
 	{mutator.Errored, execution.MutantErrored},
 	{mutator.TimedOut, execution.MutantTimedOut},
+	{mutator.RunTimedOut, execution.MutantTimedOut},
 	{mutator.NotViable, execution.MutantNotViable},
 	{mutator.Skipped, execution.MutantSkipped},
 	{mutator.NotCovered, execution.MutantNotCovered},
@@ -487,6 +492,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramMapWorkers, CfgKey: configuration.UnleashMapWorkersKey, DefaultV: 1, Usage: "how many of a package's tests --test-selection's map runs at once, each in its own process; above 1, a test that fails or skips beside others is re-run alone"},
 		{Name: paramMutant, CfgKey: configuration.UnleashMutantKey, DefaultV: "", Usage: "test only the mutant with this ID (or unique ID prefix), as printed after each mutant; exits 0 only if it is killed"},
 		{Name: paramTimeoutMin, CfgKey: configuration.UnleashTimeoutMinKey, DefaultV: time.Duration(0), Usage: "the floor under each mutant's timeout, regardless of how fast the test suite is"},
+		{Name: paramCompileAllowance, CfgKey: configuration.UnleashCompileAllowanceKey, DefaultV: engine.DefaultCompileAllowance, Usage: "how long a mutant's tests may take to build, on top of the timeout on their run; 0 uses the default"},
 	}
 
 	for _, f := range fls {
