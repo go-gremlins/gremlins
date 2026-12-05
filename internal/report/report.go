@@ -70,6 +70,7 @@ type reportStatus struct {
 	notViable  int
 	runnable   int
 	errored    int
+	flaky      int
 
 	mutatorStatistics internal.MutatorType
 
@@ -133,6 +134,8 @@ func reportMutationStatus(m mutator.Mutator, rep *reportStatus) {
 		rep.runnable++
 	case mutator.Errored:
 		rep.errored++
+	case mutator.Flaky:
+		rep.flaky++
 	}
 }
 
@@ -235,7 +238,11 @@ func (r *reportStatus) fullRunReport() {
 	log.Infoln("")
 	log.Infof("Mutation testing completed in %s\n", r.elapsed.String())
 	log.Infof("Killed: %s, Lived: %s, Not covered: %s\n", killed, lived, notCovered)
-	log.Infof("Timed out: %s, Not viable: %s, Skipped: %s, Errored: %s\n", timedOut, notViable, skipped, errored)
+	flaky := ""
+	if r.flaky > 0 {
+		flaky = ", Flaky: " + fgRed(r.flaky)
+	}
+	log.Infof("Timed out: %s, Not viable: %s, Skipped: %s, Errored: %s%s\n", timedOut, notViable, skipped, errored, flaky)
 	log.Infof("Test efficacy: %.2f%%\n", r.tEfficacy)
 	log.Infof("Mutator coverage: %.2f%%\n", r.mCovered)
 }
@@ -244,7 +251,7 @@ func (r *reportStatus) assess(tEfficacy, rCoverage float64) error {
 	if r.isDryRun() {
 		return nil
 	}
-	if r.killed+r.lived == 0 && r.timedOut+r.errored > 0 {
+	if r.killed+r.lived == 0 && r.timedOut+r.errored+r.flaky > 0 {
 		return execution.NewExitErr(execution.NoVerdict)
 	}
 
@@ -279,6 +286,7 @@ func (r *reportStatus) assess(tEfficacy, rCoverage float64) error {
 var failOnValues = map[string]mutator.Status{
 	"timed-out": mutator.TimedOut,
 	"errored":   mutator.Errored,
+	"flaky":     mutator.Flaky,
 }
 
 // FailOnStatuses returns the statuses listed in --fail-on, which fail the run
@@ -292,7 +300,7 @@ func FailOnStatuses() ([]mutator.Status, error) {
 		}
 		st, ok := failOnValues[v]
 		if !ok {
-			return nil, fmt.Errorf("--fail-on: unknown status %q, want timed-out or errored", v)
+			return nil, fmt.Errorf("--fail-on: unknown status %q, want timed-out, errored or flaky", v)
 		}
 		out = append(out, st)
 	}
@@ -303,6 +311,9 @@ func FailOnStatuses() ([]mutator.Status, error) {
 func (r *reportStatus) count(st mutator.Status) int {
 	if st == mutator.TimedOut {
 		return r.timedOut
+	}
+	if st == mutator.Flaky {
+		return r.flaky
 	}
 
 	return r.errored
@@ -327,7 +338,7 @@ func Do(results Results) error {
 	if err := rep.reportFindings(); err != nil {
 		return err
 	}
-	if !rep.isDryRun() && rep.killed+rep.lived+rep.timedOut+rep.errored+rep.notViable == 0 {
+	if !rep.isDryRun() && rep.killed+rep.lived+rep.timedOut+rep.errored+rep.flaky+rep.notViable == 0 {
 		log.Infoln("No mutant was tested.")
 	}
 
@@ -352,7 +363,7 @@ func Mutant(m mutator.Mutator) {
 		status = fgGreen(m.Status())
 	case mutator.NotViable, mutator.Skipped:
 		status = fgHiBlack(m.Status())
-	case mutator.Errored:
+	case mutator.Errored, mutator.Flaky:
 		status = fgRed(m.Status())
 	}
 	id := ""

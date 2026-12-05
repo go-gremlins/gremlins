@@ -116,6 +116,20 @@ func TestReport(t *testing.T) {
 				"Mutator coverage: 100.00%\n",
 		},
 		{
+			name: "a flaky mutant is counted apart and left out of both denominators",
+			mutants: []mutator.Mutator{
+				stubMutant{status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+				stubMutant{status: mutator.Lived, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+				stubMutant{status: mutator.Flaky, mutantType: mutator.ConditionalsBoundary, position: fakePosition},
+			},
+			want: "\n" +
+				testingLine +
+				"Killed: 1, Lived: 1, Not covered: 0\n" +
+				"Timed out: 0, Not viable: 0, Skipped: 0, Errored: 0, Flaky: 1\n" +
+				"Test efficacy: 50.00%\n" +
+				"Mutator coverage: 100.00%\n",
+		},
+		{
 			name:    "says nothing was tested if no result",
 			mutants: []mutator.Mutator{},
 			want: "\n" +
@@ -424,6 +438,9 @@ func TestAssessmentFailOn(t *testing.T) {
 		{name: "a timed-out mutant passes with --fail-on errored", failOn: "errored", status: mutator.TimedOut},
 		{name: "both values are accepted together", failOn: "errored, timed-out", status: mutator.TimedOut, wantCode: 12},
 		{name: "a threshold failure comes first", failOn: "errored", status: mutator.Errored, threshold: 100, wantCode: 10},
+		{name: "a flaky mutant passes without --fail-on", status: mutator.Flaky},
+		{name: "a flaky mutant fails with --fail-on flaky", failOn: "flaky", status: mutator.Flaky, wantCode: 12},
+		{name: "a flaky mutant passes with --fail-on errored", failOn: "errored", status: mutator.Flaky},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -475,6 +492,7 @@ func TestAssessmentNoVerdict(t *testing.T) {
 		{name: "every mutant timed out", statuses: []mutator.Status{mutator.TimedOut, mutator.TimedOut}, wantCode: 19},
 		{name: "every mutant timed out or errored", statuses: []mutator.Status{mutator.TimedOut, mutator.Errored, mutator.Skipped, mutator.NotCovered}, wantCode: 19},
 		{name: "no verdict comes before a threshold", statuses: []mutator.Status{mutator.Errored}, threshold: 50, wantCode: 19},
+		{name: "every mutant flaky", statuses: []mutator.Status{mutator.Flaky, mutator.TimedOut}, wantCode: 19},
 		{name: "one killed mutant is a verdict", statuses: []mutator.Status{mutator.Killed, mutator.TimedOut}},
 		{name: "one lived mutant is a verdict", statuses: []mutator.Status{mutator.Lived, mutator.Errored}},
 		{name: "nothing tested is not a missing verdict", statuses: []mutator.Status{mutator.Skipped, mutator.NotCovered}},

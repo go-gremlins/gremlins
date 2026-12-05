@@ -1,0 +1,26 @@
+package flaky
+
+import (
+	"os"
+	"testing"
+)
+
+func TestAdd(t *testing.T) {
+	if Add(1, 1) == 2 {
+		return
+	}
+	marker := os.Getenv("FLAKY_MARKER")
+	if _, err := os.Stat(marker); err == nil {
+		return
+	}
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Fatal("Add(1, 1) != 2")
+}
+
+func TestSub(t *testing.T) {
+	if Sub(2, 1) != 1 {
+		t.Fatal("Sub(2, 1) != 1")
+	}
+}
