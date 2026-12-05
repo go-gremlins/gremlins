@@ -62,6 +62,9 @@ const (
 	UnleashThresholdMCoverageKey = "unleash.threshold.mutant-coverage"
 	UnleashOutputDiffStatusesKey = "unleash.output-diff-statuses"
 	UnleashMutantKey             = "unleash.mutant"
+	UnleashCacheDirKey           = "unleash.cache-dir"
+	UnleashCacheSaltKey          = "unleash.cache-salt"
+	UnleashCacheEnvIgnoreKey     = "unleash.cache-env-ignore"
 )
 
 const (
