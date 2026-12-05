@@ -77,4 +77,6 @@ outer:
 			println(w)
 		}
 	}
+	for range words {
+	}
 }
