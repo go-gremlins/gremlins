@@ -284,13 +284,10 @@ func mutantVerdict(statuses []mutator.Status) error {
 }
 
 func runWithCancel(ctx context.Context, wg *sync.WaitGroup, runner func(c context.Context)) {
-	c, cancel := context.WithCancel(ctx)
-	go func() {
-		<-ctx.Done()
-		log.Infof("\nShutting down gracefully...\n")
-		cancel()
-	}()
-	runner(c)
+	// Once the run is over, a cancelled ctx has nothing left to shut down.
+	stop := context.AfterFunc(ctx, func() { log.Infof("\nShutting down gracefully...\n") })
+	runner(ctx)
+	stop()
 	wg.Done()
 }
 

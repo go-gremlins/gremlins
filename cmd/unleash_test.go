@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -758,6 +759,64 @@ func TestCleanUp(t *testing.T) {
 
 		if !strings.Contains(out.String(), "impossible to remove temporary folder") {
 			t.Errorf("want the failure logged, got %q", out.String())
+		}
+	})
+}
+
+// lockedBuffer is a bytes.Buffer that a goroutine can write while a test reads it.
+type lockedBuffer struct {
+	b bytes.Buffer
+	m sync.Mutex
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.m.Lock()
+	defer l.m.Unlock()
+
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.m.Lock()
+	defer l.m.Unlock()
+
+	return l.b.String()
+}
+
+func TestRunWithCancel(t *testing.T) {
+	const shutdown = "Shutting down gracefully"
+	t.Run("says so when cancelled during the run", func(t *testing.T) {
+		out := &lockedBuffer{}
+		log.Init(out, out)
+		defer log.Reset()
+		ctx, cancel := context.WithCancel(context.Background())
+		wg := &sync.WaitGroup{}
+		wg.Add(1)
+
+		runWithCancel(ctx, wg, func(c context.Context) {
+			cancel()
+			<-c.Done()
+			for !strings.Contains(out.String(), shutdown) {
+				time.Sleep(time.Millisecond)
+			}
+		})
+		wg.Wait()
+	})
+	t.Run("is quiet when cancelled after the run", func(t *testing.T) {
+		out := &lockedBuffer{}
+		log.Init(out, out)
+		defer log.Reset()
+		ctx, cancel := context.WithCancel(context.Background())
+		wg := &sync.WaitGroup{}
+		wg.Add(1)
+
+		runWithCancel(ctx, wg, func(context.Context) {})
+		wg.Wait()
+		cancel()
+		time.Sleep(50 * time.Millisecond)
+
+		if strings.Contains(out.String(), shutdown) {
+			t.Errorf("want no shutdown message after the run, got %q", out.String())
 		}
 	})
 }
