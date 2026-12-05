@@ -236,6 +236,9 @@ func (mu *Engine) runOnFile(fileName string) {
 			for _, e := range typeSetExprs(node) {
 				skip[e] = true
 			}
+			for _, b := range tailBranches(node) {
+				skip[b] = true
+			}
 			n, ok := NewTokenNode(node)
 			if !ok {
 				return true
