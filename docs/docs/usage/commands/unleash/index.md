@@ -476,7 +476,8 @@ seconds instead of rerunning everything. A unique prefix of an ID is enough.
 There is no coverage run, and `--diff` does not apply. Without `--test-selection`, each mutant's package tests run once
 against it, so a mutant no test reaches is LIVED. With `--test-selection`, only the tests the test map lists for the
 mutant run, and a mutant the map says no test reaches is NOT COVERED without running anything. With no coverage run to
-derive a timeout from, a mutant times out after `--timeout-min`, or 5 minutes when it is not set.
+derive a timeout from, a mutant times out after `--timeout-min`, or 5 minutes when it is not set, or at
+`--timeout-max` when that is lower.
 
 The status of each mutant is printed, and `--output` writes the usual JSON report. The exit code is 0 when every
 mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, see [Exit codes](#exit-codes)).
@@ -731,6 +732,26 @@ like `30`, and `0` (the default) means no floor.
 
 ```shell
 gremlins unleash --timeout-min=30s
+```
+
+### Timeout max
+
+:material-flag: `--timeout-max` · :material-sign-direction: Default: `0s`
+
+A ceiling over each mutant's timeout:
+`timeout = min(max(coverage time × coefficient, timeout-min), timeout-max)`.
+The coefficient gives the longest bound to the slowest suites, and a mutant
+that never ends, such as a loop that appends forever, can use that time to run
+the machine out of memory. A mutant stopped at the ceiling is TIMED OUT.
+The bound covers the whole `go test` call, building the mutant's test binary
+included, so a ceiling shorter than that build times out every mutant.
+
+The value needs a unit, such as `2m`. `0` (the default) means no ceiling; a
+ceiling below `--timeout-min` is rejected. It also lowers the timeout of a
+[`--mutant`](#mutant) run.
+
+```shell
+gremlins unleash --timeout-max=2m
 ```
 
 [//]: # (@formatter:off)

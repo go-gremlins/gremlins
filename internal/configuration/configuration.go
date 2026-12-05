@@ -50,7 +50,9 @@ const (
 	UnleashTimeoutCoefficientKey = "unleash.timeout-coefficient"
 	UnleashTestMemoryLimitKey    = "unleash.test-memory-limit"
 	// UnleashTimeoutMinKey is the floor under the per-mutant timeout.
-	UnleashTimeoutMinKey         = "unleash.timeout-min"
+	UnleashTimeoutMinKey = "unleash.timeout-min"
+	// UnleashTimeoutMaxKey is the ceiling over the per-mutant timeout.
+	UnleashTimeoutMaxKey         = "unleash.timeout-max"
 	UnleashIntegrationMode       = "unleash.integration"
 	UnleashCrossPackageKey       = "unleash.cross-package"
 	UnleashTestSelectionKey      = "unleash.test-selection"
