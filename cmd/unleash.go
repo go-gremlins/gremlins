@@ -135,7 +135,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 			return err
 		}
 		log.Infoln("Starting...")
-		if memoryLimit != 0 && !engine.MemoryLimitEnforced {
+		if memoryLimit != 0 && !engine.MemoryLimitEnforced { //nomutant:conditionals-negation only Windows gets here, and its tests kill it
 			log.Infof("--%s is not enforced on %s: test runs have no memory limit\n", paramTestMemoryLimit, runtime.GOOS)
 		}
 		if configuration.Get[string](configuration.UnleashDiffRef) != "" && configuration.Get[string](configuration.UnleashFailOnKey) == "" {

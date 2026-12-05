@@ -46,7 +46,7 @@ func main() {
 	log.Init(color.Output, color.Error)
 	ctx := ctxDoneOnSignal()
 	err := cmd.Execute(ctx, buildVersion(version))
-	if err != nil {
+	if err != nil { //nomutant:conditionals-negation no test runs main
 		log.Errorln(err)
 	}
 	exitCode = exitCodeOf(err)

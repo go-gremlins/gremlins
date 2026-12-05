@@ -584,6 +584,12 @@ func TestGuardWorkers(t *testing.T) {
 			workers:     1,
 			wantWorkers: 1,
 		},
+		"three are listed whole": {
+			changed:     []string{"a", "b", "c"},
+			workers:     2,
+			wantWorkers: 1,
+			wantLog:     "(a, b, c)",
+		},
 		"a long list is cut short": {
 			changed:     []string{"a", "b", "c", "d", "e"},
 			workers:     2,
@@ -725,4 +731,33 @@ func TestUnleashFailsAnInterruptedRun(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("expected a cancelled run to fail with context.Canceled, got %v", err)
 	}
+}
+
+func TestCleanUp(t *testing.T) {
+	t.Run("removes the folder quietly", func(t *testing.T) {
+		out := &bytes.Buffer{}
+		log.Init(out, out)
+		defer log.Reset()
+		wd := t.TempDir()
+
+		cleanUp(wd)
+
+		if _, err := os.Stat(wd); !os.IsNotExist(err) {
+			t.Errorf("want %s removed, got %v", wd, err)
+		}
+		if out.Len() > 0 {
+			t.Errorf("want no log, got %q", out.String())
+		}
+	})
+	t.Run("says when it cannot", func(t *testing.T) {
+		out := &bytes.Buffer{}
+		log.Init(out, out)
+		defer log.Reset()
+
+		cleanUp("invalid\x00path")
+
+		if !strings.Contains(out.String(), "impossible to remove temporary folder") {
+			t.Errorf("want the failure logged, got %q", out.String())
+		}
+	})
 }
