@@ -26,6 +26,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
@@ -292,7 +293,7 @@ func completeLog(t *testing.T, s sandbox, lines ...string) string {
 func TestStoreRules(t *testing.T) {
 	s := newSandbox(t)
 	c := s.cache(t, Options{})
-	killed := Evidence{Testlog: completeLog(t, s), LogComplete: true}
+	killed := Evidence{Testlog: completeLog(t, s), LogComplete: true, Started: time.Now()}
 	lived := killed
 	lived.ExitedZero = true
 	incomplete := killed
@@ -353,7 +354,7 @@ func TestStoreRules(t *testing.T) {
 func TestStoreFailsToWrite(t *testing.T) {
 	s := newSandbox(t)
 	c := s.cache(t, Options{})
-	ev := Evidence{Testlog: completeLog(t, s), LogComplete: true}
+	ev := Evidence{Testlog: completeLog(t, s), LogComplete: true, Started: time.Now()}
 	k := key(t, c, s)
 	// An entry's path taken by a directory cannot be renamed over.
 	if err := os.MkdirAll(filepath.Join(c.path(k), "x"), 0o750); err != nil {
@@ -383,7 +384,7 @@ func TestStoreFailsInAReadOnlyDirectory(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	ev := Evidence{Testlog: completeLog(t, s), LogComplete: true}
+	ev := Evidence{Testlog: completeLog(t, s), LogComplete: true, Started: time.Now()}
 	if _, err := c.Store(k, testPkg, mutator.Killed, ev); err == nil {
 		t.Error("stored in a read-only directory")
 	}
@@ -401,6 +402,7 @@ func TestAnEntryIsBelievedOnlyWhenItValidates(t *testing.T) {
 		Testlog:     completeLog(t, s, "open data/in.txt", "getenv PROBE", "open "+outside, "open "+filepath.Join(s.scratch, "own"), "getenv AN_UNSET_ONE"),
 		Env:         env,
 		LogComplete: true,
+		Started:     time.Now(),
 	}
 	k := key(t, c, s)
 	if stored, err := c.Store(k, testPkg, mutator.Killed, ev); err != nil || !stored {
@@ -624,5 +626,129 @@ func TestAnUnreadableClosureHasNoKey(t *testing.T) {
 	defer func() { _ = os.Chmod(filepath.Join(s.mod, "p", "data"), 0o750) }() //nolint:gosec // restored for the cleanup
 	if _, err := s.cache(t, Options{}).Key(testPkg, nil, s.overlay()); err == nil {
 		t.Error("a closure with an unreadable directory has a key")
+	}
+}
+
+// TestEmbeddedFilesAreInTheKey edits files the package and its tests embed
+// where the package tree is not walked: a hidden directory, reached by name or
+// through all:. An embedded file is never opened at run time, so no test log
+// names it either.
+func TestEmbeddedFilesAreInTheKey(t *testing.T) {
+	s := newSandbox(t)
+	writeFile(t, s.mod, "p/p.go", "package p\n\nimport \"embed\"\n\n//go:embed .hidden/b.txt\nvar b string\n\n"+
+		"//go:embed all:assets\nvar assets embed.FS\n\nfunc F() int { return len(b) }\n")
+	writeFile(t, s.mod, "p/p_test.go", "package p\n\nimport (\n\t_ \"embed\"\n\t\"testing\"\n)\n\n"+
+		"//go:embed .thidden/t.txt\nvar tt string\n\nfunc TestF(t *testing.T) {}\n")
+	writeFile(t, s.mod, "p/x_test.go", "package p_test\n\nimport _ \"embed\"\n\n//go:embed .xhidden/x.txt\nvar xt string\n")
+	files := []string{"p/.hidden/b.txt", "p/assets/.cfg/c.txt", "p/.thidden/t.txt", "p/.xhidden/x.txt"}
+	for _, rel := range files {
+		writeFile(t, s.mod, rel, "0")
+	}
+	base := key(t, s.cache(t, Options{}), s)
+	for _, rel := range files {
+		t.Run(rel, func(t *testing.T) {
+			writeFile(t, s.mod, rel, "1")
+			defer writeFile(t, s.mod, rel, "0")
+			if key(t, s.cache(t, Options{}), s) == base {
+				t.Errorf("editing the embedded %s does not change the key", rel)
+			}
+		})
+	}
+}
+
+// TestADependencysModuleFilesAreInTheKey edits what a module outside the main
+// one declares: its go line decides language semantics such as per-iteration
+// loop variables. A vendored dependency's go line is in vendor/modules.txt.
+func TestADependencysModuleFilesAreInTheKey(t *testing.T) {
+	s := newSandbox(t)
+	lib := filepath.Join(s.outside, "lib")
+	writeFile(t, lib, "go.mod", "module example.com/lib\n\ngo 1.21\n")
+	writeFile(t, lib, "lib.go", "package lib\n\nfunc G() int { return 1 }\n")
+	writeFile(t, s.mod, "go.mod", "module example.com/m\n\ngo 1.22\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => "+filepath.ToSlash(lib)+"\n")
+	writeFile(t, s.mod, "p/p.go", "package p\n\nimport \"example.com/lib\"\n\nfunc F() int { return lib.G() }\n")
+	base := key(t, s.cache(t, Options{}), s)
+	writeFile(t, lib, "go.mod", "module example.com/lib\n\ngo 1.22\n")
+	if key(t, s.cache(t, Options{}), s) == base {
+		t.Error("a dependency's go.mod does not change the key")
+	}
+
+	t.Run("vendor/modules.txt", func(t *testing.T) {
+		vendor := exec.Command("go", "mod", "vendor")
+		vendor.Dir = s.mod
+		if out, err := vendor.CombinedOutput(); err != nil {
+			t.Fatalf("go mod vendor: %v\n%s", err, out)
+		}
+		modules := filepath.Join(s.mod, "vendor", "modules.txt")
+		raw, err := os.ReadFile(modules) //nolint:gosec // a file of the test's own sandbox
+		if err != nil {
+			t.Fatal(err)
+		}
+		vendored := key(t, s.cache(t, Options{}), s)
+		writeFile(t, s.mod, "vendor/modules.txt", strings.Replace(string(raw), "go 1.22", "go 1.21", 1))
+		if key(t, s.cache(t, Options{}), s) == vendored {
+			t.Error("a vendored module's go line does not change the key")
+		}
+	})
+}
+
+// TestAnAbsoluteInputOutsideTheModuleTiesTheEntryToItsCheckout runs the
+// same module from two checkouts that share a cache. A test that read a file
+// outside the module by an absolute path read that checkout's file, so the
+// other checkout must not reuse the verdict; one that read only files inside
+// the module may.
+func TestAnAbsoluteInputOutsideTheModuleTiesTheEntryToItsCheckout(t *testing.T) {
+	s1, s2 := newSandbox(t), newSandbox(t)
+	shared := filepath.Join(s1.outside, "cache")
+	for _, rel := range []string{"mod/p/data.txt", "shared/b.txt"} {
+		writeFile(t, filepath.Dir(s1.mod), rel, "0")
+		writeFile(t, filepath.Dir(s2.mod), rel, "0")
+	}
+	c1, c2 := s1.cache(t, Options{Dir: shared}), s2.cache(t, Options{Dir: shared})
+	k := key(t, c1, s1)
+	if key(t, c2, s2) != k {
+		t.Fatal("the two checkouts do not share a key")
+	}
+	for name, tc := range map[string]struct {
+		line  string
+		reuse bool
+	}{
+		"an input inside the module":           {line: "open data.txt", reuse: true},
+		"an absolute input outside the module": {line: "open " + filepath.Join(filepath.Dir(s1.mod), "shared", "b.txt")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ev := Evidence{Testlog: completeLog(t, s1, tc.line), LogComplete: true, ExitedZero: true, Started: time.Now()}
+			if stored, err := c1.Store(k, testPkg, mutator.Lived, ev); err != nil || !stored {
+				t.Fatalf("store: %v %v", stored, err)
+			}
+			if _, hit := c1.Lookup(k, nil); !hit {
+				t.Fatal("the checkout that stored the entry misses it")
+			}
+			if _, hit := c2.Lookup(k, nil); hit != tc.reuse {
+				t.Fatalf("the other checkout's lookup hit = %v, want %v", hit, tc.reuse)
+			}
+		})
+	}
+}
+
+// TestAnInputEditedDuringTheRunIsNotStored: the test log is hashed when the
+// verdict is stored, after the run, so a file edited since the run began
+// would be recorded with content the tests never saw.
+func TestAnInputEditedDuringTheRunIsNotStored(t *testing.T) {
+	s := newSandbox(t)
+	c := s.cache(t, Options{})
+	writeFile(t, s.outside, "fixture.txt", "0")
+	started := time.Now()
+	log := completeLog(t, s, "open "+filepath.Join(s.outside, "fixture.txt"))
+	ev := Evidence{Testlog: log, LogComplete: true, ExitedZero: true, Started: started}
+	k := key(t, c, s)
+	if stored, err := c.Store(k, testPkg, mutator.Lived, ev); err != nil || !stored {
+		t.Fatalf("an input unchanged since the run began was not stored: %v %v", stored, err)
+	}
+	later := started.Add(time.Second)
+	if err := os.Chtimes(filepath.Join(s.outside, "fixture.txt"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	if stored, err := c.Store(k, testPkg, mutator.Lived, ev); err != nil || stored {
+		t.Fatalf("an input edited during the run was stored: %v %v", stored, err)
 	}
 }

@@ -22,16 +22,20 @@
 // binaries inherit, a salt, the build tags and -cpu, the tested package and
 // the tests -run selects, the mutation (the overlay's files), and the content
 // of the tested package's `go list -deps -test` closure. A package outside the
-// module contributes its build files; one inside it every file of its
-// directory tree, up to a nested module, so what an initialiser or a TestMain
-// reads there is covered. Another package's test files are left out. go.mod,
-// go.sum and any go.work complete it.
+// module contributes its build files and its module's go.mod; one inside it
+// every file of its directory tree, up to a nested module, so what an
+// initialiser or a TestMain reads there is covered, and every file it embeds.
+// Another package's test files are left out. go.mod, go.sum,
+// vendor/modules.txt and any go.work complete it.
 //
 // What the tests themselves read is recorded by -test.testlogfile, the log go
 // test's own result cache reads: an entry holds a digest of every file the
 // tests opened or stat-ed and every variable they read, and a lookup misses on
-// any difference. Only KILLED and LIVED are stored, and only from a binary
-// that wrote its -test.memprofile, which testing.M does after closing the log.
+// any difference. An entry with an input outside the module, named by its
+// absolute path, is valid only in the checkout that stored it, and no entry is
+// stored when an input changed after the run began. Only KILLED and LIVED are
+// stored, and only from a binary that wrote its -test.memprofile, which
+// testing.M does after closing the log.
 // Anything that does not validate is a miss, never an error.
 package cache
 
@@ -53,6 +57,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
@@ -112,9 +117,12 @@ type envInput struct {
 }
 
 type entry struct {
-	Schema string     `json:"schema"`
-	Key    string     `json:"key"`
-	Status string     `json:"status"`
+	Schema string `json:"schema"`
+	Key    string `json:"key"`
+	Status string `json:"status"`
+	// Root is the module root when an input outside it is recorded by its
+	// absolute path: another checkout of the module would read another file.
+	Root   string     `json:"root,omitempty"`
 	Inputs []input    `json:"inputs"`
 	Env    []envInput `json:"env"`
 }
@@ -130,6 +138,9 @@ type Evidence struct {
 	LogComplete bool
 	// ExitedZero is true when go test exited 0.
 	ExitedZero bool
+	// Started is when the test run began; an input modified after it was
+	// read by the run at content the cache can no longer see.
+	Started time.Time
 }
 
 // Options configures New.
@@ -337,7 +348,7 @@ func (c *Cache) Lookup(key string, env []string) (mutator.Status, bool) {
 		return 0, false
 	}
 	status, ok := storedStatus(e.Status)
-	if !ok {
+	if !ok || (e.Root != "" && e.Root != c.root()) {
 		return 0, false
 	}
 	for _, in := range e.Inputs {
@@ -385,17 +396,38 @@ func (c *Cache) Store(key, pkg string, status mutator.Status, ev Evidence) (bool
 		return false, nil
 	}
 	inputs, env, ok := c.runtimeInputs(ev, cl.dir)
-	if !ok {
+	if !ok || c.changedSince(inputs, ev.Started) {
 		return false, nil
 	}
+	e := entry{Schema: schema, Key: key, Status: status.String(), Inputs: inputs, Env: env}
+	if slices.ContainsFunc(inputs, func(in input) bool { return filepath.IsAbs(filepath.FromSlash(in.Path)) }) {
+		e.Root = c.root()
+	}
 	// Strings and slices of them always marshal.
-	b, _ := json.Marshal(entry{Schema: schema, Key: key, Status: status.String(), Inputs: inputs, Env: env})
+	b, _ := json.Marshal(e)
 	if err := writeAtomic(c.path(key), b); err != nil {
 		return false, err
 	}
 	c.stores.Add(1)
 
 	return true, nil
+}
+
+// changedSince reports whether any input was modified after started: its
+// digest, taken now, would not be the content the run read.
+func (c *Cache) changedSince(inputs []input, started time.Time) bool {
+	for _, in := range inputs {
+		if info, err := os.Stat(c.absPath(in.Path)); err == nil && info.ModTime().After(started) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// root is the module root, its symbolic links resolved.
+func (c *Cache) root() string {
+	return c.modRoots[len(c.modRoots)-1]
 }
 
 // runtimeInputs reads the test log into the inputs an entry records. pkgDir
@@ -576,9 +608,11 @@ type listedPackage struct {
 
 	GoFiles, CgoFiles, CFiles, CXXFiles, MFiles, HFiles, FFiles, SFiles []string
 	SwigFiles, SwigCXXFiles, SysoFiles, EmbedFiles                      []string
+
+	Module *struct{ Path, GoMod string }
 }
 
-const listFields = "ImportPath,Dir,Standard,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles,EmbedFiles"
+const listFields = "ImportPath,Dir,Standard,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles,EmbedFiles,Module"
 
 // closure lists and digests pkg's closure once per run.
 func (c *Cache) closure(pkg string) closure {
@@ -631,7 +665,13 @@ func (c *Cache) listClosure(pkg string) (string, []closureFile, error) {
 			continue
 		}
 		name, _, _ := strings.Cut(p.ImportPath, " ")
-		if _, inModule := relUnder(c.modRoots, p.Dir); !inModule {
+		_, inModule := relUnder(c.modRoots, p.Dir)
+		// Another module's go.mod sets the language version its code is
+		// compiled with.
+		if p.Module != nil && p.Module.GoMod != "" && !inModule {
+			files["gomod/"+p.Module.Path] = p.Module.GoMod
+		}
+		if !inModule {
 			for _, f := range slices.Concat(p.GoFiles, p.CgoFiles, p.CFiles, p.CXXFiles, p.MFiles, p.HFiles,
 				p.FFiles, p.SFiles, p.SwigFiles, p.SwigCXXFiles, p.SysoFiles, p.EmbedFiles) {
 				// An absolute path is one the go command generated, such as the
@@ -647,12 +687,16 @@ func (c *Cache) listClosure(pkg string) (string, []closureFile, error) {
 		if err != nil {
 			return "", nil, err
 		}
-		for _, f := range tree {
+		// The tree leaves out hidden directories, which //go:embed can still
+		// reach by name or through all:. The package's test variants list
+		// what its tests embed.
+		for _, f := range slices.Concat(tree, p.EmbedFiles) {
 			files[name+"/"+filepath.ToSlash(f)] = filepath.Join(p.Dir, f)
 		}
 	}
-	for _, f := range []string{"go.mod", "go.sum"} {
-		files["module/"+f] = filepath.Join(c.modRoots[0], f)
+	// vendor/modules.txt holds the go line of each vendored module.
+	for _, f := range []string{"go.mod", "go.sum", "vendor/modules.txt"} {
+		files["module/"+f] = filepath.Join(c.modRoots[0], filepath.FromSlash(f))
 	}
 	if c.gowork != "" {
 		files["workspace/go.work"] = c.gowork

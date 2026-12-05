@@ -363,8 +363,11 @@ func (m *mutantExecutor) judge(rootDir, overlay string) mutator.Status {
 		return status
 	}
 	defer logs.remove()
+	started := time.Now()
 	status, exitedZero := m.runTests(dir, env, overlay, sel, logs)
-	ev := cache.Evidence{Testlog: logs.testlog, Env: env, LogComplete: logs.sealed(), ExitedZero: exitedZero}
+	ev := cache.Evidence{
+		Testlog: logs.testlog, Env: env, LogComplete: logs.sealed(), ExitedZero: exitedZero, Started: started,
+	}
 	if _, err := m.cache.Store(key, sel.pkgs[0], status, ev); err != nil {
 		log.Errorf("verdict cache: cannot store %s: %v\n", m.mutant.Position(), err)
 	}

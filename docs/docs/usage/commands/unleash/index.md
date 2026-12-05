@@ -100,15 +100,18 @@ the environment but `PWD`, `OLDPWD`, `SHLVL`, `_`, `GOTMPDIR` and those
 [`--cache-env-ignore`](#cache-env-ignore) names, [`--cache-salt`](#cache-salt), `--tags`,
 `--test-cpu`, the tests that judge the mutant (with [`--test-selection`](#test-selection), the
 selected ones), the mutated file's content, and the content of the tested package's
-`go list -deps -test` closure: the files that build each package outside the module, every file
-of each package directory inside it, up to a nested module and leaving out hidden directories and
-other packages' test files, and `go.mod`, `go.sum` and any `go.work`.
+`go list -deps -test` closure: the files that build each package outside the module and its
+module's `go.mod`, every file of each package directory inside it, up to a nested module and
+leaving out hidden directories and other packages' test files, every file a package or its tests
+embed, and `go.mod`, `go.sum`, `vendor/modules.txt` and any `go.work`.
 
 The test binary also runs with `-test.testlogfile`, the log `go test` keeps for its own result
 cache, and `-test.memprofile`, which the binary writes only once that log is complete. The entry
 records a digest of every file the tests opened or looked at, a missing one included, and of every
-variable they read; a lookup misses when any of them differs. Only `KILLED` and `LIVED` are kept,
-and only from a test binary that completed its log.
+variable they read; a lookup misses when any of them differs. A file outside the module that the
+tests opened by its absolute path ties the entry to the checkout that kept it, and nothing is kept
+when one of the files changed after the tests started. Only `KILLED` and `LIVED` are kept, and only
+from a test binary that completed its log.
 
 ```shell
 gremlins unleash --cache-dir="$HOME/.cache/gremlins"
