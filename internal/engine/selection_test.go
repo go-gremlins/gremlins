@@ -35,8 +35,8 @@ import (
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
-// wantTimeout is the -timeout go is given: the mutant's own bound plus the two
-// seconds that keep go's timeout from firing before Gremlins' own.
+// wantTimeout is the -timeout go is given: the mutant's own bound, which the
+// test binary enforces from when it starts.
 var wantTimeout = (expectedTimeout * engine.DefaultTimeoutCoefficient).String()
 
 type selectorStub struct {

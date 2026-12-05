@@ -319,8 +319,9 @@ func (m *mutantExecutor) runTests(rootDir, overlay, pkg string) mutator.Status {
 		return mutator.Errored
 	}
 	// The test binary's own report that the run overran beats the backstop,
-	// which may expire while that report is still being written.
-	if err != nil && out.sawRunTimeout() {
+	// which may expire while that report is still being written. A test that
+	// failed before then is still a kill.
+	if err != nil && out.sawRunTimeout() && !out.sawFailedTest() {
 		return mutator.RunTimedOut
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -544,6 +545,10 @@ const maxScannedLine = 512
 // not pass: a failing test, a panic, or a binary that exited non-zero.
 var goFailedTestRun = regexp.MustCompile(`^FAIL\t\S+\t\d+\.\d+s$`)
 
+// goFailedTest is the line a test binary prints for each test that failed. A
+// binary whose -timeout expires prints none for the test it stopped.
+var goFailedTest = regexp.MustCompile(`^\s*--- FAIL: `)
+
 // goSignalPrefix starts the line go prints right before a test binary's FAIL
 // line when that binary was terminated by a signal, such as an OOM kill.
 var goSignalPrefix = []byte("signal: ")
@@ -565,6 +570,7 @@ type outputScanner struct {
 	buildFailed bool
 	signalled   bool
 	runTimedOut bool
+	failedTest  bool
 }
 
 func (s *outputScanner) Write(p []byte) (int, error) {
@@ -601,6 +607,8 @@ func (s *outputScanner) endLine() {
 			s.buildFailed = true
 		case bytes.HasPrefix(l, goRunTimedOut):
 			s.runTimedOut = true
+		case goFailedTest.Match(l):
+			s.failedTest = true
 		}
 	}
 	s.afterSignal = !s.overflow && bytes.HasPrefix(l, goSignalPrefix)
@@ -625,6 +633,14 @@ func (s *outputScanner) sawRunTimeout() bool {
 	defer s.mu.Unlock()
 
 	return s.runTimedOut
+}
+
+// sawFailedTest reports whether a test binary said one of its tests failed.
+func (s *outputScanner) sawFailedTest() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.failedTest
 }
 
 // sawBuildFailure reports whether go said a package did not compile.

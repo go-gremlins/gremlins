@@ -848,6 +848,7 @@ func TestRunTheTestBinaryTimedOutIsRunTimedOut(t *testing.T) {
 	}{
 		"a run past -timeout":                  {exec: fakeExecCommandRunTimedOut, want: mutator.RunTimedOut},
 		"a passing run that prints the marker": {exec: fakeExecCommandPrintsTheMarker, want: mutator.Lived},
+		"a failed test beside one that hung":   {exec: fakeExecCommandFailsThenTimesOut, want: mutator.Killed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			viperSet(map[string]any{configuration.UnleashDryRunKey: false})
@@ -882,6 +883,63 @@ func TestProcessRunTimedOut(_ *testing.T) {
 	fmt.Fprint(os.Stderr, "panic: test timed out after 10s\n\trunning tests:\n\t\tTestX (10s)\n")
 	fmt.Fprint(os.Stdout, "FAIL\texample.com\t10.012s\n")
 	os.Exit(1) // skipcq: RVV-A0003
+}
+
+func fakeExecCommandFailsThenTimesOut(ctx context.Context, command string, args ...string) *exec.Cmd {
+	cs := []string{"-test.run=TestProcessFailsThenTimesOut", "--", command}
+
+	return getCmd(ctx, append(cs, args...))
+}
+
+// What go test -failfast prints when one parallel test fails while another hangs.
+func TestProcessFailsThenTimesOut(_ *testing.T) {
+	if os.Getenv("GO_TEST_PROCESS") != "1" {
+		return
+	}
+	fmt.Fprint(os.Stdout, "--- FAIL: TestY (0.00s)\n    y_test.go:5: boom\n")
+	fmt.Fprint(os.Stderr, "panic: test timed out after 10s\n\trunning tests:\n\t\tTestX (10s)\n")
+	fmt.Fprint(os.Stdout, "FAIL\texample.com\t10.012s\n")
+	os.Exit(1) // skipcq: RVV-A0003
+}
+
+// The backstop can expire while the test binary is still writing its own
+// report that the run overran; that report names the phase, so it wins.
+func TestRunTimeoutReportBeatsTheBackstop(t *testing.T) {
+	viperSet(map[string]any{
+		configuration.UnleashDryRunKey:             false,
+		configuration.UnleashTimeoutCoefficientKey: 1,
+		configuration.UnleashCompileAllowanceKey:   time.Millisecond,
+	})
+	defer viperReset()
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	// A run that went quickly gives each mutant the one-second floor.
+	mjd := engine.NewExecutorDealer(mod, newWdDealerStub(t), time.Millisecond,
+		engine.WithExecContext(fakeExecCommandReportsTimeoutAndHangs))
+	mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ConditionalsBoundary, pkg: "example.com"}
+
+	outCh := make(chan mutator.Mutator, 1)
+	wg := sync.WaitGroup{}
+	wg.Add(1)
+	mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
+	wg.Wait()
+
+	if got := (<-outCh).Status(); got != mutator.RunTimedOut {
+		t.Errorf("want %s, got %s", mutator.RunTimedOut, got)
+	}
+}
+
+func fakeExecCommandReportsTimeoutAndHangs(ctx context.Context, command string, args ...string) *exec.Cmd {
+	cs := []string{"-test.run=TestProcessReportsTimeoutAndHangs", "--", command}
+
+	return getCmd(ctx, append(cs, args...))
+}
+
+func TestProcessReportsTimeoutAndHangs(_ *testing.T) {
+	if os.Getenv("GO_TEST_PROCESS") != "1" {
+		return
+	}
+	fmt.Fprint(os.Stderr, "panic: test timed out after 1s\n\trunning tests:\n\t\tTestX (1s)\n")
+	time.Sleep(time.Minute)
 }
 
 func fakeExecCommandPrintsTheMarker(ctx context.Context, command string, args ...string) *exec.Cmd {

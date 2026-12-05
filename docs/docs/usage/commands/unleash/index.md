@@ -715,7 +715,8 @@ coefficient. For example:
 - Coverage run takes 2s → timeout = 2s × 5 = 10 seconds
 
 The timeout bounds the test run, from when the test binary starts, so a slow
-build does not use it up; a mutant whose tests run past it is RUN TIMED OUT.
+build does not use it up; a mutant whose tests run past it is RUN TIMED OUT,
+unless one of them had already failed, which makes it KILLED.
 Building the tests may take up to [`--compile-allowance`](#compile-allowance)
 more, and a mutant still unfinished at that deadline is TIMED OUT.
 
