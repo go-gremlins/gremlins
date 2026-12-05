@@ -743,6 +743,8 @@ A ceiling over each mutant's timeout:
 The coefficient gives the longest bound to the slowest suites, and a mutant
 that never ends, such as a loop that appends forever, can use that time to run
 the machine out of memory. A mutant stopped at the ceiling is TIMED OUT.
+The bound covers the whole `go test` call, building the mutant's test binary
+included, so a ceiling shorter than that build times out every mutant.
 
 The value needs a unit, such as `2m`. `0` (the default) means no ceiling; a
 ceiling below `--timeout-min` is rejected. It also lowers the timeout of a
