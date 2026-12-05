@@ -40,20 +40,20 @@ func TestScanProcessGroupsReadsProc(t *testing.T) {
 	}
 	stat("10", "7", "2")
 	stat("11", "7", "3")
-	stat("12", "8", "1")
+	// Names that start with either end of the digits are read too.
+	stat("9", "8", "1")
+	stat("0", "8", "1")
 	if err := os.Mkdir(filepath.Join(root, "13"), 0o700); err != nil { // exited
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(root, "self"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	stat("self", "9", "4") // not a pid, though it reads like one
 	defer func(r string) { procRoot = r }(procRoot)
 
 	procRoot = root
 	table, err := scanProcessGroups()
 	page := uint64(os.Getpagesize()) // #nosec G115 - a page size is positive
-	if err != nil || len(table) != 2 || table[7] != 5*page || table[8] != page {
-		t.Errorf("scanProcessGroups() = %v, %v, want 7: %d, 8: %d", table, err, 5*page, page)
+	if err != nil || len(table) != 2 || table[7] != 5*page || table[8] != 2*page {
+		t.Errorf("scanProcessGroups() = %v, %v, want 7: %d, 8: %d", table, err, 5*page, 2*page)
 	}
 
 	for _, bad := range []string{filepath.Join(root, "missing"), filepath.Join(root, "10", "stat")} {

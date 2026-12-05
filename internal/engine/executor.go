@@ -43,10 +43,6 @@ import (
 // of each test run.
 const DefaultTimeoutCoefficient = 5
 
-// outputDrainGrace bounds how long Wait may block draining the output of a
-// test that left a process holding it open.
-const outputDrainGrace = 2 * time.Second
-
 // ExecutorDealer is the initializer for new workerpool.Executor.
 type ExecutorDealer interface {
 	NewExecutor(mut mutator.Mutator, outCh chan<- mutator.Mutator, wg *sync.WaitGroup) workerpool.Executor
@@ -289,7 +285,9 @@ func (m *mutantExecutor) runTests(rootDir, overlay, pkg string) mutator.Status {
 	out := &outputScanner{}
 	cmd.Stdout = out
 	cmd.Stderr = out
-	cmd.WaitDelay = outputDrainGrace
+	// Bounds how long Wait may block draining the output of a test that left
+	// a process holding it open.
+	cmd.WaitDelay = 2 * time.Second
 
 	// Set up process group for killing entire process tree
 	setupProcessGroup(cmd)
@@ -327,7 +325,8 @@ func (m *mutantExecutor) runTests(rootDir, overlay, pkg string) mutator.Status {
 
 		return status
 	}
-	if err != nil {
+	// A run that passed but left a process holding its output is still a pass.
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		log.Errorf("test run for %s reached no verdict: the test command could not start: %v\n",
 			m.mutant.Position(), err)
 
