@@ -78,19 +78,25 @@ nfpms:
       - rpm
       - apk
       - archlinux
-brews:
+homebrew_casks:
   - repository:
       owner: go-gremlins
       name: homebrew-tap
       branch: main
       token: "{{ .Env.GITHUB_TOKEN }}"
-    directory: Formula
     homepage: https://gremlins.dev
     description: A mutation testing tool for Go.
-    license: Apache-2.0 License
+    license: Apache-2.0
+    binaries:
+      - gremlins
     skip_upload: auto
-    test: |
-      system "#{bin}/gremlins --version"
+    hooks:
+      post:
+        # The binaries aren't notarized, so macOS would quarantine them.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/gremlins"]
+          end
 checksum:
   name_template: 'checksums.txt'
 source:
