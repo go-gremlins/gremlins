@@ -72,6 +72,7 @@ If you installed the older Gremlins _formula_ (`brew install gremlins`), it no l
 
 ```sh
 brew uninstall gremlins
+brew trust go-gremlins/tap
 brew install --cask go-gremlins/tap/gremlins
 ```
 
