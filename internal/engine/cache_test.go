@@ -39,7 +39,8 @@ import (
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
-// cacheModule has a package a, whose tests read a data file and a variable;
+// cacheModule has a package a, whose tests read a data file and a variable
+// and leave both of Big's mutants LIVED, the only verdict the cache keeps;
 // a dependency of it, dep, with tests of its own; b, which imports a; and
 // other, which nothing in a's closure imports.
 var cacheModule = map[string]string{
@@ -67,12 +68,7 @@ func TestBig(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = os.Getenv("CACHE_PROBE")
-	if Big(1) {
-		t.Fatal("1 is not big")
-	}
-	if !Big(2) {
-		t.Fatal("2 is big")
-	}
+	_, _ = Big(1), Big(2)
 }
 `,
 	"a/testdata/cases.txt": "1 2\n",
@@ -82,6 +78,7 @@ const (
 	boundaryKilled = "CONDITIONALS_BOUNDARY KILLED"
 	boundaryLived  = "CONDITIONALS_BOUNDARY LIVED"
 	negationKilled = "CONDITIONALS_NEGATION KILLED"
+	negationLived  = "CONDITIONALS_NEGATION LIVED"
 )
 
 // cacheRun is what one gremlins run over package a reported.
@@ -204,7 +201,7 @@ func TestTheVerdictCacheIsInvalidatedByWhatAVerdictReads(t *testing.T) {
 	t.Setenv("CACHE_PROBE", "one")
 
 	first := runWithCache(t, dir, cacheDir)
-	if want := []string{boundaryKilled, negationKilled}; !slices.Equal(first.statuses, want) {
+	if want := []string{boundaryLived, negationLived}; !slices.Equal(first.statuses, want) {
 		t.Fatalf("got %v, want %v", first.statuses, want)
 	}
 	if first.goTests != 2 || first.stores != 2 || first.hits != 0 {
@@ -256,9 +253,9 @@ func TestTheVerdictCacheIsInvalidatedByWhatAVerdictReads(t *testing.T) {
 	}
 }
 
-// TestOnlyVerdictsTheCacheCanProveAreStored: a panicking test binary never
-// closes its test log, so its KILLED is not kept; LIVED and KILLED from a
-// binary that finished are.
+// TestOnlyVerdictsTheCacheCanProveAreStored: a KILLED is never kept, since one
+// flaky failure would be served as a kill for good, whether the binary failed
+// a test or panicked before closing its test log; a LIVED is.
 func TestOnlyVerdictsTheCacheCanProveAreStored(t *testing.T) {
 	testCases := []struct {
 		name   string
@@ -291,10 +288,15 @@ func TestBig(t *testing.T) {
 			want: []string{boundaryKilled, negationKilled},
 		},
 		{
+			name: "a KILLED from a failing test",
+			test: "package a\n\nimport \"testing\"\n\nfunc TestBig(t *testing.T) {\n\tif Big(1) || !Big(2) {\n\t\tt.Fatal(\"wrong\")\n\t}\n}\n",
+			want: []string{boundaryKilled, negationKilled},
+		},
+		{
 			name:   "a LIVED beside a KILLED",
 			test:   "package a\n\nimport \"testing\"\n\nfunc TestBig(t *testing.T) {\n\tif !Big(5) || Big(0) {\n\t\tt.Fatal(\"wrong\")\n\t}\n}\n",
 			want:   []string{boundaryLived, negationKilled},
-			stores: 2,
+			stores: 1,
 		},
 	}
 	for _, tc := range testCases {
@@ -334,6 +336,7 @@ func maps(m map[string]string) map[string]string {
 // a fixture outside the module, a missing flag file, and a module reached
 // through a symbolic link. Each case is LIVED on a loose expectation and
 // KILLED on a strict one, so a stale entry would report LIVED after the change.
+// Only the LIVED is stored; the KILLED beside it runs every time.
 func TestInputsOutsideTheTestLogStillInvalidate(t *testing.T) {
 	const strictBody = `
 func TestBig(t *testing.T) {
@@ -479,11 +482,11 @@ func strict() bool {
 			run := func() cacheRun { return runCacheSetup(t, dir, cacheDir, setup) }
 
 			loose := []string{boundaryLived, negationKilled}
-			if got := run(); !slices.Equal(got.statuses, loose) || got.stores != 2 {
-				t.Fatalf("cold run: %+v, want %v stored", got, loose)
+			if got := run(); !slices.Equal(got.statuses, loose) || got.stores != 1 {
+				t.Fatalf("cold run: %+v, want %v, the LIVED stored", got, loose)
 			}
-			if got := run(); got.hits != 2 || got.goTests != 0 {
-				t.Fatalf("repeat: %+v, want every verdict from the cache", got)
+			if got := run(); got.hits != 1 || got.goTests != 1 {
+				t.Fatalf("repeat: %+v, want the LIVED from the cache", got)
 			}
 			tc.tighten(t, dir)
 			if got := run(); !slices.Equal(got.statuses, []string{boundaryKilled, negationKilled}) {

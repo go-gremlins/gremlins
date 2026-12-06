@@ -308,7 +308,7 @@ func TestStoreRules(t *testing.T) {
 		ev     Evidence
 		stored bool
 	}{
-		{name: "KILLED with a complete log", status: mutator.Killed, ev: killed, stored: true},
+		{name: "KILLED, which one flaky failure could fake", status: mutator.Killed, ev: killed},
 		{name: "KILLED with an incomplete log", status: mutator.Killed, ev: incomplete},
 		{name: "KILLED without a test log", status: mutator.Killed, ev: malformed},
 		{name: "KILLED from a go test that exited 0", status: mutator.Killed, ev: lived},
@@ -336,8 +336,8 @@ func TestStoreRules(t *testing.T) {
 			}
 		})
 	}
-	if c.Stores() != 2 || c.Hits() != 2 {
-		t.Errorf("stores %d, hits %d; want 2 and 2", c.Stores(), c.Hits())
+	if c.Stores() != 1 || c.Hits() != 1 {
+		t.Errorf("stores %d, hits %d; want 1 and 1", c.Stores(), c.Hits())
 	}
 
 	// A module edited after the key was taken must not have its new content
@@ -345,7 +345,7 @@ func TestStoreRules(t *testing.T) {
 	t.Run("a module that changed during the run", func(t *testing.T) {
 		k := key(t, c, s)
 		writeFile(t, s.mod, "p/p.go", "package p\n\nfunc F() int { return 5 }\n")
-		if stored, err := c.Store(k, testPkg, mutator.Killed, killed); err != nil || stored {
+		if stored, err := c.Store(k, testPkg, mutator.Lived, lived); err != nil || stored {
 			t.Fatalf("stored = %v, %v; want false", stored, err)
 		}
 	})
@@ -354,13 +354,13 @@ func TestStoreRules(t *testing.T) {
 func TestStoreFailsToWrite(t *testing.T) {
 	s := newSandbox(t)
 	c := s.cache(t, Options{})
-	ev := Evidence{Testlog: completeLog(t, s), LogComplete: true, Started: time.Now()}
+	ev := Evidence{Testlog: completeLog(t, s), LogComplete: true, ExitedZero: true, Started: time.Now()}
 	k := key(t, c, s)
 	// An entry's path taken by a directory cannot be renamed over.
 	if err := os.MkdirAll(filepath.Join(c.path(k), "x"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if stored, err := c.Store(k, testPkg, mutator.Killed, ev); err == nil || stored {
+	if stored, err := c.Store(k, testPkg, mutator.Lived, ev); err == nil || stored {
 		t.Errorf("stored = %v, %v; want an error", stored, err)
 	}
 	entries, _ := os.ReadDir(filepath.Dir(c.path(k)))
@@ -370,7 +370,7 @@ func TestStoreFailsToWrite(t *testing.T) {
 	// Its directory taken by a file cannot be made.
 	k2 := strings.Repeat("ab", 32)
 	writeFile(t, c.dir, "ab", "")
-	if _, err := c.Store(k2, testPkg, mutator.Killed, ev); err == nil {
+	if _, err := c.Store(k2, testPkg, mutator.Lived, ev); err == nil {
 		t.Error("stored under a file")
 	}
 }
@@ -384,8 +384,8 @@ func TestStoreFailsInAReadOnlyDirectory(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	ev := Evidence{Testlog: completeLog(t, s), LogComplete: true, Started: time.Now()}
-	if _, err := c.Store(k, testPkg, mutator.Killed, ev); err == nil {
+	ev := Evidence{Testlog: completeLog(t, s), LogComplete: true, ExitedZero: true, Started: time.Now()}
+	if _, err := c.Store(k, testPkg, mutator.Lived, ev); err == nil {
 		t.Error("stored in a read-only directory")
 	}
 }
@@ -402,10 +402,11 @@ func TestAnEntryIsBelievedOnlyWhenItValidates(t *testing.T) {
 		Testlog:     completeLog(t, s, "open data/in.txt", "getenv PROBE", "open "+outside, "open "+filepath.Join(s.scratch, "own"), "getenv AN_UNSET_ONE"),
 		Env:         env,
 		LogComplete: true,
+		ExitedZero:  true,
 		Started:     time.Now(),
 	}
 	k := key(t, c, s)
-	if stored, err := c.Store(k, testPkg, mutator.Killed, ev); err != nil || !stored {
+	if stored, err := c.Store(k, testPkg, mutator.Lived, ev); err != nil || !stored {
 		t.Fatalf("store: %v %v", stored, err)
 	}
 	raw, err := os.ReadFile(c.path(k))
@@ -450,6 +451,7 @@ func TestAnEntryIsBelievedOnlyWhenItValidates(t *testing.T) {
 		{name: "another schema", raw: encode(func(x *entry) { x.Schema = "v0" }), env: env},
 		{name: "another key", raw: encode(func(x *entry) { x.Key = "other" }), env: env},
 		{name: "a status never stored", raw: encode(func(x *entry) { x.Status = mutator.TimedOut.String() }), env: env},
+		{name: "KILLED, which is no longer stored", raw: encode(func(x *entry) { x.Status = mutator.Killed.String() }), env: env},
 		{name: "a changed variable", raw: raw, env: []string{"PROBE=b"}},
 		{name: "an unset variable", raw: raw},
 	}

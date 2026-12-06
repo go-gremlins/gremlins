@@ -33,9 +33,9 @@
 // tests opened or stat-ed and every variable they read, and a lookup misses on
 // any difference. An entry with an input outside the module, named by its
 // absolute path, is valid only in the checkout that stored it, and no entry is
-// stored when an input changed after the run began. Only KILLED and LIVED are
-// stored, and only from a binary that wrote its -test.memprofile, which
-// testing.M does after closing the log.
+// stored when an input changed after the run began. Only LIVED is stored, as
+// go test's own cache keeps only passing runs, and only from a binary that
+// wrote its -test.memprofile, which testing.M does after closing the log.
 // Anything that does not validate is a miss, never an error.
 package cache
 
@@ -366,27 +366,17 @@ func (c *Cache) Lookup(key string, env []string) (mutator.Status, bool) {
 	return status, true
 }
 
-// storedStatus maps an entry's status back, accepting only the ones Store writes.
+// storedStatus maps an entry's status back, accepting only the one Store writes.
 func storedStatus(s string) (mutator.Status, bool) {
-	for _, st := range []mutator.Status{mutator.Killed, mutator.Lived} {
-		if st.String() == s {
-			return st, true
-		}
-	}
-
-	return 0, false
+	return mutator.Lived, s == mutator.Lived.String()
 }
 
 // Store records status for key, a key of pkg, when ev proves it, and reports
-// whether it did. KILLED and LIVED need a complete test log, and go test's
-// exit to agree; nothing else is stored.
+// whether it did. Only LIVED is stored, from a complete test log and a go test
+// that exited 0: like go test's own cache, it keeps passing runs only, since
+// one flaky failure would otherwise be served as a kill until the key changed.
 func (c *Cache) Store(key, pkg string, status mutator.Status, ev Evidence) (bool, error) {
-	if !ev.LogComplete {
-		return false, nil
-	}
-	switch {
-	case status == mutator.Killed && !ev.ExitedZero, status == mutator.Lived && ev.ExitedZero:
-	default:
+	if status != mutator.Lived || !ev.ExitedZero || !ev.LogComplete {
 		return false, nil
 	}
 	// A module edited during the run must not credit its new content with a
