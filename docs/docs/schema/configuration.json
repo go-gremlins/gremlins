@@ -75,11 +75,11 @@
         },
         "ci-output": {
           "title": "CI output",
-          "description": "Append the results as key=value lines to this file, for CI step outputs such as $GITHUB_OUTPUT",
+          "description": "Append the results as key=value lines to this file, for CI step outputs. Environment variables are not expanded here: pass $GITHUB_OUTPUT through the --ci-output flag",
           "type": "string",
           "default": "",
           "examples": [
-            "$GITHUB_OUTPUT"
+            "gremlins-output.txt"
           ]
         },
         "map-workers": {

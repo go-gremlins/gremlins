@@ -18,8 +18,10 @@ package report
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -177,7 +179,64 @@ func (r *reportStatus) reportFindings() error {
 		log.Infoln("Baseline: not verified, the reused coverage profile has no Gremlins fingerprint")
 	}
 
-	return r.fileReport()
+	if err := r.fileReport(); err != nil {
+		return err
+	}
+
+	return r.writeCIOutput()
+}
+
+// writeCIOutput appends the results as key=value lines, the format of GitHub's
+// $GITHUB_OUTPUT. The keys are a public contract for gremlins-action: add keys,
+// never rename or remove one.
+func (r *reportStatus) writeCIOutput() error {
+	path := configuration.Get[string](configuration.UnleashCIOutputKey)
+	if path == "" {
+		return nil
+	}
+	lines, err := r.ciOutputLines()
+	if err == nil {
+		err = appendFile(path, lines)
+	}
+	if err != nil {
+		return fmt.Errorf("impossible to write the --ci-output file: %w", err)
+	}
+
+	return nil
+}
+
+func (r *reportStatus) ciOutputLines() (string, error) {
+	var b strings.Builder
+	fmt.Fprintf(&b, "test-efficacy=%.2f\n", r.tEfficacy)
+	fmt.Fprintf(&b, "mutations-coverage=%.2f\n", r.mCovered)
+	fmt.Fprintf(&b, "mutants-total=%d\n", r.lived+r.killed+r.notViable)
+	fmt.Fprintf(&b, "mutants-killed=%d\n", r.killed)
+	fmt.Fprintf(&b, "mutants-lived=%d\n", r.lived)
+	fmt.Fprintf(&b, "mutants-not-covered=%d\n", r.notCovered)
+	fmt.Fprintf(&b, "mutants-not-viable=%d\n", r.notViable)
+	if output := configuration.Get[string](configuration.UnleashOutputKey); output != "" {
+		// Absolute, because the caller may read it from another working directory.
+		abs, err := filepath.Abs(output)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "report=%s\n", abs)
+	}
+
+	return b.String(), nil
+}
+
+// appendFile appends, never truncates: a file such as $GITHUB_OUTPUT may
+// already hold the lines of other steps.
+func appendFile(path, content string) error {
+	//nolint:gosec // output path is from configuration, not arbitrary user input
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o666)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(content)
+
+	return errors.Join(err, f.Close())
 }
 
 func (r *reportStatus) fileReport() error {
