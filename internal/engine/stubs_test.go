@@ -99,7 +99,11 @@ func (d dealerStub) Get(idf string) (string, error) {
 
 func (dealerStub) Clean() {}
 
-func (dealerStub) WorkDir() string { return "/tmp" }
+// WorkDir becomes GOTMPDIR for the go command, which refuses to run when it
+// does not exist, so it defaults to a directory every platform has.
+func (dealerStub) WorkDir() string {
+	return os.TempDir()
+}
 
 type executorDealerStub struct {
 	gotMutants []mutator.Mutator
@@ -133,15 +137,20 @@ func (j *executorStub) Start(_ *workerpool.Worker) {
 }
 
 type mutantStub struct {
-	worDir         string
-	pkg            string
-	position       token.Position
-	status         mutator.Status
-	mutType        mutator.Type
-	applyCalled    bool
-	rollbackCalled bool
+	worDir      string
+	pkg         string
+	position    token.Position
+	status      mutator.Status
+	mutType     mutator.Type
+	overlay     string
+	applyCalled bool
+	testsRun    []string
 
 	hasApplyError bool
+}
+
+func (*mutantStub) ID() string {
+	return ""
 }
 
 func (m *mutantStub) Type() mutator.Type {
@@ -180,19 +189,13 @@ func (m *mutantStub) Workdir() string {
 	return m.worDir
 }
 
-func (m *mutantStub) Apply() error {
+func (m *mutantStub) Apply(_ string) (string, error) {
 	m.applyCalled = true
 	if m.hasApplyError {
-		return errors.New("test error")
+		return "", errors.New("test error")
 	}
 
-	return nil
-}
-
-func (m *mutantStub) Rollback() error {
-	m.rollbackCalled = true
-
-	return nil
+	return m.overlay, nil
 }
 
 func (*mutantStub) OrigSnippet() []byte {
@@ -201,4 +204,12 @@ func (*mutantStub) OrigSnippet() []byte {
 
 func (*mutantStub) MutatedSnippet() []byte {
 	return nil
+}
+
+func (m *mutantStub) TestsRun() []string {
+	return m.testsRun
+}
+
+func (m *mutantStub) SetTestsRun(tests []string) {
+	m.testsRun = tests
 }

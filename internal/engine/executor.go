@@ -17,16 +17,21 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
+	"github.com/go-gremlins/gremlins/internal/coverage"
 	"github.com/go-gremlins/gremlins/internal/engine/workdir"
 	"github.com/go-gremlins/gremlins/internal/engine/workerpool"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
@@ -52,11 +57,15 @@ type ExecutorDealer interface {
 // rollback. These can be overridden with nop functions in tests. Not an
 // ideal setup. In the future we can think of a better way to handle this.
 type MutantExecutorDealer struct {
+	runCtx            context.Context //nolint:containedctx // the run the dealer serves
 	wdDealer          workdir.Dealer
 	execContext       execContext
+	dependents        DependentFinder
+	testMap           TestSelector
 	mod               gomodule.GoModule
 	buildTags         string
 	testExecutionTime time.Duration
+	testMemoryLimit   uint64
 	dryRun            bool
 	integrationMode   bool
 	testCPU           int
@@ -74,8 +83,52 @@ func WithExecContext(c execContext) ExecutorDealerOption {
 	}
 }
 
-// NewExecutorDealer initialises a MutantExecutorDealer.
-func NewExecutorDealer(mod gomodule.GoModule, wdd workdir.Dealer, elapsed time.Duration, opts ...ExecutorDealerOption) *MutantExecutorDealer {
+// WithTimeout sets each mutant's timeout, in place of the one derived from
+// the coverage run.
+func WithTimeout(d time.Duration) ExecutorDealerOption {
+	return func(m MutantExecutorDealer) MutantExecutorDealer {
+		m.testExecutionTime = d
+
+		return m
+	}
+}
+
+// DependentFinder answers which packages depend on a package, through their
+// code or their tests.
+type DependentFinder interface {
+	Dependents(pkg string) []string
+}
+
+// WithDependents makes each mutant run the tests of the packages that depend
+// on its package too, not only its own.
+func WithDependents(d DependentFinder) ExecutorDealerOption {
+	return func(m MutantExecutorDealer) MutantExecutorDealer {
+		m.dependents = d
+
+		return m
+	}
+}
+
+// TestSelector says which tests execute a position, and whether a package's
+// tests are known in full.
+type TestSelector interface {
+	Mapped(pkg string) bool
+	TestsFor(pos token.Position) []coverage.TestID
+}
+
+// WithTestSelection makes each mutant run only the tests the selector says
+// execute its line, instead of whole suites.
+func WithTestSelection(sel TestSelector) ExecutorDealerOption {
+	return func(m MutantExecutorDealer) MutantExecutorDealer {
+		m.testMap = sel
+
+		return m
+	}
+}
+
+// NewExecutorDealer initialises a MutantExecutorDealer. Cancelling ctx stops
+// the tests of the mutants still running, which are then SKIPPED.
+func NewExecutorDealer(ctx context.Context, mod gomodule.GoModule, wdd workdir.Dealer, elapsed time.Duration, opts ...ExecutorDealerOption) *MutantExecutorDealer {
 	buildTags := configuration.Get[string](configuration.UnleashTagsKey)
 	dryRun := configuration.Get[bool](configuration.UnleashDryRunKey)
 	integrationMode := configuration.Get[bool](configuration.UnleashIntegrationMode)
@@ -93,19 +146,33 @@ func NewExecutorDealer(mod gomodule.GoModule, wdd workdir.Dealer, elapsed time.D
 
 	// Use a minimum of 1 second for timeout calculation to prevent
 	// unreasonably short timeouts when coverage runs very quickly
-	baseTime := elapsed
-	if baseTime < time.Second {
-		baseTime = time.Second
+	baseTime := max(elapsed, time.Second)
+
+	// A floor under the product, since mutants often hit fixed waits the
+	// baseline never pays. Zero leaves the timeout as it was.
+	timeout := baseTime * time.Duration(coefficient)
+	// runUnleash has already rejected a value it cannot read.
+	floor, _ := configuration.GetDuration(configuration.UnleashTimeoutMinKey)
+	timeout = max(timeout, floor)
+	// A ceiling over it all, so a runaway mutant is stopped however slow the
+	// suite is. Zero means none.
+	if ceiling, _ := configuration.GetDuration(configuration.UnleashTimeoutMaxKey); ceiling > 0 {
+		timeout = min(timeout, ceiling)
 	}
 
+	// runUnleash has already rejected a value it cannot read.
+	memoryLimit, _ := TestMemoryLimit()
+
 	jd := MutantExecutorDealer{
+		runCtx:            ctx,
 		mod:               mod,
 		wdDealer:          wdd,
 		buildTags:         buildTags,
 		dryRun:            dryRun,
 		integrationMode:   integrationMode,
 		testCPU:           testCPU,
-		testExecutionTime: baseTime * time.Duration(coefficient),
+		testExecutionTime: timeout,
+		testMemoryLimit:   memoryLimit,
 		execContext:       exec.CommandContext,
 	}
 
@@ -122,17 +189,21 @@ func NewExecutorDealer(mod gomodule.GoModule, wdd workdir.Dealer, elapsed time.D
 // executor is complete.
 func (m MutantExecutorDealer) NewExecutor(mut mutator.Mutator, outCh chan<- mutator.Mutator, wg *sync.WaitGroup) workerpool.Executor {
 	mj := mutantExecutor{
+		runCtx:            m.runCtx,
 		mutant:            mut,
 		outCh:             outCh,
 		wg:                wg,
 		wdDealer:          m.wdDealer,
 		module:            m.mod,
+		dependents:        m.dependents,
+		testMap:           m.testMap,
 		dryRun:            m.dryRun,
 		integrationMode:   m.integrationMode,
 		buildTags:         m.buildTags,
 		execContext:       m.execContext,
 		testCPU:           m.testCPU,
 		testExecutionTime: m.testExecutionTime,
+		testMemoryLimit:   m.testMemoryLimit,
 	}
 
 	return &mj
@@ -141,14 +212,18 @@ func (m MutantExecutorDealer) NewExecutor(mut mutator.Mutator, outCh chan<- muta
 type execContext = func(ctx context.Context, name string, args ...string) *exec.Cmd
 
 type mutantExecutor struct {
+	runCtx            context.Context //nolint:containedctx // the run the executor serves
 	mutant            mutator.Mutator
 	wdDealer          workdir.Dealer
 	outCh             chan<- mutator.Mutator
 	wg                *sync.WaitGroup
 	execContext       execContext
+	dependents        DependentFinder
+	testMap           TestSelector
 	module            gomodule.GoModule
 	buildTags         string
 	testExecutionTime time.Duration
+	testMemoryLimit   uint64
 	dryRun            bool
 	integrationMode   bool
 	testCPU           int
@@ -166,68 +241,205 @@ type mutantExecutor struct {
 // make it easy to distinguish failures from timeouts.
 func (m *mutantExecutor) Start(w *workerpool.Worker) {
 	defer m.wg.Done()
-	workerName := fmt.Sprintf("%s-%d", w.Name, w.ID)
-	rootDir, err := m.wdDealer.Get(workerName)
-	if err != nil {
-		log.Errorf("failed to get working directory for worker %s: %v", workerName, err)
-		panic(fmt.Sprintf("failed to get working directory for worker %s: %v", workerName, err))
-	}
-
-	workingDir := filepath.Join(rootDir, m.module.CallingDir)
-	m.mutant.SetWorkdir(workingDir)
 
 	if m.mutant.Status() == mutator.NotCovered || m.mutant.Status() == mutator.Skipped || m.dryRun {
 		m.outCh <- m.mutant
 
 		return
 	}
-
-	if err := m.mutant.Apply(); err != nil {
-		log.Errorf("failed to apply mutation at %s - %s\n\t%v", m.mutant.Position(), m.mutant.Status(), err)
+	if m.runCtx.Err() != nil {
+		m.mutant.SetStatus(mutator.Skipped)
+		m.outCh <- m.mutant
 
 		return
 	}
 
-	m.mutant.SetStatus(m.runTests(rootDir, m.mutant.Pkg()))
-
-	if err := m.mutant.Rollback(); err != nil {
-		// What should we do now?
-		log.Errorf("failed to restore mutation at %s - %s\n\t%v", m.mutant.Position(), m.mutant.Status(), err)
+	workerName := fmt.Sprintf("%s-%d", w.Name, w.ID)
+	overlayDir, err := m.wdDealer.Get(workerName)
+	if err != nil {
+		log.Errorf("failed to get working directory for worker %s: %v", workerName, err)
+		panic(fmt.Sprintf("failed to get working directory for worker %s: %v", workerName, err))
 	}
+
+	// The go command runs in the module itself, and the overlay lays the
+	// mutated file over the original.
+	rootDir, err := filepath.Abs(m.module.Root)
+	m.mutant.SetWorkdir(filepath.Join(rootDir, m.module.CallingDir))
+	overlay := ""
+	if err == nil {
+		overlay, err = m.mutant.Apply(overlayDir)
+	}
+	if err != nil {
+		log.Errorf("failed to apply mutation at %s - %s\n\t%v", m.mutant.Position(), m.mutant.Status(), err)
+		m.mutant.SetStatus(mutator.Errored)
+		m.outCh <- m.mutant
+
+		return
+	}
+
+	m.mutant.SetStatus(m.runTests(rootDir, overlay, m.mutant.Pkg()))
 
 	m.outCh <- m.mutant
 }
 
-func (m *mutantExecutor) runTests(rootDir, pkg string) mutator.Status {
-	ctx, cancel := context.WithTimeout(context.Background(), m.testExecutionTime)
+func (m *mutantExecutor) runTests(rootDir, overlay, pkg string) mutator.Status {
+	ctx, cancel := context.WithTimeout(m.runCtx, m.testExecutionTime)
 	defer cancel()
 
-	cmd := m.execContext(ctx, "go", m.getTestArgs(pkg)...)
+	cmd := m.execContext(ctx, "go", m.getTestArgs(overlay, m.selectTests(pkg))...)
 	cmd.Dir = m.mutant.Workdir()
 	if m.integrationMode {
 		cmd.Dir = rootDir
 	}
 	cmd.Env = append(cmd.Env, os.Environ()...)
 	cmd.Env = append(cmd.Env, fmt.Sprintf("GOTMPDIR=%s", m.wdDealer.WorkDir()))
+	// The inherited PWD names gremlins' directory: without one naming Dir, the
+	// go command resolves Dir's symlinks (macOS's /var) and the overlay's keys
+	// no longer match the files it reads.
+	cmd.Env = append(cmd.Env, "PWD="+cmd.Dir)
+
+	out := &outputScanner{}
+	cmd.Stdout = out
+	cmd.Stderr = out
+	// Bounds how long Wait may block draining the output of a test that left
+	// a process holding it open.
+	cmd.WaitDelay = 2 * time.Second
 
 	// Set up process group for killing entire process tree
 	setupProcessGroup(cmd)
 
-	err := run(ctx, cmd)
+	used, err := run(ctx, cmd, m.testMemoryLimit)
 
+	if err != nil && m.runCtx.Err() != nil {
+		// The run was interrupted before the tests reached a verdict.
+		return mutator.Skipped
+	}
+	if used > 0 {
+		log.Errorf("test run for %s ended by --test-memory-limit: it used %d MiB of %d MiB\n",
+			m.mutant.Position(), used>>20, m.testMemoryLimit>>20)
+
+		return mutator.Errored
+	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return mutator.TimedOut
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
-		return getTestFailedStatus(exitErr.ExitCode())
+		code := exitErr.ExitCode()
+		buildFailed, failedRun := out.sawBuildFailure(), out.sawFailedTestRun()
+		status := getTestFailedStatus(code, buildFailed, failedRun)
+		switch {
+		case status != mutator.Errored:
+		case code != 1:
+			// No verdict is exit 1 or a signal (a negative code). The error
+			// carries the signal name ("signal: killed"), which tells an OOM
+			// kill apart from a crash.
+			log.Errorf("test run for %s reached no verdict: %v\n", m.mutant.Position(), exitErr)
+		case out.sawSignalledTestBinary():
+			log.Errorf("test run for %s reached no verdict: the test binary was terminated by a signal\n",
+				m.mutant.Position())
+		default:
+			log.Errorf("test run for %s reached no verdict: go test exited 1, but no test binary ran and failed;"+
+				" its output began: %s\n", m.mutant.Position(), out.firstLine())
+		}
+
+		return status
+	}
+	// A run that passed but left a process holding its output is still a pass.
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+		log.Errorf("test run for %s reached no verdict: the test command could not start: %v\n",
+			m.mutant.Position(), err)
+
+		return mutator.Errored
 	}
 
 	return mutator.Lived
 }
 
-func (m *mutantExecutor) getTestArgs(pkg string) []string {
-	args := []string{"test"}
+// packages returns the packages whose tests judge a mutant in pkg: pkg itself
+// and, with cross-package testing, the packages that depend on it.
+func (m *mutantExecutor) packages(pkg string) []string {
+	if m.dependents == nil {
+		return []string{pkg}
+	}
+
+	return append([]string{pkg}, m.dependents.Dependents(pkg)...)
+}
+
+// maxSelectedTests caps how many test names one -run pattern lists.
+const maxSelectedTests = 100
+
+// testRun is the one `go test` invocation that judges a mutant. Empty tests
+// means whole suites.
+type testRun struct {
+	pkgs  []string
+	tests []string
+}
+
+// selectTests narrows the packages' suites to the tests that execute the
+// mutated line. Whenever the map cannot answer confidently, it runs whole suites.
+func (m *mutantExecutor) selectTests(pkg string) testRun {
+	pkgs := m.packages(pkg)
+	wholeSuites := testRun{pkgs: pkgs}
+	// A package the map could not see whole may hold the test that kills the mutant.
+	if m.testMap == nil || m.integrationMode || !m.testMap.Mapped(pkg) {
+		return wholeSuites
+	}
+	tests := within(m.testMap.TestsFor(m.mutant.Position()), pkgs)
+	// A covered mutant with no covering test means the map is incomplete.
+	if len(tests) == 0 {
+		return wholeSuites
+	}
+
+	var sel testRun
+	seenPkg := make(map[string]struct{}, len(tests))
+	seenName := make(map[string]struct{}, len(tests))
+	names := make([]string, 0, len(tests))
+	for _, id := range tests {
+		if _, ok := seenPkg[id.Pkg]; !ok {
+			seenPkg[id.Pkg] = struct{}{}
+			sel.pkgs = append(sel.pkgs, id.Pkg)
+		}
+		// -run applies to every listed package, so a shared name is listed once.
+		if _, ok := seenName[id.Name]; !ok {
+			seenName[id.Name] = struct{}{}
+			sel.tests = append(sel.tests, id.Name)
+		}
+		names = append(names, id.String())
+	}
+	// Past this, the -run pattern can exceed Windows' command-line limit, and
+	// selection saves little anyway.
+	if len(sel.tests) > maxSelectedTests {
+		return wholeSuites
+	}
+	m.mutant.SetTestsRun(names)
+
+	return sel
+}
+
+// within keeps the tests that live in one of pkgs.
+func within(tests []coverage.TestID, pkgs []string) []coverage.TestID {
+	in := make(map[string]struct{}, len(pkgs))
+	for _, p := range pkgs {
+		in[p] = struct{}{}
+	}
+	var kept []coverage.TestID
+	for _, id := range tests {
+		if _, ok := in[id.Pkg]; ok {
+			kept = append(kept, id)
+		}
+	}
+
+	return kept
+}
+
+func (m *mutantExecutor) getTestArgs(overlay string, sel testRun) []string {
+	// A mutant must be judged by tests that actually ran against it, never by a cached
+	// result: -count=1 makes the run ineligible for Go's test cache.
+	args := []string{"test", "-count=1"}
+	if overlay != "" {
+		args = append(args, "-overlay", overlay)
+	}
 	if m.buildTags != "" {
 		args = append(args, "-tags", m.buildTags)
 	}
@@ -241,30 +453,46 @@ func (m *mutantExecutor) getTestArgs(pkg string) []string {
 		args = append(args, "-cpu", fmt.Sprintf("%d", m.testCPU))
 	}
 
-	path := pkg
-	if m.integrationMode {
-		path = "./..."
+	if len(sel.tests) > 0 {
+		args = append(args, "-run", "^("+strings.Join(sel.tests, "|")+")$")
 	}
-	args = append(args, path)
 
-	return args
+	if m.integrationMode {
+		return append(args, "./...")
+	}
+
+	return append(args, sel.pkgs...)
 }
 
-func run(ctx context.Context, cmd *exec.Cmd) error {
+// run runs cmd until it exits or ctx is done. With a memory limit, it also
+// ends cmd once its process group uses more than that, and returns what the
+// group used then; otherwise it returns 0.
+func run(ctx context.Context, cmd *exec.Cmd, memoryLimit uint64) (uint64, error) {
 	if err := cmd.Start(); err != nil {
-		return err
+		return 0, err
 	}
+	trackProcessGroup(cmd)
 
 	// Ensure cleanup happens regardless of how we exit
+	// cmd.Process is set once Start succeeds.
 	defer func() {
-		if cmd.Process != nil {
-			// Always kill the process group to catch any child processes
-			// This is safe even if the process already exited
-			_ = killProcessGroup(cmd)
-			// Release OS resources
-			_ = cmd.Process.Release()
-		}
+		// Always kill the process group to catch any child processes
+		// This is safe even if the process already exited
+		_ = killProcessGroup(cmd)
+		// Release OS resources
+		_ = cmd.Process.Release()
 	}()
+
+	watchCtx, stopWatching := context.WithCancel(ctx)
+	overLimit := make(chan uint64, 1)
+	if memoryLimit > 0 && MemoryLimitEnforced {
+		go func() {
+			overLimit <- watchMemory(watchCtx, cmd.Process.Pid, memoryLimit, memoryPollInterval,
+				processGroups.of, func() { _ = killProcessGroup(cmd) })
+		}()
+	} else {
+		overLimit <- 0
+	}
 
 	// Monitor context cancellation in parallel with process execution
 	done := make(chan error, 1)
@@ -272,6 +500,7 @@ func run(ctx context.Context, cmd *exec.Cmd) error {
 		done <- cmd.Wait()
 	}()
 
+	var err error
 	select {
 	case <-ctx.Done():
 		// Context cancelled/timed out - kill the entire process group
@@ -279,21 +508,141 @@ func run(ctx context.Context, cmd *exec.Cmd) error {
 		_ = killProcessGroup(cmd)
 		// Wait for the process to actually exit
 		<-done
-
-		return ctx.Err()
-	case err := <-done:
+		err = ctx.Err()
+	case err = <-done:
 		// Process completed normally
-		return err
+	}
+	stopWatching()
+
+	return <-overLimit, err
+}
+
+// getTestFailedStatus maps the exit of the test command to the status of the
+// mutant it was testing. go test exits 1 for a failing test, but also for a
+// package that does not compile and for anything that stops the go command
+// before a test runs, so exit 1 is a kill only when the output shows a test
+// binary that ran and failed. A negative exit code is os/exec reporting a
+// process terminated by a signal, such as an OOM kill. Neither of those runs
+// reached a verdict.
+func getTestFailedStatus(exitCode int, buildFailed, failedRun bool) mutator.Status {
+	switch {
+	case exitCode == 1 && buildFailed, exitCode == 2:
+		return mutator.NotViable
+	case exitCode == 1 && failedRun:
+		return mutator.Killed
+	case exitCode == 1, exitCode < 0:
+		return mutator.Errored
+	default:
+		return mutator.Lived
 	}
 }
 
-func getTestFailedStatus(exitCode int) mutator.Status {
-	switch exitCode {
-	case 1:
-		return mutator.Killed
-	case 2:
-		return mutator.NotViable
+// maxScannedLine bounds how much of one output line outputScanner keeps: go's
+// FAIL line is "FAIL", an import path and either a duration or a marker.
+const maxScannedLine = 512
+
+// goFailedTestRun is the line go prints for a test binary that ran and did
+// not pass: a failing test, a panic, or a binary that exited non-zero.
+var goFailedTestRun = regexp.MustCompile(`^FAIL\t\S+\t\d+\.\d+s$`)
+
+// goSignalPrefix starts the line go prints right before a test binary's FAIL
+// line when that binary was terminated by a signal, such as an OOM kill.
+var goSignalPrefix = []byte("signal: ")
+
+// goBuildFailed is the line go prints for a package that does not compile.
+var goBuildFailed = regexp.MustCompile(`^FAIL\t\S+ \[build failed\]$`)
+
+// outputScanner is an io.Writer that reads go test's output line by line and
+// keeps only what classifies the run, so its memory use is bounded.
+type outputScanner struct {
+	line, first []byte
+	mu          sync.Mutex
+	overflow    bool
+	afterSignal bool // the previous line was go's "signal: …" line
+	failedRun   bool
+	buildFailed bool
+	signalled   bool
+}
+
+func (s *outputScanner) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	n := len(p)
+	for more := true; more; {
+		var chunk []byte
+		chunk, p, more = bytes.Cut(p, []byte{'\n'})
+		if room := maxScannedLine - len(s.line); len(chunk) > room {
+			chunk = chunk[:room]
+			s.overflow = true
+		}
+		s.line = append(s.line, chunk...)
+		if more {
+			s.endLine()
+		}
+	}
+
+	return n, nil
+}
+
+// endLine judges the line just completed.
+func (s *outputScanner) endLine() {
+	l := bytes.TrimSuffix(s.line, []byte("\r"))
+	if !s.overflow {
+		switch {
+		case goFailedTestRun.Match(l) && s.afterSignal:
+			s.signalled = true
+		case goFailedTestRun.Match(l):
+			s.failedRun = true
+		case goBuildFailed.Match(l):
+			s.buildFailed = true
+		}
+	}
+	s.afterSignal = !s.overflow && bytes.HasPrefix(l, goSignalPrefix)
+	if len(s.first) == 0 && len(bytes.TrimSpace(l)) > 0 {
+		s.first = append([]byte(nil), l...)
+	}
+	s.line = s.line[:0]
+	s.overflow = false
+}
+
+// sawFailedTestRun reports whether go said a test binary it ran failed.
+func (s *outputScanner) sawFailedTestRun() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.failedRun
+}
+
+// sawBuildFailure reports whether go said a package did not compile.
+func (s *outputScanner) sawBuildFailure() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.buildFailed
+}
+
+// sawSignalledTestBinary reports whether go said a test binary it ran was
+// terminated by a signal. go exits 1 for that too, so it is no kill.
+func (s *outputScanner) sawSignalledTestBinary() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.signalled
+}
+
+// firstLine is the first non-blank line of the output, or the unfinished
+// line when none has ended, for the log of a run with no verdict.
+func (s *outputScanner) firstLine() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	switch {
+	case len(s.first) > 0:
+		return string(s.first)
+	case len(bytes.TrimSpace(s.line)) > 0:
+		return string(s.line)
 	default:
-		return mutator.Lived
+		return "(no output)"
 	}
 }

@@ -3,6 +3,9 @@ package diff
 
 import (
 	"go/token"
+	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/bluekeyes/go-gitdiff/gitdiff"
 )
@@ -39,21 +42,59 @@ func newChanges(file *gitdiff.File) (FileName, []Change) {
 			continue
 		}
 
-		startLine := int(fragment.NewPosition + fragment.LeadingContext)
+		newLine := fragment.NewPosition
+		var current *Change
 
-		changes = append(changes, Change{
-			StartLine: startLine,
-			EndLine:   startLine + int(fragment.LinesAdded-1),
-		})
+		for _, line := range fragment.Lines {
+			switch line.Op {
+			case gitdiff.OpAdd:
+				if current == nil {
+					current = &Change{StartLine: int(newLine), EndLine: int(newLine)}
+				} else {
+					current.EndLine = int(newLine)
+				}
+				newLine++
+			case gitdiff.OpContext:
+				if current != nil {
+					changes = append(changes, *current)
+					current = nil
+				}
+				newLine++
+			case gitdiff.OpDelete:
+				// Deleted lines don't exist in the new file and don't close
+				// an open run: they can sit between two adds that together
+				// form one replacement region.
+			}
+		}
+
+		if current != nil {
+			changes = append(changes, *current)
+		}
 	}
 
 	return FileName(file.NewName), changes
 }
 
+// ChangedGoFiles returns the sorted names of the non-test Go files with at
+// least one added or changed line: the files a run can mutate.
+func (d Diff) ChangedGoFiles() []string {
+	var names []string
+	for name, changes := range d {
+		n := string(name)
+		if len(changes) > 0 && filepath.Ext(n) == ".go" && !strings.HasSuffix(n, "_test.go") {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+
+	return names
+}
+
 // IsChanged returns true if the given position is within a changed region.
-// If the diff is empty, it returns true for all positions.
+// A nil Diff means no diff was requested and returns true for all positions;
+// an empty one means nothing changed and returns false.
 func (d Diff) IsChanged(pos token.Position) bool {
-	if len(d) == 0 {
+	if d == nil {
 		return true
 	}
 

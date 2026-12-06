@@ -17,12 +17,18 @@
 package engine_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"go/token"
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -31,6 +37,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/diff"
 	"github.com/go-gremlins/gremlins/internal/engine"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
+	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
@@ -618,6 +625,18 @@ func TestSkipTestAndNonGoFiles(t *testing.T) {
 	}
 }
 
+// TestDiscoverSurvivesAMissingRoot finds nothing, without failing, when the
+// walk cannot read its root.
+func TestDiscoverSurvivesAMissingRoot(t *testing.T) {
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	missing := os.DirFS(filepath.Join(t.TempDir(), "missing"))
+	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(missing))
+
+	if got := mut.Discover(); len(got) != 0 {
+		t.Errorf("found %d mutants under a missing root, want none", len(got))
+	}
+}
+
 func TestSkipsTestdataAndVendorDirs(t *testing.T) {
 	t.Parallel()
 	f, _ := os.Open("testdata/fixtures/geq_go")
@@ -723,6 +742,109 @@ func TestSkipNotDiffMutants(t *testing.T) {
 	}
 }
 
+// TestReportsADiffThatMatchesNoWalkedFile requires the changed Go files to be
+// named when none of them is a file the run walked: the run would otherwise
+// skip every mutant and pass without testing anything.
+func TestReportsADiffThatMatchesNoWalkedFile(t *testing.T) {
+	f, _ := os.Open("testdata/fixtures/geq_go")
+	file, _ := io.ReadAll(f)
+	sys := fstest.MapFS{
+		"file.go":                    {Data: file},
+		"other_" + otherOS() + ".go": {Data: file},
+	}
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	changed := []diff.Change{{StartLine: 1, EndLine: 100}}
+
+	testCases := map[string]struct {
+		diff diff.Diff
+		want []string
+	}{
+		"no_diff":           {},
+		"diff_matches":      {diff: diff.Diff{"file.go": changed, "gone.go": changed}},
+		"build_excluded":    {diff: diff.Diff{diff.FileName("other_" + otherOS() + ".go"): changed}},
+		"only_tests_change": {diff: diff.Diff{"file_test.go": changed, "README.md": changed}},
+		"only_deletions":    {diff: diff.Diff{"pkg/file.go": nil}},
+		"no_file_matches":   {diff: diff.Diff{"pkg/file.go": changed, "pkg/b.go": changed, "pkg/b_test.go": changed}, want: []string{"pkg/b.go", "pkg/file.go"}},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			viperSet(map[string]any{configuration.UnleashDryRunKey: true})
+			defer viperReset()
+			mut := engine.New(mod, engine.CodeData{Diff: tc.diff}, newJobDealerStub(t), engine.WithDirFs(sys))
+			res := mut.Run(context.Background())
+
+			if !slices.Equal(res.DiffUnmatched, tc.want) {
+				t.Errorf("DiffUnmatched = %v, want %v", res.DiffUnmatched, tc.want)
+			}
+		})
+	}
+}
+
+func otherOS() string {
+	if runtime.GOOS == "windows" {
+		return "linux"
+	}
+
+	return "windows"
+}
+
+// TestSkipsFilesTheBuildExcludes requires no mutants from files the go
+// command would not compile on this platform, by file name or //go:build
+// line; a file built only with a tag is mutated when --tags names it.
+func TestSkipsFilesTheBuildExcludes(t *testing.T) {
+	f, _ := os.Open("testdata/fixtures/geq_go")
+	file, _ := io.ReadAll(f)
+	otherOS, otherArch := "windows", "s390x"
+	if runtime.GOOS == otherOS {
+		otherOS = "linux"
+	}
+	if runtime.GOARCH == otherArch {
+		otherArch = "amd64"
+	}
+	constrained := func(expr string) *fstest.MapFile {
+		return &fstest.MapFile{Data: append([]byte("//go:build "+expr+"\n\n"), file...)}
+	}
+	sys := fstest.MapFS{
+		"built.go":                          {Data: file},
+		"thisos_" + runtime.GOOS + ".go":    {Data: file},
+		"otheros_" + otherOS + ".go":        {Data: file},
+		"otherarch_" + otherArch + ".go":    {Data: file},
+		"_underscore.go":                    {Data: file},
+		"nested/otheros_" + otherOS + ".go": {Data: file},
+		"constrained_other.go":              constrained(otherOS),
+		"constrained_this.go":               constrained(runtime.GOOS),
+		"tagged.go":                         constrained("gremlinstag"),
+	}
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+
+	testCases := map[string]struct {
+		tags string
+		want []string
+	}{
+		"no_tags":   {want: []string{"built.go", "constrained_this.go", "thisos_" + runtime.GOOS + ".go"}},
+		"with_tags": {tags: "other,gremlinstag", want: []string{"built.go", "constrained_this.go", "tagged.go", "thisos_" + runtime.GOOS + ".go"}},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			viperSet(map[string]any{configuration.UnleashDryRunKey: true, configuration.UnleashTagsKey: tc.tags})
+			defer viperReset()
+			mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(sys))
+			res := mut.Run(context.Background())
+
+			var got []string
+			for _, m := range res.Mutants {
+				if name := m.Position().Filename; !slices.Contains(got, name) {
+					got = append(got, name)
+				}
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("mutated files = %s, want %s", strings.Join(got, ", "), strings.Join(tc.want, ", "))
+			}
+		})
+	}
+}
+
 func TestStopsOnCancel(t *testing.T) {
 	mapFS, mod, c := loadFixture(defaultFixture, ".")
 	defer c()
@@ -755,7 +877,14 @@ func TestPackageDiscovery(t *testing.T) {
 			name:     "from subpackage, normal mode",
 			fromPkg:  "testdata/main/fixture",
 			intMode:  false,
-			wantPath: "example.com/testdata/main",
+			wantPath: "example.com/testdata/main/fixture",
+		},
+		{
+			// The fixture is `package main`: the import path is still the file's directory.
+			name:     "a main package under cmd",
+			fromPkg:  "cmd/app",
+			intMode:  false,
+			wantPath: "example.com/cmd/app",
 		},
 	}
 	for _, tc := range testCases {
@@ -778,6 +907,136 @@ func TestPackageDiscovery(t *testing.T) {
 
 			if got != tc.wantPath {
 				t.Errorf("want %q, got %q", tc.wantPath, got)
+			}
+		})
+	}
+}
+
+// openRecorder records every name opened in the fs it wraps.
+type openRecorder struct {
+	fs.FS
+	opened []string
+}
+
+func (o *openRecorder) Open(name string) (fs.File, error) {
+	o.opened = append(o.opened, name)
+
+	return o.FS.Open(name)
+}
+
+func TestMutatesOnlyTheTargets(t *testing.T) {
+	file, err := os.ReadFile("testdata/fixtures/geq_go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sys := &openRecorder{FS: fstest.MapFS{
+		"a/x/f.go":   {Data: file},
+		"a/x/s/f.go": {Data: file},
+		"a/y/f.go":   {Data: file},
+		"b/f.go":     {Data: file},
+		"bb/f.go":    {Data: file},
+		"f.go":       {Data: file},
+	}}
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: ".", Targets: []string{filepath.Join("a", "x"), "b"}}
+	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
+	defer viperReset()
+
+	jds := newJobDealerStub(t)
+	mut := engine.New(mod, engine.CodeData{}, jds, engine.WithDirFs(sys))
+	_ = mut.Run(context.Background())
+
+	var got []string
+	for _, m := range jds.gotMutants {
+		got = append(got, m.Pkg())
+	}
+	slices.Sort(got)
+	got = slices.Compact(got)
+	want := []string{"example.com/a/x", "example.com/a/x/s", "example.com/b"}
+	if !slices.Equal(got, want) {
+		t.Errorf("mutated %q, want %q", got, want)
+	}
+	for _, name := range sys.opened {
+		if name == "a/y" || name == "bb" {
+			t.Errorf("walked into %s, which holds no target", name)
+		}
+	}
+}
+
+// TestMutatesAnUntrackedFileUnderDiff runs --diff where the only change is a
+// file git does not track yet: the run must not say nothing changed, and it
+// must mutate that file.
+func TestMutatesAnUntrackedFileUnderDiff(t *testing.T) {
+	repo := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		//nolint:gosec // G204: the test passes fixed git arguments
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module example.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("init", "-q")
+	git("add", ".")
+	git("commit", "-q", "-m", "init")
+	git("tag", "base")
+	if err := os.WriteFile(filepath.Join(repo, "new.go"), []byte("package p\n\nfunc f(a int) bool {\n\treturn a > 1\n}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	viperSet(map[string]any{configuration.UnleashDryRunKey: true, configuration.UnleashDiffRef: "base"})
+	defer viperReset()
+	out := &bytes.Buffer{}
+	log.Init(out, &bytes.Buffer{})
+	defer log.Reset()
+
+	mod := gomodule.GoModule{Name: expectedModule, Root: repo, CallingDir: "."}
+	d, err := diff.New(mod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mut := engine.New(mod, engine.CodeData{Diff: d}, newJobDealerStub(t), engine.WithDirFs(os.DirFS(repo)))
+	res := mut.Run(context.Background())
+
+	if strings.Contains(out.String(), "No changes against") {
+		t.Errorf("a run with a new file says nothing changed: %q", out.String())
+	}
+	if len(res.Mutants) == 0 {
+		t.Fatal("want mutants from the new file, got none")
+	}
+	for _, m := range res.Mutants {
+		if m.Position().Filename != "new.go" || m.Status() == mutator.Skipped {
+			t.Errorf("want a mutant of new.go that is not skipped, got %s %s", m.Position().Filename, m.Status())
+		}
+	}
+}
+
+// A minus sign gets one mutant: both mutators would turn it into a plus.
+func TestEachMinusSignGetsOneMutant(t *testing.T) {
+	t.Parallel()
+	testCases := map[string]struct {
+		fixture string
+		want    mutator.Type
+	}{
+		"unary minus":  {fixture: "testdata/fixtures/negative_sub_go", want: mutator.InvertNegatives},
+		"binary minus": {fixture: "testdata/fixtures/sub_go", want: mutator.ArithmeticBase},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			viperSet(map[string]any{configuration.UnleashDryRunKey: true})
+			defer viperReset()
+			mapFS, mod, c := loadFixture(tc.fixture, ".")
+			defer c()
+
+			mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(mapFS))
+			got := mut.Run(context.Background()).Mutants
+
+			if len(got) != 1 || got[0].Type() != tc.want {
+				t.Errorf("expected one %s mutant, got %v", tc.want, got)
 			}
 		})
 	}
