@@ -566,7 +566,7 @@ func TestReportSaysWhenNothingWasTested(t *testing.T) {
 // TestReportCountsEveryTestedMutant checks that each tested status counts on its own: one killed
 // mutant beside one of each other tested status is not "nothing tested".
 func TestReportCountsEveryTestedMutant(t *testing.T) {
-	for _, st := range []mutator.Status{mutator.Lived, mutator.TimedOut, mutator.Errored, mutator.NotViable} {
+	for _, st := range []mutator.Status{mutator.Lived, mutator.TimedOut, mutator.Errored, mutator.NotViable, mutator.Flaky} {
 		t.Run(st.String(), func(t *testing.T) {
 			out := &bytes.Buffer{}
 			log.Init(out, &bytes.Buffer{})

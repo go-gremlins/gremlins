@@ -294,12 +294,16 @@ func (m *mutantExecutor) Start(w *workerpool.Worker) {
 // confirmKill runs a KILLED mutant's tests again, up to --confirm-kills
 // times. A rerun that passes makes it FLAKY; one with no verdict keeps its own status.
 func (m *mutantExecutor) confirmKill(status mutator.Status, rerun func() mutator.Status) mutator.Status {
-	for i := 1; status == mutator.Killed && i <= m.confirmKills; i++ {
+	if status != mutator.Killed {
+		return status
+	}
+	// A range has no counter for a mutant to turn into a loop that never ends.
+	for i := range m.confirmKills {
 		again := rerun()
 		if again == mutator.Killed {
 			continue
 		}
-		log.Errorf("mutant at %s was KILLED, then %s on rerun %d of %d\n", m.mutant.Position(), again, i, m.confirmKills)
+		log.Errorf("mutant at %s was KILLED, then %s on rerun %d of %d\n", m.mutant.Position(), again, i+1, m.confirmKills)
 		if again == mutator.Lived {
 			return mutator.Flaky
 		}
