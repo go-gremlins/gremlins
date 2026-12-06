@@ -64,6 +64,13 @@ func TestParsePackageList(t *testing.T) {
 				"example.com/y\t/src/y\t0\tnot-a-number\n",
 			want: []testPackage{{importPath: "example.com", dir: "/src", hasTests: true}},
 		},
+		// A bad count must not end the scan: the lines after it still count.
+		"a line with a bad count is skipped, not the end of the list": {
+			out: "example.com/x\t/src/x\tnot-a-number\t0\n" +
+				"example.com/y\t/src/y\t0\tnot-a-number\n" +
+				"example.com\t/src\t1\t0\n",
+			want: []testPackage{{importPath: "example.com", dir: "/src", hasTests: true}},
+		},
 		"no output at all yields no packages": {
 			out:  "",
 			want: nil,
@@ -304,6 +311,42 @@ func TestCachePathIsOutsideTheModule(t *testing.T) {
 	}
 	if keyed, _ := c.cacheDirPath("other"); keyed == path {
 		t.Error("two cache keys must not share a directory")
+	}
+}
+
+// Without a cache directory of its own the map goes under the user's cache.
+func TestCachePathDefaultsToTheUserCacheDir(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", base)
+	t.Setenv("HOME", base)
+	t.Setenv("LocalAppData", base)
+	c := &Coverage{mod: gomodule.GoModule{Name: "example.com", Root: "."}}
+
+	path, err := c.cacheDirPath("k")
+	if err != nil {
+		t.Fatalf("cacheDirPath() error: %v", err)
+	}
+	if !strings.HasPrefix(path, base) {
+		t.Errorf("want the cache under %s, got %s", base, path)
+	}
+}
+
+// A relative root names the same checkout as its absolute path.
+func TestCachePathDoesNotDependOnHowTheRootIsWritten(t *testing.T) {
+	t.Parallel()
+
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	rel := &Coverage{cacheDir: dir, mod: gomodule.GoModule{Name: "example.com", Root: "."}}
+	abs := &Coverage{cacheDir: dir, mod: gomodule.GoModule{Name: "example.com", Root: wd}}
+
+	relPath, _ := rel.cacheDirPath("k")
+	absPath, _ := abs.cacheDirPath("k")
+	if relPath != absPath {
+		t.Errorf("want one cache for one checkout, got %s and %s", relPath, absPath)
 	}
 }
 

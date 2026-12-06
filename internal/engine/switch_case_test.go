@@ -142,6 +142,73 @@ func Tag(n, a, b int) string {
 	return "none"
 }
 `
+	labelled := `package example
+
+func Labelled(x int) int {
+	n := 0
+	switch {
+	case x > 0:
+		n++
+		goto L
+	L:
+		fallthrough
+	case x < 5:
+		n += 10
+	}
+	return n
+}
+`
+	padded := `package example
+
+func Padded(x int) int {
+	n := 0
+	switch {
+	case x > 0:
+		fallthrough; ;
+	case x < 5:
+		n += 10
+	}
+	return n
+}
+`
+	pastThrough := `package example
+
+func Past(n int) string {
+	switch {
+	case n > 10:
+		fallthrough
+	case n > 0:
+		return "positive"
+	case n != -1:
+		return "other"
+	}
+	return "minus one"
+}
+`
+	typed := `package example
+
+func Typed(v any) string {
+	switch v.(type) {
+	case [2 + 1]int:
+		return "three"
+	case [2 * 2]int:
+		return "four"
+	}
+	return "other"
+}
+`
+	literal := `package example
+
+func Literal(n int, call func(func() bool) bool) string {
+	switch {
+	case call(func() bool {
+		return n > 10
+	}) && n != 0:
+		return "yes"
+	}
+	return "no"
+}
+`
 	negated := `package example
 
 func Negated(n, a int) string {
@@ -187,10 +254,44 @@ func Negated(n, a int) string {
 			unread:  []mark{{"r == '-'", "=="}},
 		},
 		{
-			name:   "a switch holding fallthrough keeps its cases unread",
-			src:    through,
-			ran:    stmts(through, `fallthrough`, `return "positive"`, `return "none"`),
-			unread: []mark{aboveTen, {"n > 0", ">"}},
+			name:    "a body entered through fallthrough proves nothing, its own list still does",
+			src:     through,
+			ran:     stmts(through, `fallthrough`, `return "positive"`, `return "none"`),
+			covered: []mark{aboveTen},
+			unread:  []mark{{"n > 0", ">"}},
+		},
+		{
+			name:    "a clause after a fallthrough proves every expression above it",
+			src:     pastThrough,
+			ran:     stmts(pastThrough, `return "other"`),
+			covered: []mark{aboveTen, {"n > 0", ">"}, {"n != -1", "!="}},
+		},
+		{
+			name:    "a labelled fallthrough is a fallthrough",
+			src:     labelled,
+			ran:     stmts(labelled, `n++`, `fallthrough`, `n += 10`, `return n`),
+			covered: []mark{{"x > 0", ">"}},
+			unread:  []mark{{"x < 5", "<"}},
+		},
+		{
+			name:    "a fallthrough followed by empty statements is a fallthrough",
+			src:     padded,
+			ran:     stmts(padded, `fallthrough`, `n += 10`, `return n`),
+			covered: []mark{{"x > 0", ">"}},
+			unread:  []mark{{"x < 5", "<"}},
+		},
+		{
+			name:    "a function literal in a case keeps its body's own coverage",
+			src:     literal,
+			ran:     stmts(literal, `return "yes"`),
+			covered: []mark{{"}) && n != 0", "&&"}, {"n != 0", "!="}},
+			unread:  []mark{aboveTen},
+		},
+		{
+			name:    "a type switch reads its case lists the same way",
+			src:     typed,
+			ran:     stmts(typed, `return "four"`),
+			covered: []mark{{"2 + 1", "+"}, {"2 * 2", "*"}},
 		},
 		{
 			name:   "a switch that matched nothing and has no default stays unread",
@@ -304,4 +405,67 @@ func emptyBody(src, clause string) coverage.Block {
 	end := col + len(clause)
 
 	return coverage.Block{StartLine: line, StartCol: end, EndLine: line, EndCol: end}
+}
+
+// selectSrc's comm clauses sit between the select's block, which ends at its brace, and each
+// clause's block, which opens after its colon.
+const selectSrc = `package example
+
+func Select(arr []int, i, a, b int, out chan int, chans []chan int) int {
+	select {
+	case out <- a + b:
+		return 1
+	case arr[i+1] = <-chans[i-1]:
+		return 2
+	case <-chans[i*2]:
+	default:
+	}
+	return 0
+}
+`
+
+var (
+	sendValue   = mark{"a + b", "+"}
+	recvTarget  = mark{"arr[i+1]", "+"}
+	recvChannel = mark{"chans[i-1]", "-"}
+	recvOnly    = mark{"chans[i*2]", "*"}
+)
+
+func TestCommClauseCoverage(t *testing.T) {
+	t.Parallel()
+	testCases := []caseCoverageTest{
+		{
+			name:    "entering a select evaluates every channel and send value",
+			src:     selectSrc,
+			ran:     stmts(selectSrc, `select {`, `return 1`),
+			covered: []mark{sendValue, recvChannel, recvOnly},
+			unread:  []mark{recvTarget},
+		},
+		{
+			name:    "a receive's target is evaluated when its case is chosen",
+			src:     selectSrc,
+			ran:     stmts(selectSrc, `select {`, `return 2`),
+			covered: []mark{sendValue, recvTarget, recvChannel, recvOnly},
+		},
+		{
+			name:   "a select that never ran leaves its clauses unread",
+			src:    selectSrc,
+			ran:    stmts(selectSrc, `return 0`),
+			unread: []mark{sendValue, recvTarget, recvChannel, recvOnly},
+		},
+	}
+	for _, tc := range testCases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			statuses := caseMutantStatuses(t, tc.src, tc.ran)
+
+			for _, m := range tc.covered {
+				assertCaseStatus(t, statuses, tc.src, m, mutator.Runnable)
+			}
+			for _, m := range tc.unread {
+				assertCaseStatus(t, statuses, tc.src, m, mutator.NotCovered)
+			}
+		})
+	}
 }

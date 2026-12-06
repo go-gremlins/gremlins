@@ -48,7 +48,7 @@ func TestSignalTerminatedRunIsErrored(t *testing.T) {
 		Root:       ".",
 		CallingDir: ".",
 	}
-	mjd := engine.NewExecutorDealer(mod, wdDealer, expectedTimeout,
+	mjd := engine.NewExecutorDealer(t.Context(), mod, wdDealer, expectedTimeout,
 		engine.WithExecContext(fakeExecCommandSignalKilled))
 	mut := &mutantStub{
 		status:  mutator.Runnable,
@@ -101,7 +101,7 @@ func TestRunThatLeavesAProcessHoldingItsOutputLived(t *testing.T) {
 	viperSet(map[string]any{configuration.UnleashDryRunKey: false})
 	defer viperReset()
 	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
-	mjd := engine.NewExecutorDealer(mod, newWdDealerStub(t), time.Second,
+	mjd := engine.NewExecutorDealer(t.Context(), mod, newWdDealerStub(t), time.Second,
 		engine.WithExecContext(fakeExecCommandLeavesAChild), engine.WithTimeout(15*time.Second))
 	mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ConditionalsBoundary, pkg: "example.com"}
 

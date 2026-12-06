@@ -80,7 +80,7 @@ func TestTestMemoryLimit(t *testing.T) {
 			log.Init(io.Discard, out)
 			defer log.Reset()
 			wdDealer := &dealerStub{t: t, fnGet: func(_ string) (string, error) { return modRoot, nil }}
-			dealer := engine.NewExecutorDealer(mod, wdDealer, 10*time.Second)
+			dealer := engine.NewExecutorDealer(t.Context(), mod, wdDealer, 10*time.Second)
 			mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ArithmeticBase, pkg: "memlimit/hog"}
 
 			outCh := make(chan mutator.Mutator, 1)
