@@ -158,6 +158,11 @@ func NewExecutorDealer(ctx context.Context, mod gomodule.GoModule, wdd workdir.D
 	// runUnleash has already rejected a value it cannot read.
 	floor, _ := configuration.GetDuration(configuration.UnleashTimeoutMinKey)
 	timeout = max(timeout, floor)
+	// A ceiling over it all, so a runaway mutant is stopped however slow the
+	// suite is. Zero means none.
+	if ceiling, _ := configuration.GetDuration(configuration.UnleashTimeoutMaxKey); ceiling > 0 {
+		timeout = min(timeout, ceiling)
+	}
 
 	// runUnleash has already rejected a value it cannot read.
 	memoryLimit, _ := TestMemoryLimit()
