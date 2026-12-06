@@ -17,6 +17,7 @@
 package coverage
 
 import (
+	"cmp"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -25,7 +26,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -163,7 +164,9 @@ func (c *Coverage) candidatesOf(importPath string, f *goFile, referenced map[str
 		switch {
 		case fn.Recv != nil:
 			d.Kind = kindMethod
-		case fn.Name.Name == "init", isTestFile && fn.Name.Name == "TestMain":
+		case fn.Name.Name == "init":
+			d.Kind = kindInit
+		case isTestFile && fn.Name.Name == "TestMain":
 			d.Kind = kindInit
 		}
 		key := profileName + ":" + declKey(fn)
@@ -187,7 +190,7 @@ func shellOf(f *goFile, cuts []candidate) []byte {
 	if len(cuts) == 0 {
 		return f.data
 	}
-	sort.Slice(cuts, func(i, j int) bool { return cuts[i].fn.Pos() < cuts[j].fn.Pos() })
+	slices.SortFunc(cuts, func(a, b candidate) int { return cmp.Compare(a.fn.Pos(), b.fn.Pos()) })
 	var kept []string
 	at := 0
 	for _, cand := range cuts {

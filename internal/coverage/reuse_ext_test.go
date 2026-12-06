@@ -80,6 +80,9 @@ func TestAChangeReMapsOnlyTheTestsThatExecutedIt(t *testing.T) {
 	if diff := cmp.Diff([]string{"TestDouble"}, h.testsRun()); diff != "" {
 		t.Errorf("want only the test that executed the change re-mapped (-want +got):\n%s", diff)
 	}
+	if want := "(1 reused from the cache)"; !strings.Contains(h.out.String(), want) {
+		t.Errorf("want the kept test counted as reused, %q, in:\n%s", want, h.out.String())
+	}
 	if second.Len() != 2 || !second.Mapped("example.com/calc") {
 		t.Errorf("want calc still mapped with 2 tests, got %d", second.Len())
 	}

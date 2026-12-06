@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -306,5 +307,59 @@ func TestASymlinkedFileIsHashedThroughTheLink(t *testing.T) {
 	writeFile(t, target, "package calc\n\nvar Rate = 3\n")
 	if after, _ := hashDirectory(dir); !ok || after == before {
 		t.Error("want a dependency's linked file in its directory's hash")
+	}
+}
+
+// The one go list asks for the run's build tags, and only when there are some.
+func TestListDependenciesPassesTheBuildTags(t *testing.T) {
+	for tags, want := range map[string]string{"integration": "-tags integration", "": ""} {
+		var got []string
+		c := &Coverage{buildTags: tags, mapTargets: []string{"example.com/calc"}, cmdContext: func(name string, args ...string) *exec.Cmd {
+			got = args
+
+			return exec.Command(os.Args[0], "-test.run=^$") // #nosec G204 G702 - this test binary, which prints nothing
+		}}
+		c.listDependencies()
+		if joined := strings.Join(got, " "); strings.Contains(joined, "-tags") != (want != "") || !strings.Contains(joined, want) {
+			t.Errorf("tags %q: got go %s", tags, joined)
+		}
+	}
+}
+
+func TestCompactDropsRepeats(t *testing.T) {
+	if got := compact([]string{"a", "a", "b", "c", "c"}); !slices.Equal(got, []string{"a", "b", "c"}) {
+		t.Errorf("got %v", got)
+	}
+}
+
+// A block touches a changed declaration when they share a line, the first or
+// the last included.
+func TestTouchesSharesALine(t *testing.T) {
+	dirty := map[string][]span{"a.go": {{start: 5, end: 9}}}
+	for name, tc := range map[string]struct {
+		block Block
+		want  bool
+	}{
+		"ending on its first line":  {block: Block{StartLine: 2, EndLine: 5}, want: true},
+		"starting on its last line": {block: Block{StartLine: 9, EndLine: 12}, want: true},
+		"ending just before it":     {block: Block{StartLine: 2, EndLine: 4}},
+		"starting just after it":    {block: Block{StartLine: 10, EndLine: 12}},
+	} {
+		if got := touches(Profile{"a.go": {tc.block}}, dirty); got != tc.want {
+			t.Errorf("%s: touches = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// What follows the last attributed function is in the shell: a change to it
+// can reach any test.
+func TestTheShellKeepsWhatFollowsTheLastFunction(t *testing.T) {
+	dir := t.TempDir()
+	const funcs = "package calc\n\nfunc Double(n int) int { return n * 2 }\n"
+	writeFile(t, filepath.Join(dir, "calc.go"), funcs+"\nvar Rate = 1\n")
+	before := printOfDir(t, dir).Shell
+	writeFile(t, filepath.Join(dir, "calc.go"), funcs+"\nvar Rate = 2\n")
+	if printOfDir(t, dir).Shell == before {
+		t.Error("want a change after the last function in the shell")
 	}
 }
