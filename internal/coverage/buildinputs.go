@@ -25,6 +25,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -133,21 +134,10 @@ func (c *Coverage) dependencies(pkg *testPackage, env goEnvironment) (map[string
 	}
 	for dir, files := range deps {
 		sort.Strings(files)
-		deps[dir] = compact(files)
+		deps[dir] = slices.Compact(files)
 	}
 
 	return deps, true
-}
-
-func compact(sorted []string) []string {
-	out := sorted[:0]
-	for i, s := range sorted {
-		if i == 0 || s != sorted[i-1] {
-			out = append(out, s)
-		}
-	}
-
-	return out
 }
 
 func sortedKeys(m map[string][]string) []string {

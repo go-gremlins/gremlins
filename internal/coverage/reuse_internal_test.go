@@ -22,7 +22,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
@@ -314,7 +313,7 @@ func TestASymlinkedFileIsHashedThroughTheLink(t *testing.T) {
 func TestListDependenciesPassesTheBuildTags(t *testing.T) {
 	for tags, want := range map[string]string{"integration": "-tags integration", "": ""} {
 		var got []string
-		c := &Coverage{buildTags: tags, mapTargets: []string{"example.com/calc"}, cmdContext: func(name string, args ...string) *exec.Cmd {
+		c := &Coverage{buildTags: tags, mapTargets: []string{"example.com/calc"}, cmdContext: func(_ string, args ...string) *exec.Cmd {
 			got = args
 
 			return exec.Command(os.Args[0], "-test.run=^$") // #nosec G204 G702 - this test binary, which prints nothing
@@ -323,12 +322,6 @@ func TestListDependenciesPassesTheBuildTags(t *testing.T) {
 		if joined := strings.Join(got, " "); strings.Contains(joined, "-tags") != (want != "") || !strings.Contains(joined, want) {
 			t.Errorf("tags %q: got go %s", tags, joined)
 		}
-	}
-}
-
-func TestCompactDropsRepeats(t *testing.T) {
-	if got := compact([]string{"a", "a", "b", "c", "c"}); !slices.Equal(got, []string{"a", "b", "c"}) {
-		t.Errorf("got %v", got)
 	}
 }
 
