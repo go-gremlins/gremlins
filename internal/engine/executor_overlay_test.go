@@ -138,7 +138,7 @@ func runMutants(t *testing.T, dir string, muts []*engine.TokenMutator) []mutator
 	defer viperReset()
 
 	mod := gomodule.GoModule{Name: "example.com/calc", Root: dir, CallingDir: "."}
-	mjd := engine.NewExecutorDealer(mod, newWdDealerStub(t), time.Second)
+	mjd := engine.NewExecutorDealer(t.Context(), mod, newWdDealerStub(t), time.Second)
 	outCh := make(chan mutator.Mutator, len(muts))
 	var wg sync.WaitGroup
 	for i, m := range muts {
