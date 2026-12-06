@@ -209,6 +209,11 @@ func TestUnleash(t *testing.T) {
 			defValue: "0s",
 		},
 		{
+			name:     "timeout-max",
+			flagType: "duration",
+			defValue: "0s",
+		},
+		{
 			name:     "workers",
 			flagType: "int",
 			defValue: "0",
@@ -386,9 +391,52 @@ func TestUnleashRejectsATimeoutMinWithoutAUnit(t *testing.T) {
 	viper.Set(configuration.UnleashTimeoutMinKey, 30)
 	defer viper.Reset()
 
-	err := runUnleash(context.Background())(nil, nil)
+	// A directory outside any module fails fast if the check is ever skipped.
+	err := runUnleash(context.Background())(nil, []string{t.TempDir()})
 	if err == nil || !strings.Contains(err.Error(), "timeout-min") {
 		t.Errorf("expected a timeout-min error, got %v", err)
+	}
+}
+
+func TestUnleashRejectsATimeoutMaxItCannotUse(t *testing.T) {
+	for name, tc := range map[string]struct {
+		min, max any
+	}{
+		"without a unit":    {max: 30},
+		"negative":          {max: "-1s"},
+		"below timeout-min": {min: "1m", max: "30s"},
+		"a bad timeout-min": {min: 30, max: "30s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			viper.Set(configuration.UnleashTimeoutMinKey, tc.min)
+			viper.Set(configuration.UnleashTimeoutMaxKey, tc.max)
+			defer viper.Reset()
+
+			err := runUnleash(context.Background())(nil, []string{t.TempDir()})
+			if err == nil || !strings.Contains(err.Error(), "timeout-m") {
+				t.Errorf("expected a timeout error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestCheckTimeoutBoundsAcceptsAUsableCeiling(t *testing.T) {
+	for name, tc := range map[string]struct {
+		min, max any
+	}{
+		"no ceiling":               {min: "1m", max: "0s"},
+		"a ceiling at the floor":   {min: "30s", max: "30s"},
+		"a ceiling over the floor": {min: "30s", max: "1m"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			viper.Set(configuration.UnleashTimeoutMinKey, tc.min)
+			viper.Set(configuration.UnleashTimeoutMaxKey, tc.max)
+			defer viper.Reset()
+
+			if err := checkTimeoutBounds(); err != nil {
+				t.Errorf("expected no error, got %v", err)
+			}
+		})
 	}
 }
 
