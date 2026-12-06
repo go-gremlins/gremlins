@@ -375,7 +375,7 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 	wdDealer := workdir.NewCachedDealer(workDir)
 	defer wdDealer.Clean()
 
-	jDealer := engine.NewExecutorDealer(mod, wdDealer, cProfile.Elapsed, opts...)
+	jDealer := engine.NewExecutorDealer(ctx, mod, wdDealer, cProfile.Elapsed, opts...)
 
 	codeData := engine.CodeData{
 		Cov:       covered,
