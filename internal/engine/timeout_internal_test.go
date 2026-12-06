@@ -24,7 +24,7 @@ import (
 )
 
 func TestWithTimeoutReplacesTheDerivedTimeout(t *testing.T) {
-	jd := NewExecutorDealer(gomodule.GoModule{}, nil, time.Hour, WithTimeout(3*time.Minute))
+	jd := NewExecutorDealer(t.Context(), gomodule.GoModule{}, nil, time.Hour, WithTimeout(3*time.Minute))
 
 	if jd.testExecutionTime != 3*time.Minute {
 		t.Errorf("want 3m, got %s", jd.testExecutionTime)

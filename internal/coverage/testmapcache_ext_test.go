@@ -42,18 +42,25 @@ type cacheHarness struct {
 	cacheDir string
 	pkgRoot  string
 	logPath  string
+	// out holds what every build logged.
+	out *bytes.Buffer
 	// only scopes the next build to one package; empty maps the whole module.
 	only string
+	// env is extra environment for the fake go.
+	env []string
 }
 
 func newCacheHarness(t *testing.T) *cacheHarness {
 	t.Helper()
 
-	log.Init(&bytes.Buffer{}, &bytes.Buffer{})
+	out := &bytes.Buffer{}
+	log.Reset() // Init keeps an earlier logger, which would take this one's lines
+	log.Init(out, out)
 	t.Cleanup(log.Reset)
 
 	return &cacheHarness{
 		t:        t,
+		out:      out,
 		cacheDir: t.TempDir(),
 		pkgRoot:  fixtureRoot(t),
 		logPath:  filepath.Join(t.TempDir(), "invocations.log"),
@@ -75,7 +82,7 @@ func (h *cacheHarness) buildIn(callingDir, helper, buildIDs string) *coverage.Te
 	_ = os.Remove(h.logPath)
 	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: callingDir}
 	cov := coverage.NewWithCmd(
-		fakeGoCommandWith(helper, h.pkgRoot, buildIDs, h.logPath, h.only),
+		fakeGoCommandWith(helper, h.pkgRoot, buildIDs, h.logPath, h.only, h.env...),
 		h.t.TempDir(), mod,
 		coverage.WithTestMapCacheDir(h.cacheDir))
 
@@ -162,6 +169,21 @@ func TestMapCacheReusesUnchangedPackages(t *testing.T) {
 	}
 	if !second.Mapped("example.com") || !second.Mapped("example.com/vm") {
 		t.Error("a package served from the cache must still report as mapped")
+	}
+}
+
+// The summary line counts every test, and the ones the cache answered.
+func TestMapCacheIsCountedInTheSummary(t *testing.T) {
+	h := newCacheHarness(t)
+
+	h.build("TestTestMapHelperProcess", "")
+	if want := "Mapped 3 of 3 tests in "; !strings.Contains(h.out.String(), want) {
+		t.Errorf("want %q in the log, got:\n%s", want, h.out)
+	}
+	h.out.Reset()
+	h.build("TestTestMapHelperProcess", "")
+	if want := "(3 reused from the cache)"; !strings.Contains(h.out.String(), want) {
+		t.Errorf("want %q in the log, got:\n%s", want, h.out)
 	}
 }
 
@@ -387,6 +409,64 @@ func TestMapCacheIsNotUsedWithoutABuildID(t *testing.T) {
 	}
 }
 
+// quietCoverage gives the fake go somewhere to write coverage data when this
+// suite runs with -cover, so its build ID output carries no warning.
+func quietCoverage(t *testing.T) []string {
+	t.Helper()
+
+	return []string{"GOCOVERDIR=" + t.TempDir()}
+}
+
+// An empty build ID identifies nothing, so it neither reads nor writes the cache.
+func TestMapCacheIsNotUsedWithAnEmptyBuildID(t *testing.T) {
+	const emptyIDs = "example.com=,example.com/vm="
+
+	t.Run("nothing is written", func(t *testing.T) {
+		h := newCacheHarness(t)
+		h.env = quietCoverage(t)
+
+		h.build("TestTestMapHelperProcess", emptyIDs)
+
+		var files []string
+		_ = filepath.WalkDir(h.cacheDir, func(path string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				files = append(files, path)
+			}
+
+			return err
+		})
+		if len(files) != 0 {
+			t.Errorf("want no cache file, got %v", files)
+		}
+	})
+
+	t.Run("an entry with an empty build ID is not read", func(t *testing.T) {
+		h := newCacheHarness(t)
+		h.build("TestTestMapHelperProcess", "")
+		path := h.cacheFile("example.com")
+		data, err := os.ReadFile(path) //nolint:gosec // G304: a directory this test created
+		if err != nil {
+			t.Fatal(err)
+		}
+		var entry map[string]any
+		if err := json.Unmarshal(data, &entry); err != nil {
+			t.Fatal(err)
+		}
+		entry["build_id"] = ""
+		data, _ = json.Marshal(entry)
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		h.env = quietCoverage(t)
+		h.build("TestTestMapHelperProcess", emptyIDs)
+
+		if diff := cmp.Diff(allTests(), h.testsRun()); diff != "" {
+			t.Errorf("want every test run (-want +got):\n%s", diff)
+		}
+	})
+}
+
 // A cache that cannot be written costs the next run a rebuild, never this run.
 func TestMapIsBuiltWhenTheCacheCannotBeWritten(t *testing.T) {
 	h := newCacheHarness(t)
@@ -397,6 +477,19 @@ func TestMapIsBuiltWhenTheCacheCannotBeWritten(t *testing.T) {
 
 	if tm := h.build("TestTestMapHelperProcess", ""); tm.Len() != 3 {
 		t.Errorf("want 3 tests mapped, got %d", tm.Len())
+	}
+	if want := "cannot write the test map cache for example.com"; !strings.Contains(h.out.String(), want) {
+		t.Errorf("want %q in the log, got:\n%s", want, h.out)
+	}
+}
+
+// A cache that is written says nothing about it.
+func TestMapCacheWriteIsQuiet(t *testing.T) {
+	h := newCacheHarness(t)
+
+	h.build("TestTestMapHelperProcess", "")
+	if strings.Contains(h.out.String(), "cannot write") {
+		t.Errorf("want no write error in the log, got:\n%s", h.out)
 	}
 }
 

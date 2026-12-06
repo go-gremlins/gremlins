@@ -6,6 +6,9 @@ on:
   release:
     types: [ released ]
 
+permissions:
+  contents: read
+
 jobs:
   winget:
     runs-on: ubuntu-latest

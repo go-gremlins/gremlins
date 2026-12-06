@@ -817,3 +817,64 @@ func TestSplitTypeListAndReason_Runes(t *testing.T) {
 		t.Errorf("splitTypeListAndReason(%q) = %q, %q, want %q, %q", "à b", list, reason, "à", "b")
 	}
 }
+
+// TestBuildDirectiveIndex_OwnLine_WidestNode takes the widest node that
+// starts on the next line, not the first one the walk meets there.
+func TestBuildDirectiveIndex_OwnLine_WidestNode(t *testing.T) {
+	t.Parallel()
+
+	src := `package p
+
+func F(a, b int) int {
+	return f(
+		//nomutant:all
+		a, f(-b),
+		-a,
+	)
+}
+`
+	set, file := parseSrc(t, src)
+	idx := buildDirectiveIndex(set, file)
+
+	if pos := positionOf(t, set, src, "-b"); !idx.isSuppressed(pos, mutator.InvertNegatives) {
+		t.Errorf("%q at line %d is in the widest node and must be suppressed", "-b", pos.Line)
+	}
+	if pos := positionOf(t, set, src, "-a"); idx.isSuppressed(pos, mutator.InvertNegatives) {
+		t.Errorf("%q at line %d is on a later line and must not be suppressed", "-a", pos.Line)
+	}
+}
+
+// TestBuildDirectiveIndex_KeepsGoingPastABadOne reads the rest of a comment
+// group, and the rest of a type list, after a directive or a type it ignores.
+func TestBuildDirectiveIndex_KeepsGoingPastABadOne(t *testing.T) {
+	cases := map[string]string{
+		"dangling directive": `package p
+
+func F() int {
+	//nomutant:all
+	//nomutant:arithmetic-base
+	return 1 + 2
+}
+`,
+		"unknown type": `package p
+
+func F() int {
+	return 1 + 2 //nomutant:bogus-type,arithmetic-base
+}
+`,
+	}
+	for name, src := range cases {
+		t.Run(name, func(t *testing.T) {
+			var idx *directiveIndex
+			var set *token.FileSet
+			captureLog(t, func() {
+				var file *ast.File
+				set, file = parseSrc(t, src)
+				idx = buildDirectiveIndex(set, file)
+			})
+			if pos := positionOf(t, set, src, "+"); !idx.isSuppressed(pos, mutator.ArithmeticBase) {
+				t.Errorf("the directive after the bad one must suppress line %d", pos.Line)
+			}
+		})
+	}
+}
