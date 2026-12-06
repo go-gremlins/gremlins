@@ -90,6 +90,39 @@ Enables/disables the [ARITHMETIC BASE](../../mutations/arithmetic_base.md) mutan
 gremlins unleash --arithmetic-base=false
 ```
 
+### CI output
+
+:material-flag: `--ci-output` · :material-sign-direction: Default: empty
+
+Appends the results of the run to the given file as `key=value` lines. This is
+the format of GitHub's `$GITHUB_OUTPUT` file, and the flag is meant for
+[gremlins-action](https://github.com/go-gremlins/gremlins-action), which passes
+it to expose the results as step outputs:
+
+```shell
+gremlins unleash --ci-output "$GITHUB_OUTPUT"
+```
+
+The file is appended to, never truncated, and gets lines like these:
+
+```
+test-efficacy=85.71
+mutations-coverage=92.30
+mutants-total=40
+mutants-killed=30
+mutants-lived=5
+mutants-not-covered=3
+mutants-not-viable=2
+report=/path/to/report.json
+```
+
+`report` is written only when [`--output`](#output) is set, and holds the
+absolute path of that file. The lines are written even when a threshold fails
+the run, but not when Gremlins fails before reporting or when no mutant is in
+scope. `--output` and `--silent` work as they do without this flag.
+
+The key names are stable: new keys may be added, but none is renamed or removed.
+
 ### Conditionals-boundary
 
 :material-flag: `--conditionals-boundary` · :material-sign-direction: Default: `true`

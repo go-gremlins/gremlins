@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -1077,5 +1078,132 @@ func TestReportSaysWhenTheBaselineIsNotVerified(t *testing.T) {
 				t.Errorf("baseline_verified = %v, want %v", got.BaselineVerified, !unverified)
 			}
 		})
+	}
+}
+
+func ciOutputResults() report.Results {
+	stub := func(st mutator.Status) mutator.Mutator {
+		return stubMutant{status: st, mutantType: mutator.ConditionalsNegation, position: fakePosition}
+	}
+
+	return report.Results{
+		Mutants: []mutator.Mutator{
+			stub(mutator.Killed), stub(mutator.Killed), stub(mutator.Killed),
+			stub(mutator.Lived), stub(mutator.NotViable), stub(mutator.NotCovered),
+		},
+		Elapsed: 1 * time.Minute,
+	}
+}
+
+// doLogged runs report.Do and returns what it logged.
+func doLogged(t *testing.T, results report.Results) (string, error) {
+	t.Helper()
+	out := &bytes.Buffer{}
+	log.Init(out, &bytes.Buffer{})
+	defer log.Reset()
+	err := report.Do(results)
+
+	return out.String(), err
+}
+
+func TestReportCIOutputAppendsKeyValueLines(t *testing.T) {
+	defer viper.Reset()
+	wantLog, _ := doLogged(t, ciOutputResults())
+
+	path := filepath.Join(t.TempDir(), "github_output")
+	if err := os.WriteFile(path, []byte("existing=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	viper.Set(configuration.UnleashCIOutputKey, path)
+
+	gotLog, err := doLogged(t, ciOutputResults())
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	got, err := os.ReadFile(path) //nolint:gosec // G304: the test's own temp file
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "existing=1\n" +
+		"test-efficacy=75.00\n" +
+		"mutations-coverage=80.00\n" +
+		"mutants-total=5\n" +
+		"mutants-killed=3\n" +
+		"mutants-lived=1\n" +
+		"mutants-not-covered=1\n" +
+		"mutants-not-viable=1\n"
+	if diff := cmp.Diff(want, string(got)); diff != "" {
+		t.Errorf("ci output mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(wantLog, gotLog); diff != "" {
+		t.Errorf("--ci-output must not change the log (-want +got):\n%s", diff)
+	}
+}
+
+func TestReportCIOutputReportKey(t *testing.T) {
+	defer viper.Reset()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	viper.Set(configuration.UnleashCIOutputKey, "github_output")
+	viper.Set(configuration.UnleashOutputKey, "report.json")
+
+	if _, err := doLogged(t, ciOutputResults()); err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	got, err := os.ReadFile(filepath.Join(dir, "github_output"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "report=" + filepath.Join(dir, "report.json") + "\n"
+	if !strings.HasSuffix(string(got), want) {
+		t.Errorf("want the ci output to end with %q, got %q", want, got)
+	}
+}
+
+func TestReportCIOutputWrittenWhenThresholdFails(t *testing.T) {
+	defer viper.Reset()
+	path := filepath.Join(t.TempDir(), "github_output")
+	viper.Set(configuration.UnleashCIOutputKey, path)
+	viper.Set(configuration.UnleashThresholdEfficacyKey, float64(99))
+
+	_, err := doLogged(t, ciOutputResults())
+
+	assertExitCode(t, err, 10)
+	got, err := os.ReadFile(path) //nolint:gosec // G304: the test's own temp file
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), "test-efficacy=") {
+		t.Errorf("want test-efficacy in the ci output, got %q", got)
+	}
+}
+
+func TestReportCIOutputNotWrittenWithoutMutants(t *testing.T) {
+	defer viper.Reset()
+	path := filepath.Join(t.TempDir(), "github_output")
+	viper.Set(configuration.UnleashCIOutputKey, path)
+
+	if _, err := doLogged(t, report.Results{}); err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("want no ci output file, got stat error %v", err)
+	}
+}
+
+func TestReportCIOutputUnwritable(t *testing.T) {
+	defer viper.Reset()
+	viper.Set(configuration.UnleashCIOutputKey, filepath.Join(t.TempDir(), "missing", "github_output"))
+
+	_, err := doLogged(t, ciOutputResults())
+
+	if err == nil || !strings.Contains(err.Error(), "--ci-output") {
+		t.Errorf("want an error naming --ci-output, got %v", err)
 	}
 }

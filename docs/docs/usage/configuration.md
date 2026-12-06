@@ -53,6 +53,7 @@ unleash:
   dry-run: false
   tags: ""
   output: ""
+  ci-output: ""
   diff: ""
   output-statuses: ""
   output-diff-statuses: ""
