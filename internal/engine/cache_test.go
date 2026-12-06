@@ -288,6 +288,13 @@ func TestBig(t *testing.T) {
 			want: []string{boundaryKilled, negationKilled},
 		},
 		{
+			// go test passes without a test log the binary completed, so
+			// nothing proves what the tests read.
+			name: "a LIVED from a TestMain that never runs the tests",
+			test: "package a\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMain(m *testing.M) {\n\t_ = Big(1)\n\tos.Exit(0)\n}\n",
+			want: []string{boundaryLived, negationLived},
+		},
+		{
 			name: "a KILLED from a failing test",
 			test: "package a\n\nimport \"testing\"\n\nfunc TestBig(t *testing.T) {\n\tif Big(1) || !Big(2) {\n\t\tt.Fatal(\"wrong\")\n\t}\n}\n",
 			want: []string{boundaryKilled, negationKilled},

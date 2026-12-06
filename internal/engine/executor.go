@@ -432,7 +432,7 @@ func (l *testLog) remove() {
 func (l *testLog) sealed() bool {
 	info, err := os.Stat(l.seal)
 
-	return err == nil && info.Size() > 0
+	return err == nil && info.Size() != 0
 }
 
 // runTests runs sel in dir and returns the mutant's status, and whether go
