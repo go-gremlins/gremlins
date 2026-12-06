@@ -40,8 +40,8 @@ func TestUnleashReusesAVerdictFromTheCache(t *testing.T) {
 	}
 	root := t.TempDir()
 	files := map[string]string{
-		"go.mod":       "module example.com/calc\n\ngo 1.21\n",
-		"calc.go":      "package calc\n\nfunc Add(a, b int) int { return a + b }\n",
+		"go.mod":  "module example.com/calc\n\ngo 1.21\n",
+		"calc.go": "package calc\n\nfunc Add(a, b int) int { return a + b }\n",
 		// The test misses the mutant: the cache keeps only a LIVED verdict.
 		"calc_test.go": "package calc\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\t_ = Add(1, 2)\n}\n",
 	}
