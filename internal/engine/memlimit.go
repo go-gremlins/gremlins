@@ -108,7 +108,7 @@ var processGroups = &groupMemory{scan: scanProcessGroups}
 func (g *groupMemory) of(pgid int) (uint64, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.table == nil || time.Since(g.at) > memoryPollInterval/2 {
+	if g.table == nil || time.Since(g.at) > memoryPollInterval/2 { //nomutant:conditionals-boundary a clock read never lands on exactly half an interval
 		table, err := g.scan()
 		if err != nil {
 			g.failed.Do(func() {

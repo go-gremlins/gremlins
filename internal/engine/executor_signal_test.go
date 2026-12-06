@@ -25,6 +25,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/engine"
@@ -91,4 +92,48 @@ func TestProcessSignalKilled(_ *testing.T) {
 		return
 	}
 	_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
+}
+
+// A test that passes but leaves a process holding its output open LIVED: the
+// executor stops draining the output soon after the test exits, well within
+// the timeout, instead of waiting for that process.
+func TestRunThatLeavesAProcessHoldingItsOutputLived(t *testing.T) {
+	viperSet(map[string]any{configuration.UnleashDryRunKey: false})
+	defer viperReset()
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	mjd := engine.NewExecutorDealer(t.Context(), mod, newWdDealerStub(t), time.Second,
+		engine.WithExecContext(fakeExecCommandLeavesAChild), engine.WithTimeout(15*time.Second))
+	mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ConditionalsBoundary, pkg: "example.com"}
+
+	outCh := make(chan mutator.Mutator, 1)
+	wg := sync.WaitGroup{}
+	wg.Add(1)
+	mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
+	wg.Wait()
+
+	if got := mut.Status(); got != mutator.Lived {
+		t.Errorf("want %s, got %s", mutator.Lived, got)
+	}
+}
+
+func fakeExecCommandLeavesAChild(ctx context.Context, command string, args ...string) *exec.Cmd {
+	cs := []string{"-test.run=TestProcessLeavesAChild", "--", command}
+	cs = append(cs, args...)
+
+	return getCmd(ctx, cs)
+}
+
+// TestProcessLeavesAChild starts a sleeper on its own stdout and exits 0.
+func TestProcessLeavesAChild(_ *testing.T) {
+	if os.Getenv("GO_TEST_PROCESS") != "1" {
+		return
+	}
+	// #nosec G204 G702 - We are in tests, we don't care
+	child := exec.Command(os.Args[0], "-test.run=TestProcessSleeps")
+	child.Env = os.Environ()
+	child.Stdout = os.Stdout
+	if err := child.Start(); err != nil {
+		os.Exit(2) // skipcq: RVV-A0003
+	}
+	os.Exit(0) // skipcq: RVV-A0003
 }
