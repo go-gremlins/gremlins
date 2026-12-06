@@ -66,15 +66,12 @@ func exitCodeOf(err error) int {
 	}
 }
 
+// ctxDoneOnSignal returns a context cancelled by the first SIGINT or SIGTERM.
+// Later signals get their default handling, so a second Ctrl-C stops the
+// process at once.
 func ctxDoneOnSignal() context.Context {
-	done := make(chan os.Signal, 1)
-	signal.Notify(done, os.Interrupt, syscall.SIGINT, syscall.SIGTERM)
-	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
-		<-done
-		cancel()
-		close(done)
-	}()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop)
 
 	return ctx
 }

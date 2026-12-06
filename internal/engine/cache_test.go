@@ -147,7 +147,7 @@ func runCacheSetup(t *testing.T, dir, cacheDir string, s cacheSetup) cacheRun {
 		dealer = workdir.NewCachedDealer(t.TempDir())
 	}
 	opts := append([]engine.ExecutorDealerOption{engine.WithExecContext(counting), engine.WithTimeout(2 * time.Minute)}, s.opts...)
-	jDealer := engine.NewExecutorDealer(mod, dealer, time.Second, opts...)
+	jDealer := engine.NewExecutorDealer(t.Context(), mod, dealer, time.Second, opts...)
 	eng := engine.New(mod, engine.CodeData{Cov: cov}, jDealer)
 	res := eng.Run(context.Background())
 

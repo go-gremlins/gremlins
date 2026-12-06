@@ -18,6 +18,7 @@ package log_test
 
 import (
 	"bytes"
+	"io"
 	"testing"
 
 	"github.com/spf13/viper"
@@ -25,19 +26,40 @@ import (
 	"github.com/go-gremlins/gremlins/internal/log"
 )
 
-func TestUninitialised(t *testing.T) {
-	out := &bytes.Buffer{}
-	defer out.Reset()
+// TestUninitialised checks that logging before Init does not panic.
+func TestUninitialised(*testing.T) {
 	log.Reset()
 
 	log.Infof("%s", "test")
 	log.Infoln("test")
 	log.Errorf("%s", "test")
 	log.Errorln("test")
+}
 
-	if out.String() != "" {
-		t.Errorf("expected empty string")
+// TestInitWithANilWriterStaysSilent checks that Init needs both writers.
+func TestInitWithANilWriterStaysSilent(t *testing.T) {
+	out, eOut := &bytes.Buffer{}, &bytes.Buffer{}
+	for _, writers := range [][2]*bytes.Buffer{{out, nil}, {nil, eOut}} {
+		log.Reset()
+		log.Init(writer(writers[0]), writer(writers[1]))
+
+		log.Infoln("test")
+		log.Errorln("test")
 	}
+	log.Reset()
+
+	if out.String() != "" || eOut.String() != "" {
+		t.Errorf("want nothing written, got %q and %q", out, eOut)
+	}
+}
+
+// writer keeps a nil buffer a nil io.Writer.
+func writer(b *bytes.Buffer) io.Writer {
+	if b == nil {
+		return nil
+	}
+
+	return b
 }
 
 func TestLogInfo(t *testing.T) {

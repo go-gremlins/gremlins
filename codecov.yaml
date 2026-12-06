@@ -3,7 +3,8 @@ coverage:
     project:
       default:
         target: auto
-        threshold: 5%
+        threshold: 1%
     patch:
       default:
-        informational: true
+        # Lets a small PR miss a line, but not land mostly untested code.
+        target: 80%

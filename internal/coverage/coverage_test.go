@@ -132,15 +132,27 @@ func TestCoverageRun(t *testing.T) {
 }
 
 func TestCoverageWithPackagesScansOnlyThosePackages(t *testing.T) {
-	holder := &commandHolder{}
-	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
-	cov := coverage.NewWithCmd(fakeExecCommandSuccess(holder), "workdir", mod, coverage.WithPackages("test/pkg", "."))
+	// The module root is listed as it is, wherever it falls among the others.
+	testCases := map[string]struct {
+		packages []string
+		want     string
+	}{
+		"the root last":  {packages: []string{"test/pkg", "."}, want: "./test/pkg ."},
+		"the root first": {packages: []string{".", "test/pkg"}, want: ". ./test/pkg"},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			holder := &commandHolder{}
+			mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+			cov := coverage.NewWithCmd(fakeExecCommandSuccess(holder), "workdir", mod, coverage.WithPackages(tc.packages...))
 
-	_, _ = cov.Run()
+			_, _ = cov.Run()
 
-	args := holder.events[len(holder.events)-1].args
-	if got := strings.Join(args[len(args)-2:], " "); got != "./test/pkg ." {
-		t.Errorf("want ./test/pkg and ., got %q", got)
+			args := holder.events[len(holder.events)-1].args
+			if got := strings.Join(args[len(args)-2:], " "); got != tc.want {
+				t.Errorf("want %q, got %q", tc.want, got)
+			}
+		})
 	}
 }
 
@@ -447,6 +459,9 @@ func TestCoverageProvidedProfileFails(t *testing.T) {
 			viper.Set(configuration.UnleashCoverageProfileKey, tc.profile)
 			viper.Set(configuration.UnleashCoverageElapsedKey, tc.elapsed)
 			defer viper.Reset()
+			// A tree the profile matches, so each case fails for its own reason.
+			mod := mod
+			mod.Root = profileTree(t)
 
 			cov := coverage.NewWithCmd(fakeExecCommandSuccess(nil), "workdir", mod)
 

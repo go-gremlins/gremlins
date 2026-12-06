@@ -66,6 +66,7 @@ const (
 	paramOutputStatuses     = "output-statuses"
 	paramOutputDiffStatuses = "output-diff-statuses"
 	paramOutput             = "output"
+	paramCIOutput           = "ci-output"
 	paramIntegrationMode    = "integration"
 	paramExcludeFiles       = "exclude-files"
 	paramTestCPU            = "test-cpu"
@@ -77,6 +78,7 @@ const (
 	paramMapWorkers         = "map-workers"
 	paramFailOn             = "fail-on"
 	paramTimeoutMin         = "timeout-min"
+	paramTimeoutMax         = "timeout-max"
 	paramMutant             = "mutant"
 	paramCacheDir           = "cache-dir"
 	paramCacheSalt          = "cache-salt"
@@ -128,7 +130,7 @@ func longExplainer() string {
 
 func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) error {
 	return func(_ *cobra.Command, args []string) error {
-		if _, err := configuration.GetDuration(configuration.UnleashTimeoutMinKey); err != nil {
+		if err := checkTimeoutBounds(); err != nil {
 			return err
 		}
 		if _, err := report.FailOnStatuses(); err != nil {
@@ -139,7 +141,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 			return err
 		}
 		log.Infoln("Starting...")
-		if memoryLimit != 0 && !engine.MemoryLimitEnforced {
+		if memoryLimit != 0 && !engine.MemoryLimitEnforced { //nomutant:conditionals-negation only Windows gets here, and its tests kill it
 			log.Infof("--%s is not enforced on %s: test runs have no memory limit\n", paramTestMemoryLimit, runtime.GOOS)
 		}
 		if configuration.Get[string](configuration.UnleashDiffRef) != "" && configuration.Get[string](configuration.UnleashFailOnKey) == "" {
@@ -314,13 +316,16 @@ func resolveCacheDir(modRoot string) error {
 }
 
 func runWithCancel(ctx context.Context, wg *sync.WaitGroup, runner func(c context.Context)) {
-	c, cancel := context.WithCancel(ctx)
-	go func() {
-		<-ctx.Done()
+	// Once the run is over, a cancelled ctx has nothing left to shut down.
+	said := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
 		log.Infof("\nShutting down gracefully...\n")
-		cancel()
-	}()
-	runner(c)
+		close(said)
+	})
+	runner(ctx)
+	if !stop() {
+		<-said
+	}
 	wg.Done()
 }
 
@@ -405,7 +410,7 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 	wdDealer := workdir.NewCachedDealer(workDir)
 	defer wdDealer.Clean()
 
-	jDealer := engine.NewExecutorDealer(mod, wdDealer, cProfile.Elapsed, opts...)
+	jDealer := engine.NewExecutorDealer(ctx, mod, wdDealer, cProfile.Elapsed, opts...)
 
 	codeData := engine.CodeData{
 		Cov:       covered,
@@ -424,14 +429,38 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 }
 
 // mutantTimeout bounds a --mutant run: --timeout-min, or 5 minutes, since
-// without a coverage run there is no baseline to derive a timeout from.
+// without a coverage run there is no baseline to derive a timeout from. A
+// --timeout-max below that lowers it.
 func mutantTimeout() time.Duration {
 	// runUnleash has already rejected a value it cannot read.
-	if d, _ := configuration.GetDuration(configuration.UnleashTimeoutMinKey); d > 0 {
-		return d
+	d, _ := configuration.GetDuration(configuration.UnleashTimeoutMinKey)
+	if d <= 0 {
+		d = 5 * time.Minute
+	}
+	if ceiling, _ := configuration.GetDuration(configuration.UnleashTimeoutMaxKey); ceiling > 0 {
+		d = min(d, ceiling)
 	}
 
-	return 5 * time.Minute
+	return d
+}
+
+// checkTimeoutBounds rejects a --timeout-min or --timeout-max it cannot read,
+// a negative ceiling, and a ceiling below the floor.
+func checkTimeoutBounds() error {
+	floor, err := configuration.GetDuration(configuration.UnleashTimeoutMinKey)
+	if err != nil {
+		return err
+	}
+	ceiling, err := configuration.GetDuration(configuration.UnleashTimeoutMaxKey)
+	if err != nil {
+		return err
+	}
+	if ceiling < 0 || (ceiling > 0 && ceiling < floor) {
+		return fmt.Errorf("%s: %s must be 0 (no ceiling) or at least %s (%s)",
+			configuration.UnleashTimeoutMaxKey, ceiling, configuration.UnleashTimeoutMinKey, floor)
+	}
+
+	return nil
 }
 
 // dependents returns the module's import graph when --cross-package is on, and
@@ -506,6 +535,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramCoverageProfileOut, CfgKey: configuration.UnleashCoverageProfileOutKey, DefaultV: "", Usage: "save the coverage profile of a green run here, with a fingerprint of the tree, for a later --coverage-profile"},
 		{Name: paramDiff, CfgKey: configuration.UnleashDiffRef, Shorthand: "D", DefaultV: "", Usage: "diff branch or commit"},
 		{Name: paramOutput, CfgKey: configuration.UnleashOutputKey, Shorthand: "o", DefaultV: "", Usage: "set the output file for machine readable results"},
+		{Name: paramCIOutput, CfgKey: configuration.UnleashCIOutputKey, DefaultV: "", Usage: "append the results as key=value lines to this file; meant for gremlins-action, which passes $GITHUB_OUTPUT"},
 		{Name: paramIntegrationMode, CfgKey: configuration.UnleashIntegrationMode, Shorthand: "i", DefaultV: false, Usage: "makes Gremlins run the complete test suite for each mutation"},
 		{Name: paramExcludeFiles, CfgKey: configuration.UnleashExcludeFiles, Shorthand: "E", DefaultV: []string{}, Usage: "exclude files from Gremlins run by filepath regexp"},
 		{Name: paramThresholdEfficacy, CfgKey: configuration.UnleashThresholdEfficacyKey, DefaultV: float64(0), Usage: "threshold for code-efficacy percent"},
@@ -523,6 +553,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramCacheSalt, CfgKey: configuration.UnleashCacheSaltKey, DefaultV: "", Usage: "a string entered into every verdict cache key, for anything outside Gremlins' view that can change a verdict"},
 		{Name: paramCacheEnvIgnore, CfgKey: configuration.UnleashCacheEnvIgnoreKey, DefaultV: "", Usage: "a comma-separated list of environment variables, by name or by a prefix ending in '*', left out of every verdict cache key"},
 		{Name: paramTimeoutMin, CfgKey: configuration.UnleashTimeoutMinKey, DefaultV: time.Duration(0), Usage: "the floor under each mutant's timeout, regardless of how fast the test suite is"},
+		{Name: paramTimeoutMax, CfgKey: configuration.UnleashTimeoutMaxKey, DefaultV: time.Duration(0), Usage: "the ceiling over each mutant's timeout, regardless of how slow the test suite is; 0 means none"},
 	}
 
 	for _, f := range fls {
