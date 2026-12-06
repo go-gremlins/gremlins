@@ -108,6 +108,20 @@ func TestParse(t *testing.T) {
 	}
 }
 
+// TestParseKeepsEveryDependent checks that the package itself and packages
+// outside the module do not hide the dependents listed with them. Map order
+// is random, so it parses many times to meet them in every order.
+func TestParseKeepsEveryDependent(t *testing.T) {
+	t.Parallel()
+
+	const out = "m/a|fmt,m/a,m/b,strings||\nm/b|||\n"
+	for range 100 {
+		if diff := cmp.Diff([]string{"m/a"}, parse(out).Dependents("m/b")); diff != "" {
+			t.Fatalf("Dependents(m/b) mismatch (-want +got):\n%s", diff)
+		}
+	}
+}
+
 func TestNew(t *testing.T) {
 	t.Parallel()
 
