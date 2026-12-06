@@ -111,7 +111,7 @@ func TestConfirmKills(t *testing.T) {
 
 			var calls atomic.Int32
 			mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
-			mjd := engine.NewExecutorDealer(mod, newWdDealerStub(t), expectedTimeout,
+			mjd := engine.NewExecutorDealer(t.Context(), mod, newWdDealerStub(t), expectedTimeout,
 				engine.WithExecContext(fakeExecSequence(&calls, tc.runs...)))
 			mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ConditionalsBoundary, pkg: "example.com"}
 			outCh := make(chan mutator.Mutator, 1)

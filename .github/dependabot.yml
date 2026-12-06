@@ -6,3 +6,19 @@ updates:
       interval: daily
     labels:
       - "c/dependencies"
+  # Actions and the base image are pinned by hash, so only Dependabot moves them.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: [ "*" ]
+    labels:
+      - "c/dependencies"
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    labels:
+      - "c/dependencies"

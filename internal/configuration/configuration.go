@@ -40,6 +40,7 @@ const (
 	UnleashDryRunKey             = "unleash.dry-run"
 	UnleashOutputStatusesKey     = "unleash.output-statuses"
 	UnleashOutputKey             = "unleash.output"
+	UnleashCIOutputKey           = "unleash.ci-output"
 	UnleashTagsKey               = "unleash.tags"
 	UnleashCoverPkgKey           = "unleash.coverpkg"
 	UnleashCoverageProfileKey    = "unleash.coverage-profile"
@@ -50,7 +51,9 @@ const (
 	UnleashTimeoutCoefficientKey = "unleash.timeout-coefficient"
 	UnleashTestMemoryLimitKey    = "unleash.test-memory-limit"
 	// UnleashTimeoutMinKey is the floor under the per-mutant timeout.
-	UnleashTimeoutMinKey         = "unleash.timeout-min"
+	UnleashTimeoutMinKey = "unleash.timeout-min"
+	// UnleashTimeoutMaxKey is the ceiling over the per-mutant timeout.
+	UnleashTimeoutMaxKey         = "unleash.timeout-max"
 	UnleashIntegrationMode       = "unleash.integration"
 	UnleashCrossPackageKey       = "unleash.cross-package"
 	UnleashTestSelectionKey      = "unleash.test-selection"

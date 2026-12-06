@@ -10,6 +10,9 @@ on:
         required: false
         type: string
 
+permissions:
+  contents: read
+
 jobs:
   documentation:
     name: Build documentation
@@ -20,10 +23,10 @@ jobs:
       GR_VERSION_TAG: ${{ inputs.version || 'next' }}
     if: ${{ github.event_name != 'pull_request' }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked] mike pushes to gh-pages with these credentials
         with:
           fetch-depth: '0'
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: 3.x
       - run: git fetch origin gh-pages --depth=1
@@ -48,13 +51,13 @@ jobs:
         # If it is a major or minor, we mark it as latest and default.
       - if: ${{ env.GR_PATCH_VERSION == '0' && env.GR_VERSION_TAG != 'next' }}
         run: |
-          mike deploy --update-aliases --push ${{ env.GR_SHORT_VERSION }} latest
+          mike deploy --update-aliases --push "$GR_SHORT_VERSION" latest
           mike list
         working-directory: docs
         # If it is a patch, we don't set it at latest
       - if: ${{ env.GR_PATCH_VERSION != '0' && env.GR_VERSION_TAG != 'next' }}
         run: |
-          mike deploy --update-aliases --push ${{ env.GR_SHORT_VERSION }}
+          mike deploy --update-aliases --push "$GR_SHORT_VERSION"
           mike list
         working-directory: docs
       - if: ${{ env.GR_VERSION_TAG == 'next' }}

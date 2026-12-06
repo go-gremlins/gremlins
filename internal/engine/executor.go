@@ -61,6 +61,7 @@ type ExecutorDealer interface {
 // rollback. These can be overridden with nop functions in tests. Not an
 // ideal setup. In the future we can think of a better way to handle this.
 type MutantExecutorDealer struct {
+	runCtx            context.Context //nolint:containedctx // the run the dealer serves
 	wdDealer          workdir.Dealer
 	execContext       execContext
 	dependents        DependentFinder
@@ -130,8 +131,9 @@ func WithTestSelection(sel TestSelector) ExecutorDealerOption {
 	}
 }
 
-// NewExecutorDealer initialises a MutantExecutorDealer.
-func NewExecutorDealer(mod gomodule.GoModule, wdd workdir.Dealer, elapsed time.Duration, opts ...ExecutorDealerOption) *MutantExecutorDealer {
+// NewExecutorDealer initialises a MutantExecutorDealer. Cancelling ctx stops
+// the tests of the mutants still running, which are then SKIPPED.
+func NewExecutorDealer(ctx context.Context, mod gomodule.GoModule, wdd workdir.Dealer, elapsed time.Duration, opts ...ExecutorDealerOption) *MutantExecutorDealer {
 	buildTags := configuration.Get[string](configuration.UnleashTagsKey)
 	dryRun := configuration.Get[bool](configuration.UnleashDryRunKey)
 	integrationMode := configuration.Get[bool](configuration.UnleashIntegrationMode)
@@ -157,11 +159,17 @@ func NewExecutorDealer(mod gomodule.GoModule, wdd workdir.Dealer, elapsed time.D
 	// runUnleash has already rejected a value it cannot read.
 	floor, _ := configuration.GetDuration(configuration.UnleashTimeoutMinKey)
 	timeout = max(timeout, floor)
+	// A ceiling over it all, so a runaway mutant is stopped however slow the
+	// suite is. Zero means none.
+	if ceiling, _ := configuration.GetDuration(configuration.UnleashTimeoutMaxKey); ceiling > 0 {
+		timeout = min(timeout, ceiling)
+	}
 
 	// runUnleash has already rejected a value it cannot read.
 	memoryLimit, _ := TestMemoryLimit()
 
 	jd := MutantExecutorDealer{
+		runCtx:            ctx,
 		mod:               mod,
 		wdDealer:          wdd,
 		buildTags:         buildTags,
@@ -187,6 +195,7 @@ func NewExecutorDealer(mod gomodule.GoModule, wdd workdir.Dealer, elapsed time.D
 // executor is complete.
 func (m MutantExecutorDealer) NewExecutor(mut mutator.Mutator, outCh chan<- mutator.Mutator, wg *sync.WaitGroup) workerpool.Executor {
 	mj := mutantExecutor{
+		runCtx:            m.runCtx,
 		mutant:            mut,
 		outCh:             outCh,
 		wg:                wg,
@@ -210,6 +219,7 @@ func (m MutantExecutorDealer) NewExecutor(mut mutator.Mutator, outCh chan<- muta
 type execContext = func(ctx context.Context, name string, args ...string) *exec.Cmd
 
 type mutantExecutor struct {
+	runCtx            context.Context //nolint:containedctx // the run the executor serves
 	mutant            mutator.Mutator
 	wdDealer          workdir.Dealer
 	outCh             chan<- mutator.Mutator
@@ -241,6 +251,12 @@ func (m *mutantExecutor) Start(w *workerpool.Worker) {
 	defer m.wg.Done()
 
 	if m.mutant.Status() == mutator.NotCovered || m.mutant.Status() == mutator.Skipped || m.dryRun {
+		m.outCh <- m.mutant
+
+		return
+	}
+	if m.runCtx.Err() != nil {
+		m.mutant.SetStatus(mutator.Skipped)
 		m.outCh <- m.mutant
 
 		return
@@ -295,7 +311,7 @@ func (m *mutantExecutor) confirmKill(status mutator.Status, rerun func() mutator
 }
 
 func (m *mutantExecutor) runTests(rootDir, overlay, pkg string) mutator.Status {
-	ctx, cancel := context.WithTimeout(context.Background(), m.testExecutionTime)
+	ctx, cancel := context.WithTimeout(m.runCtx, m.testExecutionTime)
 	defer cancel()
 
 	cmd := m.execContext(ctx, "go", m.getTestArgs(overlay, m.selectTests(pkg))...)
@@ -320,6 +336,10 @@ func (m *mutantExecutor) runTests(rootDir, overlay, pkg string) mutator.Status {
 
 	used, err := run(ctx, cmd, m.testMemoryLimit)
 
+	if err != nil && m.runCtx.Err() != nil {
+		// The run was interrupted before the tests reached a verdict.
+		return mutator.Skipped
+	}
 	if used > 0 {
 		log.Errorf("test run for %s ended by --test-memory-limit: it used %d MiB of %d MiB\n",
 			m.mutant.Position(), used>>20, m.testMemoryLimit>>20)

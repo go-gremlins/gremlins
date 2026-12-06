@@ -236,6 +236,15 @@ func TestMutantTimeout(t *testing.T) {
 	if got := mutantTimeout(); got != 30*time.Second {
 		t.Errorf("want --timeout-min, got %s", got)
 	}
+	viper.Set(configuration.UnleashTimeoutMaxKey, "1m")
+	if got := mutantTimeout(); got != 30*time.Second {
+		t.Errorf("want --timeout-min under a higher --timeout-max, got %s", got)
+	}
+	viper.Set(configuration.UnleashTimeoutMinKey, nil)
+	viper.Set(configuration.UnleashTimeoutMaxKey, "2m")
+	if got := mutantTimeout(); got != 2*time.Minute {
+		t.Errorf("want --timeout-max under the 5m default, got %s", got)
+	}
 }
 
 func TestUnleashFindsTheMutantOutsideThePackagesGiven(t *testing.T) {

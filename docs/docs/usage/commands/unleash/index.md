@@ -44,7 +44,7 @@ Every exit code `unleash` uses. Scripts and agents can rely on them: a code keep
 | 16   | `--mutant`: a mutant is NOT VIABLE                                                                                       |
 | 17   | `--mutant`: a mutant ERRORED                                                                                             |
 | 18   | `--mutant`: a mutant was SKIPPED                                                                                         |
-| 19   | Mutants were run, but every one ended `TIMED OUT`, `ERRORED` or `FLAKY`: the tests judged none of them                   |
+| 19   | Mutants were run, but every one ended `TIMED OUT`, `ERRORED`, `NOT VIABLE` or `FLAKY`: the tests judged none of them |
 | 20   | `--diff` changed Go files, but none of them is a file the run walked; the files are listed                               |
 | 21   | `--mutant`: a mutant is FLAKY                                                                                            |
 | 130  | The run was interrupted by SIGINT or SIGTERM before it finished                                                          |
@@ -53,6 +53,9 @@ Gremlins could not run (1): an invalid flag or configuration, no Go module, a co
 `--mutant` ID that matches no mutant or several.
 
 Code 19 is returned whatever `--fail-on` says, and before a threshold failure.
+
+On the first SIGINT or SIGTERM, the mutants still being tested are stopped and logged as SKIPPED, and the run exits
+130. A second signal stops Gremlins at once.
 
 With [`--mutant`](#mutant), the code comes from the selected mutants (0, 13 to 18, or 21) rather than from the
 thresholds, `--fail-on` or code 19. When they end differently, it is that of the most urgent status: ERRORED (17),
@@ -87,6 +90,39 @@ Enables/disables the [ARITHMETIC BASE](../../mutations/arithmetic_base.md) mutan
 ```shell
 gremlins unleash --arithmetic-base=false
 ```
+
+### CI output
+
+:material-flag: `--ci-output` · :material-sign-direction: Default: empty
+
+Appends the results of the run to the given file as `key=value` lines. This is
+the format of GitHub's `$GITHUB_OUTPUT` file, and the flag is meant for
+[gremlins-action](https://github.com/go-gremlins/gremlins-action), which passes
+it to expose the results as step outputs:
+
+```shell
+gremlins unleash --ci-output "$GITHUB_OUTPUT"
+```
+
+The file is appended to, never truncated, and gets lines like these:
+
+```
+test-efficacy=85.71
+mutations-coverage=92.30
+mutants-total=40
+mutants-killed=30
+mutants-lived=5
+mutants-not-covered=3
+mutants-not-viable=2
+report=/path/to/report.json
+```
+
+`report` is written only when [`--output`](#output) is set, and holds the
+absolute path of that file. The lines are written even when a threshold fails
+the run, but not when Gremlins fails before reporting or when no mutant is in
+scope. `--output` and `--silent` work as they do without this flag.
+
+The key names are stable: new keys may be added, but none is renamed or removed.
 
 ### Conditionals-boundary
 
@@ -496,7 +532,8 @@ seconds instead of rerunning everything. A unique prefix of an ID is enough.
 There is no coverage run, and `--diff` does not apply. Without `--test-selection`, each mutant's package tests run once
 against it, so a mutant no test reaches is LIVED. With `--test-selection`, only the tests the test map lists for the
 mutant run, and a mutant the map says no test reaches is NOT COVERED without running anything. With no coverage run to
-derive a timeout from, a mutant times out after `--timeout-min`, or 5 minutes when it is not set.
+derive a timeout from, a mutant times out after `--timeout-min`, or 5 minutes when it is not set, or at
+`--timeout-max` when that is lower.
 
 The status of each mutant is printed, and `--output` writes the usual JSON report. The exit code is 0 when every
 mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, see [Exit codes](#exit-codes)).
@@ -751,6 +788,26 @@ like `30`, and `0` (the default) means no floor.
 
 ```shell
 gremlins unleash --timeout-min=30s
+```
+
+### Timeout max
+
+:material-flag: `--timeout-max` · :material-sign-direction: Default: `0s`
+
+A ceiling over each mutant's timeout:
+`timeout = min(max(coverage time × coefficient, timeout-min), timeout-max)`.
+The coefficient gives the longest bound to the slowest suites, and a mutant
+that never ends, such as a loop that appends forever, can use that time to run
+the machine out of memory. A mutant stopped at the ceiling is TIMED OUT.
+The bound covers the whole `go test` call, building the mutant's test binary
+included, so a ceiling shorter than that build times out every mutant.
+
+The value needs a unit, such as `2m`. `0` (the default) means no ceiling; a
+ceiling below `--timeout-min` is rejected. It also lowers the timeout of a
+[`--mutant`](#mutant) run.
+
+```shell
+gremlins unleash --timeout-max=2m
 ```
 
 [//]: # (@formatter:off)
