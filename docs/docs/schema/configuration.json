@@ -73,6 +73,15 @@
             "output.json"
           ]
         },
+        "ci-output": {
+          "title": "CI output",
+          "description": "Append the results as key=value lines to this file, for CI step outputs. Environment variables are not expanded here: pass $GITHUB_OUTPUT through the --ci-output flag",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "gremlins-output.txt"
+          ]
+        },
         "map-workers": {
           "title": "Map workers",
           "description": "How many of a package's tests the test-selection map runs at once",
@@ -172,6 +181,15 @@
           "default": "0s",
           "examples": [
             "30s"
+          ]
+        },
+        "timeout-max": {
+          "title": "Timeout max",
+          "description": "The ceiling over each mutant's timeout, with a unit; 0s means none",
+          "type": "string",
+          "default": "0s",
+          "examples": [
+            "2m"
           ]
         },
         "compile-allowance": {

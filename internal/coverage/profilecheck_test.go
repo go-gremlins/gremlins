@@ -77,10 +77,26 @@ func TestCoverageRefusesAProfileThatDoesNotMatchTheTree(t *testing.T) {
 			profile: "mode: set\nexample.com/p/gone.go:3.24,4.12 1 1\n",
 			wantErr: "p/gone.go",
 		},
+		// Another module's file is not checked, and does not end the check.
+		"block past the end after another module's file": {
+			profile: "mode: set\naaa.org/x.go:1.1,1.2 1 1\nexample.com/p/clamp.go:40.2,42.3 1 1\n",
+			wantErr: "p/clamp.go",
+		},
+		"block one line past an unterminated last line": {
+			profile: "mode: set\nexample.com/p/two.go:3.1,3.2 1 1\n",
+			wantErr: "p/two.go",
+		},
+		// An empty file has no lines at all, so any block is past its end.
+		"block in an empty file": {
+			profile: "mode: set\nexample.com/p/empty.go:1.1,1.2 1 1\n",
+			wantErr: "p/empty.go",
+		},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			root := writeModule(t)
+			writeFile(t, filepath.Join(root, "p", "empty.go"), "")
+			writeFile(t, filepath.Join(root, "p", "two.go"), "a\nb")
 			t.Chdir(root)
 			profile := filepath.Join(t.TempDir(), "coverage.out")
 			writeFile(t, profile, tc.profile)
@@ -93,6 +109,44 @@ func TestCoverageRefusesAProfileThatDoesNotMatchTheTree(t *testing.T) {
 
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Errorf("want an error naming %s, got %v", tc.wantErr, err)
+			}
+		})
+	}
+}
+
+// A block may end on a file's last line, whether or not the file ends in a
+// newline, and another module's file is not looked for.
+func TestCoverageAcceptsAProfileThatMatchesTheTree(t *testing.T) {
+	testCases := map[string]struct {
+		file, profile string
+	}{
+		"block on the last line": {
+			file:    "a\nb\n",
+			profile: "mode: set\nexample.com/p/two.go:2.1,2.2 1 1\n",
+		},
+		"block on an unterminated last line": {
+			file:    "a\nb",
+			profile: "mode: set\nexample.com/p/two.go:2.1,2.2 1 1\n",
+		},
+		"another module's file": {
+			file:    "a\n",
+			profile: "mode: set\nother.org/x.go:90.1,90.2 1 1\n",
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			root := writeModule(t)
+			writeFile(t, filepath.Join(root, "p", "two.go"), tc.file)
+			t.Chdir(root)
+			profile := filepath.Join(t.TempDir(), "coverage.out")
+			writeFile(t, profile, tc.profile)
+			viper.Set(configuration.UnleashCoverageProfileKey, profile)
+			viper.Set(configuration.UnleashCoverageElapsedKey, "1s")
+			defer viper.Reset()
+
+			cov := coverage.New(t.TempDir(), gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."})
+			if _, err := cov.Run(); err != nil {
+				t.Errorf("want the profile accepted, got %v", err)
 			}
 		})
 	}

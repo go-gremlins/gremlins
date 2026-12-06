@@ -1,4 +1,4 @@
-FROM golang:1.27
+FROM golang:1.27@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
 
 COPY gremlins /usr/bin
 # Written by hand: groupadd/adduser abort under CI's QEMU emulation ("Cannot open audit interface").

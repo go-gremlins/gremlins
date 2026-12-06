@@ -169,7 +169,7 @@ func runRealGoTest(t *testing.T, files map[string]string, opts ...engine.Executo
 
 	wdDealer := &dealerStub{fnGet: func(string) (string, error) { return dir, nil }}
 	mod := gomodule.GoModule{Name: "probe", Root: dir, CallingDir: "."}
-	mjd := engine.NewExecutorDealer(mod, wdDealer, time.Second, opts...)
+	mjd := engine.NewExecutorDealer(t.Context(), mod, wdDealer, time.Second, opts...)
 	mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ArithmeticBase, pkg: "probe"}
 
 	outCh := make(chan mutator.Mutator, 1)
