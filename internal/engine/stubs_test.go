@@ -173,6 +173,10 @@ func (m *mutantStub) Position() token.Position {
 	return m.position
 }
 
+func (m *mutantStub) EndPosition() token.Position {
+	return m.position
+}
+
 func (*mutantStub) Pos() token.Pos {
 	panic("not used in test")
 }

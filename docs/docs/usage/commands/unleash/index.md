@@ -565,6 +565,9 @@ The output file in JSON format and has the following structure:
           //(5)
           "line": 10,
           "column": 8,
+          //(6)
+          "end_line": 10,
+          "end_column": 10,
           "type": "CONDITIONALS_NEGATION",
           "status": "KILLED"
         }
@@ -581,6 +584,7 @@ The output file in JSON format and has the following structure:
 3. NOT VIABLE mutants are excluded from all the calculations.
 4. The elapsed time is expressed in seconds, expressed as floating point number.
 5. The mutant's stable ID, also printed after each mutant in the console. See [Mutant IDs](#mutant-ids).
+6. Where the mutated operator ends: `end_column` is the column just past it, so `line`:`column` to `end_line`:`end_column` is the text the mutant rewrites.
 
 [//]: # (@formatter:off)
 !!! warning
