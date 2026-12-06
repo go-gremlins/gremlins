@@ -1372,6 +1372,12 @@
 </div>
 </div>
 </div>
+<div class="admonition note">
+<p class="admonition-title">Only the infix operators</p>
+<p>In prefix position <code>&amp;x</code> is address-of and <code>^x</code> is bitwise complement,
+so they are left alone: mutating them would only produce code that
+does not compile.</p>
+</div>
 
 
 
