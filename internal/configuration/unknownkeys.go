@@ -47,6 +47,7 @@ func knownKeys() []string {
 		UnleashTimeoutCoefficientKey,
 		UnleashTestMemoryLimitKey,
 		UnleashTimeoutMinKey,
+		UnleashTimeoutMaxKey,
 		UnleashIntegrationMode,
 		UnleashCrossPackageKey,
 		UnleashTestSelectionKey,
@@ -112,9 +113,9 @@ func describeUnknown(key string, known []string) string {
 // when none is that close.
 func closestKey(key string, known []string) string {
 	best, bestDist := "", maxSuggestionDistance+1
-	for _, k := range known {
+	for _, k := range slices.Sorted(slices.Values(known)) {
 		d := levenshtein(key, k)
-		if d < bestDist || d == bestDist && k < best {
+		if d < bestDist {
 			best, bestDist = k, d
 		}
 	}
