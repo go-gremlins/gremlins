@@ -457,3 +457,22 @@ func TestConfigurationUnknownKeys(t *testing.T) {
 		})
 	}
 }
+
+func TestArePathsNotSet(t *testing.T) {
+	testCases := map[string]struct {
+		paths []string
+		want  bool
+	}{
+		"none":      {want: true},
+		"one empty": {paths: []string{""}, want: true},
+		"one set":   {paths: []string{"a"}},
+		"two":       {paths: []string{"", ""}},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			if got := arePathsNotSet(tc.paths); got != tc.want {
+				t.Errorf("arePathsNotSet(%q) = %t, want %t", tc.paths, got, tc.want)
+			}
+		})
+	}
+}

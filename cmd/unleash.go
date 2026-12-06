@@ -135,7 +135,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 			return err
 		}
 		log.Infoln("Starting...")
-		if memoryLimit != 0 && !engine.MemoryLimitEnforced {
+		if memoryLimit != 0 && !engine.MemoryLimitEnforced { //nomutant:conditionals-negation only Windows gets here, and its tests kill it
 			log.Infof("--%s is not enforced on %s: test runs have no memory limit\n", paramTestMemoryLimit, runtime.GOOS)
 		}
 		if configuration.Get[string](configuration.UnleashDiffRef) != "" && configuration.Get[string](configuration.UnleashFailOnKey) == "" {
@@ -284,13 +284,16 @@ func mutantVerdict(statuses []mutator.Status) error {
 }
 
 func runWithCancel(ctx context.Context, wg *sync.WaitGroup, runner func(c context.Context)) {
-	c, cancel := context.WithCancel(ctx)
-	go func() {
-		<-ctx.Done()
+	// Once the run is over, a cancelled ctx has nothing left to shut down.
+	said := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
 		log.Infof("\nShutting down gracefully...\n")
-		cancel()
-	}()
-	runner(c)
+		close(said)
+	})
+	runner(ctx)
+	if !stop() {
+		<-said
+	}
 	wg.Done()
 }
 
