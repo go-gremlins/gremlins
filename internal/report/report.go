@@ -244,22 +244,15 @@ func (r *reportStatus) assess(tEfficacy, rCoverage float64) error {
 	if r.isDryRun() {
 		return nil
 	}
-	if r.killed+r.lived == 0 && r.timedOut+r.errored > 0 {
+	if r.killed+r.lived == 0 && r.timedOut+r.errored+r.notViable > 0 {
 		return execution.NewExitErr(execution.NoVerdict)
 	}
 
-	et := configuration.Get[float64](configuration.UnleashThresholdEfficacyKey)
-	if et == 0 {
-		et = float64(configuration.Get[int](configuration.UnleashThresholdEfficacyKey))
-	}
-	if et > 0 && tEfficacy < et {
+	// Get casts an int threshold too; an unset one is 0, which no score is below.
+	if tEfficacy < configuration.Get[float64](configuration.UnleashThresholdEfficacyKey) {
 		return execution.NewExitErr(execution.EfficacyThreshold)
 	}
-	ct := configuration.Get[float64](configuration.UnleashThresholdMCoverageKey)
-	if ct == 0 {
-		ct = float64(configuration.Get[int](configuration.UnleashThresholdMCoverageKey))
-	}
-	if ct > 0 && rCoverage < ct {
+	if rCoverage < configuration.Get[float64](configuration.UnleashThresholdMCoverageKey) {
 		return execution.NewExitErr(execution.MutantCoverageThreshold)
 	}
 	failOn, err := FailOnStatuses()
@@ -415,11 +408,7 @@ func generateDiff(m mutator.Mutator) ([]string, error) {
 	}
 
 	lines := strings.Split(diffText, "\n")
-	if len(lines) <= 3 {
-		return nil, nil
-	}
-
-	diffBuilder := make([]string, 0, len(lines)-3)
+	diffBuilder := make([]string, 0, len(lines))
 	for _, line := range lines {
 		switch {
 		case line == "":

@@ -113,7 +113,7 @@ func runWith(t *testing.T, sel engine.TestSelector, intMode, crossPkg bool) (*co
 			"example.com/vm": {"example.com"},
 		}))
 	}
-	mjd := engine.NewExecutorDealer(mod, newWdDealerStub(t), expectedTimeout, opts...)
+	mjd := engine.NewExecutorDealer(t.Context(), mod, newWdDealerStub(t), expectedTimeout, opts...)
 	mut := &mutantStub{
 		status:  mutator.Runnable,
 		mutType: mutator.ConditionalsBoundary,

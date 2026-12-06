@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -464,8 +465,8 @@ func TestAssessmentFailOn(t *testing.T) {
 }
 
 func TestAssessmentNoVerdict(t *testing.T) {
-	// A run whose mutants all time out or error judged nothing, so it must not
-	// pass, whatever --fail-on says.
+	// A run whose mutants all time out, error or do not build judged nothing,
+	// so it must not pass, whatever --fail-on says.
 	testCases := []struct {
 		name      string
 		statuses  []mutator.Status
@@ -474,6 +475,9 @@ func TestAssessmentNoVerdict(t *testing.T) {
 	}{
 		{name: "every mutant timed out", statuses: []mutator.Status{mutator.TimedOut, mutator.TimedOut}, wantCode: 19},
 		{name: "every mutant timed out or errored", statuses: []mutator.Status{mutator.TimedOut, mutator.Errored, mutator.Skipped, mutator.NotCovered}, wantCode: 19},
+		{name: "every mutant not viable", statuses: []mutator.Status{mutator.NotViable, mutator.NotViable}, wantCode: 19},
+		{name: "not viable mixed with no verdict", statuses: []mutator.Status{mutator.NotViable, mutator.TimedOut, mutator.NotCovered}, wantCode: 19},
+		{name: "one killed mutant among not viable is a verdict", statuses: []mutator.Status{mutator.Killed, mutator.NotViable}},
 		{name: "no verdict comes before a threshold", statuses: []mutator.Status{mutator.Errored}, threshold: 50, wantCode: 19},
 		{name: "one killed mutant is a verdict", statuses: []mutator.Status{mutator.Killed, mutator.TimedOut}},
 		{name: "one lived mutant is a verdict", statuses: []mutator.Status{mutator.Lived, mutator.Errored}},
@@ -540,6 +544,32 @@ func TestReportSaysWhenNothingWasTested(t *testing.T) {
 	}
 }
 
+// TestReportCountsEveryTestedMutant checks that each tested status counts on its own: one killed
+// mutant beside one of each other tested status is not "nothing tested".
+func TestReportCountsEveryTestedMutant(t *testing.T) {
+	for _, st := range []mutator.Status{mutator.Lived, mutator.TimedOut, mutator.Errored, mutator.NotViable} {
+		t.Run(st.String(), func(t *testing.T) {
+			out := &bytes.Buffer{}
+			log.Init(out, &bytes.Buffer{})
+			defer log.Reset()
+
+			data := report.Results{
+				Mutants: []mutator.Mutator{
+					stubMutant{status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+					stubMutant{status: st, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+				},
+				Elapsed: 1 * time.Minute,
+			}
+
+			_ = report.Do(data)
+
+			if strings.Contains(out.String(), "No mutant was tested.") {
+				t.Errorf("want no \"No mutant was tested.\", got %q", out.String())
+			}
+		})
+	}
+}
+
 func assertExitCode(t *testing.T, err error, want int) {
 	t.Helper()
 	if want == 0 {
@@ -579,6 +609,16 @@ func TestFailOnStatuses(t *testing.T) {
 		}
 		if err := report.Do(data); err == nil || !strings.Contains(err.Error(), "fail-on") {
 			t.Errorf("expected a fail-on error, got %v", err)
+		}
+	})
+	t.Run("empty entries are skipped", func(t *testing.T) {
+		viper.Set(configuration.UnleashFailOnKey, " , timed-out,,errored")
+		defer viper.Reset()
+
+		got, err := report.FailOnStatuses()
+		want := []mutator.Status{mutator.TimedOut, mutator.Errored}
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("got %v, %v; want %v and no error", got, err, want)
 		}
 	})
 	t.Run("an empty value is no statuses", func(t *testing.T) {
@@ -964,6 +1004,12 @@ func TestMutantLogNamesTheTestsASurvivingMutantSurvived(t *testing.T) {
 			status:   mutator.Killed,
 			testsRun: []string{"example.com.TestRange"},
 			want:     "      KILLED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n",
+		},
+		"a list as long as the limit is shown whole": {
+			status:   mutator.Lived,
+			testsRun: []string{"p.T1", "p.T2", "p.T3", "p.T4", "p.T5"},
+			want: "       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+				"         not caught by: p.T1, p.T2, p.T3, p.T4, p.T5\n",
 		},
 		"a long list is cut short and counted": {
 			status:   mutator.Lived,

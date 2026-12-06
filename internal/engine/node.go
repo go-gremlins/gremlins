@@ -90,3 +90,8 @@ func (n *NodeToken) fits(mt mutator.Type) bool {
 
 	return (mt == mutator.InvertNegatives) == n.unary
 }
+
+// IsUnary reports whether the token was read from a prefix (unary) expression.
+func (n *NodeToken) IsUnary() bool {
+	return n.unary
+}
