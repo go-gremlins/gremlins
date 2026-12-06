@@ -17,6 +17,7 @@ unleash:
   test-cpu: 0 #(2)
   timeout-coefficient: 0 #(3)
   timeout-min: 0s #(4)
+  timeout-max: 0s #(9)
   test-memory-limit: ""
   map-workers: 1 #(8)
   fail-on: "" #(7)
@@ -24,7 +25,7 @@ unleash:
     efficacy: 0
     mutant-coverage: 0
     min-mutants: 0
-    packages: {} #(9)
+    packages: {} #(10)
   exclude-files: [] #(6)
 
 mutants:

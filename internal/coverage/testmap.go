@@ -18,12 +18,13 @@ package coverage
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -72,12 +73,8 @@ func (t *TestMap) TestsFor(pos token.Position) []TestID {
 			found = append(found, id)
 		}
 	}
-	sort.Slice(found, func(i, j int) bool {
-		if found[i].Pkg != found[j].Pkg {
-			return found[i].Pkg < found[j].Pkg
-		}
-
-		return found[i].Name < found[j].Name
+	slices.SortFunc(found, func(a, b TestID) int {
+		return cmp.Or(strings.Compare(a.Pkg, b.Pkg), strings.Compare(a.Name, b.Name))
 	})
 
 	return found
@@ -339,7 +336,7 @@ func parsePackageList(out string) []testPackage {
 			hasTests:   internal+external > 0,
 		})
 	}
-	sort.Slice(pkgs, func(i, j int) bool { return pkgs[i].importPath < pkgs[j].importPath })
+	slices.SortFunc(pkgs, func(a, b testPackage) int { return strings.Compare(a.importPath, b.importPath) })
 
 	return pkgs
 }
@@ -386,9 +383,6 @@ func parseTestNames(out string) []string {
 	return names
 }
 
-// testTimeout matches `go test`'s default, so a hanging test cannot stall the map.
-const testTimeout = 10 * time.Minute
-
 // profileForTest runs one test and records what it executed, and whether it
 // reported a skip. Only beside other tests is it run with -test.v, which a skip
 // report needs, so one worker runs the command it always ran.
@@ -404,9 +398,11 @@ func (c *Coverage) profileForTest(pkg *testPackage, name string) (Profile, bool,
 	}()
 	file := filepath.Join(dir, "profile.cov")
 
+	// go test's default, so a hanging test cannot stall the map.
+	timeout := 10 * time.Minute
 	args := []string{
 		"-test.run", "^" + regexp.QuoteMeta(name) + "$",
-		"-test.timeout", testTimeout.String(),
+		"-test.timeout", timeout.String(),
 		"-test.coverprofile", file,
 	}
 	if c.mapWorkers > 1 {

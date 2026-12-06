@@ -237,6 +237,10 @@ func TestInitWithSeveralTargets(t *testing.T) {
 			paths:       []string{in("a", "..."), in("a", "x")},
 			wantCalling: "a",
 		},
+		"a target that holds an earlier one is the calling dir": {
+			paths:       []string{in("a", "x"), in("a")},
+			wantCalling: "a",
+		},
 		"a repeated target counts once": {
 			paths:       []string{in("b"), in("b")},
 			wantCalling: "b",

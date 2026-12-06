@@ -136,3 +136,33 @@ func TestUnknownKeysErrorReportsAllSorted(t *testing.T) {
 		t.Errorf("error %q should list \"aaa\" before \"zzz\"", msg)
 	}
 }
+
+func TestClosestKey(t *testing.T) {
+	testCases := map[string]struct {
+		key   string
+		known []string
+		want  string
+	}{
+		"a tie goes to the alphabetically first, whatever the order": {
+			key:   "ab",
+			known: []string{"ac", "aa"},
+			want:  "aa",
+		},
+		"a key as far as the limit is still suggested": {
+			key:   "abc",
+			known: []string{"xyz"},
+			want:  "xyz",
+		},
+		"a key past the limit is not": {
+			key:   "abcd",
+			known: []string{"wxyz"},
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			if got := closestKey(tc.key, tc.known); got != tc.want {
+				t.Errorf("closestKey(%q, %q) = %q, want %q", tc.key, tc.known, got, tc.want)
+			}
+		})
+	}
+}
