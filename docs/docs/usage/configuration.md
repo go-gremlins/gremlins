@@ -53,6 +53,7 @@ unleash:
   dry-run: false
   tags: ""
   output: ""
+  ci-output: ""
   diff: ""
   output-statuses: ""
   output-diff-statuses: ""
@@ -66,6 +67,7 @@ unleash:
   test-cpu: 0 #(2)
   timeout-coefficient: 0 #(3)
   timeout-min: 0s #(4)
+  timeout-max: 0s #(9)
   test-memory-limit: ""
   map-workers: 1 #(8)
   fail-on: "" #(7)
@@ -113,6 +115,7 @@ mutants:
    values are `timed-out` and `errored`, comma-separated.
 8. By default `1`: the test map of `test-selection` runs a package's tests
    one at a time.
+9. By default `0s`, which means no ceiling. A value needs a unit, such as `2m`.
 
 For further information check the specific command documentation.
 

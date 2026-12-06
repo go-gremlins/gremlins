@@ -289,7 +289,7 @@ func fieldTypes(fields *ast.FieldList) []ast.Expr {
 }
 
 func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, evaluated []span, directives *directiveIndex, ids *mutantIDs) {
-	mutantTypes, ok := TokenMutantType[node.Tok()]
+	mutantTypes, ok := MutantTypesFor(node)
 	if !ok {
 		return
 	}

@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -190,7 +191,7 @@ func buildMapLogged(t *testing.T, helper, logPath string, env []string, opts ...
 
 	out := &bytes.Buffer{}
 	log.Reset() // Init keeps an earlier logger, which would take this one's lines
-	log.Init(out, &bytes.Buffer{})
+	log.Init(out, out)
 	t.Cleanup(log.Reset)
 
 	root := fixtureRoot(t)
@@ -296,6 +297,49 @@ func TestBuildTestMapLeavesAPackageUnmappedWhenATestCannotBeRun(t *testing.T) {
 	}
 	if got := tm.Len(); got != 1 {
 		t.Errorf("want only the mapped package's single test, got %d", got)
+	}
+}
+
+// Each mapping run gets go test's default timeout, so a hanging test fails
+// rather than stalls the map.
+func TestBuildTestMapRunsEachTestWithATimeout(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "invocations")
+	buildMapEnv(t, "TestTestMapHelperProcess", logPath, nil)
+
+	n := 0
+	for _, l := range logLines(t, logPath) {
+		if timeout, ok := strings.CutPrefix(l, "timeout "); ok {
+			n++
+			if timeout != "10m0s" {
+				t.Errorf("want -test.timeout 10m0s, got %q", timeout)
+			}
+		}
+	}
+	if n != 3 {
+		t.Errorf("want a timeout on each of the 3 runs, got %d", n)
+	}
+}
+
+// A binary with no build ID is reported, and one with an ID is not.
+func TestBuildTestMapLogsAMissingBuildID(t *testing.T) {
+	const want = "cannot identify the test binary of"
+
+	if _, out := buildMapLogged(t, "TestTestMapHelperProcessNoBuildID", "", nil); !strings.Contains(out, want) {
+		t.Errorf("want %q in the log, got:\n%s", want, out)
+	}
+	if _, out := buildMapLogged(t, "TestTestMapHelperProcess", "", nil); strings.Contains(out, want) {
+		t.Errorf("want no %q in the log, got:\n%s", want, out)
+	}
+}
+
+// Every test that cannot be mapped is reported, not only the first.
+func TestBuildTestMapLogsEveryTestItCannotMap(t *testing.T) {
+	_, out := buildMapLogged(t, "TestTestMapHelperProcessTwoFailingTests", "", nil)
+
+	for _, name := range []string{"TestRangeAscending", "TestRangeDescending"} {
+		if want := "cannot map example.com." + name; !strings.Contains(out, want) {
+			t.Errorf("want %q in the log, got:\n%s", want, out)
+		}
 	}
 }
 
@@ -408,7 +452,14 @@ func TestTestMapHelperProcessFailingTest(t *testing.T) {
 	if os.Getenv("GO_TEST_PROCESS") != "1" {
 		return
 	}
-	respondAsGo(t, fault{failingTest: "TestRangeAscending"})
+	respondAsGo(t, fault{failingTests: []string{"TestRangeAscending"}})
+}
+
+func TestTestMapHelperProcessTwoFailingTests(t *testing.T) {
+	if os.Getenv("GO_TEST_PROCESS") != "1" {
+		return
+	}
+	respondAsGo(t, fault{failingTests: []string{"TestRangeAscending", "TestRangeDescending"}})
 }
 
 func TestTestMapHelperProcessCompileFailure(t *testing.T) {
@@ -480,7 +531,7 @@ func TestTestMapHelperProcessRequiresTags(t *testing.T) {
 
 // fault is what the fake go gets wrong; the zero value gets nothing wrong.
 type fault struct {
-	failingTest     string
+	failingTests    []string
 	noProfileTest   string
 	uncompilablePkg string
 	unlistablePkg   string
@@ -578,6 +629,7 @@ func respondAsGo(t *testing.T, f fault) {
 	run := strings.Trim(flagValue(os.Args, "-test.run"), "^$")
 	recordInvocation("run " + run)
 	recordInvocation("profile " + flagValue(os.Args, "-test.coverprofile"))
+	recordInvocation("timeout " + flagValue(os.Args, "-test.timeout"))
 	if hasFlag(os.Args, "-test.v") {
 		recordInvocation("verbose " + run)
 	}
@@ -586,7 +638,7 @@ func respondAsGo(t *testing.T, f fault) {
 	if run == f.noProfileTest {
 		os.Exit(0) // skipcq: RVV-A0003
 	}
-	if run == f.failingTest {
+	if slices.Contains(f.failingTests, run) {
 		fmt.Fprintln(os.Stderr, "--- FAIL: "+run)
 		os.Exit(1) // skipcq: RVV-A0003
 	}
