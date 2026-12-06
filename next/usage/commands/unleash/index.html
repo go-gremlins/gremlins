@@ -2222,6 +2222,9 @@ that names the candidates, so a stale ID never passes by testing nothing. IDs ch
 <span class="w">          </span><span class="c1">//(5)</span>
 <span class="w">          </span><span class="nt">"line"</span><span class="p">:</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"column"</span><span class="p">:</span><span class="w"> </span><span class="mi">8</span><span class="p">,</span>
+<span class="w">          </span><span class="c1">//(6)</span>
+<span class="w">          </span><span class="nt">"end_line"</span><span class="p">:</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"end_column"</span><span class="p">:</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"CONDITIONALS_NEGATION"</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"KILLED"</span>
 <span class="w">        </span><span class="p">}</span>
@@ -2236,6 +2239,7 @@ that names the candidates, so a stale ID never passes by testing nothing. IDs ch
 <li>NOT VIABLE mutants are excluded from all the calculations.</li>
 <li>The elapsed time is expressed in seconds, expressed as floating point number.</li>
 <li>The mutant's stable ID, also printed after each mutant in the console. See <a href="#mutant-ids">Mutant IDs</a>.</li>
+<li>Where the mutated operator ends: <code>end_column</code> is the column just past it, so <code>line</code>:<code>column</code> to <code>end_line</code>:<code>end_column</code> is the text the mutant rewrites.</li>
 </ol>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
