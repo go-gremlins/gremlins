@@ -1879,6 +1879,8 @@ only count as not covered. To test such a file, run Gremlins where it is built, 
 <p>Gremlins could not run (1): an invalid flag or configuration, no Go module, a coverage run that failed, or a
 <code>--mutant</code> ID that matches no mutant or several.</p>
 <p>Code 19 is returned whatever <code>--fail-on</code> says, and before a threshold failure.</p>
+<p>On the first SIGINT or SIGTERM, the mutants still being tested are stopped and logged as SKIPPED, and the run exits
+130. A second signal stops Gremlins at once.</p>
 <p>With <a href="#mutant"><code>--mutant</code></a>, the code comes from the selected mutants (0, or 13 to 18) rather than from the
 thresholds, <code>--fail-on</code> or code 19. When they end differently, it is that of the most urgent status: ERRORED (17),
 TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes before
