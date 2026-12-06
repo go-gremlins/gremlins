@@ -19,6 +19,7 @@ package engine_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"go/token"
 	"io"
 	"io/fs"
@@ -636,6 +637,78 @@ func TestDiscoverSurvivesAMissingRoot(t *testing.T) {
 	}
 }
 
+func TestSkipsTestdataAndVendorDirs(t *testing.T) {
+	t.Parallel()
+	f, _ := os.Open("testdata/fixtures/geq_go")
+	file, _ := io.ReadAll(f)
+
+	// Valid Go files that would yield mutants if walked; they must be skipped
+	// because they live under testdata/ and vendor/.
+	sys := fstest.MapFS{
+		"testdata/file.go":          {Data: file},
+		"vendor/example.com/lib.go": {Data: file},
+	}
+	mod := gomodule.GoModule{
+		Name:       "example.com",
+		Root:       ".",
+		CallingDir: ".",
+	}
+	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
+	defer viperReset()
+	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(sys))
+	res := mut.Run(context.Background())
+
+	if got := res.Mutants; len(got) != 0 {
+		t.Errorf("expected files under testdata/ and vendor/ to be skipped, got %d mutants", len(got))
+	}
+}
+
+func TestDoesNotPanicOnUnparseableFile(t *testing.T) {
+	t.Parallel()
+	// A file that opens but cannot be read makes go/parser return a nil AST.
+	// Run must skip it instead of dereferencing the nil file (regression test
+	// for SIGSEGV in runOnFile).
+	sys := unreadableFS{
+		MapFS:   fstest.MapFS{"broken.go": {Data: []byte("package main\n")}},
+		failing: "broken.go",
+	}
+	mod := gomodule.GoModule{
+		Name:       "example.com",
+		Root:       ".",
+		CallingDir: ".",
+	}
+	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
+	defer viperReset()
+	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(sys))
+
+	res := mut.Run(context.Background())
+
+	if got := res.Mutants; len(got) != 0 {
+		t.Errorf("expected unparseable file to be skipped, got %d mutants", len(got))
+	}
+}
+
+// unreadableFS wraps a MapFS but returns a file that errors on Read for the
+// named path, simulating a file go/parser cannot turn into an AST.
+type unreadableFS struct {
+	fstest.MapFS
+	failing string
+}
+
+func (u unreadableFS) Open(name string) (fs.File, error) {
+	if name == u.failing {
+		return unreadableFile{}, nil
+	}
+
+	return u.MapFS.Open(name)
+}
+
+type unreadableFile struct{}
+
+func (unreadableFile) Stat() (fs.FileInfo, error) { return nil, errors.New("stat failed") }
+func (unreadableFile) Read([]byte) (int, error)   { return 0, errors.New("read failed") }
+func (unreadableFile) Close() error               { return nil }
+
 func TestSkipNotDiffMutants(t *testing.T) {
 	t.Parallel()
 	f, _ := os.Open("testdata/fixtures/geq_go")
@@ -798,20 +871,20 @@ func TestPackageDiscovery(t *testing.T) {
 			name:     "from root, normal mode",
 			fromPkg:  ".",
 			intMode:  false,
-			wantPath: "example.com/testdata/fixtures",
+			wantPath: "example.com",
 		},
 		{
 			name:     "from subpackage, normal mode",
 			fromPkg:  "testdata/main/fixture",
 			intMode:  false,
-			wantPath: "example.com/testdata/main/fixture/testdata/fixtures",
+			wantPath: "example.com/testdata/main/fixture",
 		},
 		{
 			// The fixture is `package main`: the import path is still the file's directory.
 			name:     "a main package under cmd",
 			fromPkg:  "cmd/app",
 			intMode:  false,
-			wantPath: "example.com/cmd/app/testdata/fixtures",
+			wantPath: "example.com/cmd/app",
 		},
 	}
 	for _, tc := range testCases {
