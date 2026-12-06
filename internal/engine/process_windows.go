@@ -20,12 +20,19 @@ package engine
 
 import (
 	"os/exec"
+	"sync"
 	"syscall"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
-// setupProcessGroup configures the command to use Windows process groups.
-// Note: Windows process group semantics differ from Unix. This is best-effort
-// and may not kill all child processes in all scenarios.
+// jobs holds the Job Object of each started command, which every process the
+// command starts joins.
+var jobs sync.Map // *exec.Cmd -> windows.Handle
+
+// setupProcessGroup starts the command in a new process group, so a console
+// interrupt meant for gremlins does not reach it.
 func setupProcessGroup(cmd *exec.Cmd) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
@@ -33,13 +40,52 @@ func setupProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr.CreationFlags = syscall.CREATE_NEW_PROCESS_GROUP
 }
 
-// killProcessGroup attempts to kill the process on Windows.
-// Note: Windows doesn't have Unix-style process groups, so this
-// is best-effort and may not kill all child processes. Future
-// enhancement could use Windows job objects for better process tree control.
+// trackProcessGroup puts the started command in a Job Object that kills its
+// processes when closed. Without one, killProcessGroup kills only the command.
+func trackProcessGroup(cmd *exec.Cmd) {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return
+	}
+	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{
+		BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE},
+	}
+	_, err = windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))) //nolint:gosec // G103: the Win32 call takes a pointer to the struct
+	if err == nil {
+		err = assign(job, cmd.Process.Pid)
+	}
+	if err != nil {
+		_ = windows.CloseHandle(job)
+
+		return
+	}
+	jobs.Store(cmd, job)
+}
+
+func assign(job windows.Handle, pid int) error {
+	p, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(pid)) //nolint:gosec // G115: a process ID is a DWORD
+	if err != nil {
+		return err
+	}
+	defer func() { _ = windows.CloseHandle(p) }()
+
+	return windows.AssignProcessToJobObject(job, p)
+}
+
+// killProcessGroup kills every process in the command's Job Object, including
+// any whose parent has already exited.
 func killProcessGroup(cmd *exec.Cmd) error {
 	if cmd.Process == nil {
 		return nil
 	}
-	return cmd.Process.Kill()
+	job, ok := jobs.LoadAndDelete(cmd)
+	if !ok {
+		return cmd.Process.Kill()
+	}
+	h, _ := job.(windows.Handle)
+	err := windows.TerminateJobObject(h, 1)
+	_ = windows.CloseHandle(h)
+
+	return err
 }

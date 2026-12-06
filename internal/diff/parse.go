@@ -3,26 +3,31 @@ package diff
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"os/exec"
+	"path/filepath"
+	"strings"
 
 	"github.com/bluekeyes/go-gitdiff/gitdiff"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
+	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
 )
 
-// New creates a new Diff by parsing git diff output using the default command executor.
-func New() (Diff, error) {
-	return NewWithCmd(exec.Command)
+// New creates a new Diff by parsing git diff output using the default
+// command executor.
+func New(mod gomodule.GoModule) (Diff, error) {
+	return NewWithCmd(exec.Command, mod)
 }
 
 type execCmd interface {
 	CombinedOutput() ([]byte, error)
 }
 
-// NewWithCmd creates a new Diff by parsing git diff output using a custom command executor.
-// This is useful for testing.
-func NewWithCmd[T execCmd](cmdContext func(name string, args ...string) T) (Diff, error) {
+// NewWithCmd creates a new Diff by parsing git diff output using a
+// custom command executor. This is useful for testing.
+func NewWithCmd[T execCmd](cmdContext func(name string, args ...string) T, mod gomodule.GoModule) (Diff, error) {
 	diffRef := configuration.Get[string](configuration.UnleashDiffRef)
 	if diffRef == "" {
 		return nil, nil
@@ -30,7 +35,10 @@ func NewWithCmd[T execCmd](cmdContext func(name string, args ...string) T) (Diff
 
 	log.Infoln("Gathering files diff...")
 
-	cmd := cmdContext("git", "diff", "--merge-base", diffRef)
+	// Mutant positions are relative to the directory the engine walks, so the
+	// diff has to be too: -C runs git there and --relative emits paths from it.
+	target := filepath.Join(mod.Root, mod.CallingDir)
+	cmd := cmdContext("git", "-C", target, "diff", "--relative", "--merge-base", diffRef)
 
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -42,5 +50,22 @@ func NewWithCmd[T execCmd](cmdContext func(name string, args ...string) T) (Diff
 		return nil, fmt.Errorf("an error occured while parsing diff: %w", err)
 	}
 
-	return newDiff(files), nil
+	d := newDiff(files)
+
+	// git diff leaves out files git does not track yet; all of such a file is new.
+	untracked, err := cmdContext("git", "-C", target, "ls-files", "-z", "--others", "--exclude-standard").CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("an error occured while calling git ls-files: %w\n\n%s", err, untracked)
+	}
+	for _, name := range strings.Split(string(untracked), "\x00") {
+		if name != "" {
+			d[FileName(name)] = []Change{{StartLine: 1, EndLine: math.MaxInt}}
+		}
+	}
+
+	if len(d) == 0 {
+		log.Infof("No changes against %s: no mutant will be tested.\n", diffRef)
+	}
+
+	return d, nil
 }

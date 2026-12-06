@@ -17,10 +17,13 @@
 package engine_test
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -32,90 +35,121 @@ import (
 	"github.com/go-gremlins/gremlins/internal/engine"
 	"github.com/go-gremlins/gremlins/internal/engine/workerpool"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
+	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
-func TestApplyAndRollback(t *testing.T) {
-	t.Run("applies and rolls back", func(t *testing.T) {
-		wdDealer := newWdDealerStub(t)
-		tmpDir, _ := wdDealer.Get("")
-		mod := gomodule.GoModule{
-			Name:       "example.com",
-			Root:       tmpDir,
-			CallingDir: ".",
+func TestExecutorAppliesTheMutantThroughAnOverlay(t *testing.T) {
+	t.Run("passes the mutant's overlay to go test, in the module", func(t *testing.T) {
+		viperSet(map[string]any{configuration.UnleashDryRunKey: false})
+		defer viperReset()
+		overlayDir := t.TempDir()
+		wdDealer := &dealerStub{fnGet: func(string) (string, error) { return overlayDir, nil }}
+		root := t.TempDir()
+		if err := os.Mkdir(filepath.Join(root, "pkg"), 0o750); err != nil {
+			t.Fatal(err)
 		}
-		mjd := engine.NewExecutorDealer(mod, wdDealer, expectedTimeout, engine.WithExecContext(fakeExecCommandSuccess))
+		mod := gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "pkg"}
+		holder := &commandHolder{}
+		mjd := engine.NewExecutorDealer(t.Context(), mod, wdDealer, expectedTimeout,
+			engine.WithExecContext(fakeExecCommandSuccessWithHolder(holder)))
+		overlay := filepath.Join(overlayDir, "overlay.json")
 		mut := &mutantStub{
 			status:  mutator.Runnable,
 			mutType: mutator.ConditionalsBoundary,
-			pkg:     "example.com",
+			pkg:     "example.com/pkg",
+			overlay: overlay,
 		}
-		outCh := make(chan mutator.Mutator)
+		outCh := make(chan mutator.Mutator, 1)
 		wg := sync.WaitGroup{}
 		wg.Add(1)
-		executor := mjd.NewExecutor(mut, outCh, &wg)
-		w := &workerpool.Worker{
-			Name: "test",
-			ID:   1,
-		}
-		go func() {
-			<-outCh
-			close(outCh)
-		}()
-
-		executor.Start(w)
-
+		mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
 		wg.Wait()
+		gotDir := holder.cmd.Dir
 
 		if !mut.applyCalled {
 			t.Errorf("expected apply to be called")
 		}
-
-		if !mut.rollbackCalled {
-			t.Errorf("expected rollback to be called")
+		wantDir := filepath.Join(root, "pkg")
+		if gotDir != wantDir || mut.Workdir() != wantDir {
+			t.Errorf("want go test and the mutant in the module's %s, got %s and %s", wantDir, gotDir, mut.Workdir())
+		}
+		if !strings.Contains(strings.Join(holder.args, " "), "-overlay "+overlay+" ") {
+			t.Errorf("want -overlay %s, got %v", overlay, holder.args)
+		}
+		// os/exec passes the last of duplicate keys. An inherited PWD naming
+		// another directory makes the go command resolve symlinks in its
+		// working directory (macOS's /var), and the overlay keys stop matching.
+		pwd := ""
+		for _, v := range holder.cmd.Env {
+			if strings.HasPrefix(v, "PWD=") {
+				pwd = v
+			}
+		}
+		if pwd != "PWD="+wantDir {
+			t.Errorf("want PWD=%s, got %q", wantDir, pwd)
+		}
+		if got := (<-outCh).Status(); got != mutator.Lived {
+			t.Errorf("got %s, want %s", got, mutator.Lived)
 		}
 	})
 
-	t.Run("does nothing if apply goes to error", func(t *testing.T) {
+	t.Run("a mutant that cannot be applied is ERRORED, and reported", func(t *testing.T) {
+		viperSet(map[string]any{configuration.UnleashDryRunKey: false})
+		defer viperReset()
 		wdDealer := newWdDealerStub(t)
-		tmpDir, _ := wdDealer.Get("")
-		mod := gomodule.GoModule{
-			Name:       "example.com",
-			Root:       tmpDir,
-			CallingDir: ".",
-		}
-		mjd := engine.NewExecutorDealer(mod, wdDealer, expectedTimeout, engine.WithExecContext(fakeExecCommandSuccess))
+		mod := gomodule.GoModule{Name: "example.com", Root: t.TempDir(), CallingDir: "."}
+		holder := &commandHolder{}
+		mjd := engine.NewExecutorDealer(t.Context(), mod, wdDealer, expectedTimeout,
+			engine.WithExecContext(fakeExecCommandSuccessWithHolder(holder)))
 		mut := &mutantStub{
 			status:        mutator.Runnable,
 			mutType:       mutator.ConditionalsBoundary,
 			pkg:           "example.com",
 			hasApplyError: true,
 		}
-		outCh := make(chan mutator.Mutator)
+		outCh := make(chan mutator.Mutator, 1)
 		wg := sync.WaitGroup{}
 		wg.Add(1)
-		executor := mjd.NewExecutor(mut, outCh, &wg)
-		w := &workerpool.Worker{
-			Name: "test",
-			ID:   1,
-		}
-		go func() {
-			<-outCh
-			close(outCh)
-		}()
-
-		executor.Start(w)
-
+		mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
 		wg.Wait()
 
-		if !mut.applyCalled {
-			t.Errorf("expected apply to be called")
+		select {
+		case got := <-outCh:
+			if got.Status() != mutator.Errored {
+				t.Errorf("got %s, want %s", got.Status(), mutator.Errored)
+			}
+		default:
+			t.Fatal("the mutant was dropped from the results")
 		}
-
-		if mut.rollbackCalled {
-			t.Errorf("expected rollback not to be called")
+		if holder.cmd != nil {
+			t.Errorf("go test ran on a mutant that was not applied: %v", holder.args)
 		}
 	})
+}
+
+func TestExecutorPanicsWithoutAWorkerDirectory(t *testing.T) {
+	viperSet(map[string]any{configuration.UnleashDryRunKey: false})
+	defer viperReset()
+	logged := &bytes.Buffer{}
+	log.Init(logged, logged)
+	defer log.Reset()
+	wdDealer := &dealerStub{fnGet: func(string) (string, error) { return "", errors.New("no space left") }}
+	mod := gomodule.GoModule{Name: "example.com", Root: t.TempDir(), CallingDir: "."}
+	mjd := engine.NewExecutorDealer(t.Context(), mod, wdDealer, expectedTimeout, engine.WithExecContext(fakeExecCommandSuccess))
+	mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ConditionalsBoundary, pkg: "example.com"}
+	wg := sync.WaitGroup{}
+	wg.Add(1)
+
+	defer func() {
+		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "no space left") {
+			t.Errorf("want a panic naming the error, got %v", r)
+		}
+		if !strings.Contains(logged.String(), "failed to get working directory for worker test-1") {
+			t.Errorf("the log does not name the worker: %q", logged.String())
+		}
+	}()
+	mjd.NewExecutor(mut, make(chan mutator.Mutator, 1), &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
 }
 
 type execContext = func(ctx context.Context, name string, args ...string) *exec.Cmd
@@ -126,6 +160,9 @@ func TestMutatorTestExecution(t *testing.T) {
 		name          string
 		mutantStatus  mutator.Status
 		wantMutStatus mutator.Status
+		// wantLog is what the log must say of a run with no verdict; a run
+		// with one must not log "reached no verdict" at all.
+		wantLog string
 	}{
 		{
 			name:          "it skips NOT_COVERED",
@@ -151,12 +188,38 @@ func TestMutatorTestExecution(t *testing.T) {
 			mutantStatus:  mutator.Runnable,
 			wantMutStatus: mutator.NotViable,
 		},
+		{
+			// go test exits 1 for a package that does not compile (#321).
+			name:          "if go test reports [build failed] then mutation is NOT VIABLE",
+			testResult:    fakeExecCommandGoBuildFailure,
+			mutantStatus:  mutator.Runnable,
+			wantMutStatus: mutator.NotViable,
+		},
+		{
+			// go exits 1 here as it does for a failing test, but no test ran.
+			name:          "if go fails before any test runs then mutation is ERRORED",
+			testResult:    fakeExecCommandGoFailure,
+			mutantStatus:  mutator.Runnable,
+			wantMutStatus: mutator.Errored,
+			wantLog:       "reached no verdict: go test exited 1, but no test binary ran and failed; its output began: go: creating work dir",
+		},
+		{
+			// go exits 1 here as it does for a failing test, but the binary was killed.
+			name:          "if the test binary was signalled then mutation is ERRORED",
+			testResult:    fakeExecCommandSignalledTestBinary,
+			mutantStatus:  mutator.Runnable,
+			wantMutStatus: mutator.Errored,
+			wantLog:       "reached no verdict: the test binary was terminated by a signal",
+		},
 	}
 	for _, tc := range testCases {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			viperSet(map[string]any{configuration.UnleashDryRunKey: false})
 			defer viperReset()
+			logged := &bytes.Buffer{}
+			log.Init(logged, logged)
+			defer log.Reset()
 			wdDealer := newWdDealerStub(t)
 			holder := &commandHolder{}
 			mod := gomodule.GoModule{
@@ -164,7 +227,7 @@ func TestMutatorTestExecution(t *testing.T) {
 				Root:       ".",
 				CallingDir: ".",
 			}
-			mjd := engine.NewExecutorDealer(mod, wdDealer, expectedTimeout,
+			mjd := engine.NewExecutorDealer(t.Context(), mod, wdDealer, expectedTimeout,
 				engine.WithExecContext(fakeExecCommandWithHolder(holder, tc.testResult)),
 			)
 			mut := &mutantStub{
@@ -198,15 +261,20 @@ func TestMutatorTestExecution(t *testing.T) {
 			if got.Status() != tc.wantMutStatus {
 				t.Errorf("expected mutation to be %v, but got: %v", tc.wantMutStatus, got.Status())
 			}
-
+			switch {
+			case tc.wantLog != "" && !strings.Contains(logged.String(), tc.wantLog):
+				t.Errorf("the log does not say %q:\n%s", tc.wantLog, logged.String())
+			case tc.wantLog == "" && strings.Contains(logged.String(), "reached no verdict"):
+				t.Errorf("a run with a verdict logged no verdict:\n%s", logged.String())
+			}
 			if tc.mutantStatus != mutator.NotCovered {
 				goTmpDirEnv := fmt.Sprintf("GOTMPDIR=%s", wdDealer.WorkDir())
+				// os/exec passes the last of duplicate keys; an earlier
+				// GOTMPDIR is the inherited one.
 				actualGoTmpDir := ""
 				for _, v := range holder.cmd.Env {
 					if strings.HasPrefix(v, "GOTMPDIR=") {
 						actualGoTmpDir = v
-
-						break
 					}
 				}
 				if goTmpDirEnv != actualGoTmpDir {
@@ -235,6 +303,9 @@ func TestMutatorRun(t *testing.T) {
 		tags               string
 		wantPath           string
 		timeoutCoefficient int
+		timeoutMin         time.Duration
+		wantBound          time.Duration
+		timeoutMax         time.Duration
 		intMode            bool
 	}{
 		{
@@ -261,6 +332,63 @@ func TestMutatorRun(t *testing.T) {
 			tags:               "tag1,t1g2",
 			wantPath:           "example.com/my/package",
 		},
+		{
+			// The floor is under the product, not under the baseline: a
+			// suite fast enough that coefficient x elapsed is shorter
+			// than any mutant can finish in would otherwise report
+			// timeouts for mutants that terminate.
+			name:               "a timeout-min raises a bound the coefficient made too tight",
+			timeoutCoefficient: 1,
+			timeoutMin:         90 * time.Second,
+			wantBound:          90 * time.Second,
+			pkg:                "example.com/my/package",
+			callDir:            "test/dir",
+			tags:               "tag1,t1g2",
+			wantPath:           "example.com/my/package",
+		},
+		{
+			// And it is a floor, not an override: a coefficient that
+			// already produces a longer bound keeps it.
+			name:               "a timeout-min below the coefficient's bound changes nothing",
+			timeoutCoefficient: 4,
+			timeoutMin:         time.Nanosecond,
+			pkg:                "example.com/my/package",
+			callDir:            "test/dir",
+			tags:               "tag1,t1g2",
+			wantPath:           "example.com/my/package",
+		},
+		{
+			// A slow suite must not give a runaway mutant all the time
+			// the coefficient allows.
+			name:               "a timeout-max lowers a bound the coefficient made too loose",
+			timeoutCoefficient: 4,
+			timeoutMax:         30 * time.Second,
+			wantBound:          30 * time.Second,
+			pkg:                "example.com/my/package",
+			callDir:            "test/dir",
+			tags:               "tag1,t1g2",
+			wantPath:           "example.com/my/package",
+		},
+		{
+			name:               "a timeout-max above the coefficient's bound changes nothing",
+			timeoutCoefficient: 4,
+			timeoutMax:         time.Hour,
+			pkg:                "example.com/my/package",
+			callDir:            "test/dir",
+			tags:               "tag1,t1g2",
+			wantPath:           "example.com/my/package",
+		},
+		{
+			name:               "a timeout-max equal to the floor keeps the floor",
+			timeoutCoefficient: 1,
+			timeoutMin:         90 * time.Second,
+			timeoutMax:         90 * time.Second,
+			wantBound:          90 * time.Second,
+			pkg:                "example.com/my/package",
+			callDir:            "test/dir",
+			tags:               "tag1,t1g2",
+			wantPath:           "example.com/my/package",
+		},
 	}
 	for _, tc := range testCases {
 		tc := tc
@@ -272,6 +400,12 @@ func TestMutatorRun(t *testing.T) {
 			if tc.timeoutCoefficient != 0 {
 				settings[configuration.UnleashTimeoutCoefficientKey] = tc.timeoutCoefficient
 			}
+			if tc.timeoutMin != 0 {
+				settings[configuration.UnleashTimeoutMinKey] = tc.timeoutMin
+			}
+			if tc.timeoutMax != 0 {
+				settings[configuration.UnleashTimeoutMaxKey] = tc.timeoutMax
+			}
 			viperSet(settings)
 			defer viperReset()
 
@@ -282,7 +416,7 @@ func TestMutatorRun(t *testing.T) {
 			}
 			wdDealer := newWdDealerStub(t)
 			holder := &commandHolder{}
-			mjd := engine.NewExecutorDealer(mod, wdDealer, expectedTimeout,
+			mjd := engine.NewExecutorDealer(t.Context(), mod, wdDealer, expectedTimeout,
 				engine.WithExecContext(fakeExecCommandSuccessWithHolder(holder)))
 			mut := &mutantStub{
 				status:  mutator.Runnable,
@@ -308,7 +442,10 @@ func TestMutatorRun(t *testing.T) {
 			if tc.timeoutCoefficient != 0 {
 				wantTimeout = 2*time.Second + expectedTimeout*time.Duration(tc.timeoutCoefficient)
 			}
-			want := fmt.Sprintf("go test -tags %s -timeout %s -failfast %s", tc.tags, wantTimeout, tc.wantPath)
+			if tc.wantBound != 0 {
+				wantTimeout = 2*time.Second + tc.wantBound
+			}
+			want := fmt.Sprintf("go test -count=1 -tags %s -timeout %s -failfast %s", tc.tags, wantTimeout, tc.wantPath)
 			got := fmt.Sprintf("go %v", strings.Join(holder.args, " "))
 
 			if !cmp.Equal(got, want) {
@@ -319,6 +456,62 @@ func TestMutatorRun(t *testing.T) {
 			diffThreshold := 100 * time.Second
 			if timeoutDifference > diffThreshold {
 				t.Errorf("expected timeout to be within %s from the set timeout, got %s", diffThreshold, timeoutDifference)
+			}
+		})
+	}
+}
+
+// dependentsStub stands in for the import graph.
+type dependentsStub map[string][]string
+
+func (d dependentsStub) Dependents(pkg string) []string { return d[pkg] }
+
+func TestCrossPackage(t *testing.T) {
+	testCases := map[string]struct {
+		intMode  bool
+		wantPkgs string
+	}{
+		// The mutant's package and every package that imports it, in one
+		// invocation, so a test that lives elsewhere can still kill it.
+		"runs the mutated package and its dependents": {
+			wantPkgs: "example.com/vm example.com example.com/cli",
+		},
+		"integration mode already runs the whole module": {
+			intMode:  true,
+			wantPkgs: "./...",
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			viperSet(map[string]any{configuration.UnleashIntegrationMode: tc.intMode})
+			defer viperReset()
+
+			mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+			holder := &commandHolder{}
+			mjd := engine.NewExecutorDealer(t.Context(), mod, newWdDealerStub(t), expectedTimeout,
+				engine.WithExecContext(fakeExecCommandSuccessWithHolder(holder)),
+				engine.WithDependents(dependentsStub{"example.com/vm": {"example.com", "example.com/cli"}}))
+			mut := &mutantStub{
+				status:  mutator.Runnable,
+				mutType: mutator.ConditionalsBoundary,
+				pkg:     "example.com/vm",
+			}
+			outCh := make(chan mutator.Mutator)
+			wg := sync.WaitGroup{}
+			wg.Add(1)
+			executor := mjd.NewExecutor(mut, outCh, &wg)
+			go func() {
+				<-outCh
+				close(outCh)
+			}()
+			executor.Start(&workerpool.Worker{Name: "test", ID: 1})
+			wg.Wait()
+
+			wantTimeout := 2*time.Second + expectedTimeout*engine.DefaultTimeoutCoefficient
+			want := fmt.Sprintf("go test -count=1 -timeout %s -failfast %s", wantTimeout, tc.wantPkgs)
+			got := "go " + strings.Join(holder.args, " ")
+			if got != want {
+				t.Errorf("\n+ %s\n- %s\n", got, want)
 			}
 		})
 	}
@@ -371,7 +564,7 @@ func TestCPU(t *testing.T) {
 			}
 			wdDealer := newWdDealerStub(t)
 			holder := &commandHolder{}
-			mjd := engine.NewExecutorDealer(mod, wdDealer, expectedTimeout,
+			mjd := engine.NewExecutorDealer(t.Context(), mod, wdDealer, expectedTimeout,
 				engine.WithExecContext(fakeExecCommandSuccessWithHolder(holder)))
 			mut := &mutantStub{
 				status:  mutator.Runnable,
@@ -428,10 +621,42 @@ func TestCoverageProcessSuccess(_ *testing.T) {
 	os.Exit(0) // skipcq: RVV-A0003
 }
 
+// TestProcessTestsFailure prints what go test prints for a failing test and
+// exits 1 as go does.
 func TestProcessTestsFailure(_ *testing.T) {
 	if os.Getenv("GO_TEST_PROCESS") != "1" {
 		return
 	}
+	fmt.Fprint(os.Stdout, "--- FAIL: TestX (0.00s)\n    x_test.go:9: boom\nFAIL\nFAIL\texample.com\t0.005s\nFAIL\n")
+	os.Exit(1) // skipcq: RVV-A0003
+}
+
+// TestProcessGoBuildFailure is go test on a package that does not compile:
+// exit 1, as for a failing test.
+func TestProcessGoBuildFailure(_ *testing.T) {
+	if os.Getenv("GO_TEST_PROCESS") != "1" {
+		return
+	}
+	fmt.Fprint(os.Stderr, "# example.com [example.com.test]\n./x.go:5:35: invalid operation: operator - not defined on \"n\"\n")
+	fmt.Fprint(os.Stdout, "FAIL\texample.com [build failed]\nFAIL\n")
+	os.Exit(1) // skipcq: RVV-A0003
+}
+
+// TestProcessGoFailure is go failing before any test runs: exit 1, no test
+// binary.
+func TestProcessGoFailure(_ *testing.T) {
+	if os.Getenv("GO_TEST_PROCESS") != "1" {
+		return
+	}
+	fmt.Fprint(os.Stderr, "go: creating work dir: stat /nonexistent: no such file or directory\n")
+	os.Exit(1) // skipcq: RVV-A0003
+}
+
+func TestProcessSignalledTestBinary(_ *testing.T) {
+	if os.Getenv("GO_TEST_PROCESS") != "1" {
+		return
+	}
+	fmt.Fprint(os.Stdout, "signal: killed\nFAIL\texample.com\t2.991s\nFAIL\n")
 	os.Exit(1) // skipcq: RVV-A0003
 }
 
@@ -452,7 +677,7 @@ func TestMutatorRunInTheCorrectFolder(t *testing.T) {
 		}
 		wdDealer := newWdDealerStub(t)
 		holder := &commandHolder{}
-		mjd := engine.NewExecutorDealer(mod, wdDealer, expectedTimeout,
+		mjd := engine.NewExecutorDealer(t.Context(), mod, wdDealer, expectedTimeout,
 			engine.WithExecContext(fakeExecCommandSuccessWithHolder(holder)))
 		mut := &mutantStub{
 			status:  mutator.Runnable,
@@ -478,7 +703,7 @@ func TestMutatorRunInTheCorrectFolder(t *testing.T) {
 			t.Errorf("expected working dir to be %s, got %s", holder.cmd.Dir, mut.Workdir())
 		}
 	})
-	t.Run("integration mode: mutation should run in the wd root folder", func(t *testing.T) {
+	t.Run("integration mode: mutation should run in the module root folder", func(t *testing.T) {
 		viperSet(map[string]any{
 			configuration.UnleashIntegrationMode: true,
 		})
@@ -489,16 +714,14 @@ func TestMutatorRunInTheCorrectFolder(t *testing.T) {
 			Root:       ".",
 			CallingDir: callingDir,
 		}
-		wantRootDir := "/tmp/static"
-		wdDealer := &dealerStub{
-			t: nil,
-			fnGet: func(_ string) (string, error) {
-				return wantRootDir, nil
-			},
+		wantRootDir, err := filepath.Abs(".")
+		if err != nil {
+			t.Fatal(err)
 		}
+		wdDealer := newWdDealerStub(t)
 
 		holder := &commandHolder{}
-		mjd := engine.NewExecutorDealer(mod, wdDealer, expectedTimeout,
+		mjd := engine.NewExecutorDealer(t.Context(), mod, wdDealer, expectedTimeout,
 			engine.WithExecContext(fakeExecCommandSuccessWithHolder(holder)))
 		mut := &mutantStub{
 			status:  mutator.Runnable,
@@ -531,7 +754,13 @@ func fakeExecCommandSuccess(ctx context.Context, command string, args ...string)
 	cs = append(cs, args...)
 	// #nosec G204 G702 - We are in tests, we don't care
 	cmd := exec.CommandContext(ctx, os.Args[0], cs...)
-	cmd.Env = []string{"GO_TEST_PROCESS=1"}
+	// ThreadSanitizer sleeps for a second on the way out of every
+	// race-instrumented process, so that a race in a thread still finishing is
+	// still reported. A helper process is a stand-in that prints a fixed answer
+	// and exits, and a suite starts many of them; there is nothing here for the
+	// sleep to catch, and paying it turns a seconds-long package into a
+	// minutes-long one under -race.
+	cmd.Env = []string{"GO_TEST_PROCESS=1", "GORACE=atexit_sleep_ms=0"}
 
 	return cmd
 }
@@ -585,10 +814,154 @@ func fakeExecCommandBuildFailure(ctx context.Context, command string, args ...st
 	return getCmd(ctx, cs)
 }
 
+func fakeExecCommandGoBuildFailure(ctx context.Context, command string, args ...string) *exec.Cmd {
+	cs := []string{"-test.run=TestProcessGoBuildFailure", "--", command}
+	cs = append(cs, args...)
+
+	return getCmd(ctx, cs)
+}
+
+func fakeExecCommandSignalledTestBinary(ctx context.Context, command string, args ...string) *exec.Cmd {
+	cs := []string{"-test.run=TestProcessSignalledTestBinary", "--", command}
+	cs = append(cs, args...)
+
+	return getCmd(ctx, cs)
+}
+
+func fakeExecCommandGoFailure(ctx context.Context, command string, args ...string) *exec.Cmd {
+	cs := []string{"-test.run=TestProcessGoFailure", "--", command}
+	cs = append(cs, args...)
+
+	return getCmd(ctx, cs)
+}
+
 func getCmd(ctx context.Context, cs []string) *exec.Cmd {
 	// #nosec G204 G702 - We are in tests, we don't care
 	cmd := exec.CommandContext(ctx, os.Args[0], cs...)
-	cmd.Env = []string{"GO_TEST_PROCESS=1"}
+	// ThreadSanitizer sleeps for a second on the way out of every
+	// race-instrumented process, so that a race in a thread still finishing is
+	// still reported. A helper process is a stand-in that prints a fixed answer
+	// and exits, and a suite starts many of them; there is nothing here for the
+	// sleep to catch, and paying it turns a seconds-long package into a
+	// minutes-long one under -race.
+	cmd.Env = []string{"GO_TEST_PROCESS=1", "GORACE=atexit_sleep_ms=0"}
 
 	return cmd
+}
+
+func TestRunPastItsTimeoutIsTimedOut(t *testing.T) {
+	viperSet(map[string]any{configuration.UnleashDryRunKey: false, configuration.UnleashTimeoutCoefficientKey: 1})
+	defer viperReset()
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	// A run that went quickly gives each mutant the one-second floor.
+	mjd := engine.NewExecutorDealer(t.Context(), mod, newWdDealerStub(t), time.Millisecond,
+		engine.WithExecContext(fakeExecCommandSleeps))
+	mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ConditionalsBoundary, pkg: "example.com"}
+
+	outCh := make(chan mutator.Mutator, 1)
+	wg := sync.WaitGroup{}
+	wg.Add(1)
+	mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
+	wg.Wait()
+
+	if got := mut.Status(); got != mutator.TimedOut {
+		t.Errorf("want %s, got %s", mutator.TimedOut, got)
+	}
+}
+
+// A mutant whose tests were cut short by an interrupted run was never tested:
+// it is SKIPPED, not LIVED, so it counts against neither score.
+func TestInterruptedRunSkipsTheMutantsInFlight(t *testing.T) {
+	viperSet(map[string]any{configuration.UnleashDryRunKey: false})
+	defer viperReset()
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	runCtx, cancel := context.WithCancel(t.Context())
+	mjd := engine.NewExecutorDealer(runCtx, mod, newWdDealerStub(t), time.Minute,
+		engine.WithExecContext(fakeExecCommandSleeps))
+	mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ConditionalsBoundary, pkg: "example.com"}
+
+	outCh := make(chan mutator.Mutator, 1)
+	wg := sync.WaitGroup{}
+	wg.Add(1)
+	time.AfterFunc(200*time.Millisecond, cancel)
+	mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
+	wg.Wait()
+
+	if got := (<-outCh).Status(); got != mutator.Skipped {
+		t.Errorf("want %s, got %s", mutator.Skipped, got)
+	}
+}
+
+// A mutant that reaches a worker after the run was interrupted is not tested.
+func TestInterruptedRunStartsNoMoreMutants(t *testing.T) {
+	viperSet(map[string]any{configuration.UnleashDryRunKey: false})
+	defer viperReset()
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	runCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	got := &commandHolder{}
+	mjd := engine.NewExecutorDealer(runCtx, mod, newWdDealerStub(t), expectedTimeout,
+		engine.WithExecContext(fakeExecCommandSuccessWithHolder(got)))
+	mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ConditionalsBoundary, pkg: "example.com"}
+
+	outCh := make(chan mutator.Mutator, 1)
+	wg := sync.WaitGroup{}
+	wg.Add(1)
+	mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
+	wg.Wait()
+
+	if status := (<-outCh).Status(); status != mutator.Skipped {
+		t.Errorf("want %s, got %s", mutator.Skipped, status)
+	}
+	if got.command != "" {
+		t.Errorf("want no test run, got %q", got.command)
+	}
+}
+
+func fakeExecCommandSleeps(ctx context.Context, command string, args ...string) *exec.Cmd {
+	cs := []string{"-test.run=TestProcessSleeps", "--", command}
+	cs = append(cs, args...)
+
+	return getCmd(ctx, cs)
+}
+
+func TestProcessSleeps(_ *testing.T) {
+	if os.Getenv("GO_TEST_PROCESS") != "1" {
+		return
+	}
+	time.Sleep(time.Minute)
+}
+
+// A test command that never starts reached no verdict: reporting it as LIVED
+// would send the reader after a missing test for a run that tested nothing.
+func TestTestRunThatCannotStartIsErrored(t *testing.T) {
+	viperSet(map[string]any{configuration.UnleashDryRunKey: false})
+	defer viperReset()
+
+	out := &bytes.Buffer{}
+	log.Init(out, out)
+	defer log.Reset()
+
+	wdDealer := newWdDealerStub(t)
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	mjd := engine.NewExecutorDealer(t.Context(), mod, wdDealer, expectedTimeout,
+		engine.WithExecContext(fakeExecCommandCannotStart))
+	mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ConditionalsBoundary, pkg: "example.com"}
+
+	outCh := make(chan mutator.Mutator, 1)
+	wg := sync.WaitGroup{}
+	wg.Add(1)
+	mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
+	wg.Wait()
+
+	if got := (<-outCh).Status(); got != mutator.Errored {
+		t.Errorf("want %s, got %s", mutator.Errored, got)
+	}
+	if !strings.Contains(out.String(), "could not start") {
+		t.Errorf("want the start failure logged, got %q", out.String())
+	}
+}
+
+func fakeExecCommandCannotStart(ctx context.Context, _ string, _ ...string) *exec.Cmd {
+	return exec.CommandContext(ctx, "gremlins-test-command-that-does-not-exist")
 }

@@ -19,6 +19,8 @@ package engine
 import (
 	"go/ast"
 	"go/token"
+
+	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
 // NodeToken is the reference to the actualToken that will be mutated during
@@ -27,6 +29,10 @@ type NodeToken struct {
 	tok    *token.Token
 	TokPos token.Pos
 	TokEnd token.Pos
+	unary  bool
+	// sub is read once here: workers write mutated tokens into the shared AST
+	// while the walk goes on, so fits must not read the token later.
+	sub bool
 }
 
 // NewTokenNode checks if the ast.Node implementation is supported by
@@ -36,6 +42,7 @@ type NodeToken struct {
 func NewTokenNode(n ast.Node) (*NodeToken, bool) {
 	var tok *token.Token
 	var pos token.Pos
+	unary := false
 	switch n := n.(type) {
 	case *ast.AssignStmt:
 		tok = &n.Tok
@@ -52,6 +59,7 @@ func NewTokenNode(n ast.Node) (*NodeToken, bool) {
 	case *ast.UnaryExpr:
 		tok = &n.Op
 		pos = n.OpPos
+		unary = true
 	default:
 		return &NodeToken{}, false
 	}
@@ -60,6 +68,8 @@ func NewTokenNode(n ast.Node) (*NodeToken, bool) {
 		tok:    tok,
 		TokPos: pos,
 		TokEnd: pos + token.Pos(len(tok.String())),
+		unary:  unary,
+		sub:    *tok == token.SUB,
 	}, true
 }
 
@@ -71,4 +81,19 @@ func (n *NodeToken) Tok() token.Token {
 // SetTok sets the token.Token of the tokenNode.
 func (n *NodeToken) SetTok(t token.Token) {
 	*n.tok = t
+}
+
+// fits reports whether mt suits the node: a minus sign is a negation or a
+// subtraction, and the mutators of both would turn it into the same plus.
+func (n *NodeToken) fits(mt mutator.Type) bool {
+	if !n.sub {
+		return true
+	}
+
+	return (mt == mutator.InvertNegatives) == n.unary
+}
+
+// IsUnary reports whether the token was read from a prefix (unary) expression.
+func (n *NodeToken) IsUnary() bool {
+	return n.unary
 }

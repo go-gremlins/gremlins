@@ -1,3 +1,5 @@
+version: 2
+
 project_name: gremlins
 before:
   hooks:
@@ -20,6 +22,29 @@ builds:
     ignore:
       - goos: darwin
         goarch: "386"
+archives:
+  # gremlins-action downloads the tar.gz on every OS, Windows included.
+  - formats: [tar.gz]
+  # winget and Scoop can't install tar.gz, and Scoop wants a single archive
+  # per arch, so the Windows zips get an archive of their own.
+  - id: windows-zip
+    formats: [zip]
+    format_overrides:
+      - goos: linux
+        formats: [none]
+      - goos: darwin
+        formats: [none]
+scoops:
+  - ids: [windows-zip]
+    repository:
+      owner: go-gremlins
+      name: scoop-bucket
+      branch: main
+      token: "{{ .Env.GITHUB_TOKEN }}"
+    homepage: https://gremlins.dev
+    description: A mutation testing tool for Go.
+    license: Apache-2.0
+    skip_upload: auto
 release:
   github:
   draft: true
@@ -86,6 +111,8 @@ nfpms:
     formats:
       - deb
       - rpm
+      - apk
+      - archlinux
 brews:
   - repository:
       owner: go-gremlins
@@ -108,4 +135,4 @@ changelog:
   sort: asc
   use: github-native
 snapshot:
-  name_template: "{{ .Tag }}-next"
+  version_template: "{{ .Tag }}-next"

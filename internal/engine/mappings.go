@@ -23,7 +23,7 @@ import (
 )
 
 // TokenMutantType is the mapping from each token.Token and all the
-// mutator.Type that can be applied to it.
+// mutator.Type that can be applied to it, read as an infix operator.
 var TokenMutantType = map[token.Token][]mutator.Type{
 	token.ADD:            {mutator.ArithmeticBase},
 	token.ADD_ASSIGN:     {mutator.InvertAssignments, mutator.RemoveSelfAssignments},
@@ -61,6 +61,24 @@ var TokenMutantType = map[token.Token][]mutator.Type{
 	token.XOR_ASSIGN:     {mutator.RemoveSelfAssignments, mutator.InvertBitwiseAssignments},
 }
 
+// unaryMutableOperators are the prefix operators that keep their infix mutations:
+// `-x` and `+x` are sign arithmetic, while `&x` is address-of and `^x` complement.
+var unaryMutableOperators = map[token.Token]bool{
+	token.ADD: true,
+	token.SUB: true,
+}
+
+// MutantTypesFor returns the mutator.Type set for node in the position it was read in.
+func MutantTypesFor(node *NodeToken) ([]mutator.Type, bool) {
+	if node.IsUnary() && !unaryMutableOperators[node.Tok()] {
+		return nil, false
+	}
+
+	mutantTypes, ok := TokenMutantType[node.Tok()]
+
+	return mutantTypes, ok
+}
+
 var tokenMutations = map[mutator.Type]map[token.Token]token.Token{
 	mutator.ArithmeticBase: {
 		token.ADD: token.SUB,
@@ -91,7 +109,7 @@ var tokenMutations = map[mutator.Type]map[token.Token]token.Token{
 		token.ADD_ASSIGN: token.SUB_ASSIGN,
 		token.MUL_ASSIGN: token.QUO_ASSIGN,
 		token.QUO_ASSIGN: token.MUL_ASSIGN,
-		token.REM_ASSIGN: token.REM_ASSIGN,
+		token.REM_ASSIGN: token.MUL_ASSIGN,
 		token.SUB_ASSIGN: token.ADD_ASSIGN,
 	},
 	mutator.InvertBitwise: {

@@ -17,11 +17,14 @@
 package engine_test
 
 import (
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sync"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -105,79 +108,271 @@ func TestTokenMutator_Apply_SetsSnippets(t *testing.T) {
 			mut.SetStatus(mutator.Runnable)
 			mut.SetWorkdir(workdir)
 
-			applyErr := mut.Apply()
+			_, applyErr := mut.Apply(t.TempDir())
 
 			tc.assertFunc(t, mut, applyErr)
 		})
 	}
 }
 
-func TestMutantApplyAndRollback(t *testing.T) {
-	want := []string{
-		"package main\n\nfunc main() {\n\ta := 1 - 2\n\tb := 1 - 2\n}\n",
-		"package main\n\nfunc main() {\n\ta := 1 + 2\n\tb := 1 + 2\n}\n",
-	}
-	rollbackWant := "package main\n\nfunc main() {\n\ta := 1 + 2\n\tb := 1 - 2\n}\n"
-
-	workdir := t.TempDir()
-	filePath := "sourceFile.go"
-	fileFullPath := filepath.Join(workdir, filePath)
-
-	err := os.WriteFile(fileFullPath, []byte(rollbackWant), 0o600)
-	if err != nil {
+// parseBinaryExprs parses src as name in dir and returns the token nodes of
+// its binary expressions.
+func parseBinaryExprs(t *testing.T, dir, name, src string) (*token.FileSet, *ast.File, []*engine.NodeToken) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
-
 	set := token.NewFileSet()
-	f, err := parser.ParseFile(set, filePath, rollbackWant, parser.ParseComments)
+	f, err := parser.ParseFile(set, name, src, parser.ParseComments)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var nodes []*ast.BinaryExpr
+	var nodes []*engine.NodeToken
 	ast.Inspect(f, func(n ast.Node) bool {
-		if n, ok := n.(*ast.BinaryExpr); ok {
-			nodes = append(nodes, n)
+		if b, ok := n.(*ast.BinaryExpr); ok {
+			tn, ok := engine.NewTokenNode(b)
+			if !ok {
+				t.Fatal("token node must be created")
+			}
+			nodes = append(nodes, tn)
 		}
 
 		return true
 	})
 
-	for i, node := range nodes {
-		n, ok := engine.NewTokenNode(node)
-		if !ok {
-			t.Fatal("new actualToken node should be created")
-		}
+	return set, f, nodes
+}
+
+// readOverlay returns the Replace map of the go command overlay file at path.
+func readOverlay(t *testing.T, path string) map[string]string {
+	t.Helper()
+	//nolint:gosec // test code reading the overlay it wrote
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var o struct{ Replace map[string]string }
+	if err := json.Unmarshal(data, &o); err != nil {
+		t.Fatal(err)
+	}
+
+	return o.Replace
+}
+
+func TestTokenMutatorApplyLaysTheMutantOverTheUntouchedSource(t *testing.T) {
+	src := "package main\n\nfunc main() {\n\ta := 1 + 2\n\tb := 1 + 2\n}\n"
+	want := []string{
+		"package main\n\nfunc main() {\n\ta := 1 - 2\n\tb := 1 + 2\n}\n",
+		"package main\n\nfunc main() {\n\ta := 1 + 2\n\tb := 1 - 2\n}\n",
+	}
+	srcDir := t.TempDir()
+	set, f, nodes := parseBinaryExprs(t, srcDir, "sourceFile.go", src)
+	srcFile := filepath.Join(srcDir, "sourceFile.go")
+
+	for i, n := range nodes {
 		mut := engine.NewTokenMutant("example.com/test", set, f, n)
 		mut.SetType(mutator.ArithmeticBase)
 		mut.SetStatus(mutator.Runnable)
-		mut.SetWorkdir(workdir)
+		mut.SetWorkdir(srcDir)
 
-		err = mut.Apply()
+		overlayDir := t.TempDir()
+		overlay, err := mut.Apply(overlayDir)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		//nolint:gosec // test code reading test file
-		got, err := os.ReadFile(fileFullPath)
+		replace := readOverlay(t, overlay)
+		mutated, ok := replace[srcFile]
+		if len(replace) != 1 || !ok {
+			t.Fatalf("want the overlay to replace only %s, got %v", srcFile, replace)
+		}
+		if filepath.Dir(mutated) != overlayDir {
+			t.Errorf("want the mutated file in %s, got %s", overlayDir, mutated)
+		}
+		//nolint:gosec // test code reading the file it wrote
+		got, err := os.ReadFile(mutated)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !cmp.Equal(string(got), want[i]) {
-			t.Fatal(cmp.Diff(want[i], string(got)))
+		if diff := cmp.Diff(want[i], string(got)); diff != "" {
+			t.Errorf("mutated file (-want +got):\n%s", diff)
+		}
+		//nolint:gosec // test code reading the file it wrote
+		onDisk, err := os.ReadFile(srcFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(onDisk) != src {
+			t.Errorf("the source on disk changed:\n%s", onDisk)
+		}
+	}
+}
+
+// TestTokenMutatorApplyKeysTheOverlayByAbsolutePath pins the overlay key to
+// an absolute path, the form the go command matches package files against,
+// whatever form the workdir was given in (on Windows, a drive and
+// backslashes).
+func TestTokenMutatorApplyKeysTheOverlayByAbsolutePath(t *testing.T) {
+	srcDir := t.TempDir()
+	set, f, nodes := parseBinaryExprs(t, srcDir, "sourceFile.go", "package main\n\nvar a = 1 + 2\n")
+	t.Chdir(srcDir)
+
+	mut := engine.NewTokenMutant("example.com/test", set, f, nodes[0])
+	mut.SetType(mutator.ArithmeticBase)
+	mut.SetWorkdir(".")
+	overlay, err := mut.Apply(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(wd, "sourceFile.go")
+	for key := range readOverlay(t, overlay) {
+		if key != want || !filepath.IsAbs(key) {
+			t.Errorf("want the overlay keyed by %s, got %s", want, key)
+		}
+	}
+}
+
+// TestTokenMutatorApplyInParallelKeepsEachMutantApart is two workers applying
+// mutants of the same file at once: each overlay holds its own mutation only.
+func TestTokenMutatorApplyInParallelKeepsEachMutantApart(t *testing.T) {
+	src := "package main\n\nvar a = 1 + 2\n\nvar b = 3 + 4\n"
+	want := []string{
+		"package main\n\nvar a = 1 - 2\n\nvar b = 3 + 4\n",
+		"package main\n\nvar a = 1 + 2\n\nvar b = 3 - 4\n",
+	}
+	srcDir := t.TempDir()
+	set, f, nodes := parseBinaryExprs(t, srcDir, "sourceFile.go", src)
+
+	for range 50 {
+		got := make([]string, len(nodes))
+		var wg sync.WaitGroup
+		for i, n := range nodes {
+			wg.Go(func() {
+				mut := engine.NewTokenMutant("example.com/test", set, f, n)
+				mut.SetType(mutator.ArithmeticBase)
+				mut.SetWorkdir(srcDir)
+				overlay, err := mut.Apply(t.TempDir())
+				if err != nil {
+					t.Error(err)
+
+					return
+				}
+				for _, mutated := range readOverlay(t, overlay) {
+					//nolint:gosec // test code reading the file it wrote
+					b, err := os.ReadFile(mutated)
+					if err != nil {
+						t.Error(err)
+					}
+					got[i] = string(b)
+				}
+			})
+		}
+		wg.Wait()
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Fatalf("mutated files (-want +got):\n%s", diff)
+		}
+	}
+}
+
+func TestTokenMutatorRecordsTheTestsRun(t *testing.T) {
+	set := token.NewFileSet()
+	f, err := parser.ParseFile(set, "file.go", "package main\n\nvar a = 1 + 2\n", parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var node *ast.BinaryExpr
+	ast.Inspect(f, func(n ast.Node) bool {
+		if b, ok := n.(*ast.BinaryExpr); ok {
+			node = b
 		}
 
-		err = mut.Rollback()
-		if err != nil {
-			t.Fatal(err)
-		}
+		return true
+	})
+	n, ok := engine.NewTokenNode(node)
+	if !ok {
+		t.Fatal("token node must be created")
+	}
+	mut := engine.NewTokenMutant("example.com/test", set, f, n)
 
-		//nolint:gosec // test code reading test file
-		got, err = os.ReadFile(fileFullPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !cmp.Equal(string(got), rollbackWant) {
-			t.Fatal(cmp.Diff(rollbackWant, string(got)))
-		}
+	if got := mut.TestsRun(); len(got) != 0 {
+		t.Errorf("want no tests before any ran, got %v", got)
+	}
+	mut.SetTestsRun([]string{"example.com/test.TestA"})
+	if diff := cmp.Diff([]string{"example.com/test.TestA"}, mut.TestsRun()); diff != "" {
+		t.Errorf("TestsRun() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestTokenMutatorApplyReturnsItsErrors(t *testing.T) {
+	testCases := map[string]func(t *testing.T, srcDir string) (dir string){
+		"the source file is missing": func(t *testing.T, srcDir string) string {
+			t.Helper()
+			if err := os.Remove(filepath.Join(srcDir, "sourceFile.go")); err != nil {
+				t.Fatal(err)
+			}
+
+			return t.TempDir()
+		},
+		"the directory is missing": func(t *testing.T, _ string) string {
+			t.Helper()
+
+			return filepath.Join(t.TempDir(), "missing")
+		},
+		"the overlay file cannot be written": func(t *testing.T, _ string) string {
+			t.Helper()
+			dir := t.TempDir()
+			if err := os.Mkdir(filepath.Join(dir, "overlay.json"), 0o750); err != nil {
+				t.Fatal(err)
+			}
+
+			return dir
+		},
+	}
+	for name, setup := range testCases {
+		t.Run(name, func(t *testing.T) {
+			srcDir := t.TempDir()
+			set, f, nodes := parseBinaryExprs(t, srcDir, "sourceFile.go", "package main\n\nvar a = 1 + 2\n")
+			mut := engine.NewTokenMutant("example.com/test", set, f, nodes[0])
+			mut.SetType(mutator.ArithmeticBase)
+			mut.SetWorkdir(srcDir)
+			dir := setup(t, srcDir)
+
+			if _, err := mut.Apply(dir); err == nil {
+				t.Error("want an error, got none")
+			}
+			if nodes[0].Tok() != token.ADD {
+				t.Errorf("the shared AST kept the mutated token %s", nodes[0].Tok())
+			}
+		})
+	}
+}
+
+// TestTokenMutatorApplyFailsWithoutAWorkingDirectory makes the relative
+// workdir impossible to resolve: the process's directory is gone.
+func TestTokenMutatorApplyFailsWithoutAWorkingDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows cannot remove the working directory")
+	}
+	srcDir := t.TempDir()
+	set, f, nodes := parseBinaryExprs(t, srcDir, "sourceFile.go", "package main\n\nvar a = 1 + 2\n")
+	gone := filepath.Join(t.TempDir(), "gone")
+	if err := os.Mkdir(gone, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(gone)
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	mut := engine.NewTokenMutant("example.com/test", set, f, nodes[0])
+	mut.SetType(mutator.ArithmeticBase)
+	mut.SetWorkdir(".")
+
+	if _, err := mut.Apply(t.TempDir()); err == nil {
+		t.Error("want an error, got none")
 	}
 }

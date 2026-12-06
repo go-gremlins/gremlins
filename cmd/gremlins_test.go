@@ -28,7 +28,7 @@ func TestGremlins(t *testing.T) {
 	if err != nil {
 		t.Fatal("newRootCmd should not fail")
 	}
-	_ = c.execute()
+	_ = c.execute([]string{})
 	cmd := c.cmd
 
 	if cmd.Version != "1.2.3" {
@@ -60,14 +60,22 @@ func TestGremlins(t *testing.T) {
 
 func TestExecute(t *testing.T) {
 	t.Run("should not fail", func(t *testing.T) {
-		err := Execute(context.Background(), "1.2.3")
+		err := execute(context.Background(), "1.2.3", []string{})
 		if err != nil {
 			t.Errorf("execute should not fail")
 		}
 	})
 
+	// The command line is the one given, never the test binary's own os.Args.
+	t.Run("runs the command line it is given", func(t *testing.T) {
+		err := execute(context.Background(), "1.2.3", []string{"no-such-command"})
+		if err == nil {
+			t.Errorf("expected an unknown command to fail")
+		}
+	})
+
 	t.Run("should fail if version is not set", func(t *testing.T) {
-		err := Execute(context.Background(), "")
+		err := execute(context.Background(), "", []string{})
 		if err == nil {
 			t.Errorf("expected failure")
 		}

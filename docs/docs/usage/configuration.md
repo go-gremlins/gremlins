@@ -41,7 +41,10 @@ gremlins unleash --config=myConfig.yaml
 
 ### Reference
 
-Here is a complete configuration file with all the properties set to their defaults:
+Here is a complete configuration file with all the properties set to their
+defaults. A key that is not in it, such as a misspelled one, is an error:
+Gremlins names every unknown key and, when a known key is close, suggests it.
+A config file that is not valid YAML is an error too.
 
 ```yaml
 silent: false
@@ -50,15 +53,28 @@ unleash:
   dry-run: false
   tags: ""
   output: ""
+  ci-output: ""
   diff: ""
   output-statuses: ""
+  output-diff-statuses: ""
+  coverpkg: ""
+  coverage-profile: ""
+  coverage-elapsed: ""
+  coverage-profile-out: ""
+  cross-package: false
+  test-selection: false
   workers: 0 #(1)
   test-cpu: 0 #(2)
   timeout-coefficient: 0 #(3)
-  threshold: #(4)
+  timeout-min: 0s #(4)
+  timeout-max: 0s #(9)
+  test-memory-limit: ""
+  map-workers: 1 #(8)
+  fail-on: "" #(7)
+  threshold: #(5)
     efficacy: 0
     mutant-coverage: 0
-  exclude-files: [] #(5)
+  exclude-files: [] #(6)
 
 mutants:
   arithmetic-base:
@@ -89,8 +105,17 @@ mutants:
 1. By default `0`, which means that Gremlins will use the system CPUs number.
 2. By default `0`, which means that no test process CPU will be enforced.
 3. By default `0`, which means a default coefficient of `5` will be enforced.
-4. Thresholds are set by default to `0`, which means they are not enforced.
-5. Excluded files are set by default to empty list, which means no files skipped except tests.
+4. By default `0s`, which means no floor. A value needs a unit, such as `30s`.
+5. Thresholds are set by default to `0`, which means they are not enforced.
+6. Excluded files are set by default to empty list, which means no files
+   skipped except tests. To suppress mutations at a finer granularity
+   (single statement, block, or file) without editing the configuration,
+   see the [`//nomutant` directive](nomutant-directive.md).
+7. By default empty, which means no status fails the run by itself. Allowed
+   values are `timed-out` and `errored`, comma-separated.
+8. By default `1`: the test map of `test-selection` runs a package's tests
+   one at a time.
+9. By default `0s`, which means no ceiling. A value needs a unit, such as `2m`.
 
 For further information check the specific command documentation.
 

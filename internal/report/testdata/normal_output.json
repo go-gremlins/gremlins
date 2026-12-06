@@ -8,6 +8,7 @@
   "mutants_not_viable": 2,
   "mutants_not_covered": 3,
   "elapsed_time": 142.123,
+  "baseline_verified": true,
   "mutator_statistics": {
     "arithmetic_base": 1,
     "conditionals_negation": 1,
@@ -26,6 +27,7 @@
       "file_name": "file1.go",
       "mutations": [
         {
+          "id": "file1.go:f:CONDITIONALS_NEGATION#1",
           "line": 10,
           "column": 3,
           "end_line": 10,
