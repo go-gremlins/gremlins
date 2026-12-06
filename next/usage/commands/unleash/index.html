@@ -1756,6 +1756,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#timeout-max" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Timeout max
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#workers" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2138,7 +2149,8 @@ seconds instead of rerunning everything. A unique prefix of an ID is enough.</p>
 <p>There is no coverage run, and <code>--diff</code> does not apply. Without <code>--test-selection</code>, each mutant's package tests run once
 against it, so a mutant no test reaches is LIVED. With <code>--test-selection</code>, only the tests the test map lists for the
 mutant run, and a mutant the map says no test reaches is NOT COVERED without running anything. With no coverage run to
-derive a timeout from, a mutant times out after <code>--timeout-min</code>, or 5 minutes when it is not set.</p>
+derive a timeout from, a mutant times out after <code>--timeout-min</code>, or 5 minutes when it is not set, or at
+<code>--timeout-max</code> when that is lower.</p>
 <p>The status of each mutant is printed, and <code>--output</code> writes the usual JSON report. The exit code is 0 when every
 mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, see <a href="#exit-codes">Exit codes</a>).</p>
 <p>Thresholds and <code>--fail-on</code> do not apply. An ID that matches no mutant, or a prefix that matches several, is an error
@@ -2336,6 +2348,20 @@ suite gives a bound too tight for mutants that hit slower failure paths.</p>
 <p>The value needs a unit, such as <code>30s</code> or <code>2m</code>. Gremlins rejects a bare number
 like <code>30</code>, and <code>0</code> (the default) means no floor.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--timeout-min<span class="o">=</span>30s
+</code></pre></div>
+<h3 id="timeout-max">Timeout max<a class="headerlink" href="#timeout-max" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--timeout-max</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>0s</code></p>
+<p>A ceiling over each mutant's timeout:
+<code>timeout = min(max(coverage time × coefficient, timeout-min), timeout-max)</code>.
+The coefficient gives the longest bound to the slowest suites, and a mutant
+that never ends, such as a loop that appends forever, can use that time to run
+the machine out of memory. A mutant stopped at the ceiling is TIMED OUT.
+The bound covers the whole <code>go test</code> call, building the mutant's test binary
+included, so a ceiling shorter than that build times out every mutant.</p>
+<p>The value needs a unit, such as <code>2m</code>. <code>0</code> (the default) means no ceiling; a
+ceiling below <code>--timeout-min</code> is rejected. It also lowers the timeout of a
+<a href="#mutant"><code>--mutant</code></a> run.</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--timeout-max<span class="o">=</span>2m
 </code></pre></div>
 <div class="admonition note">
 <p class="admonition-title">Result Consistency</p>
