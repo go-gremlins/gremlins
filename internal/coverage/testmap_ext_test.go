@@ -18,6 +18,7 @@ package coverage_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"go/token"
 	"os"
@@ -680,7 +681,7 @@ func respondAboutTheBuild(root string, f fault) {
 		if f.noDeps {
 			fail("cannot list the dependencies")
 		}
-		listDepsAsGo(root, os.Args[len(os.Args)-1])
+		listDepsAsGo(root, os.Args)
 		os.Exit(0) // skipcq: RVV-A0003
 	}
 	if hasFlag(os.Args, "env") {
@@ -694,28 +695,36 @@ func respondAboutTheBuild(root string, f fault) {
 	}
 }
 
-// listDepsAsGo writes what `go list -deps -test -f` would: each package's
-// directory and the files it embeds, with the diagnostics go mixes in.
-func listDepsAsGo(root, pkg string) {
-	dir := "root"
-	switch pkg {
-	case "example.com/vm":
-		dir = "vm"
-	case "example.com/calc":
-		dir = "calc"
+// listDepsAsGo writes what `go list -deps -test -json` would of the packages
+// named: each one's test main, and the packages that links, with their
+// directories and the files they embed. Go writes its diagnostics to stderr.
+func listDepsAsGo(root string, args []string) {
+	dirOf := map[string]string{"example.com/vm": "vm", "example.com/calc": "calc"}
+	for _, pkg := range args {
+		if !strings.HasPrefix(pkg, "example.com") {
+			continue
+		}
+		dir, ok := dirOf[pkg]
+		if !ok {
+			dir = "root"
+		}
+		variant := pkg + " [" + pkg + ".test]"
+		deps := []string{variant, "testing"}
+		if pkg != "example.com/vm" {
+			deps = append(deps, "example.com/vm")
+		}
+		var embeds []string
+		// #nosec G703 - the path is this test's own fixture root
+		if _, err := os.Stat(filepath.Join(root, dir, "data", "answer.txt")); err == nil {
+			embeds = append(embeds, "data/answer.txt")
+		}
+		enc := json.NewEncoder(os.Stdout)
+		_ = enc.Encode(map[string]any{"ImportPath": pkg + ".test", "Deps": deps})
+		_ = enc.Encode(map[string]any{"ImportPath": variant, "Dir": filepath.Join(root, dir), "EmbedFiles": embeds})
+		_ = enc.Encode(map[string]any{"ImportPath": "example.com/vm", "Dir": filepath.Join(root, "vm")})
+		_ = enc.Encode(map[string]any{"ImportPath": "testing", "Dir": "/nonexistent/goroot/src/testing"})
 	}
-	line := filepath.Join(root, dir)
-	// #nosec G703 - the path is this test's own fixture root
-	if _, err := os.Stat(filepath.Join(root, dir, "data", "answer.txt")); err == nil {
-		line += "\tdata/answer.txt"
-	}
-	fmt.Fprintln(os.Stdout, line)
-	if pkg != "example.com/vm" {
-		fmt.Fprintln(os.Stdout, filepath.Join(root, "vm"))
-	}
-	fmt.Fprintln(os.Stdout, "/nonexistent/goroot/src/testing")
-	fmt.Fprintln(os.Stdout, "")
-	fmt.Fprintln(os.Stdout, "go: downloading example.com/thing v1.0.0")
+	fmt.Fprintln(os.Stderr, "go: downloading example.com/thing v1.0.0")
 }
 
 // buildIDFor reports the build ID the test chose for the package this binary

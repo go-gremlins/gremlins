@@ -79,6 +79,12 @@ type Coverage struct {
 	// env is the toolchain's answer to go env, asked once per run.
 	env     *goEnvironment
 	envOnce sync.Once
+
+	// mapTargets are the packages whose tests the map runs, and depsIndex what
+	// one go list says of their test binaries, asked once per run.
+	mapTargets []string
+	depsIndex  map[string]listedDeps
+	depsOnce   sync.Once
 }
 
 // Option for the Coverage initialization.

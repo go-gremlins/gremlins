@@ -16,6 +16,11 @@
 
 package coverage
 
+import (
+	"go/types"
+	"strings"
+)
+
 // span is lines a declaration occupied when the map was made, and how far it
 // has moved since.
 type span struct {
@@ -57,10 +62,11 @@ func reusable(cached cachedPackage, now sourcePrint) (map[string]Profile, bool) 
 		}
 	}
 	// A new function is reached only through a call, a change of its own. A new
-	// method or init is not.
+	// method or init is not, and nor is one named like a builtin, which takes
+	// over the package's calls to that builtin.
 	for key, after := range now.Decls {
 		if _, had := was.Decls[key]; !had {
-			if after.Kind != "" {
+			if after.Kind != "" || shadowsBuiltin(key) {
 				return nil, false
 			}
 			changed = true
@@ -84,6 +90,13 @@ func reusable(cached cachedPackage, now sourcePrint) (map[string]Profile, bool) 
 	}
 
 	return kept, true
+}
+
+// shadowsBuiltin reports whether a function key names a builtin, such as min.
+func shadowsBuiltin(key string) bool {
+	name := key[strings.LastIndex(key, ":")+1:]
+
+	return types.Universe.Lookup(name) != nil
 }
 
 // touches reports whether a profile executed a line of a changed declaration.

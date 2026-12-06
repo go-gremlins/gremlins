@@ -20,6 +20,8 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -124,7 +126,7 @@ func readPackageFiles(dir string) ([]goFile, bool) {
 	}
 	var files []goFile
 	for _, e := range entries {
-		if !e.Type().IsRegular() {
+		if !isRegularFile(dir, e) {
 			continue
 		}
 		// An unreadable file reads as empty: it is in the shell either way.
@@ -212,21 +214,25 @@ func declSpan(fset *token.FileSet, fn *ast.FuncDecl) (token.Position, token.Posi
 	return fset.Position(pos), fset.Position(fn.End())
 }
 
-// declKey names a function in its file; a method is named with its receiver.
+// declKey names a function in its file. A method is named with its receiver
+// type and its signature, which decide the interfaces the type satisfies, so a
+// change to either reads as one method removed and another added.
 func declKey(fn *ast.FuncDecl) string {
 	if fn.Recv == nil {
 		return fn.Name.Name
 	}
-	var recv strings.Builder
-	ast.Inspect(fn.Recv.List[0].Type, func(n ast.Node) bool {
-		if id, ok := n.(*ast.Ident); ok {
-			recv.WriteString(id.Name)
-		}
 
-		return true
-	})
+	return types.ExprString(fn.Recv.List[0].Type) + "." + fn.Name.Name + " " + types.ExprString(fn.Type)
+}
 
-	return recv.String() + "." + fn.Name.Name
+// isRegularFile reports whether e is a regular file, following a symbolic link.
+func isRegularFile(dir string, e fs.DirEntry) bool {
+	if e.Type()&fs.ModeSymlink == 0 {
+		return e.Type().IsRegular()
+	}
+	info, err := os.Stat(filepath.Join(dir, e.Name()))
+
+	return err == nil && info.Mode().IsRegular()
 }
 
 func isTestFuncName(name string) bool {

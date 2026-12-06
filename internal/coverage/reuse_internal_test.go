@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -152,36 +153,54 @@ func TestBuildInputsOf(t *testing.T) {
 	writeFile(t, filepath.Join(dep, "sub", "ignored.txt"), "a subdirectory is another package's business\n")
 	goroot := filepath.Join(root, "goroot")
 	env := `{"GOROOT": ` + quote(goroot) + `, "GOMODCACHE": "", "GOVERSION": "go1"}`
-	deps := strings.Join([]string{own + "\tdata/a.txt", dep, filepath.Join(goroot, "src", "fmt"), "", "relative"}, "\n")
-	pkg := &testPackage{importPath: "example.com/calc", dir: own}
+	listing := func(depDir string, extra ...string) string {
+		deps := append([]string{`"example.com/calc [example.com/calc.test]"`, `"example.com/dep"`, `"fmt"`, `"synth"`, `"rel"`}, extra...)
 
-	inputs := func(t *testing.T, deps string) string {
+		return `{"ImportPath": "example.com/calc.test", "Deps": [` + strings.Join(deps, ", ") + `]}
+{"ImportPath": "example.com/calc [example.com/calc.test]", "Dir": ` + quote(own) + `, "EmbedFiles": ["data/a.txt"]}
+{"ImportPath": "example.com/dep", "Dir": ` + quote(depDir) + `}
+{"ImportPath": "fmt", "Dir": ` + quote(filepath.Join(goroot, "src", "fmt")) + `}
+{"ImportPath": "synth"}
+{"ImportPath": "rel", "Dir": "relative"}
+`
+	}
+	pkg := &testPackage{importPath: "example.com/calc", dir: own}
+	coverageFor := func(list string, fails bool) *Coverage {
+		return &Coverage{
+			cmdContext: fakeGo(env, list, fails), buildTags: "integration",
+			mod: gomodule.GoModule{Root: root}, mapTargets: []string{pkg.importPath},
+		}
+	}
+
+	inputs := func(t *testing.T, list string) string {
 		t.Helper()
-		c := &Coverage{cmdContext: fakeGo(env, deps, false), buildTags: "integration", mod: gomodule.GoModule{Root: root}}
-		sum, ok := c.buildInputsOf(pkg)
+		sum, ok := coverageFor(list, false).buildInputsOf(pkg)
 		if !ok {
 			t.Fatal("cannot hash the inputs")
 		}
 
 		return sum
 	}
-	before := inputs(t, deps)
+	before := inputs(t, listing(dep))
 	writeFile(t, filepath.Join(dep, "sub", "ignored.txt"), "changed\n")
-	if inputs(t, deps) != before {
+	if inputs(t, listing(dep)) != before {
 		t.Error("want a subdirectory of a dependency left out")
 	}
 	writeFile(t, filepath.Join(own, "data", "a.txt"), "2\n")
-	if inputs(t, deps) == before {
+	if inputs(t, listing(dep)) == before {
 		t.Error("want an embedded file in the inputs")
 	}
 
-	c := &Coverage{cmdContext: fakeGo(env, filepath.Join(root, "missing"), false), mod: gomodule.GoModule{Root: root}}
-	if _, ok := c.buildInputsOf(pkg); ok {
-		t.Error("want no inputs when a dependency cannot be read")
-	}
-	c = &Coverage{cmdContext: fakeGo(env, deps, true)}
-	if _, ok := c.buildInputsOf(pkg); ok {
-		t.Error("want no inputs when go fails")
+	for name, c := range map[string]*Coverage{
+		"a dependency cannot be read":        coverageFor(listing(filepath.Join(root, "missing")), false),
+		"a dependency is not in the listing": coverageFor(listing(dep, `"example.com/unlisted"`), false),
+		"the package has no test binary":     coverageFor(`{"ImportPath": "example.com/calc"}`, false),
+		"go list prints something else":      coverageFor(listing(dep)+"{", false),
+		"go fails":                           coverageFor(listing(dep), true),
+	} {
+		if _, ok := c.buildInputsOf(pkg); ok {
+			t.Errorf("want no inputs when %s", name)
+		}
 	}
 }
 
@@ -204,5 +223,88 @@ func TestUnder(t *testing.T) {
 		if got := under(tc.path, tc.dir); got != tc.want {
 			t.Errorf("under(%q, %q) = %v, want %v", tc.path, tc.dir, got, tc.want)
 		}
+	}
+}
+
+// reuseAfter prints dir, applies edit, prints it again, and reports whether a
+// cached test that executed none of the package's lines would be kept.
+func reuseAfter(t *testing.T, dir string, edit func()) bool {
+	t.Helper()
+	was := printOfDir(t, dir)
+	edit()
+	cached := cachedPackage{Source: was, Tests: map[string]Profile{"TestElsewhere": {}}}
+	_, ok := reusable(cached, printOfDir(t, dir))
+
+	return ok
+}
+
+// A method's receiver and signature decide which interfaces its type
+// satisfies, so a test can start or stop reaching it with no edit of its own:
+// fmt.Sprint(S{}) calls String only once S's value is a fmt.Stringer.
+func TestAMethodWhoseReceiverOrSignatureChangesReMapsThePackage(t *testing.T) {
+	const before = "package calc\n\ntype S struct{}\n\nfunc (s *S) String() string { return \"s\" }\n"
+	for name, tc := range map[string]struct {
+		after string
+		kept  bool
+	}{
+		"a pointer receiver becomes a value": {after: "package calc\n\ntype S struct{}\n\nfunc (s S) String() string { return \"s\" }\n"},
+		"the signature changes":              {after: "package calc\n\ntype S struct{}\n\nfunc (s *S) String(n int) string { return \"s\" }\n"},
+		"only the body changes":              {after: "package calc\n\ntype S struct{}\n\nfunc (s *S) String() string { return \"t\" }\n", kept: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, "calc.go"), before)
+			if kept := reuseAfter(t, dir, func() { writeFile(t, filepath.Join(dir, "calc.go"), tc.after) }); kept != tc.kept {
+				t.Errorf("kept = %v, want %v", kept, tc.kept)
+			}
+		})
+	}
+}
+
+// A new package-level function named like a builtin takes over every call to
+// that builtin in the package, though none of those callers changed.
+func TestANewFunctionNamedLikeABuiltinReMapsThePackage(t *testing.T) {
+	const before = "package calc\n\nfunc Smaller(a, b int) int { return min(a, b) }\n"
+	for name, tc := range map[string]struct {
+		added string
+		kept  bool
+	}{
+		"min":               {added: "func min(a, b int) int { return b }\n"},
+		"a name of its own": {added: "func smallest(a, b int) int { return b }\n", kept: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, "calc.go"), before)
+			if kept := reuseAfter(t, dir, func() { writeFile(t, filepath.Join(dir, "calc.go"), before+"\n"+tc.added) }); kept != tc.kept {
+				t.Errorf("kept = %v, want %v", kept, tc.kept)
+			}
+		})
+	}
+}
+
+// A source file that is a symbolic link is hashed through it, so a change to
+// it that comes with an edit elsewhere is still seen.
+func TestASymlinkedFileIsHashedThroughTheLink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	dir, shared := t.TempDir(), t.TempDir()
+	target := filepath.Join(shared, "shared.go")
+	writeFile(t, target, "package calc\n\nvar Rate = 1\n")
+	writeFile(t, filepath.Join(dir, "calc.go"), "package calc\n\nfunc Double(n int) int { return n * 2 }\n")
+	if err := os.Symlink(target, filepath.Join(dir, "shared.go")); err != nil {
+		t.Fatal(err)
+	}
+	if reuseAfter(t, dir, func() {
+		writeFile(t, target, "package calc\n\nvar Rate = 2\n")
+		writeFile(t, filepath.Join(dir, "calc.go"), "package calc\n\nfunc Double(n int) int { return n * 3 }\n")
+	}) {
+		t.Error("want the package re-mapped when a linked file changes beside an edit")
+	}
+
+	before, ok := hashDirectory(dir)
+	writeFile(t, target, "package calc\n\nvar Rate = 3\n")
+	if after, _ := hashDirectory(dir); !ok || after == before {
+		t.Error("want a dependency's linked file in its directory's hash")
 	}
 }

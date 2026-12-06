@@ -114,6 +114,11 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, pkg := range pkgs {
+		if pkg.hasTests {
+			c.mapTargets = append(c.mapTargets, pkg.importPath)
+		}
+	}
 
 	// Without a cache directory the map is still built, just not remembered.
 	cacheDir, err := c.cacheDirPath(cacheKey(c.cacheScope(), c.buildTags))

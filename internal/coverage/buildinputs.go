@@ -17,9 +17,12 @@
 package coverage
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -71,33 +74,62 @@ func (c *Coverage) buildInputsOf(pkg *testPackage) (string, bool) {
 	return hashOf([]byte(strings.Join(parts, "\x00"))), true
 }
 
-// depsFormat prints a package's directory and the files it embeds.
-const depsFormat = `{{.Dir}}{{range .EmbedFiles}}{{"\t"}}{{.}}{{end}}` +
-	`{{range .TestEmbedFiles}}{{"\t"}}{{.}}{{end}}{{range .XTestEmbedFiles}}{{"\t"}}{{.}}{{end}}`
+// listedDeps is the part of `go list -json` the dependency index reads.
+type listedDeps struct {
+	ImportPath string
+	Dir        string
+	EmbedFiles []string
+	Deps       []string
+}
 
-// dependencies maps every directory the test binary links a package from,
-// besides GOROOT's and the module cache's, to the files embedded from it.
-func (c *Coverage) dependencies(pkg *testPackage, env goEnvironment) (map[string][]string, bool) {
-	args := []string{"list", "-deps", "-test"}
+// listDependencies asks go list once about every package the map runs the
+// tests of, rather than once per package, which cost a process each. An empty
+// index makes every package's inputs unreadable, so each is re-mapped whole.
+func (c *Coverage) listDependencies() map[string]listedDeps {
+	args := []string{"list", "-deps", "-test", "-json=ImportPath,Dir,EmbedFiles,Deps"}
 	if c.buildTags != "" {
 		args = append(args, "-tags", c.buildTags)
 	}
-	args = append(args, "-f", depsFormat, pkg.importPath)
-	out, err := c.cmdContext("go", args...).Output()
+	out, err := c.cmdContext("go", append(args, c.mapTargets...)...).Output()
 	if err != nil {
+		return nil
+	}
+	index := map[string]listedDeps{}
+	for dec := json.NewDecoder(bytes.NewReader(out)); ; {
+		var p listedDeps
+		if err := dec.Decode(&p); err != nil {
+			if !errors.Is(err, io.EOF) {
+				return nil
+			}
+
+			return index
+		}
+		index[p.ImportPath] = p
+	}
+}
+
+// dependencies maps every directory the test binary links a package from,
+// besides GOROOT's and the module cache's, to the files embedded from it. The
+// test variants of the package list what its tests embed.
+func (c *Coverage) dependencies(pkg *testPackage, env goEnvironment) (map[string][]string, bool) {
+	c.depsOnce.Do(func() { c.depsIndex = c.listDependencies() })
+	testMain, ok := c.depsIndex[pkg.importPath+".test"]
+	if !ok {
 		return nil, false
 	}
 
 	deps := map[string][]string{}
-	for _, line := range strings.Split(string(out), "\n") {
-		fields := strings.Split(strings.TrimSpace(line), "\t")
-		dir := fields[0]
+	for _, name := range testMain.Deps {
+		p, ok := c.depsIndex[name]
+		if !ok {
+			return nil, false
+		}
 		// A synthesised package has no directory.
-		if !filepath.IsAbs(dir) || under(dir, env.Root) || under(dir, env.ModCache) {
+		if !filepath.IsAbs(p.Dir) || under(p.Dir, env.Root) || under(p.Dir, env.ModCache) {
 			continue
 		}
-		dir = filepath.Clean(dir)
-		deps[dir] = append(deps[dir], fields[1:]...)
+		dir := filepath.Clean(p.Dir)
+		deps[dir] = append(deps[dir], p.EmbedFiles...)
 	}
 	for dir, files := range deps {
 		sort.Strings(files)
@@ -136,7 +168,7 @@ func hashDirectory(dir string) (string, bool) {
 	}
 	parts := make([]string, 0, len(entries))
 	for _, e := range entries {
-		if e.Type().IsRegular() {
+		if isRegularFile(dir, e) {
 			parts = append(parts, e.Name()+"\x00"+hashFileOrAbsent(filepath.Join(dir, e.Name())))
 		}
 	}
