@@ -47,7 +47,7 @@ func TestSignalTerminatedRunIsErrored(t *testing.T) {
 		Root:       ".",
 		CallingDir: ".",
 	}
-	mjd := engine.NewExecutorDealer(mod, wdDealer, expectedTimeout,
+	mjd := engine.NewExecutorDealer(t.Context(), mod, wdDealer, expectedTimeout,
 		engine.WithExecContext(fakeExecCommandSignalKilled))
 	mut := &mutantStub{
 		status:  mutator.Runnable,

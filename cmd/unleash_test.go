@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -632,6 +633,12 @@ func TestGuardWorkers(t *testing.T) {
 			workers:     1,
 			wantWorkers: 1,
 		},
+		"three are listed whole": {
+			changed:     []string{"a", "b", "c"},
+			workers:     2,
+			wantWorkers: 1,
+			wantLog:     "(a, b, c)",
+		},
 		"a long list is cut short": {
 			changed:     []string{"a", "b", "c", "d", "e"},
 			workers:     2,
@@ -773,4 +780,90 @@ func TestUnleashFailsAnInterruptedRun(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("expected a cancelled run to fail with context.Canceled, got %v", err)
 	}
+}
+
+func TestCleanUp(t *testing.T) {
+	t.Run("removes the folder quietly", func(t *testing.T) {
+		out := &bytes.Buffer{}
+		log.Init(out, out)
+		defer log.Reset()
+		wd := t.TempDir()
+
+		cleanUp(wd)
+
+		if _, err := os.Stat(wd); !os.IsNotExist(err) {
+			t.Errorf("want %s removed, got %v", wd, err)
+		}
+		if out.Len() > 0 {
+			t.Errorf("want no log, got %q", out.String())
+		}
+	})
+	t.Run("says when it cannot", func(t *testing.T) {
+		out := &bytes.Buffer{}
+		log.Init(out, out)
+		defer log.Reset()
+
+		cleanUp("invalid\x00path")
+
+		if !strings.Contains(out.String(), "impossible to remove temporary folder") {
+			t.Errorf("want the failure logged, got %q", out.String())
+		}
+	})
+}
+
+// lockedBuffer is a bytes.Buffer that a goroutine can write while a test reads it.
+type lockedBuffer struct {
+	b bytes.Buffer
+	m sync.Mutex
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.m.Lock()
+	defer l.m.Unlock()
+
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.m.Lock()
+	defer l.m.Unlock()
+
+	return l.b.String()
+}
+
+func TestRunWithCancel(t *testing.T) {
+	const shutdown = "Shutting down gracefully"
+	t.Run("says so when cancelled during the run", func(t *testing.T) {
+		out := &lockedBuffer{}
+		log.Init(out, out)
+		defer log.Reset()
+		ctx, cancel := context.WithCancel(context.Background())
+		wg := &sync.WaitGroup{}
+		wg.Add(1)
+
+		runWithCancel(ctx, wg, func(context.Context) { cancel() })
+		wg.Wait()
+
+		// Said before it returns, so nothing logs once the run is over.
+		if !strings.Contains(out.String(), shutdown) {
+			t.Errorf("want %q, got %q", shutdown, out.String())
+		}
+	})
+	t.Run("is quiet when cancelled after the run", func(t *testing.T) {
+		out := &lockedBuffer{}
+		log.Init(out, out)
+		defer log.Reset()
+		ctx, cancel := context.WithCancel(context.Background())
+		wg := &sync.WaitGroup{}
+		wg.Add(1)
+
+		runWithCancel(ctx, wg, func(context.Context) {})
+		wg.Wait()
+		cancel()
+		time.Sleep(50 * time.Millisecond)
+
+		if strings.Contains(out.String(), shutdown) {
+			t.Errorf("want no shutdown message after the run, got %q", out.String())
+		}
+	})
 }

@@ -75,7 +75,7 @@ const (
 	MutantSkipped
 
 	// NoVerdict is the error type raised when mutants were run but every one
-	// ended TIMED OUT or ERRORED, so the tests judged none of them.
+	// ended TIMED OUT, ERRORED or NOT VIABLE, so the tests judged none of them.
 	NoVerdict
 
 	// DiffMatchedNoFile is the error type raised when --diff changed Go files
