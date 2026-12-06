@@ -244,7 +244,7 @@ func (r *reportStatus) assess(tEfficacy, rCoverage float64) error {
 	if r.isDryRun() {
 		return nil
 	}
-	if r.killed+r.lived == 0 && r.timedOut+r.errored > 0 {
+	if r.killed+r.lived == 0 && r.timedOut+r.errored+r.notViable > 0 {
 		return execution.NewExitErr(execution.NoVerdict)
 	}
 

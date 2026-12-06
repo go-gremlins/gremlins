@@ -465,8 +465,8 @@ func TestAssessmentFailOn(t *testing.T) {
 }
 
 func TestAssessmentNoVerdict(t *testing.T) {
-	// A run whose mutants all time out or error judged nothing, so it must not
-	// pass, whatever --fail-on says.
+	// A run whose mutants all time out, error or do not build judged nothing,
+	// so it must not pass, whatever --fail-on says.
 	testCases := []struct {
 		name      string
 		statuses  []mutator.Status
@@ -475,6 +475,9 @@ func TestAssessmentNoVerdict(t *testing.T) {
 	}{
 		{name: "every mutant timed out", statuses: []mutator.Status{mutator.TimedOut, mutator.TimedOut}, wantCode: 19},
 		{name: "every mutant timed out or errored", statuses: []mutator.Status{mutator.TimedOut, mutator.Errored, mutator.Skipped, mutator.NotCovered}, wantCode: 19},
+		{name: "every mutant not viable", statuses: []mutator.Status{mutator.NotViable, mutator.NotViable}, wantCode: 19},
+		{name: "not viable mixed with no verdict", statuses: []mutator.Status{mutator.NotViable, mutator.TimedOut, mutator.NotCovered}, wantCode: 19},
+		{name: "one killed mutant among not viable is a verdict", statuses: []mutator.Status{mutator.Killed, mutator.NotViable}},
 		{name: "no verdict comes before a threshold", statuses: []mutator.Status{mutator.Errored}, threshold: 50, wantCode: 19},
 		{name: "one killed mutant is a verdict", statuses: []mutator.Status{mutator.Killed, mutator.TimedOut}},
 		{name: "one lived mutant is a verdict", statuses: []mutator.Status{mutator.Lived, mutator.Errored}},
