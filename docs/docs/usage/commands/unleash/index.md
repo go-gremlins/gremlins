@@ -53,6 +53,9 @@ Gremlins could not run (1): an invalid flag or configuration, no Go module, a co
 
 Code 19 is returned whatever `--fail-on` says, and before a threshold failure.
 
+On the first SIGINT or SIGTERM, the mutants still being tested are stopped and logged as SKIPPED, and the run exits
+130. A second signal stops Gremlins at once.
+
 With [`--mutant`](#mutant), the code comes from the selected mutants (0, or 13 to 18) rather than from the
 thresholds, `--fail-on` or code 19. When they end differently, it is that of the most urgent status: ERRORED (17),
 TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes before
