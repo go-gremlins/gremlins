@@ -308,6 +308,34 @@ func TestTokenMutatorRecordsTheTestsRun(t *testing.T) {
 	}
 }
 
+// TestTokenMutatorEndPositionIsPastTheOperator checks that a mutant spans
+// its whole operator, so a two-character one ends two columns after it starts.
+func TestTokenMutatorEndPositionIsPastTheOperator(t *testing.T) {
+	set := token.NewFileSet()
+	f, err := parser.ParseFile(set, "file.go", "package main\n\nvar a = 1 >= 2\n", parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var node *ast.BinaryExpr
+	ast.Inspect(f, func(n ast.Node) bool {
+		if b, ok := n.(*ast.BinaryExpr); ok {
+			node = b
+		}
+
+		return true
+	})
+	n, ok := engine.NewTokenNode(node)
+	if !ok {
+		t.Fatal("token node must be created")
+	}
+	mut := engine.NewTokenMutant("example.com/test", set, f, n)
+
+	start, end := mut.Position(), mut.EndPosition()
+	if start.Line != 3 || start.Column != 11 || end.Line != 3 || end.Column != 13 {
+		t.Errorf("want 3:11 to 3:13, got %d:%d to %d:%d", start.Line, start.Column, end.Line, end.Column)
+	}
+}
+
 func TestTokenMutatorApplyReturnsItsErrors(t *testing.T) {
 	testCases := map[string]func(t *testing.T, srcDir string) (dir string){
 		"the source file is missing": func(t *testing.T, srcDir string) string {

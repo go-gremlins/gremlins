@@ -953,6 +953,7 @@ func (s stubMutant) Position() token.Position {
 func (s stubMutant) EndPosition() token.Position {
 	p := s.position
 	p.Column++
+
 	return p
 }
 
