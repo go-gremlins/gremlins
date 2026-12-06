@@ -49,7 +49,7 @@ const outputDrainGrace = 2 * time.Second
 
 // DefaultCompileAllowance is how long a mutant's test command may take over
 // the bound on its test run, to build the tests.
-const DefaultCompileAllowance = 2 * time.Minute
+const DefaultCompileAllowance = 2 * time.Minute //nomutant:arithmetic-base a constant declaration has no coverage block to run
 
 // ExecutorDealer is the initializer for new workerpool.Executor.
 type ExecutorDealer interface {
