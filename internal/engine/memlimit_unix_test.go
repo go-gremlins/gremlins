@@ -107,7 +107,8 @@ func TestTestMemoryLimit(t *testing.T) {
 }
 
 // assertMiB checks the figures, in MiB, of the message that ends a run over
-// its 400 MiB limit: it used more than the limit, though not absurdly more.
+// its 400 MiB limit: at least the limit, though not absurdly more. A run that
+// went less than 1 MiB over still reads 400, since the figure is truncated.
 func assertMiB(t *testing.T, out string) {
 	t.Helper()
 	m := regexp.MustCompile(`it used (\d+) MiB of (\d+) MiB`).FindStringSubmatch(out)
@@ -115,7 +116,7 @@ func assertMiB(t *testing.T, out string) {
 		t.Fatalf("no MiB figures in:\n%s", out)
 	}
 	used, _ := strconv.ParseUint(m[1], 10, 64)
-	if limit := m[2]; limit != "400" || used <= 400 || used >= 1<<20 {
-		t.Errorf("it used %d MiB of %s MiB, want more than 400 MiB of 400 MiB, under 1 TiB", used, limit)
+	if limit := m[2]; limit != "400" || used < 400 || used >= 1<<20 {
+		t.Errorf("it used %d MiB of %s MiB, want at least 400 MiB of 400 MiB, under 1 TiB", used, limit)
 	}
 }
