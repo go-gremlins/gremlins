@@ -228,6 +228,7 @@ func TestPackageThresholds(t *testing.T) {
 	}
 	testCases := []struct {
 		packages   map[string]any
+		callingDir string
 		efficacy   float64
 		coverage   float64
 		minMutants int
@@ -292,6 +293,21 @@ func TestPackageThresholds(t *testing.T) {
 				"example.com/app/internal/billing/tax: efficacy 50.00% (1/2) is below 60.00%\n",
 			},
 			wantCode: 10,
+		},
+		{
+			// File names are relative to the folder the run started in.
+			name:       "a run started in a package's folder holds that package to its floor",
+			packages:   map[string]any{modName + "/internal/billing": map[string]any{"efficacy": 100}},
+			callingDir: "internal/billing",
+			mutants:    halfKilled("billing.go"),
+			wantErrOut: []string{"example.com/app/internal/billing: efficacy 50.00% (1/2) is below 100.00%\n"},
+			wantCode:   10,
+		},
+		{
+			name:       "a key on the module root does not reach a run started in a subfolder",
+			packages:   map[string]any{modName: map[string]any{"efficacy": 100}},
+			callingDir: "internal/billing",
+			mutants:    halfKilled("billing.go"),
 		},
 		{
 			name:     "an exact key does not reach a subpackage",
@@ -380,7 +396,7 @@ func TestPackageThresholds(t *testing.T) {
 			viper.Set(configuration.UnleashThresholdMCoverageKey, tc.coverage)
 			viper.Set(configuration.UnleashThresholdMinMutantsKey, tc.minMutants)
 
-			err := report.Do(report.Results{Module: modName, Mutants: tc.mutants, Elapsed: time.Minute})
+			err := report.Do(report.Results{Module: modName, CallingDir: tc.callingDir, Mutants: tc.mutants, Elapsed: time.Minute})
 
 			assertExitCode(t, err, tc.wantCode)
 			assertContainsInOrder(t, out.String(), tc.wantOut)

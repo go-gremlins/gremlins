@@ -48,8 +48,11 @@ var (
 // Results contains the list of mutator.Mutator to be reported
 // and the time it took to discover and test them.
 type Results struct {
-	Module  string
-	Mutants []mutator.Mutator
+	Module string
+	// CallingDir is the folder the run started in, relative to the module
+	// root; a mutant's file name is relative to it.
+	CallingDir string
+	Mutants    []mutator.Mutator
 	// DiffUnmatched lists the Go files --diff changed when none of them is a
 	// file the run walked.
 	DiffUnmatched []string
@@ -324,7 +327,7 @@ func (r *reportStatus) assess(results Results) error {
 	if err != nil {
 		return err
 	}
-	misses := assessPackages(scorePackages(results.Module, results.Mutants, floors), et, ct, minimum)
+	misses := assessPackages(scorePackages(results.Module, results.CallingDir, results.Mutants, floors), et, ct, minimum)
 	for _, m := range misses {
 		log.Errorln(m.line)
 	}
