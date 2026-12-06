@@ -1259,6 +1259,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#ci-output" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CI output
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#conditionals-boundary" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1913,6 +1924,29 @@ earlier in the same function.</p>
 <p>Enables/disables the <a href="../../mutations/arithmetic_base/">ARITHMETIC BASE</a> mutant type.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--arithmetic-base<span class="o">=</span><span class="nb">false</span>
 </code></pre></div>
+<h3 id="ci-output">CI output<a class="headerlink" href="#ci-output" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--ci-output</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
+<p>Appends the results of the run to the given file as <code>key=value</code> lines. This is
+the format of GitHub's <code>$GITHUB_OUTPUT</code> file, and the flag is meant for
+<a href="https://github.com/go-gremlins/gremlins-action">gremlins-action</a>, which passes
+it to expose the results as step outputs:</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--ci-output<span class="w"> </span><span class="s2">"</span><span class="nv">$GITHUB_OUTPUT</span><span class="s2">"</span>
+</code></pre></div>
+<p>The file is appended to, never truncated, and gets lines like these:</p>
+<div class="highlight"><pre><span></span><code>test-efficacy=85.71
+mutations-coverage=92.30
+mutants-total=40
+mutants-killed=30
+mutants-lived=5
+mutants-not-covered=3
+mutants-not-viable=2
+report=/path/to/report.json
+</code></pre></div>
+<p><code>report</code> is written only when <a href="#output"><code>--output</code></a> is set, and holds the
+absolute path of that file. The lines are written even when a threshold fails
+the run, but not when Gremlins fails before reporting or when no mutant is in
+scope. <code>--output</code> and <code>--silent</code> work as they do without this flag.</p>
+<p>The key names are stable: new keys may be added, but none is renamed or removed.</p>
 <h3 id="conditionals-boundary">Conditionals-boundary<a class="headerlink" href="#conditionals-boundary" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--conditionals-boundary</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>true</code></p>
 <p>Enables/disables the <a href="../../mutations/conditionals_boundary/">CONDITIONALS BOUNDARY</a> mutant type.</p>
