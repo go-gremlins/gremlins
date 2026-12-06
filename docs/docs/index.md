@@ -2,10 +2,11 @@
 
 # Welcome to Gremlins
 
-Gremlins is a mutation testing tool for Go. It has been made to work well on _smallish_ Go modules, for example
-_microservices_, on which it helps validate the test suite, aids the TDD process and can be used as a CI quality gate.
+Gremlins is a mutation testing tool for Go. It checks whether your tests catch real changes to your code, helps with
+TDD, and works as a quality gate in CI.
 
-As of now, Gremlins doesn't work very well on very big Go modules, mainly because a run can take hours to complete.
+On large modules, [`--test-selection`](usage/commands/unleash/index.md#test-selection) runs only the tests that reach
+each mutant, and [`--diff`](usage/commands/unleash/index.md#diff) limits a run to the code a change touched.
 
 ![](assets/images/gremlins-term.webp)
 
