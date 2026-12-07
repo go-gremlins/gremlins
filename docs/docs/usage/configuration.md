@@ -68,7 +68,8 @@ unleash:
   timeout-coefficient: 0 #(3)
   timeout-min: 0s #(4)
   timeout-max: 0s #(9)
-  retry-timed-out: true #(10)
+  compile-allowance: 2m0s #(10)
+  retry-timed-out: false #(11)
   test-memory-limit: ""
   map-workers: 1 #(8)
   fail-on: "" #(7)
@@ -117,8 +118,10 @@ mutants:
 8. By default `1`: the test map of `test-selection` runs a package's tests
    one at a time.
 9. By default `0s`, which means no ceiling. A value needs a unit, such as `2m`.
-10. By default `true`: a mutant that times out is run once more, alone,
-    before it is reported.
+10. By default `2m0s`: how long building a mutant's tests may take on top of
+    its timeout. `0s` uses the default.
+11. By default `false`. Set to `true` to run a mutant that times out once
+    more, alone, before it is reported.
 
 For further information check the specific command documentation.
 

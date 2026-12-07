@@ -175,7 +175,7 @@ func TestUnleash(t *testing.T) {
 		{
 			name:     "retry-timed-out",
 			flagType: "bool",
-			defValue: "true",
+			defValue: "false",
 		},
 		{
 			name:      "tags",
@@ -217,6 +217,11 @@ func TestUnleash(t *testing.T) {
 			name:     "timeout-max",
 			flagType: "duration",
 			defValue: "0s",
+		},
+		{
+			name:     "compile-allowance",
+			flagType: "duration",
+			defValue: "2m0s",
 		},
 		{
 			name:     "workers",
@@ -442,6 +447,16 @@ func TestCheckTimeoutBoundsAcceptsAUsableCeiling(t *testing.T) {
 				t.Errorf("expected no error, got %v", err)
 			}
 		})
+	}
+}
+
+func TestUnleashRejectsACompileAllowanceWithoutAUnit(t *testing.T) {
+	viper.Set(configuration.UnleashCompileAllowanceKey, 30)
+	defer viper.Reset()
+
+	err := runUnleash(context.Background())(nil, []string{t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "compile-allowance") {
+		t.Errorf("expected a compile-allowance error, got %v", err)
 	}
 }
 

@@ -19,10 +19,10 @@ The symptom of a run excessively stressed is the number of mutants going into `T
 values above until your runs stabilize on a low and constant number of `TIMED OUT` mutants. To understand what could be
 your correct value, you can run Gremlins with a single worker and see the results.
 
-Gremlins already runs each `TIMED OUT` mutant once more, alone, after the
-others are done, so a mutant that timed out only because the machine was busy
-gets a real verdict (see `--retry-timed-out`). The ones still `TIMED OUT`
-after that timed out twice.
+With `--retry-timed-out`, Gremlins runs each timed-out mutant once more,
+alone, after the others are done, so a mutant that timed out only because the
+machine was busy gets a real verdict. The ones still timed out after that
+timed out twice.
 
 ## Tests that write into the module
 

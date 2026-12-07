@@ -78,6 +78,7 @@ const (
 	paramFailOn             = "fail-on"
 	paramTimeoutMin         = "timeout-min"
 	paramTimeoutMax         = "timeout-max"
+	paramCompileAllowance   = "compile-allowance"
 	paramRetryTimedOut      = "retry-timed-out"
 	paramMutant             = "mutant"
 
@@ -128,6 +129,9 @@ func longExplainer() string {
 func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) error {
 	return func(_ *cobra.Command, args []string) error {
 		if err := checkTimeoutBounds(); err != nil {
+			return err
+		}
+		if _, err := configuration.GetDuration(configuration.UnleashCompileAllowanceKey); err != nil {
 			return err
 		}
 		if _, err := report.FailOnStatuses(); err != nil {
@@ -265,6 +269,7 @@ var mutantVerdicts = []struct {
 }{
 	{mutator.Errored, execution.MutantErrored},
 	{mutator.TimedOut, execution.MutantTimedOut},
+	{mutator.RunTimedOut, execution.MutantTimedOut},
 	{mutator.NotViable, execution.MutantNotViable},
 	{mutator.Skipped, execution.MutantSkipped},
 	{mutator.NotCovered, execution.MutantNotCovered},
@@ -519,7 +524,8 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramMutant, CfgKey: configuration.UnleashMutantKey, DefaultV: "", Usage: "test only the mutant with this ID (or unique ID prefix), as printed after each mutant; exits 0 only if it is killed"},
 		{Name: paramTimeoutMin, CfgKey: configuration.UnleashTimeoutMinKey, DefaultV: time.Duration(0), Usage: "the floor under each mutant's timeout, regardless of how fast the test suite is"},
 		{Name: paramTimeoutMax, CfgKey: configuration.UnleashTimeoutMaxKey, DefaultV: time.Duration(0), Usage: "the ceiling over each mutant's timeout, regardless of how slow the test suite is; 0 means none"},
-		{Name: paramRetryTimedOut, CfgKey: configuration.UnleashRetryTimedOutKey, DefaultV: true, Usage: "run each TIMED OUT mutant once more, alone, once the others are done, and report that run's verdict"},
+		{Name: paramCompileAllowance, CfgKey: configuration.UnleashCompileAllowanceKey, DefaultV: engine.DefaultCompileAllowance, Usage: "how long a mutant's tests may take to build, on top of the timeout on their run; 0 uses the default"},
+		{Name: paramRetryTimedOut, CfgKey: configuration.UnleashRetryTimedOutKey, DefaultV: false, Usage: "run each TIMED OUT or RUN TIMED OUT mutant once more, alone, once the others are done, and report that run's verdict, unless nothing ran beside it"},
 	}
 
 	for _, f := range fls {

@@ -30,11 +30,13 @@ import (
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
-// retryDealer times out every mutant's first run and gives its second run
-// the status second. It records whether a second run overlapped any other run.
+// retryDealer gives every mutant's first run the status first, TIMED OUT
+// unless set, and its second run the status second. It records whether a
+// second run overlapped any other run.
 type retryDealer struct {
 	runs       map[mutator.Mutator]int
 	onFirst    func()
+	first      mutator.Status
 	second     mutator.Status
 	mu         sync.Mutex
 	running    int
@@ -68,6 +70,9 @@ func (e *retryExecutor) Start(_ *workerpool.Worker) {
 	// Long enough for another worker to start a run beside this one.
 	time.Sleep(10 * time.Millisecond)
 	status := mutator.TimedOut
+	if d.first != mutator.NotCovered {
+		status = d.first
+	}
 	if run > 1 {
 		status = d.second
 	} else if d.onFirst != nil {
@@ -93,12 +98,23 @@ func C(a, b int) int { return a + b }
 
 func TestTimedOutMutantsRunAgainAlone(t *testing.T) {
 	testCases := map[string]struct {
+		first       mutator.Status
 		second      mutator.Status
 		want        mutator.Status
 		retry       bool
+		workers     int
 		wantRetried bool
 		wantRuns    int
 	}{
+		"a RUN TIMED OUT mutant is run again too": {
+			retry: true, first: mutator.RunTimedOut, second: mutator.Killed, want: mutator.Killed, wantRetried: true, wantRuns: 2,
+		},
+		"an interrupted second run keeps RUN TIMED OUT": {
+			retry: true, first: mutator.RunTimedOut, second: mutator.Skipped, want: mutator.RunTimedOut, wantRuns: 2,
+		},
+		"with one worker nothing ran beside it, so it runs once": {
+			retry: true, workers: 1, second: mutator.Killed, want: mutator.TimedOut, wantRuns: 1,
+		},
 		"a mutant the second run kills is KILLED": {
 			retry: true, second: mutator.Killed, want: mutator.Killed, wantRetried: true, wantRuns: 2,
 		},
@@ -114,13 +130,17 @@ func TestTimedOutMutantsRunAgainAlone(t *testing.T) {
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
+			workers := 4
+			if tc.workers != 0 {
+				workers = tc.workers
+			}
 			viperSet(map[string]any{
-				configuration.UnleashWorkersKey:       4,
+				configuration.UnleashWorkersKey:       workers,
 				configuration.UnleashRetryTimedOutKey: tc.retry,
 			})
 			defer viperReset()
 
-			d := &retryDealer{runs: map[mutator.Mutator]int{}, second: tc.second}
+			d := &retryDealer{runs: map[mutator.Mutator]int{}, first: tc.first, second: tc.second}
 			res := retryEngine(d).Run(context.Background())
 
 			if len(res.Mutants) < 2 {
@@ -168,4 +188,30 @@ func retryEngine(d *retryDealer) *engine.Engine {
 	e := engine.New(mod, engine.CodeData{}, d, engine.WithDirFs(sys))
 
 	return &e
+}
+
+// A --mutant run tests the one mutant alone, so a second run only repeats it.
+func TestATimedOutMutantSelectedByIDRunsOnce(t *testing.T) {
+	viperSet(map[string]any{
+		configuration.UnleashWorkersKey:       4,
+		configuration.UnleashRetryTimedOutKey: true,
+	})
+	defer viperReset()
+
+	d := &retryDealer{runs: map[mutator.Mutator]int{}, second: mutator.Killed}
+	all := retryEngine(d).Run(context.Background())
+	id := all.Mutants[0].ID()
+
+	d = &retryDealer{runs: map[mutator.Mutator]int{}, second: mutator.Killed}
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	sys := fstest.MapFS{"retry.go": {Data: []byte(retrySource)}}
+	e := engine.New(mod, engine.CodeData{}, d, engine.WithDirFs(sys), engine.WithMutantIDs(id))
+	res := e.Run(context.Background())
+
+	if len(res.Mutants) != 1 {
+		t.Fatalf("want the one mutant, got %d", len(res.Mutants))
+	}
+	if m := res.Mutants[0]; m.Status() != mutator.TimedOut || m.Retried() || d.runs[m] != 1 {
+		t.Errorf("got %s, retried %t, %d runs; want TIMED OUT from one run", m.Status(), m.Retried(), d.runs[m])
+	}
 }

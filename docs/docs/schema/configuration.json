@@ -192,11 +192,20 @@
             "2m"
           ]
         },
+        "compile-allowance": {
+          "title": "Compile allowance",
+          "description": "How long a mutant's tests may take to build, on top of the timeout on their run, with a unit; 0s uses the default",
+          "type": "string",
+          "default": "2m0s",
+          "examples": [
+            "5m"
+          ]
+        },
         "retry-timed-out": {
           "title": "Retry timed out",
-          "description": "Runs each TIMED OUT mutant once more, alone, once the others are done, and reports that run's verdict",
+          "description": "Runs each TIMED OUT or RUN TIMED OUT mutant once more, alone, once the others are done, and reports that run's verdict; a mutant that already ran alone is not run again",
           "type": "boolean",
-          "default": true
+          "default": false
         },
         "test-memory-limit": {
           "title": "Test memory limit",
