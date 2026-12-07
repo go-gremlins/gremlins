@@ -212,7 +212,7 @@
         },
         "confirm-kills": {
           "title": "Confirm kills",
-          "description": "How many more times a KILLED mutant's tests run; a mutant any rerun does not kill is FLAKY",
+          "description": "How many more times a KILLED mutant's tests run; a mutant a rerun passes is FLAKY, and one a rerun reaches no verdict on keeps that status",
           "type": "integer",
           "default": 0,
           "minimum": 0
