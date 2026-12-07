@@ -1030,6 +1030,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#skipped-statements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Skipped statements
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1302,6 +1313,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#skipped-statements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Skipped statements
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1355,6 +1377,26 @@
 <div class="tabbed-block">
 <div class="highlight"><pre><span></span><code><span class="k">for</span><span class="w"> </span><span class="nx">i</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span><span class="w"> </span><span class="nx">i</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="mi">3</span><span class="p">;</span><span class="w"> </span><span class="nx">i</span><span class="o">++</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="k">break</span>
+<span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<h2 id="skipped-statements">Skipped statements<a class="headerlink" href="#skipped-statements" title="Permanent link">&para;</a></h2>
+<p>A <code>continue</code> or <code>break</code> that ends a <code>switch</code> or <code>select</code> case, with
+nothing after it in the loop body, gets no mutant. Inverting it only
+changes whether the case or the loop iteration is left, and either way
+the next iteration starts, so no test could tell the two apart.</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:1"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio" /><div class="tabbed-labels"><label for="__tabbed_2_1">Not mutated</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="k">for</span><span class="w"> </span><span class="nx">_</span><span class="p">,</span><span class="w"> </span><span class="nx">line</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="k">range</span><span class="w"> </span><span class="nx">lines</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">switch</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">case</span><span class="w"> </span><span class="nx">line</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">""</span><span class="p">:</span>
+<span class="w">        </span><span class="k">continue</span><span class="w"> </span><span class="c1">// break would also start the next iteration</span>
+<span class="w">    </span><span class="k">default</span><span class="p">:</span>
+<span class="w">        </span><span class="nx">out</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">append</span><span class="p">(</span><span class="nx">out</span><span class="p">,</span><span class="w"> </span><span class="nx">line</span><span class="p">)</span>
+<span class="w">    </span><span class="p">}</span>
 <span class="p">}</span>
 </code></pre></div>
 </div>
