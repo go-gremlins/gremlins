@@ -466,3 +466,28 @@ func TestTestDataOfThatCannotBeRead(t *testing.T) {
 		t.Error("want an unreadable directory under testdata to fail the hash")
 	}
 }
+
+// A path that opens but cannot be read, such as a directory, hashes as absent.
+func TestHashFileOrAbsentOfADirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a directory does not open as a file on Windows")
+	}
+	if got := hashFileOrAbsent(t.TempDir()); got != "absent" {
+		t.Errorf("want a directory hashed as absent, got %q", got)
+	}
+}
+
+// A testdata link that leads nowhere cannot be hashed, so the package is
+// re-mapped rather than compared.
+func TestTestDataOfADanglingLink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	dir := t.TempDir()
+	if err := os.Symlink(filepath.Join(dir, "missing"), filepath.Join(dir, "testdata")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := testDataOf(dir); ok {
+		t.Error("want a dangling testdata link to fail the hash")
+	}
+}
