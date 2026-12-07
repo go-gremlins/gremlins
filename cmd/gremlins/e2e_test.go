@@ -93,12 +93,12 @@ func TestUnleashEndToEnd(t *testing.T) {
 			wantExit: 10,
 		},
 		{
-			name:    "infinite loop times out",
+			name:    "an infinite loop runs past its timeout",
 			fixture: "timeout",
 			// Coefficient 1 keeps the wait for the timeout short.
 			args: []string{"--timeout-coefficient", "1", "--conditionals-negation=false", "--fail-on", "timed-out"},
 			want: []string{
-				"drain.go:6:4 INCREMENT_DECREMENT TIMED OUT",
+				"drain.go:6:4 INCREMENT_DECREMENT RUN TIMED OUT",
 			},
 			// The only mutant timed out, so no mutant reached a verdict: that
 			// exit code comes before the one --fail-on asks for.

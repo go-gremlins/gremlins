@@ -30,15 +30,18 @@ import (
 // cacheVersion is the shape of a cache file; another version is discarded.
 // Version 1 named files from the calling directory. Version 2 was one file per
 // module, which a scoped run rewrote without the packages it did not map.
-const cacheVersion = 3
+// Version 3 had no source print.
+const cacheVersion = 4
 
 // cachedPackage is one package's mapping and its test binary's build ID, which
-// covers its source and all its dependencies. The import path is stored as well
-// as hashed into the file name, so a file under the wrong name is a miss.
+// covers its source and all its dependencies. Source says what changed when the
+// build ID moved. The import path is stored as well as hashed into the file
+// name, so a file under the wrong name is a miss.
 type cachedPackage struct {
 	Version    int                `json:"version"`
 	ImportPath string             `json:"import_path"`
 	BuildID    string             `json:"build_id"`
+	Source     sourcePrint        `json:"source"`
 	Tests      map[string]Profile `json:"tests"`
 }
 
