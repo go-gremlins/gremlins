@@ -502,6 +502,37 @@ func TestAssessmentNoVerdict(t *testing.T) {
 	}
 }
 
+func TestAssessmentNothingTested(t *testing.T) {
+	// A --diff run that touches no mutant skips every one: with no score,
+	// the thresholds must not fail it.
+	testCases := []struct {
+		name     string
+		statuses []mutator.Status
+		wantCode int
+	}{
+		{name: "every mutant skipped", statuses: []mutator.Status{mutator.Skipped, mutator.Skipped}},
+		{name: "not covered mutants fail the coverage threshold", statuses: []mutator.Status{mutator.Skipped, mutator.NotCovered}, wantCode: 11},
+		{name: "a tested mutant is scored", statuses: []mutator.Status{mutator.Skipped, mutator.Lived}, wantCode: 10},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			log.Init(&bytes.Buffer{}, &bytes.Buffer{})
+			defer log.Reset()
+
+			viper.Set(configuration.UnleashThresholdEfficacyKey, 90)
+			viper.Set(configuration.UnleashThresholdMCoverageKey, 90)
+			defer viper.Reset()
+
+			data := report.Results{Elapsed: 1 * time.Minute}
+			for _, st := range tc.statuses {
+				data.Mutants = append(data.Mutants, stubMutant{status: st, mutantType: mutator.ConditionalsNegation, position: fakePosition})
+			}
+
+			assertExitCode(t, report.Do(data), tc.wantCode)
+		})
+	}
+}
+
 func TestAssessmentDiffMatchedNoFile(t *testing.T) {
 	out := &bytes.Buffer{}
 	eOut := &bytes.Buffer{}
