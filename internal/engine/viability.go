@@ -156,7 +156,10 @@ func (v *TypeViability) load(dir, file string) *viabilityPackage {
 	// A rejection is only trusted over a package that type-checks unmutated:
 	// a bad load (wrong tags, missing dependency) disables the check instead.
 	loaded, err := packages.Load(cfg, ".")
-	ok := err == nil && len(loaded) == 1 && len(loaded[0].Errors) == 0
+	if err != nil {
+		loaded = nil
+	}
+	ok := len(loaded) == 1 && len(loaded[0].Errors) == 0
 	var pkg *viabilityPackage
 	if ok {
 		pkg = newViabilityPackage(fset, loaded[0])
