@@ -28,6 +28,7 @@ import (
 type NodeToken struct {
 	tok    *token.Token
 	TokPos token.Pos
+	TokEnd token.Pos
 	unary  bool
 	// sub is read once here: workers write mutated tokens into the shared AST
 	// while the walk goes on, so fits must not read the token later.
@@ -66,6 +67,7 @@ func NewTokenNode(n ast.Node) (*NodeToken, bool) {
 	return &NodeToken{
 		tok:    tok,
 		TokPos: pos,
+		TokEnd: pos + token.Pos(len(tok.String())),
 		unary:  unary,
 		sub:    *tok == token.SUB,
 	}, true

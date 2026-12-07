@@ -18,6 +18,7 @@ unleash:
   timeout-coefficient: 0 #(3)
   timeout-min: 0s #(4)
   timeout-max: 0s #(9)
+  compile-allowance: 2m0s #(10)
   test-memory-limit: ""
   map-workers: 1 #(8)
   fail-on: "" #(7)

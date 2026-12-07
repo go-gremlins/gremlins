@@ -66,6 +66,16 @@ func TestStatusString(t *testing.T) {
 			mutationStatus: mutator.Errored,
 		},
 		{
+			name:           "RunTimedOut",
+			expected:       "RUN TIMED OUT",
+			mutationStatus: mutator.RunTimedOut,
+		},
+		{
+			name:           "Skipped",
+			expected:       "SKIPPED",
+			mutationStatus: mutator.Skipped,
+		},
+		{
 			name:           "Flaky",
 			expected:       "FLAKY",
 			mutationStatus: mutator.Flaky,
@@ -78,6 +88,18 @@ func TestStatusString(t *testing.T) {
 				t.Error(cmp.Diff(tc.mutationStatus.String(), tc.expected))
 			}
 		})
+	}
+}
+
+// Every status is listed, so readers that enumerate them miss none.
+func TestStatusesListsEveryStatus(t *testing.T) {
+	if got, want := len(mutator.Statuses), int(mutator.Flaky)+1; got != want {
+		t.Errorf("want %d statuses, got %d", want, got)
+	}
+	for i, s := range mutator.Statuses {
+		if int(s) != i {
+			t.Errorf("Statuses[%d] = %s", i, s)
+		}
 	}
 }
 

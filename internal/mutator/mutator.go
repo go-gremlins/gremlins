@@ -32,6 +32,10 @@ import "go/token"
 //   - Errored means that the test run for the TokenMutant reached no verdict at
 //     all — the test command was terminated by a signal rather than exiting on
 //     its own — so the mutant was neither killed nor did it survive.
+//   - TimedOut means that the deadline over the whole test command, compile
+//     included, expired, so which phase used it up is unknown.
+//   - RunTimedOut means that the test binary itself reported that the tests
+//     ran past their -timeout: they started, and did not finish.
 //   - Flaky means that the tests killed the TokenMutant, but a rerun of them
 //     with --confirm-kills passed.
 type Status int
@@ -46,8 +50,23 @@ const (
 	NotViable
 	TimedOut
 	Errored
+	RunTimedOut
 	Flaky
 )
+
+// Statuses allows to iterate over Status.
+var Statuses = []Status{
+	NotCovered,
+	Runnable,
+	Skipped,
+	Lived,
+	Killed,
+	NotViable,
+	TimedOut,
+	Errored,
+	RunTimedOut,
+	Flaky,
+}
 
 func (ms Status) String() string {
 	switch ms {
@@ -67,6 +86,8 @@ func (ms Status) String() string {
 		return "TIMED OUT"
 	case Errored:
 		return "ERRORED"
+	case RunTimedOut:
+		return "RUN TIMED OUT"
 	case Flaky:
 		return "FLAKY"
 	default:
@@ -164,6 +185,9 @@ type Mutator interface {
 	// token.Position consumes more space than token.Pos, and in the future
 	// we can consider a refactoring to remove its use and only use Mutator.Pos.
 	Position() token.Position
+
+	// EndPosition returns the token.Position where the mutated token ends.
+	EndPosition() token.Position
 
 	// Pos returns the token.Pos of the Mutator.
 	Pos() token.Pos

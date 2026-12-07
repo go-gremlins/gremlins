@@ -76,6 +76,7 @@ func ParseFilter(s string) (Filter, error) {
 			result[mutator.NotCovered] = struct{}{}
 		case 't':
 			result[mutator.TimedOut] = struct{}{}
+			result[mutator.RunTimedOut] = struct{}{}
 		case 'k':
 			result[mutator.Killed] = struct{}{}
 		case 'v':
