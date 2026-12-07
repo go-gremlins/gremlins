@@ -2042,7 +2042,9 @@ or combine this flag with <a href="#test-selection"><code>--test-selection</code
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--diff</code>/<code>-D</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
 <p>Run tests only for mutants inside code changes between current state and git reference (branch or commit).
 The default is each mutant covered by tests.</p>
-<p>If nothing changed against the reference, no mutant is tested: the run says so and exits with code 0.</p>
+<p>If the changes touch no mutant, for example a change to docs or tests only, no mutant is tested: the run says so
+and exits with code 0, whatever the thresholds. Mutants of the changes that are not covered still fail
+<code>--threshold-mcover</code>.</p>
 <p>If the diff changes Go files but none of them is a file the run walks, for example because the paths do not meet,
 the run lists them and exits with code 20. Without <code>--fail-on</code>, a <code>--diff</code> run can pass while its changed mutants
 time out or error, so Gremlins warns about it.</p>
@@ -2344,7 +2346,8 @@ as a database or the clock; delete the cache directory to force a full re-map.</
 is below the threshold. The threshold is satisfied when the actual efficacy is
 greater than or equal to the configured value (so <code>--threshold-efficacy 100</code>
 is met when every reached mutant is killed). By default it is zero, which
-means Gremlins never exits with an error.</p>
+means Gremlins never exits with an error. A run with no killed or lived mutant
+has no efficacy and does not fail this threshold.</p>
 <p>The <em>test efficacy</em> is calculated as <code>KILLED / (KILLED + LIVED)</code> and assesses how effective are the tests.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--threshold-efficacy<span class="w"> </span><span class="m">80</span>
 </code></pre></div>
@@ -2353,7 +2356,8 @@ means Gremlins never exits with an error.</p>
 <p>When set, it makes Gremlins exit with an error (code 11) if the
 <em>mutant coverage</em> is below the threshold. The threshold is satisfied when the
 actual coverage is greater than or equal to the configured value. By default
-it is zero, which means Gremlins never exits with an error.</p>
+it is zero, which means Gremlins never exits with an error. A run with no
+killed, lived or not covered mutant does not fail this threshold.</p>
 <p>The <em>mutant coverage</em> is calculated as <code>(KILLED + LIVED) / (KILLED + LIVED + NOT_COVERED)</code> and assesses how many mutants
 are covered by tests.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--threshold-mcover<span class="w"> </span><span class="m">80</span>
