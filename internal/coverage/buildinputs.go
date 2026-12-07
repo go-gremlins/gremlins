@@ -23,7 +23,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -77,6 +79,7 @@ func (c *Coverage) buildInputsOf(pkg *testPackage) (string, bool) {
 
 // listedDeps is the part of `go list -json` the dependency index reads.
 type listedDeps struct {
+	Error      *struct{ Err string }
 	ImportPath string
 	Dir        string
 	EmbedFiles []string
@@ -84,10 +87,12 @@ type listedDeps struct {
 }
 
 // listDependencies asks go list once about every package the map runs the
-// tests of, rather than once per package, which cost a process each. An empty
+// tests of, rather than once per package, which cost a process each. With -e a
+// package that cannot be loaded is listed with its error rather than failing
+// the listing, so only the packages built from it lose narrowing. An empty
 // index makes every package's inputs unreadable, so each is re-mapped whole.
 func (c *Coverage) listDependencies() map[string]listedDeps {
-	args := []string{"list", "-deps", "-test", "-json=ImportPath,Dir,EmbedFiles,Deps"}
+	args := []string{"list", "-e", "-deps", "-test", "-json=Error,ImportPath,Dir,EmbedFiles,Deps"}
 	if c.buildTags != "" {
 		args = append(args, "-tags", c.buildTags)
 	}
@@ -115,14 +120,14 @@ func (c *Coverage) listDependencies() map[string]listedDeps {
 func (c *Coverage) dependencies(pkg *testPackage, env goEnvironment) (map[string][]string, bool) {
 	c.depsOnce.Do(func() { c.depsIndex = c.listDependencies() })
 	testMain, ok := c.depsIndex[pkg.importPath+".test"]
-	if !ok {
+	if !ok || testMain.Error != nil {
 		return nil, false
 	}
 
 	deps := map[string][]string{}
 	for _, name := range testMain.Deps {
 		p, ok := c.depsIndex[name]
-		if !ok {
+		if !ok || p.Error != nil {
 			return nil, false
 		}
 		// A synthesised package has no directory.
@@ -166,14 +171,72 @@ func hashDirectory(dir string) (string, bool) {
 	return hashOf([]byte(strings.Join(parts, "\x00"))), true
 }
 
-// hashFileOrAbsent hashes a file, or says it is not there or not readable.
+// hashFileOrAbsent hashes a file, or says it is not there or not readable. It
+// streams the file, since a testdata file can be large.
 func hashFileOrAbsent(path string) string {
-	data, err := os.ReadFile(path) //nolint:gosec // G304: a file of the module or one it embeds
+	f, err := os.Open(path) //nolint:gosec // G304: a file of the module or one it embeds
 	if err != nil {
 		return "absent"
 	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "absent"
+	}
 
-	return hashOf(data)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// testDataOf hashes the package's testdata directory by path and content. Tests
+// read it as they run, fuzz corpora included, and no build sees it. A package
+// without one hashes as empty.
+func testDataOf(dir string) (string, bool) {
+	root := filepath.Join(dir, "testdata")
+	if _, err := os.Lstat(root); errors.Is(err, fs.ErrNotExist) {
+		return "", true
+	}
+	var parts []string
+	if !hashTree(root, "", map[string]bool{}, &parts) {
+		return "", false
+	}
+
+	return hashOf([]byte(strings.Join(parts, "\x00"))), true
+}
+
+// hashTree adds every file under dir, named from the testdata root, following
+// symbolic links; seen stops a link back up the tree.
+func hashTree(dir, rel string, seen map[string]bool, parts *[]string) bool {
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return false
+	}
+	if seen[resolved] {
+		return true
+	}
+	seen[resolved] = true
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		full := filepath.Join(dir, e.Name())
+		name := path.Join(rel, e.Name())
+		info, err := os.Stat(full)
+		switch {
+		case err != nil:
+			// A dangling link: a test may still create or read it.
+			*parts = append(*parts, name+"\x00absent")
+		case info.IsDir():
+			*parts = append(*parts, name+"/")
+			if !hashTree(full, name, seen, parts) {
+				return false
+			}
+		case info.Mode().IsRegular():
+			*parts = append(*parts, name+"\x00"+hashFileOrAbsent(full))
+		}
+	}
+
+	return true
 }
 
 // goEnvironment is where the toolchain and module cache live, and a hash of

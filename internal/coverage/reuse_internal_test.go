@@ -182,6 +182,10 @@ func TestBuildInputsOf(t *testing.T) {
 		return sum
 	}
 	before := inputs(t, listing(dep))
+	broken := `{"ImportPath": "example.com/broken", "Error": {"Err": "syntax error"}}` + "\n"
+	if inputs(t, listing(dep)+broken) != before {
+		t.Error("want a package the test binary is not built from to leave the inputs alone, broken or not")
+	}
 	writeFile(t, filepath.Join(dep, "sub", "ignored.txt"), "changed\n")
 	if inputs(t, listing(dep)) != before {
 		t.Error("want a subdirectory of a dependency left out")
@@ -196,7 +200,11 @@ func TestBuildInputsOf(t *testing.T) {
 		"a dependency is not in the listing": coverageFor(listing(dep, `"example.com/unlisted"`), false),
 		"the package has no test binary":     coverageFor(`{"ImportPath": "example.com/calc"}`, false),
 		"go list prints something else":      coverageFor(listing(dep)+"{", false),
-		"go fails":                           coverageFor(listing(dep), true),
+		"a dependency cannot be loaded": coverageFor(strings.Replace(listing(dep),
+			`{"ImportPath": "example.com/dep",`, `{"ImportPath": "example.com/dep", "Error": {"Err": "no Go files"},`, 1), false),
+		"the test binary cannot be loaded": coverageFor(strings.Replace(listing(dep),
+			`{"ImportPath": "example.com/calc.test",`, `{"ImportPath": "example.com/calc.test", "Error": {"Err": "bad"},`, 1), false),
+		"go fails": coverageFor(listing(dep), true),
 	} {
 		if _, ok := c.buildInputsOf(pkg); ok {
 			t.Errorf("want no inputs when %s", name)
@@ -319,7 +327,11 @@ func TestListDependenciesPassesTheBuildTags(t *testing.T) {
 			return exec.Command(os.Args[0], "-test.run=^$") // #nosec G204 G702 - this test binary, which prints nothing
 		}}
 		c.listDependencies()
-		if joined := strings.Join(got, " "); strings.Contains(joined, "-tags") != (want != "") || !strings.Contains(joined, want) {
+		joined := strings.Join(got, " ")
+		if !strings.Contains(joined, "list -e ") {
+			t.Errorf("want go list -e, so one broken package does not fail the listing, got go %s", joined)
+		}
+		if strings.Contains(joined, "-tags") != (want != "") || !strings.Contains(joined, want) {
 			t.Errorf("tags %q: got go %s", tags, joined)
 		}
 	}
@@ -354,5 +366,103 @@ func TestTheShellKeepsWhatFollowsTheLastFunction(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "calc.go"), funcs+"\nvar Rate = 2\n")
 	if printOfDir(t, dir).Shell == before {
 		t.Error("want a change after the last function in the shell")
+	}
+}
+
+// The testdata hash follows every file below testdata by path and content,
+// through symbolic links, and is empty when there is none.
+func TestTestDataOf(t *testing.T) {
+	dir := t.TempDir()
+	if sum, ok := testDataOf(dir); !ok || sum != "" {
+		t.Fatalf("want an empty hash without testdata, got %q, %v", sum, ok)
+	}
+	writeFile(t, filepath.Join(dir, "testdata", "a.txt"), "1\n")
+	writeFile(t, filepath.Join(dir, "testdata", "fuzz", "FuzzX", "seed"), "go test fuzz v1\n")
+	hash := func() string {
+		t.Helper()
+		sum, ok := testDataOf(dir)
+		if !ok || sum == "" {
+			t.Fatalf("cannot hash the testdata: %q, %v", sum, ok)
+		}
+
+		return sum
+	}
+	changes := []struct {
+		name string
+		do   func()
+	}{
+		{"a file's content", func() { writeFile(t, filepath.Join(dir, "testdata", "a.txt"), "2\n") }},
+		{"a nested file", func() { writeFile(t, filepath.Join(dir, "testdata", "fuzz", "FuzzX", "seed"), "changed\n") }},
+		{"an added file", func() { writeFile(t, filepath.Join(dir, "testdata", "b.txt"), "") }},
+		{"a renamed file", func() {
+			if err := os.Rename(filepath.Join(dir, "testdata", "b.txt"), filepath.Join(dir, "testdata", "c.txt")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"an added directory", func() {
+			if err := os.Mkdir(filepath.Join(dir, "testdata", "empty"), 0o750); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, c := range changes {
+		before := hash()
+		c.do()
+		if hash() == before {
+			t.Errorf("want %s to change the hash", c.name)
+		}
+	}
+	before := hash()
+	writeFile(t, filepath.Join(dir, "other.txt"), "outside testdata\n")
+	if hash() != before {
+		t.Error("want a file outside testdata left out")
+	}
+}
+
+func TestTestDataOfFollowsSymlinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	dir, shared := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(shared, "golden", "out.txt"), "1\n")
+	writeFile(t, filepath.Join(dir, "testdata", "a.txt"), "1\n")
+	link := func(target, name string) {
+		t.Helper()
+		if err := os.Symlink(target, filepath.Join(dir, "testdata", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link(filepath.Join(shared, "golden"), "golden")
+	link(filepath.Join(dir, "testdata"), "loop")
+	link(filepath.Join(shared, "missing"), "dangling")
+
+	before, ok := testDataOf(dir)
+	if !ok {
+		t.Fatal("want a link back up the tree and a dangling link to hash")
+	}
+	writeFile(t, filepath.Join(shared, "golden", "out.txt"), "2\n")
+	if after, _ := testDataOf(dir); after == before {
+		t.Error("want a file behind a linked directory in the hash")
+	}
+	before, _ = testDataOf(dir)
+	writeFile(t, filepath.Join(shared, "missing"), "now here\n")
+	if after, _ := testDataOf(dir); after == before {
+		t.Error("want a dangling link that comes to point at a file to change the hash")
+	}
+}
+
+func TestTestDataOfThatCannotBeRead(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs POSIX permissions, which root ignores")
+	}
+	dir := t.TempDir()
+	locked := filepath.Join(dir, "testdata", "locked")
+	writeFile(t, filepath.Join(locked, "a.txt"), "1\n")
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o750) }) //nolint:gosec // G302: restores a directory for cleanup
+	if _, ok := testDataOf(dir); ok {
+		t.Error("want an unreadable directory under testdata to fail the hash")
 	}
 }

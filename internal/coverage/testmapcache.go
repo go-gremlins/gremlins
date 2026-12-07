@@ -43,6 +43,8 @@ type cachedPackage struct {
 	BuildID    string             `json:"build_id"`
 	Source     sourcePrint        `json:"source"`
 	Tests      map[string]Profile `json:"tests"`
+	// TestData hashes the package's testdata, which the build ID does not cover.
+	TestData string `json:"test_data,omitempty"`
 }
 
 // cacheKey covers what changes every entry at once: what the mappings were
