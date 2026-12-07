@@ -24,6 +24,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -94,9 +96,27 @@ func TestTestMemoryLimit(t *testing.T) {
 			if want := map[bool]int{true: 1, false: 0}[tc.want == mutator.Errored]; said != want {
 				t.Errorf("named the limit %d times, want %d:\n%s", said, want, out.String())
 			}
+			if tc.want == mutator.Errored {
+				assertMiB(t, out.String())
+			}
 			if _, err := os.Stat(started); err != nil {
 				t.Errorf("the test binary never started, so the limit ended the toolchain: %v\n%s", err, out.String())
 			}
 		})
+	}
+}
+
+// assertMiB checks the figures, in MiB, of the message that ends a run over
+// its 400 MiB limit: at least the limit, though not absurdly more. A run that
+// went less than 1 MiB over still reads 400, since the figure is truncated.
+func assertMiB(t *testing.T, out string) {
+	t.Helper()
+	m := regexp.MustCompile(`it used (\d+) MiB of (\d+) MiB`).FindStringSubmatch(out)
+	if m == nil {
+		t.Fatalf("no MiB figures in:\n%s", out)
+	}
+	used, _ := strconv.ParseUint(m[1], 10, 64)
+	if limit := m[2]; limit != "400" || used < 400 || used >= 1<<20 {
+		t.Errorf("it used %d MiB of %s MiB, want at least 400 MiB of 400 MiB, under 1 TiB", used, limit)
 	}
 }

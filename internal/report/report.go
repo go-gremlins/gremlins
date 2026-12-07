@@ -64,14 +64,15 @@ type reportStatus struct {
 	elapsed *durafmt.Durafmt
 	module  string
 
-	killed     int
-	lived      int
-	timedOut   int
-	notCovered int
-	skipped    int
-	notViable  int
-	runnable   int
-	errored    int
+	killed      int
+	lived       int
+	timedOut    int
+	runTimedOut int
+	notCovered  int
+	skipped     int
+	notViable   int
+	runnable    int
+	errored     int
 
 	mutatorStatistics internal.MutatorType
 
@@ -93,11 +94,13 @@ func newReport(results Results) (*reportStatus, bool) {
 	rep.files = make(map[string][]internal.Mutation)
 	for _, m := range results.Mutants {
 		rep.files[m.Position().Filename] = append(rep.files[m.Position().Filename], internal.Mutation{
-			ID:     m.ID(),
-			Line:   m.Position().Line,
-			Column: m.Position().Column,
-			Type:   m.Type().String(),
-			Status: m.Status().String(),
+			ID:        m.ID(),
+			Line:      m.Position().Line,
+			Column:    m.Position().Column,
+			EndLine:   m.EndPosition().Line,
+			EndColumn: m.EndPosition().Column,
+			Type:      m.Type().String(),
+			Status:    m.Status().String(),
 		})
 
 		reportMutationStatus(m, rep)
@@ -129,6 +132,8 @@ func reportMutationStatus(m mutator.Mutator, rep *reportStatus) {
 		rep.skipped++
 	case mutator.TimedOut:
 		rep.timedOut++
+	case mutator.RunTimedOut:
+		rep.runTimedOut++
 	case mutator.NotViable:
 		rep.notViable++
 	case mutator.Runnable:
@@ -294,7 +299,8 @@ func (r *reportStatus) fullRunReport() {
 	log.Infoln("")
 	log.Infof("Mutation testing completed in %s\n", r.elapsed.String())
 	log.Infof("Killed: %s, Lived: %s, Not covered: %s\n", killed, lived, notCovered)
-	log.Infof("Timed out: %s, Not viable: %s, Skipped: %s, Errored: %s\n", timedOut, notViable, skipped, errored)
+	log.Infof("Timed out: %s, Run timed out: %s, Not viable: %s, Skipped: %s, Errored: %s\n",
+		timedOut, fgGreen(r.runTimedOut), notViable, skipped, errored)
 	log.Infof("Test efficacy: %.2f%%\n", r.tEfficacy)
 	log.Infof("Mutator coverage: %.2f%%\n", r.mCovered)
 }
@@ -303,15 +309,18 @@ func (r *reportStatus) assess(tEfficacy, rCoverage float64) error {
 	if r.isDryRun() {
 		return nil
 	}
-	if r.killed+r.lived == 0 && r.timedOut+r.errored+r.notViable > 0 {
+	if r.killed+r.lived == 0 && r.timedOut+r.runTimedOut+r.errored+r.notViable > 0 {
 		return execution.NewExitErr(execution.NoVerdict)
 	}
 
+	// No killed or lived mutant leaves no efficacy to score; NOT COVERED
+	// mutants still score 0% mutant coverage.
+	scored := r.killed+r.lived > 0
 	// Get casts an int threshold too; an unset one is 0, which no score is below.
-	if tEfficacy < configuration.Get[float64](configuration.UnleashThresholdEfficacyKey) {
+	if scored && tEfficacy < configuration.Get[float64](configuration.UnleashThresholdEfficacyKey) {
 		return execution.NewExitErr(execution.EfficacyThreshold)
 	}
-	if rCoverage < configuration.Get[float64](configuration.UnleashThresholdMCoverageKey) {
+	if (scored || r.notCovered > 0) && rCoverage < configuration.Get[float64](configuration.UnleashThresholdMCoverageKey) {
 		return execution.NewExitErr(execution.MutantCoverageThreshold)
 	}
 	failOn, err := FailOnStatuses()
@@ -354,7 +363,7 @@ func FailOnStatuses() ([]mutator.Status, error) {
 
 func (r *reportStatus) count(st mutator.Status) int {
 	if st == mutator.TimedOut {
-		return r.timedOut
+		return r.timedOut + r.runTimedOut
 	}
 
 	return r.errored
@@ -379,7 +388,7 @@ func Do(results Results) error {
 	if err := rep.reportFindings(); err != nil {
 		return err
 	}
-	if !rep.isDryRun() && rep.killed+rep.lived+rep.timedOut+rep.errored+rep.notViable == 0 {
+	if !rep.isDryRun() && rep.killed+rep.lived+rep.timedOut+rep.runTimedOut+rep.errored+rep.notViable == 0 {
 		log.Infoln("No mutant was tested.")
 	}
 
@@ -400,7 +409,7 @@ func Mutant(m mutator.Mutator) {
 		status = fgRed(m.Status())
 	case mutator.NotCovered:
 		status = fgHiYellow(m.Status())
-	case mutator.TimedOut:
+	case mutator.TimedOut, mutator.RunTimedOut:
 		status = fgGreen(m.Status())
 	case mutator.NotViable, mutator.Skipped:
 		status = fgHiBlack(m.Status())
@@ -492,8 +501,18 @@ func generateDiff(m mutator.Mutator) ([]string, error) {
 	return diffBuilder, nil
 }
 
-// padding right-aligns a status in 12 columns. strings.Repeat has no loop for
+// padding right-aligns a status in statusWidth columns. strings.Repeat has no loop for
 // a mutant to make endless, which would grow the string until memory ran out.
 func padding(s mutator.Status) string {
-	return strings.Repeat(" ", max(12-len(s.String()), 0))
+	return strings.Repeat(" ", statusWidth-len(s.String()))
 }
+
+// statusWidth right-aligns every status name, with a space before the longest.
+var statusWidth = func() int {
+	w := 0
+	for _, s := range mutator.Statuses {
+		w = max(w, len(s.String()))
+	}
+
+	return w + 1
+}()

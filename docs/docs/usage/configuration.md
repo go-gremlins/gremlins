@@ -68,9 +68,10 @@ unleash:
   timeout-coefficient: 0 #(3)
   timeout-min: 0s #(4)
   timeout-max: 0s #(9)
+  compile-allowance: 2m0s #(10)
   test-memory-limit: ""
   map-workers: 1 #(8)
-  cache-dir: "" #(10)
+  cache-dir: "" #(11)
   cache-salt: ""
   cache-env-ignore: ""
   fail-on: "" #(7)
@@ -119,7 +120,9 @@ mutants:
 8. By default `1`: the test map of `test-selection` runs a package's tests
    one at a time.
 9. By default `0s`, which means no ceiling. A value needs a unit, such as `2m`.
-10. By default empty, which means no verdict cache. See the
+10. By default `2m0s`: how long building a mutant's tests may take on top of
+    its timeout. `0s` uses the default.
+11. By default empty, which means no verdict cache. See the
     [`unleash` command](commands/unleash/index.md#cache-dir).
 
 For further information check the specific command documentation.

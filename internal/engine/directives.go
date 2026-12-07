@@ -141,14 +141,12 @@ func buildDirectiveIndex(set *token.FileSet, file *ast.File) *directiveIndex {
 				}
 			default:
 				// Own line: the node that starts on the next line.
-				node, found := largestNodeStartingAtLine(set, file, line+1)
-				if !found {
+				if node, found := largestNodeStartingAtLine(set, file, line+1); found {
+					idx.addBlock(set, node, scope)
+				} else {
 					log.Errorf("ignoring //nomutant directive at %s: it applies to nothing; "+
 						"put it directly above a statement or declaration\n", set.Position(c.Pos()))
-
-					continue
 				}
-				idx.addBlock(set, node, scope)
 			}
 		}
 	}
