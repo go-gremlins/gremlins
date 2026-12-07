@@ -318,8 +318,9 @@ func (r *rewriter) shift(e *ast.BinaryExpr, id []int, inner func(ast.Node) strin
 
 		return r.call(name, id, operandText(e, inner)...), nil
 	}
+	// The context of a constant shift is an integer type, or it would not compile.
 	t, ok := r.info.Types[e].Type.(*types.Basic)
-	if !ok || t.Info()&types.IsInteger == 0 || t.Info()&types.IsUntyped != 0 {
+	if !ok || t.Info()&types.IsUntyped != 0 {
 		return "", fmt.Errorf("%w: shift of an untyped constant in a %s context", ErrUnsupported, r.info.Types[e].Type)
 	}
 	out := r.call(name, id, operandText(e, inner)...)
@@ -346,7 +347,7 @@ func (r *rewriter) logicalOperands(e *ast.BinaryExpr) error {
 
 // typedBool reports whether the boolean x is certainly typed: a variable, a
 // typed constant, a field, a call, an index, a dereference, a type
-// assertion, or ! or a logical operator over such operands.
+// assertion, a receive, or ! or a logical operator over such operands.
 func (r *rewriter) typedBool(x ast.Expr) bool {
 	switch x := ast.Unparen(x).(type) {
 	case *ast.Ident:
@@ -362,7 +363,7 @@ func (r *rewriter) typedBool(x ast.Expr) bool {
 	case *ast.IndexExpr, *ast.StarExpr, *ast.TypeAssertExpr:
 		return true
 	case *ast.UnaryExpr:
-		return x.Op == token.NOT && r.typedBool(x.X)
+		return x.Op == token.ARROW || x.Op == token.NOT && r.typedBool(x.X)
 	case *ast.BinaryExpr:
 		return (x.Op == token.LAND || x.Op == token.LOR) && r.typedBool(x.X) && r.typedBool(x.Y)
 	}
@@ -414,25 +415,17 @@ func (r *rewriter) nonParenParent(e ast.Expr) ast.Node {
 // operands refuses a binary site unless both operands have one type, satisfying c,
 // for the helper's type parameter to be inferred as.
 func (r *rewriter) operands(e *ast.BinaryExpr, c *types.Interface) error {
-	l, rt := r.info.Types[e.X], r.info.Types[e.Y]
-	var t types.Type
-	switch {
-	case l.Type == nil || rt.Type == nil:
+	l, rt := r.info.Types[e.X].Type, r.info.Types[e.Y].Type
+	if l == nil || rt == nil {
 		return fmt.Errorf("%w: operand without type information", ErrUnsupported)
-	case !untyped(l.Type) && !untyped(rt.Type):
-		if !types.Identical(l.Type, rt.Type) {
-			return fmt.Errorf("%w: operand types %v and %v differ", ErrUnsupported, l.Type, rt.Type)
-		}
-		t = l.Type
-	case !untyped(l.Type) && rt.Value != nil:
-		t = l.Type
-	case !untyped(rt.Type) && l.Value != nil:
-		t = rt.Type
-	default:
-		return fmt.Errorf("%w: untyped operands %v and %v", ErrUnsupported, l.Type, rt.Type)
+	}
+	// Both operands of a site that compiles have one type, unless one is an
+	// untyped constant (both are a constant expression, refused earlier).
+	if untyped(l) {
+		l = rt
 	}
 
-	return satisfies(t, c)
+	return satisfies(l, c)
 }
 
 func satisfies(t types.Type, c *types.Interface) error {
@@ -475,8 +468,9 @@ func (r *rewriter) unary(s Site, e *ast.UnaryExpr, inner func(ast.Node) string) 
 		return "", err
 	}
 	t := r.info.Types[e.X].Type
-	if t == nil || untyped(t) {
-		return "", fmt.Errorf("%w: unary operand of type %v", ErrUnsupported, t)
+	// An untyped operand is a constant, and so is the site, refused earlier.
+	if t == nil {
+		return "", fmt.Errorf("%w: unary operand without type information", ErrUnsupported)
 	}
 	if err := satisfies(t, numberConstraint); err != nil {
 		return "", err

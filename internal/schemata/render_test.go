@@ -396,3 +396,58 @@ func TestRenderRejectsSitesFromAnotherFile(t *testing.T) {
 		})
 	}
 }
+
+// TestRenderRangeEdges renders sites over "abcdefghij" whose ranges touch:
+// adjacent siblings, a zero-width site, a site ending with the file, and a
+// rewriter asking for a node that starts or ends with the child holding it.
+func TestRenderRangeEdges(t *testing.T) {
+	t.Parallel()
+	const src = "abcdefghij"
+	cases := map[string]struct {
+		spans [][2]int // byte offsets [start, end), outermost first
+		probe [2]int   // when set, sites[0] renders as O(inner(probe))
+		want  string
+	}{
+		"adjacent_siblings": {spans: [][2]int{{1, 4}, {4, 7}}, want: "aW(bcd)W(efg)hij"},
+		"zero_width":        {spans: [][2]int{{3, 3}}, want: "abcW()defghij"},
+		"ends_with_file":    {spans: [][2]int{{7, 10}}, want: "abcdefgW(hij)"},
+		"probe_at_child_start": {
+			spans: [][2]int{{0, 8}, {0, 5}, {0, 2}}, probe: [2]int{0, 2}, want: "O(W(ab))ij",
+		},
+		"probe_at_child_end": {
+			spans: [][2]int{{0, 8}, {3, 8}, {6, 8}}, probe: [2]int{6, 8}, want: "O(W(gh))ij",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fset := token.NewFileSet()
+			file := fset.AddFile("p.go", -1, len(src))
+			at := func(r [2]int) span {
+				return span{pos: token.Pos(file.Base() + r[0]), end: token.Pos(file.Base() + r[1])}
+			}
+			var sites []Site
+			for _, sp := range tc.spans {
+				sites = append(sites, Site{Node: at(sp)})
+			}
+			rw := wrap
+			if tc.probe != [2]int{} {
+				outer, probe := sites[0].Node, at(tc.probe)
+				rw = func(s Site, inner func(ast.Node) string) (string, error) {
+					if s.Node == outer {
+						return "O(" + inner(probe) + ")", nil
+					}
+
+					return wrap(s, inner)
+				}
+			}
+			out, errs := Render(fset, file, []byte(src), sites, rw)
+			if len(errs) != 0 {
+				t.Fatalf("SiteErrors: %v", errs)
+			}
+			if string(out) != tc.want {
+				t.Errorf("got %q, want %q", out, tc.want)
+			}
+		})
+	}
+}

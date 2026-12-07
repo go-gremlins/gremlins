@@ -17,10 +17,11 @@
 package schemata
 
 import (
+	"cmp"
 	"errors"
 	"go/ast"
 	"go/token"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -91,12 +92,8 @@ func buildForest(fset *token.FileSet, file *token.File, sites []Site) ([]*siteNo
 	}
 	// Outer sites before the sites they contain; stable keeps caller order
 	// among identical ranges so the later duplicate is the one reported.
-	sort.SliceStable(nodes, func(i, j int) bool {
-		if nodes[i].start != nodes[j].start {
-			return nodes[i].start < nodes[j].start
-		}
-
-		return nodes[i].end > nodes[j].end
+	slices.SortStableFunc(nodes, func(a, b *siteNode) int {
+		return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end))
 	})
 
 	var roots, stack []*siteNode
@@ -160,9 +157,8 @@ func splice(src []byte, start, end int, sites []*siteNode) string {
 	var b strings.Builder
 	pos := start
 	for _, s := range sites {
+		// A site wholly outside the range matches neither case.
 		switch {
-		case s.end <= start || s.start >= end:
-			continue
 		case s.start >= start && s.end <= end:
 			b.Write(src[pos:s.start])
 			b.WriteString(s.rendered)

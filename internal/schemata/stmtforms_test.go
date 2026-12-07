@@ -108,6 +108,7 @@ func TestNewRewriterBranch(t *testing.T) {
 		"break_outside_loop":    {src: "func f(x int) { switch x { case 1: break } }", tok: token.BREAK, muts: []mutator.Type{lc}, refusal: "no loop continues"},
 		"break_loop_in_funclit": {src: "func f() { for { _ = func() { switch { default: break } } } }", tok: token.BREAK, muts: []mutator.Type{lc}, refusal: "no loop continues"},
 		"label_break_switch":    {src: "func f(x int) {\nL:\n\tswitch x { case 1: break L } }", tok: token.BREAK, muts: []mutator.Type{lc}, refusal: "no loop continues"},
+		"break_labelled_switch": {src: "func f(x int) {\n\tfor {\n\tL:\n\t\tswitch x { case 1: break }\n\t\tgoto L\n\t}\n}", tok: token.BREAK, muts: []mutator.Type{lc}, want: "if _zzXor(1, false) { continue } else { break }"},
 		"label_break_other":     {src: "func f() {\nL:\n\tfor { for { break L } }\n}", tok: token.BREAK, muts: []mutator.Type{lc}, want: "if _zzXor(1, false) { continue L } else { break L }"},
 		"goto":                  {src: "func f() {\nL:\n\tgoto L }", tok: token.GOTO, muts: []mutator.Type{lc}, refusal: "branch statement goto"},
 		"wrong_mutator":         {src: "func f() { for { break } }", tok: token.BREAK, muts: []mutator.Type{mutator.InvertLogical}},

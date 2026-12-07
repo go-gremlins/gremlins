@@ -48,7 +48,7 @@ func typeCheck(t *testing.T, fset *token.FileSet, name string, src []byte) (*ast
 }
 
 // extSource is example.com/ext, a package whose named types a fixture can import.
-const extSource = "package ext\n\ntype B bool\n\nconst T B = true\n"
+const extSource = "package ext\n\ntype B bool\n\nconst T B = true\n\ntype hidden bool\n\nfunc Hidden() hidden { return false }\n"
 
 // fixtureImporter imports example.com/ext from extSource and the rest as usual.
 type fixtureImporter struct{}
@@ -118,45 +118,51 @@ func TestNewRewriter(t *testing.T) {
 		"const_unary":     {src: "func f(x int) int { return x * -1 }", tok: token.SUB, muts: []mutator.Type{ab, in}, refusal: "constant -"},
 		// A helper returns plain bool: a named bool context converts it to the
 		// type the comparison took, which a conversion already does.
-		"named_bool_conv":           {src: "type nb bool\nfunc f(a, b string) nb { return nb(a == b) }", tok: token.EQL, muts: []mutator.Type{cn}, want: "_zzXor(1, a == b)"},
-		"named_bool_conv_lss":       {src: "type nb bool\nfunc f(a, b int) any { return nb((a < b)) }", tok: token.LSS, muts: []mutator.Type{cb}, want: "_zzLSS(1, 0, a, b)"},
-		"named_bool_param":          {src: "func f[P ~bool](a, b int) P { return a != b }", tok: token.NEQ, muts: []mutator.Type{cn}, want: "P(_zzXor(1, a != b))"},
-		"named_bool_local":          {src: "func f(a, b int) any { type lb bool; var x lb = a > b; return x }", tok: token.GTR, muts: []mutator.Type{cn}, want: "lb(_zzGTR(0, 1, a, b))"},
-		"named_bool_alias":          {src: "type nb bool\ntype al = nb\nfunc f(a, b int) al { return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, want: "al(_zzXor(1, a == b))"},
-		"named_bool_shadowed":       {src: "type nb bool\nfunc f(a, b int) nb { nb := 0; _ = nb; return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, refusal: "not nameable"},
-		"named_bool_generic":        {src: "type nb[T any] bool\nfunc f(a, b int) nb[int] { return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, refusal: "type arguments"},
-		"named_bool_no_files":       {src: "type nb bool\nfunc f(a, b int) nb { return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, noFiles: true, refusal: "no scope holds the site"},
-		"named_bool_ordered":        {src: "type nb bool\nfunc f(a, b int) nb { return a < b }", tok: token.LSS, muts: []mutator.Type{cn}, want: "nb(_zzLSS(0, 1, a, b))"},
-		"named_bool_imported":       {src: "import \"example.com/ext\"\nfunc f(a, b int) ext.B { return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, want: "ext.B(_zzXor(1, a == b))"},
-		"named_bool_import_renamed": {src: "import (\n\t\"strings\"\n\te \"example.com/ext\"\n)\nvar _ = strings.ToUpper\nfunc f(a, b int) e.B { return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, want: "e.B(_zzXor(1, a == b))"},
-		"named_bool_import_shadow":  {src: "import \"example.com/ext\"\nfunc f(a, b int) ext.B { ext := 0; _ = ext; return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, refusal: "not nameable"},
-		"named_bool_alias_shadow":   {src: "type nb bool\ntype al = nb\nfunc f(a, b int) al { al := 0; _ = al; return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, want: "nb(_zzXor(1, a == b))"},
-		"named_bool_no_scopes":      {src: "type nb bool\nfunc f(a, b int) nb { return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, noScopes: true, refusal: "no Scopes"},
-		"lss_shadowed":              {src: "type nb bool\nfunc f(a, b int) nb { nb := 0; _ = nb; return a < b }", tok: token.LSS, muts: []mutator.Type{cn}, refusal: "not nameable"},
-		"eql_wrong_mutator":         {src: "func f(a, b int) bool { return a == b }", tok: token.EQL, muts: []mutator.Type{ab}, refusal: "no form"},
-		"lss_wrong_mutator":         {src: "func f(a, b int) bool { return a < b }", tok: token.LSS, muts: []mutator.Type{ab}, refusal: "no form"},
-		"sub_wrong_mutator":         {src: "func f(a, b int) int { return a - b }", tok: token.SUB, muts: []mutator.Type{cn}, refusal: "no form"},
-		"neg_wrong_mutator":         {src: "func f(a int) int { return -a }", tok: token.SUB, muts: []mutator.Type{cn}, refusal: "no form"},
-		"inc_wrong_mutator":         {src: "func f(a int) { a++ }", tok: token.INC, muts: []mutator.Type{ab}, refusal: "no form"},
-		"unary_not":                 {src: "func f(a bool) bool { return !a }", tok: token.NOT, muts: []mutator.Type{ab}, refusal: "unary !"},
-		"inc_tok_mismatch":          {src: "func f(a int) { a++ }", tok: token.INC, siteTok: token.DEC, muts: []mutator.Type{id}, refusal: "site token"},
-		"assign_tok_mismatch":       {src: "func f(a int) { a += 1 }", tok: token.ADD_ASSIGN, siteTok: token.SUB_ASSIGN, muts: []mutator.Type{mutator.InvertAssignments}, refusal: "site token"},
-		"branch_tok_mismatch":       {src: "func f() { for { break } }", tok: token.BREAK, siteTok: token.CONTINUE, muts: []mutator.Type{mutator.InvertLoopCtrl}, refusal: "site token"},
-		"assign_define":             {src: "func f() int { a := 1; return a }", tok: token.DEFINE, muts: []mutator.Type{mutator.InvertAssignments}, refusal: "assignment :="},
-		"neg_tok_mismatch":          {src: "func f(a int) int { return -a }", tok: token.SUB, siteTok: token.ADD, muts: []mutator.Type{ab}, refusal: "site token"},
-		"add_no_types":              {src: "func f(a, b int) int { return a + b }", tok: token.ADD, muts: []mutator.Type{ab}, noTypes: true, refusal: "without type information"},
-		"shl_no_types":              {src: "func f(a, b int) int { return a << b }", tok: token.SHL, muts: []mutator.Type{mutator.InvertBitwise}, noTypes: true, refusal: "without type information"},
-		"inc_no_types":              {src: "func f(a int) { a++ }", tok: token.INC, muts: []mutator.Type{id}, noTypes: true, refusal: "without type information"},
-		"assign_no_types":           {src: "func f(a int) { a += 1 }", tok: token.ADD_ASSIGN, muts: []mutator.Type{mutator.InvertAssignments}, noTypes: true, refusal: "without type information"},
-		"named_bool_xor":            {src: "type nb bool\nfunc f(a, b int) nb { return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, want: "nb(_zzXor(1, a == b))"},
-		"generic_map_nested":        {src: "type MapC interface{ ~map[string]int }\nfunc f[M interface{ MapC }](m M) { m[\"a\"]++ }", tok: token.INC, muts: []mutator.Type{id}},
-		"generic_map_inc":           {src: "func f[M ~map[string]int](m M) { m[\"a\"]++ }", tok: token.INC, muts: []mutator.Type{id}},
-		"foreign_mutator":           {src: "func f(a, b int) int { return a + b }", tok: token.ADD, muts: []mutator.Type{mutator.InvertBitwise}},
-		"duplicate_mutator":         {src: "func f(a, b int) bool { return a < b }", tok: token.LSS, muts: []mutator.Type{cn, cn}},
-		"no_mutants":                {src: "func f(a, b int) bool { return a < b }", tok: token.LSS},
-		"tok_mismatch":              {src: "func f(a, b int) bool { return a < b }", tok: token.LSS, siteTok: token.GTR, muts: []mutator.Type{cn}},
-		"assign_stmt":               {src: "func f(a int) { a += 1 }", tok: token.ADD_ASSIGN, muts: []mutator.Type{mutator.InvertAssignments}, want: "switch _zzActive { case 1: a -= 1; default: a += 1 }"},
-		"nested_outer":              {src: "func f(a, b, c int) bool { return a+b < c }", tok: token.LSS, muts: []mutator.Type{cb}, want: "_zzLSS(1, 0, a+b, c)"},
+		"named_bool_conv":             {src: "type nb bool\nfunc f(a, b string) nb { return nb(a == b) }", tok: token.EQL, muts: []mutator.Type{cn}, want: "_zzXor(1, a == b)"},
+		"named_bool_conv_lss":         {src: "type nb bool\nfunc f(a, b int) any { return nb((a < b)) }", tok: token.LSS, muts: []mutator.Type{cb}, want: "_zzLSS(1, 0, a, b)"},
+		"named_bool_param":            {src: "func f[P ~bool](a, b int) P { return a != b }", tok: token.NEQ, muts: []mutator.Type{cn}, want: "P(_zzXor(1, a != b))"},
+		"named_bool_local":            {src: "func f(a, b int) any { type lb bool; var x lb = a > b; return x }", tok: token.GTR, muts: []mutator.Type{cn}, want: "lb(_zzGTR(0, 1, a, b))"},
+		"named_bool_alias":            {src: "type nb bool\ntype al = nb\nfunc f(a, b int) al { return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, want: "al(_zzXor(1, a == b))"},
+		"named_bool_shadowed":         {src: "type nb bool\nfunc f(a, b int) nb { nb := 0; _ = nb; return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, refusal: "not nameable"},
+		"named_bool_generic":          {src: "type nb[T any] bool\nfunc f(a, b int) nb[int] { return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, refusal: "type arguments"},
+		"named_bool_no_files":         {src: "type nb bool\nfunc f(a, b int) nb { return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, noFiles: true, refusal: "no scope holds the site"},
+		"named_bool_ordered":          {src: "type nb bool\nfunc f(a, b int) nb { return a < b }", tok: token.LSS, muts: []mutator.Type{cn}, want: "nb(_zzLSS(0, 1, a, b))"},
+		"named_bool_imported":         {src: "import \"example.com/ext\"\nfunc f(a, b int) ext.B { return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, want: "ext.B(_zzXor(1, a == b))"},
+		"named_bool_import_renamed":   {src: "import (\n\t\"strings\"\n\te \"example.com/ext\"\n)\nvar _ = strings.ToUpper\nfunc f(a, b int) e.B { return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, want: "e.B(_zzXor(1, a == b))"},
+		"named_bool_import_not_first": {src: "import (\n\t\"strings\"\n\tz \"example.com/ext\"\n)\nvar _ = strings.ToUpper\nfunc f(a, b int) z.B { return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, want: "z.B(_zzXor(1, a == b))"},
+		"named_bool_unexported":       {src: "import \"example.com/ext\"\nfunc f(a, b int) any { x := ext.Hidden(); x = a == b; return x }", tok: token.EQL, muts: []mutator.Type{cn}, refusal: "not nameable"},
+		"add_untyped_right":           {src: "func f(a int) int { return a + 3 }", tok: token.ADD, muts: []mutator.Type{ab}, want: "_zzADD(1, a, 3)"},
+		"add_untyped_left":            {src: "func f(a int) int { return 3 + a }", tok: token.ADD, muts: []mutator.Type{ab}, want: "_zzADD(1, 3, a)"},
+		"add_operand_no_type":         {src: "func f(a, b int) int { return a + b }", tok: token.ADD, muts: []mutator.Type{ab}, untype: "b", refusal: "without type information"},
+		"named_bool_import_shadow":    {src: "import \"example.com/ext\"\nfunc f(a, b int) ext.B { ext := 0; _ = ext; return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, refusal: "not nameable"},
+		"named_bool_alias_shadow":     {src: "type nb bool\ntype al = nb\nfunc f(a, b int) al { al := 0; _ = al; return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, want: "nb(_zzXor(1, a == b))"},
+		"named_bool_no_scopes":        {src: "type nb bool\nfunc f(a, b int) nb { return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, noScopes: true, refusal: "no Scopes"},
+		"lss_shadowed":                {src: "type nb bool\nfunc f(a, b int) nb { nb := 0; _ = nb; return a < b }", tok: token.LSS, muts: []mutator.Type{cn}, refusal: "not nameable"},
+		"eql_wrong_mutator":           {src: "func f(a, b int) bool { return a == b }", tok: token.EQL, muts: []mutator.Type{ab}, refusal: "no form"},
+		"lss_wrong_mutator":           {src: "func f(a, b int) bool { return a < b }", tok: token.LSS, muts: []mutator.Type{ab}, refusal: "no form"},
+		"sub_wrong_mutator":           {src: "func f(a, b int) int { return a - b }", tok: token.SUB, muts: []mutator.Type{cn}, refusal: "no form"},
+		"neg_wrong_mutator":           {src: "func f(a int) int { return -a }", tok: token.SUB, muts: []mutator.Type{cn}, refusal: "no form"},
+		"inc_wrong_mutator":           {src: "func f(a int) { a++ }", tok: token.INC, muts: []mutator.Type{ab}, refusal: "no form"},
+		"unary_not":                   {src: "func f(a bool) bool { return !a }", tok: token.NOT, muts: []mutator.Type{ab}, refusal: "unary !"},
+		"inc_tok_mismatch":            {src: "func f(a int) { a++ }", tok: token.INC, siteTok: token.DEC, muts: []mutator.Type{id}, refusal: "site token"},
+		"assign_tok_mismatch":         {src: "func f(a int) { a += 1 }", tok: token.ADD_ASSIGN, siteTok: token.SUB_ASSIGN, muts: []mutator.Type{mutator.InvertAssignments}, refusal: "site token"},
+		"branch_tok_mismatch":         {src: "func f() { for { break } }", tok: token.BREAK, siteTok: token.CONTINUE, muts: []mutator.Type{mutator.InvertLoopCtrl}, refusal: "site token"},
+		"assign_define":               {src: "func f() int { a := 1; return a }", tok: token.DEFINE, muts: []mutator.Type{mutator.InvertAssignments}, refusal: "assignment :="},
+		"neg_tok_mismatch":            {src: "func f(a int) int { return -a }", tok: token.SUB, siteTok: token.ADD, muts: []mutator.Type{ab}, refusal: "site token"},
+		"add_no_types":                {src: "func f(a, b int) int { return a + b }", tok: token.ADD, muts: []mutator.Type{ab}, noTypes: true, refusal: "without type information"},
+		"shl_no_types":                {src: "func f(a, b int) int { return a << b }", tok: token.SHL, muts: []mutator.Type{mutator.InvertBitwise}, noTypes: true, refusal: "without type information"},
+		"inc_no_types":                {src: "func f(a int) { a++ }", tok: token.INC, muts: []mutator.Type{id}, noTypes: true, refusal: "without type information"},
+		"assign_no_types":             {src: "func f(a int) { a += 1 }", tok: token.ADD_ASSIGN, muts: []mutator.Type{mutator.InvertAssignments}, noTypes: true, refusal: "without type information"},
+		"named_bool_xor":              {src: "type nb bool\nfunc f(a, b int) nb { return a == b }", tok: token.EQL, muts: []mutator.Type{cn}, want: "nb(_zzXor(1, a == b))"},
+		"generic_map_nested":          {src: "type MapC interface{ ~map[string]int }\nfunc f[M interface{ MapC }](m M) { m[\"a\"]++ }", tok: token.INC, muts: []mutator.Type{id}},
+		"generic_map_inc":             {src: "func f[M ~map[string]int](m M) { m[\"a\"]++ }", tok: token.INC, muts: []mutator.Type{id}},
+		"foreign_mutator":             {src: "func f(a, b int) int { return a + b }", tok: token.ADD, muts: []mutator.Type{mutator.InvertBitwise}},
+		"duplicate_mutator":           {src: "func f(a, b int) bool { return a < b }", tok: token.LSS, muts: []mutator.Type{cn, cn}},
+		"no_mutants":                  {src: "func f(a, b int) bool { return a < b }", tok: token.LSS},
+		"tok_mismatch":                {src: "func f(a, b int) bool { return a < b }", tok: token.LSS, siteTok: token.GTR, muts: []mutator.Type{cn}},
+		"assign_operand_no_type":      {src: "func f(a, b int) { a += b }", tok: token.ADD_ASSIGN, muts: []mutator.Type{mutator.InvertAssignments}, untype: "b", refusal: "without type information"},
+		"assign_stmt":                 {src: "func f(a int) { a += 1 }", tok: token.ADD_ASSIGN, muts: []mutator.Type{mutator.InvertAssignments}, want: "switch _zzActive { case 1: a -= 1; default: a += 1 }"},
+		"nested_outer":                {src: "func f(a, b, c int) bool { return a+b < c }", tok: token.LSS, muts: []mutator.Type{cb}, want: "_zzLSS(1, 0, a+b, c)"},
 	}
 	runRewriterCases(t, cases)
 }
@@ -176,6 +182,8 @@ type rewriterCase struct {
 	noTypes bool
 	// noFiles gives NewRewriter no files to find a site's context in.
 	noFiles bool
+	// untype drops info.Types of each identifier with this name.
+	untype string
 }
 
 // TestNewRewriterBitwiseLogical is TestNewRewriter for the INVERT_BITWISE
@@ -211,6 +219,9 @@ func TestNewRewriterBitwiseLogical(t *testing.T) {
 		"land_named_qualified":  {src: "import \"example.com/ext\"\nfunc f(a ext.B) ext.B { return a && ext.T }", tok: token.LAND, muts: []mutator.Type{il}, want: "_zzXor(1, _zzXor(1, a) && _zzXor(1, ext.T))"},
 		"land_named_call":       {src: "type nb bool\nfunc g() nb { return true }\nfunc f(a nb) nb { return a && g() }", tok: token.LAND, muts: []mutator.Type{il}, want: "_zzXor(1, _zzXor(1, a) && _zzXor(1, g()))"},
 		"land_named_literal":    {src: "type nb bool\nfunc f(a nb) nb { return a && func() nb { return true }() == a }", tok: token.LAND, muts: []mutator.Type{il}},
+		"shl_count_no_type":     {src: "func f(a, b int) int { return a << b }", tok: token.SHL, muts: []mutator.Type{ib}, untype: "b", refusal: "without type information"},
+		"land_named_receive":    {src: "type nb bool\nfunc f(a nb, c chan nb) nb { return a && <-c }", tok: token.LAND, muts: []mutator.Type{il}, want: "_zzXor(1, _zzXor(1, a) && _zzXor(1, <-c))"},
+		"land_named_not_const":  {src: "type nb bool\nfunc f(a nb) nb { return a && !true }", tok: token.LAND, muts: []mutator.Type{il}, refusal: "may be untyped"},
 		"shl_wrong_mutator":     {src: "func f(a, b int) int { return a << b }", tok: token.SHL, muts: []mutator.Type{cn}, refusal: "no form"},
 		"land_wrong_mutator":    {src: "func f(a, b bool) bool { return a && b }", tok: token.LAND, muts: []mutator.Type{cn}, refusal: "no form"},
 		"land_named_untyped":    {src: "type nb bool\nfunc f(a nb) nb { return a && true }", tok: token.LAND, muts: []mutator.Type{il}},
@@ -248,6 +259,11 @@ func runRewriterCases(t *testing.T, cases map[string]rewriterCase) {
 				info.Types = map[ast.Expr]types.TypeAndValue{}
 				if e != nil {
 					info.Types[e] = tv
+				}
+			}
+			for e := range info.Types {
+				if id, ok := e.(*ast.Ident); ok && id.Name == tc.untype {
+					delete(info.Types, e)
 				}
 			}
 			site := schemata.Site{Node: node, Tok: tc.tok}

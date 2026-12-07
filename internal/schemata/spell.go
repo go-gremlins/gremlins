@@ -79,11 +79,10 @@ func (r *rewriter) scopeAt(pos token.Pos) (*types.Scope, error) {
 		return nil, fmt.Errorf("%w: no Scopes to name a type in", ErrUnsupported)
 	}
 	for _, f := range r.files {
-		if f.FileStart <= pos && pos <= f.FileEnd {
-			if fs := r.info.Scopes[f]; fs != nil {
-				if s := fs.Innermost(pos); s != nil {
-					return s, nil
-				}
+		// Innermost is nil for a pos outside the file.
+		if fs := r.info.Scopes[f]; fs != nil {
+			if s := fs.Innermost(pos); s != nil {
+				return s, nil
 			}
 		}
 	}
@@ -110,6 +109,8 @@ func (r *rewriter) spellAt(pos token.Pos) spellFunc {
 
 // namedBool returns the type a helper's bool result for e must be converted to:
 // "" for plain bool or inside a conversion, else the spelling of e's named type.
+// A comparison's type is always a boolean one: bool, a named bool, or a type
+// parameter whose types are all boolean.
 func namedBool(info *types.Info, e ast.Expr, ctx ast.Node, spell spellFunc) (string, error) {
 	t := info.Types[e].Type
 	if t == nil {
@@ -117,9 +118,6 @@ func namedBool(info *types.Info, e ast.Expr, ctx ast.Node, spell spellFunc) (str
 	}
 	if types.Identical(t, types.Typ[types.Bool]) || types.Identical(t, types.Typ[types.UntypedBool]) {
 		return "", nil
-	}
-	if b, ok := t.Underlying().(*types.Basic); ok && b.Info()&types.IsBoolean == 0 || !ok && !isTypeParam(t) {
-		return "", fmt.Errorf("%w: comparison of type %v, not boolean", ErrUnsupported, t)
 	}
 	if call, ok := ctx.(*ast.CallExpr); ok && info.Types[call.Fun].IsType() && len(call.Args) == 1 && ast.Unparen(call.Args[0]) == e {
 		return "", nil
@@ -130,13 +128,6 @@ func namedBool(info *types.Info, e ast.Expr, ctx ast.Node, spell spellFunc) (str
 	}
 
 	return s, nil
-}
-
-// isTypeParam reports whether t is a type parameter.
-func isTypeParam(t types.Type) bool {
-	_, ok := types.Unalias(t).(*types.TypeParam)
-
-	return ok
 }
 
 // convert returns call converted to the type spelled conv, or call itself

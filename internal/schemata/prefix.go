@@ -63,17 +63,13 @@ func markTaken(name string, taken map[int]bool) {
 		return
 	}
 	taken[1] = true
-	if rest == "" || rest[0] < '1' || rest[0] > '9' {
-		return // candidates carry no leading zero, and never 0 or 1
+	digits := rest[:len(rest)-len(strings.TrimLeft(rest, "0123456789"))]
+	if strings.HasPrefix(digits, "0") {
+		return // candidates carry no leading zero
 	}
-	n := 0
-	for _, c := range rest {
-		if c < '0' || c > '9' || n > 1<<20 {
-			break
-		}
-		n = n*10 + int(c-'0')
-		if n >= 2 {
-			taken[n] = true
-		}
+	// Atoi saturates a run too long for an int, which marks a candidate never reached.
+	for end := 1; end <= len(digits); end++ {
+		n, _ := strconv.Atoi(digits[:end])
+		taken[n] = true
 	}
 }

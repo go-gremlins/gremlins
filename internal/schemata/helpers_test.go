@@ -19,6 +19,11 @@ package schemata_test
 import (
 	"bytes"
 	"errors"
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -181,5 +186,25 @@ func TestEscapeSetsCoverEveryHelper(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(union, want) {
 		t.Errorf("escape sets plus Active = %v, allHelpers = %v", union, want)
+	}
+}
+
+// TestHelperFileWithEveryHelperTypeChecks type-checks, without building, the
+// helper file with every helper in it.
+func TestHelperFileWithEveryHelperTypeChecks(t *testing.T) {
+	t.Parallel()
+	h := &schemata.HelperSet{}
+	for _, n := range allHelpers {
+		h.Use(n)
+	}
+	src := helperFile(t, h, "p", testPrefix)
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "helpers.go", src, 0)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, src)
+	}
+	conf := types.Config{Importer: importer.Default()}
+	if _, err := conf.Check("p", fset, []*ast.File{f}, nil); err != nil {
+		t.Errorf("%v\n%s", err, src)
 	}
 }
