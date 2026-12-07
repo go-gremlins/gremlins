@@ -273,7 +273,9 @@ gremlins unleash -E "_(gen|wrap).go$" -E "^(generate|wrap)/" -E "internal/super_
 Run tests only for mutants inside code changes between current state and git reference (branch or commit).
 The default is each mutant covered by tests.
 
-If nothing changed against the reference, no mutant is tested: the run says so and exits with code 0.
+If the changes touch no mutant, for example a change to docs or tests only, no mutant is tested: the run says so
+and exits with code 0, whatever the thresholds. Mutants of the changes that are not covered still fail
+`--threshold-mcover`.
 
 If the diff changes Go files but none of them is a file the run walks, for example because the paths do not meet,
 the run lists them and exits with code 20. Without `--fail-on`, a `--diff` run can pass while its changed mutants
@@ -709,7 +711,8 @@ When set, it makes Gremlins exit with an error (code 10) if the _test efficacy_
 is below the threshold. The threshold is satisfied when the actual efficacy is
 greater than or equal to the configured value (so `--threshold-efficacy 100`
 is met when every reached mutant is killed). By default it is zero, which
-means Gremlins never exits with an error.
+means Gremlins never exits with an error. A run with no killed or lived mutant
+has no efficacy and does not fail this threshold.
 
 The _test efficacy_ is calculated as `KILLED / (KILLED + LIVED)` and assesses how effective are the tests.
 
@@ -724,7 +727,8 @@ gremlins unleash --threshold-efficacy 80
 When set, it makes Gremlins exit with an error (code 11) if the
 _mutant coverage_ is below the threshold. The threshold is satisfied when the
 actual coverage is greater than or equal to the configured value. By default
-it is zero, which means Gremlins never exits with an error.
+it is zero, which means Gremlins never exits with an error. A run with no
+killed, lived or not covered mutant does not fail this threshold.
 
 The _mutant coverage_ is calculated as `(KILLED + LIVED) / (KILLED + LIVED + NOT_COVERED)` and assesses how many mutants
 are covered by tests.
