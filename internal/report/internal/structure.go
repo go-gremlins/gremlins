@@ -49,7 +49,8 @@ type Mutation struct {
 	EndLine   int    `json:"end_line"`
 	EndColumn int    `json:"end_column"`
 
-	// CoverageReason says why a NOT COVERED mutant can't be covered as the code stands.
+	// CoverageReason says why the profile can't show a NOT COVERED mutant as run,
+	// and whether a test or a code change fixes it.
 	CoverageReason string `json:"coverage_reason,omitempty"`
 }
 

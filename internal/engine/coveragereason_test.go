@@ -70,6 +70,7 @@ var after = 3 - 1
 const (
 	outsideFunc = "outside a function body"
 	switchCase  = "case conditions"
+	laterExpr   = "a later expression of a case list"
 	noReason    = ""
 )
 
@@ -135,4 +136,76 @@ func reasonMutants(t *testing.T, src string, ran []coverage.Block) map[string][]
 	}
 
 	return mutants
+}
+
+const shapesSrc = `package example
+
+func Tagged(n int) string {
+	switch n {
+	case 1:
+		return "one"
+	case 2 * 2:
+		return "four"
+	}
+	return "other"
+}
+
+func Multi(a, b, m int) string {
+	switch m {
+	case a, b + 1:
+		return "hit"
+	}
+	return "miss"
+}
+
+func Typed(v any, n int) int {
+	switch v.(type) {
+	case int:
+		return n + 1
+	}
+	return n - 1
+}
+
+func Select(c chan int, n int) int {
+	select {
+	case c <- n * 2:
+		return 1
+	default:
+		return 0
+	}
+}
+`
+
+// The shapes beyond a tagless switch: a tagged switch whose later case never
+// ran, a later expression of a case list whose clause ran (only a later clause
+// or the default can show it was evaluated), and a select, whose operands are
+// credited when it runs and which gets no reason.
+func TestNotCoveredReasonsAcrossSwitchShapes(t *testing.T) {
+	ran := stmts(shapesSrc, "switch n {", `return "one"`, "switch m {", `return "hit"`, "select {", "return 0")
+	mutants := reasonMutants(t, shapesSrc, ran)
+
+	tests := []struct {
+		mark   mark
+		status mutator.Status
+		reason string
+	}{
+		{mark{"2 * 2", "*"}, mutator.NotCovered, switchCase},
+		{mark{"b + 1", "+"}, mutator.NotCovered, laterExpr},
+		{mark{"n + 1", "+"}, mutator.NotCovered, noReason},
+		{mark{"n * 2", "*"}, mutator.Runnable, noReason},
+	}
+	for _, tc := range tests {
+		line, col := position(shapesSrc, tc.mark.expr, tc.mark.op)
+		got, ok := mutants[fmt.Sprintf("%d:%d", line, col)]
+		if !ok {
+			t.Fatalf("no mutant at %d:%d (%q in %q)", line, col, tc.mark.op, tc.mark.expr)
+		}
+		for _, m := range got {
+			reason := m.CoverageReason()
+			if m.Status() != tc.status || !strings.HasPrefix(reason, tc.reason) || (tc.reason == "") != (reason == "") {
+				t.Errorf("%q in %q: got %s %q, want %s with a reason starting %q",
+					tc.mark.op, tc.mark.expr, m.Status(), reason, tc.status, tc.reason)
+			}
+		}
+	}
 }

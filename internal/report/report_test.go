@@ -1098,17 +1098,17 @@ func TestMutantLogSaysWhyAMutantIsNotCovered(t *testing.T) {
 		"a NOT COVERED mutant with a reason gives it": {
 			status: mutator.NotCovered,
 			reason: "outside a function body",
-			want: " NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
-				"   outside a function body\n",
+			want: "   NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+				"     outside a function body\n",
 		},
 		"a NOT COVERED mutant without a reason gives none": {
 			status: mutator.NotCovered,
-			want:   " NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n",
+			want:   "   NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n",
 		},
 		"only a NOT COVERED mutant gives its reason": {
 			status: mutator.Lived,
 			reason: "outside a function body",
-			want:   "       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n",
+			want:   "         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n",
 		},
 	}
 

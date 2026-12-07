@@ -27,6 +27,7 @@ import (
 const (
 	reasonOutsideFunc = "outside a function body, where Go's coverage profile has no blocks: move the expression into a function, or suppress it with //nomutant"
 	reasonSwitchCase  = "case conditions have no coverage blocks: one counts as covered once a test selects its clause, a later clause or the default; add that test, or rewrite the switch as if/else"
+	reasonLaterExpr   = "a later expression of a case list has no coverage block, and its clause can be selected by an earlier one: it counts as covered once a test reaches a later clause or the default; add that test, or give it a case of its own"
 )
 
 // reasonSpan is source whose NOT COVERED mutants share a reason.
@@ -68,7 +69,10 @@ func coverageReasons(set *token.FileSet, file *ast.File, cov coverage.Profile) [
 		}
 		for _, stmt := range body.List {
 			if clause, _ := stmt.(*ast.CaseClause); clause.List != nil {
-				add(reasonSwitchCase, evaluated(clause.List)...)
+				add(reasonSwitchCase, evaluated(clause.List[:1])...)
+				if len(clause.List) > 1 {
+					add(reasonLaterExpr, evaluated(clause.List[1:])...)
+				}
 			}
 		}
 

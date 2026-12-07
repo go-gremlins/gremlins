@@ -90,7 +90,10 @@ mutants, and writes it as `coverage_reason` in the [JSON output](#output):
 - **Outside a function body**: package-level `const`, `var` and `type` declarations and function signatures. No test
   can cover them; move the expression into a function, or suppress it with a `//nomutant` directive.
 - **A switch case**: a case condition has no block of its own, so it counts as covered only once a test selects its
-  clause, a later clause or the default. Add that test, or rewrite the switch as `if`/`else`.
+  clause, a later clause or the default. A test fixes this one: add it, or rewrite the switch as `if`/`else`.
+- **A later expression of a case list**: in `case a, b+1:`, the clause can run because `a` matched, so only a later
+  clause or the default shows that `b+1` was evaluated. A test that reaches one fixes it, or give the expression a
+  case of its own.
 
 A NOT COVERED mutant with no reason needs a test that runs its line.
 
@@ -606,7 +609,8 @@ The output file in JSON format and has the following structure:
 5. The mutant's stable ID, also printed after each mutant in the console. See [Mutant IDs](#mutant-ids).
 6. Where the mutated operator ends: `end_column` is the column just past it, so `line`:`column` to `end_line`:`end_column` is the text the mutant rewrites.
 
-A NOT COVERED mutant that no test can cover as the code stands also has a `coverage_reason`; see
+A NOT COVERED mutant whose line the coverage profile can't show as run also has a `coverage_reason`, which says
+whether a test or a code change fixes it; see
 [Why a mutant is NOT COVERED](#why-a-mutant-is-not-covered).
 
 [//]: # (@formatter:off)
