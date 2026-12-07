@@ -17,8 +17,10 @@
 package coverage
 
 import (
+	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -60,6 +62,13 @@ func TestParsePackageList(t *testing.T) {
 			out: "go: downloading example.com v1.0.0\nexample.com\t/src\t1\t0\n" +
 				"# example.com/broken\nexample.com/x\t/src/x\tnot-a-number\t0\n" +
 				"example.com/y\t/src/y\t0\tnot-a-number\n",
+			want: []testPackage{{importPath: "example.com", dir: "/src", hasTests: true}},
+		},
+		// A bad count must not end the scan: the lines after it still count.
+		"a line with a bad count is skipped, not the end of the list": {
+			out: "example.com/x\t/src/x\tnot-a-number\t0\n" +
+				"example.com/y\t/src/y\t0\tnot-a-number\n" +
+				"example.com\t/src\t1\t0\n",
 			want: []testPackage{{importPath: "example.com", dir: "/src", hasTests: true}},
 		},
 		"no output at all yields no packages": {
@@ -166,8 +175,18 @@ func TestMapScope(t *testing.T) {
 		t.Parallel()
 
 		c := &Coverage{mod: mod}
-		if got := c.mapScope(); got != "./internal/vm/..." {
+		if got := c.mapScope(); !slices.Equal(got, []string{"./internal/vm/..."}) {
 			t.Errorf("want ./internal/vm/..., got %s", got)
+		}
+	})
+
+	t.Run("maps every target", func(t *testing.T) {
+		t.Parallel()
+
+		targets := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "internal", Targets: []string{"vm", "db"}}
+		c := &Coverage{mod: targets}
+		if got := c.mapScope(); !slices.Equal(got, []string{"./internal/vm/...", "./internal/db/..."}) {
+			t.Errorf("want both targets, got %s", got)
 		}
 	})
 
@@ -177,7 +196,7 @@ func TestMapScope(t *testing.T) {
 		t.Parallel()
 
 		c := &Coverage{mod: mod, crossPackage: true}
-		if got := c.mapScope(); got != wholeModule {
+		if got := c.mapScope(); !slices.Equal(got, []string{wholeModule}) {
 			t.Errorf("want %s, got %s", wholeModule, got)
 		}
 	})
@@ -202,61 +221,67 @@ func TestCacheKeyChangesWithWhatItCovers(t *testing.T) {
 	}
 }
 
-func TestLoadCacheIsEmptyRatherThanWrong(t *testing.T) {
+func TestLoadCachedPackageMissesRatherThanAnswersWrong(t *testing.T) {
 	t.Parallel()
 
-	entry := cachedPackage{BuildID: "id", Tests: map[string]Profile{
+	entry := cachedPackage{Version: cacheVersion, ImportPath: "p", BuildID: "id", Tests: map[string]Profile{
 		"TestOne": {"a.go": {{StartLine: 1, StartCol: 2, EndLine: 3, EndCol: 4}}},
 	}}
 
-	t.Run("a cache written with the same key round-trips", func(t *testing.T) {
+	t.Run("a saved package round-trips", func(t *testing.T) {
 		t.Parallel()
 
-		path := filepath.Join(t.TempDir(), "testmap.json")
-		written := &mapCache{Version: cacheVersion, Key: "k", Packages: map[string]cachedPackage{"p": entry}}
-		if err := written.save(path); err != nil {
+		dir := t.TempDir()
+		if err := entry.save(dir); err != nil {
 			t.Fatalf("save() error: %v", err)
 		}
 
-		if diff := cmp.Diff(written, loadCache(path, "k")); diff != "" {
+		got, ok := loadCachedPackage(dir, "p")
+		if !ok {
+			t.Fatal("want a hit")
+		}
+		if diff := cmp.Diff(entry, got); diff != "" {
 			t.Errorf("cache round-trip mismatch (-want +got):\n%s", diff)
 		}
 	})
 
-	// Every one of these costs a rebuild, which is what happens without a cache
-	// at all. None of them is worth failing a run for, and none may yield a
-	// half-read map.
+	// Each of these costs a re-map, which is what happens without a cache.
 	unusable := map[string]struct {
 		content string
-		key     string
 		write   bool
 	}{
-		"a file that is not there":     {write: false, key: "k"},
-		"a file that is not json":      {write: true, content: "{not json", key: "k"},
-		"a cache from another version": {write: true, content: `{"version":999,"key":"k","packages":{"p":{}}}`, key: "k"},
-		"a cache under another key":    {write: true, content: `{"version":1,"key":"other","packages":{"p":{}}}`, key: "k"},
-		"a cache with no packages map": {write: true, content: `{"version":1,"key":"k"}`, key: "k"},
+		"a file that is not there":      {write: false},
+		"a file that is not json":       {write: true, content: "{not json"},
+		"a file from another version":   {write: true, content: `{"version":999,"import_path":"p","tests":{}}`},
+		"a file naming another package": {write: true, content: `{"version":3,"import_path":"q","tests":{}}`},
+		"a file with no tests map":      {write: true, content: `{"version":3,"import_path":"p"}`},
 	}
 	for name, tc := range unusable {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			path := filepath.Join(t.TempDir(), "testmap.json")
+			dir := t.TempDir()
 			if tc.write {
-				if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
+				if err := os.WriteFile(cacheFilePath(dir, "p"), []byte(tc.content), 0o600); err != nil {
 					t.Fatalf("cannot write the case: %v", err)
 				}
 			}
 
-			got := loadCache(path, tc.key)
-
-			if len(got.Packages) != 0 {
-				t.Errorf("want an empty cache, got %d packages", len(got.Packages))
-			}
-			if got.Version != cacheVersion || got.Key != tc.key {
-				t.Errorf("want a usable empty cache, got version %d key %q", got.Version, got.Key)
+			if _, ok := loadCachedPackage(dir, "p"); ok {
+				t.Error("want a miss")
 			}
 		})
+	}
+}
+
+func TestCacheFilesAreOnePerPackage(t *testing.T) {
+	t.Parallel()
+
+	if cacheFilePath("d", "example.com/a") == cacheFilePath("d", "example.com/b") {
+		t.Error("two packages must not share a file")
+	}
+	if filepath.Dir(cacheFilePath("d", "example.com/a")) != "d" {
+		t.Error("the import path must not add directories")
 	}
 }
 
@@ -266,9 +291,9 @@ func TestCachePathIsOutsideTheModule(t *testing.T) {
 	dir := t.TempDir()
 	c := &Coverage{cacheDir: dir, mod: gomodule.GoModule{Name: "example.com", Root: "."}}
 
-	path, err := c.cachePath()
+	path, err := c.cacheDirPath("k")
 	if err != nil {
-		t.Fatalf("cachePath() error: %v", err)
+		t.Fatalf("cacheDirPath() error: %v", err)
 	}
 	if !strings.HasPrefix(path, dir) {
 		t.Errorf("want the cache under %s, got %s", dir, path)
@@ -277,11 +302,67 @@ func TestCachePathIsOutsideTheModule(t *testing.T) {
 	// Two checkouts of the same module must not share a map: the same code at
 	// two paths can still map differently, and the second would inherit it.
 	other := &Coverage{cacheDir: dir, mod: gomodule.GoModule{Name: "example.com", Root: t.TempDir()}}
-	otherPath, err := other.cachePath()
+	otherPath, err := other.cacheDirPath("k")
 	if err != nil {
-		t.Fatalf("cachePath() error: %v", err)
+		t.Fatalf("cacheDirPath() error: %v", err)
 	}
 	if path == otherPath {
-		t.Error("two checkouts of the same module must not share a cache file")
+		t.Error("two checkouts of the same module must not share a cache")
+	}
+	if keyed, _ := c.cacheDirPath("other"); keyed == path {
+		t.Error("two cache keys must not share a directory")
+	}
+}
+
+// Without a cache directory of its own the map goes under the user's cache.
+func TestCachePathDefaultsToTheUserCacheDir(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", base)
+	t.Setenv("HOME", base)
+	t.Setenv("LocalAppData", base)
+	c := &Coverage{mod: gomodule.GoModule{Name: "example.com", Root: "."}}
+
+	path, err := c.cacheDirPath("k")
+	if err != nil {
+		t.Fatalf("cacheDirPath() error: %v", err)
+	}
+	if !strings.HasPrefix(path, base) {
+		t.Errorf("want the cache under %s, got %s", base, path)
+	}
+}
+
+// A relative root names the same checkout as its absolute path.
+func TestCachePathDoesNotDependOnHowTheRootIsWritten(t *testing.T) {
+	t.Parallel()
+
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	rel := &Coverage{cacheDir: dir, mod: gomodule.GoModule{Name: "example.com", Root: "."}}
+	abs := &Coverage{cacheDir: dir, mod: gomodule.GoModule{Name: "example.com", Root: wd}}
+
+	relPath, _ := rel.cacheDirPath("k")
+	absPath, _ := abs.cacheDirPath("k")
+	if relPath != absPath {
+		t.Errorf("want one cache for one checkout, got %s and %s", relPath, absPath)
+	}
+}
+
+func TestTestsForOrdersByPackageBeforeName(t *testing.T) {
+	t.Parallel()
+
+	// The names sort the other way round from the packages, so ordering by name
+	// alone gives the wrong answer whatever order the map yields them in.
+	covered := Profile{"a.go": {{StartLine: 1, EndLine: 10}}}
+	tm := &TestMap{profiles: map[TestID]Profile{
+		{Pkg: "example.com/b", Name: "TestA"}: covered,
+		{Pkg: "example.com/a", Name: "TestB"}: covered,
+	}}
+
+	want := []TestID{{Pkg: "example.com/a", Name: "TestB"}, {Pkg: "example.com/b", Name: "TestA"}}
+	if diff := cmp.Diff(want, tm.TestsFor(token.Position{Filename: "a.go", Line: 5})); diff != "" {
+		t.Errorf("TestsFor() mismatch (-want +got):\n%s", diff)
 	}
 }

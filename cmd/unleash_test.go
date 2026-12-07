@@ -19,12 +19,15 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"go/token"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -107,6 +110,11 @@ func TestUnleash(t *testing.T) {
 			defValue:  "false",
 		},
 		{
+			name:     "mutant",
+			flagType: "string",
+			defValue: "",
+		},
+		{
 			name:     "increment-decrement",
 			flagType: "bool",
 			defValue: "true",
@@ -147,6 +155,11 @@ func TestUnleash(t *testing.T) {
 			name:     "invert-negatives",
 			flagType: "bool",
 			defValue: "true",
+		},
+		{
+			name:     "map-workers",
+			flagType: "int",
+			defValue: "1",
 		},
 		{
 			name:      "output",
@@ -194,6 +207,16 @@ func TestUnleash(t *testing.T) {
 			name:     "timeout-min",
 			flagType: "duration",
 			defValue: "0s",
+		},
+		{
+			name:     "timeout-max",
+			flagType: "duration",
+			defValue: "0s",
+		},
+		{
+			name:     "compile-allowance",
+			flagType: "duration",
+			defValue: "2m0s",
 		},
 		{
 			name:     "workers",
@@ -264,6 +287,33 @@ func TestUnleashSaysWhereTheTestMemoryLimitIsNotEnforced(t *testing.T) {
 	said := strings.Count(out.String(), "--test-memory-limit is not enforced")
 	if want := map[bool]int{true: 0, false: 1}[engine.MemoryLimitEnforced]; said != want {
 		t.Errorf("said %d times that the limit is not enforced, want %d:\n%s", said, want, out.String())
+	}
+}
+
+func TestUnleashWarnsOfADiffWithoutFailOn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		diff, failOn string
+		want         int
+	}{
+		"diff_without_fail_on": {diff: "main", want: 1},
+		"diff_with_fail_on":    {diff: "main", failOn: "timed-out"},
+		"no_diff":              {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			viper.Set(configuration.UnleashDiffRef, tc.diff)
+			viper.Set(configuration.UnleashFailOnKey, tc.failOn)
+			defer viper.Reset()
+			out := &bytes.Buffer{}
+			log.Init(out, io.Discard)
+			defer log.Reset()
+
+			// Not a module, so the run stops right after its checks.
+			_ = runUnleash(context.Background())(nil, []string{t.TempDir()})
+
+			if said := strings.Count(out.String(), "--diff without --fail-on"); said != tc.want {
+				t.Errorf("warned %d times, want %d:\n%s", said, tc.want, out.String())
+			}
+		})
 	}
 }
 
@@ -346,9 +396,62 @@ func TestUnleashRejectsATimeoutMinWithoutAUnit(t *testing.T) {
 	viper.Set(configuration.UnleashTimeoutMinKey, 30)
 	defer viper.Reset()
 
-	err := runUnleash(context.Background())(nil, nil)
+	// A directory outside any module fails fast if the check is ever skipped.
+	err := runUnleash(context.Background())(nil, []string{t.TempDir()})
 	if err == nil || !strings.Contains(err.Error(), "timeout-min") {
 		t.Errorf("expected a timeout-min error, got %v", err)
+	}
+}
+
+func TestUnleashRejectsATimeoutMaxItCannotUse(t *testing.T) {
+	for name, tc := range map[string]struct {
+		min, max any
+	}{
+		"without a unit":    {max: 30},
+		"negative":          {max: "-1s"},
+		"below timeout-min": {min: "1m", max: "30s"},
+		"a bad timeout-min": {min: 30, max: "30s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			viper.Set(configuration.UnleashTimeoutMinKey, tc.min)
+			viper.Set(configuration.UnleashTimeoutMaxKey, tc.max)
+			defer viper.Reset()
+
+			err := runUnleash(context.Background())(nil, []string{t.TempDir()})
+			if err == nil || !strings.Contains(err.Error(), "timeout-m") {
+				t.Errorf("expected a timeout error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestCheckTimeoutBoundsAcceptsAUsableCeiling(t *testing.T) {
+	for name, tc := range map[string]struct {
+		min, max any
+	}{
+		"no ceiling":               {min: "1m", max: "0s"},
+		"a ceiling at the floor":   {min: "30s", max: "30s"},
+		"a ceiling over the floor": {min: "30s", max: "1m"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			viper.Set(configuration.UnleashTimeoutMinKey, tc.min)
+			viper.Set(configuration.UnleashTimeoutMaxKey, tc.max)
+			defer viper.Reset()
+
+			if err := checkTimeoutBounds(); err != nil {
+				t.Errorf("expected no error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestUnleashRejectsACompileAllowanceWithoutAUnit(t *testing.T) {
+	viper.Set(configuration.UnleashCompileAllowanceKey, 30)
+	defer viper.Reset()
+
+	err := runUnleash(context.Background())(nil, []string{t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "compile-allowance") {
+		t.Errorf("expected a compile-allowance error, got %v", err)
 	}
 }
 
@@ -514,4 +617,268 @@ func TestTestSelectionFailsOutsideAModule(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "map tests") {
 		t.Errorf("want an error about mapping tests, got %v", err)
 	}
+}
+
+func TestGuardWorkers(t *testing.T) {
+	testCases := map[string]struct {
+		changed     []string
+		workers     int
+		wantWorkers int
+		wantLog     string
+	}{
+		"tests that leave the module alone keep every worker": {
+			workers:     4,
+			wantWorkers: 4,
+		},
+		// Workers share the module, so tests writing into it could collide.
+		"tests that write into the module get one worker": {
+			changed:     []string{"pkg", filepath.Join("pkg", "golden.txt")},
+			workers:     4,
+			wantWorkers: 1,
+			wantLog:     "the tests wrote into the module (pkg, " + filepath.Join("pkg", "golden.txt") + ")",
+		},
+		// Zero means one worker per CPU.
+		"the default worker count is guarded too": {
+			changed:     []string{"pkg"},
+			wantWorkers: 1,
+			wantLog:     "the tests wrote into the module (pkg)",
+		},
+		"one worker needs no warning": {
+			changed:     []string{"pkg"},
+			workers:     1,
+			wantWorkers: 1,
+		},
+		"three are listed whole": {
+			changed:     []string{"a", "b", "c"},
+			workers:     2,
+			wantWorkers: 1,
+			wantLog:     "(a, b, c)",
+		},
+		"a long list is cut short": {
+			changed:     []string{"a", "b", "c", "d", "e"},
+			workers:     2,
+			wantWorkers: 1,
+			wantLog:     "(a, b, c and 2 more)",
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			viper.Set(configuration.UnleashWorkersKey, tc.workers)
+			defer viper.Reset()
+			out := &bytes.Buffer{}
+			log.Init(out, out)
+			defer log.Reset()
+
+			guardWorkers(tc.changed)
+
+			if got := configuration.Get[int](configuration.UnleashWorkersKey); got != tc.wantWorkers {
+				t.Errorf("workers = %d, want %d", got, tc.wantWorkers)
+			}
+			switch {
+			case tc.wantLog == "" && out.Len() > 0:
+				t.Errorf("want no log, got %q", out.String())
+			case !strings.Contains(out.String(), tc.wantLog):
+				t.Errorf("log %q does not contain %q", out.String(), tc.wantLog)
+			}
+		})
+	}
+}
+
+// TestRunTestsTheModulesMutants runs a real module through run: its one
+// mutant is killed, and the source is left as it was.
+func TestRunTestsTheModulesMutants(t *testing.T) {
+	root := t.TempDir()
+	src := "package calc\n\nfunc Add(a, b int) int { return a + b }\n"
+	files := map[string]string{
+		"go.mod":       "module example.com/calc\n\ngo 1.21\n",
+		"calc.go":      src,
+		"calc_test.go": "package calc\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(1, 2) != 3 {\n\t\tt.Fatal(\"Add\")\n\t}\n}\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(root)
+	viper.Set(configuration.UnleashWorkersKey, 1)
+	viper.Set(configuration.MutantTypeEnabledKey(mutator.ArithmeticBase), true)
+	defer viper.Reset()
+	mod, err := gomodule.Init(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	results, err := run(context.Background(), mod, t.TempDir(), mutantSelection{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got []mutator.Status
+	for _, m := range results.Mutants {
+		got = append(got, m.Status())
+	}
+	if diff := cmp.Diff([]mutator.Status{mutator.Killed}, got); diff != "" {
+		t.Errorf("statuses mismatch (-want +got):\n%s", diff)
+	}
+	//nolint:gosec // test code reading the module it wrote
+	if b, err := os.ReadFile(filepath.Join(root, "calc.go")); err != nil || string(b) != src {
+		t.Errorf("the source changed: %q, %v", b, err)
+	}
+}
+
+func TestUnleashTakesSeveralTargets(t *testing.T) {
+	c, err := newUnleashCmd(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{nil, {"./a"}, {"./a", "./b", "./c/..."}} {
+		if err := c.cmd.Args(c.cmd, args); err != nil {
+			t.Errorf("Args(%q): %v", args, err)
+		}
+	}
+}
+
+func TestUnleashRejectsTargetsInDifferentModules(t *testing.T) {
+	one, other := t.TempDir(), t.TempDir()
+	for _, dir := range []string{one, other} {
+		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	err := runUnleash(context.Background())(nil, []string{one, other})
+	if err == nil || !strings.Contains(err.Error(), "not in module") {
+		t.Errorf("expected a module error, got %v", err)
+	}
+}
+
+// flagOnlyKeys are bound to a flag on purpose without a config file key.
+var flagOnlyKeys = []string{configuration.UnleashMutantKey}
+
+// A setting that has a flag must be accepted in a config file too, unless it
+// is one of flagOnlyKeys.
+func TestUnleashFlagKeysAreKnownToConfigFiles(t *testing.T) {
+	defer viper.Reset()
+	if _, err := newUnleashCmd(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newRootCmd(context.Background(), "1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	file := viper.New()
+	for _, k := range viper.AllKeys() {
+		if !slices.Contains(flagOnlyKeys, k) {
+			file.Set(k, "x")
+		}
+	}
+	path := filepath.Join(t.TempDir(), ".gremlins.yaml")
+	if err := file.WriteConfigAs(path); err != nil {
+		t.Fatal(err)
+	}
+	viper.Reset()
+
+	if err := configuration.Init([]string{path}); err != nil {
+		t.Errorf("a config file setting every flag's key is refused: %v", err)
+	}
+}
+
+func TestUnleashFailsAnInterruptedRun(t *testing.T) {
+	mod := t.TempDir()
+	if err := os.WriteFile(filepath.Join(mod, "go.mod"), []byte("module example.com\n\ngo 1.21\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(mod)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := runUnleash(ctx)(nil, []string{mod})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("expected a cancelled run to fail with context.Canceled, got %v", err)
+	}
+}
+
+func TestCleanUp(t *testing.T) {
+	t.Run("removes the folder quietly", func(t *testing.T) {
+		out := &bytes.Buffer{}
+		log.Init(out, out)
+		defer log.Reset()
+		wd := t.TempDir()
+
+		cleanUp(wd)
+
+		if _, err := os.Stat(wd); !os.IsNotExist(err) {
+			t.Errorf("want %s removed, got %v", wd, err)
+		}
+		if out.Len() > 0 {
+			t.Errorf("want no log, got %q", out.String())
+		}
+	})
+	t.Run("says when it cannot", func(t *testing.T) {
+		out := &bytes.Buffer{}
+		log.Init(out, out)
+		defer log.Reset()
+
+		cleanUp("invalid\x00path")
+
+		if !strings.Contains(out.String(), "impossible to remove temporary folder") {
+			t.Errorf("want the failure logged, got %q", out.String())
+		}
+	})
+}
+
+// lockedBuffer is a bytes.Buffer that a goroutine can write while a test reads it.
+type lockedBuffer struct {
+	b bytes.Buffer
+	m sync.Mutex
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.m.Lock()
+	defer l.m.Unlock()
+
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.m.Lock()
+	defer l.m.Unlock()
+
+	return l.b.String()
+}
+
+func TestRunWithCancel(t *testing.T) {
+	const shutdown = "Shutting down gracefully"
+	t.Run("says so when cancelled during the run", func(t *testing.T) {
+		out := &lockedBuffer{}
+		log.Init(out, out)
+		defer log.Reset()
+		ctx, cancel := context.WithCancel(context.Background())
+		wg := &sync.WaitGroup{}
+		wg.Add(1)
+
+		runWithCancel(ctx, wg, func(context.Context) { cancel() })
+		wg.Wait()
+
+		// Said before it returns, so nothing logs once the run is over.
+		if !strings.Contains(out.String(), shutdown) {
+			t.Errorf("want %q, got %q", shutdown, out.String())
+		}
+	})
+	t.Run("is quiet when cancelled after the run", func(t *testing.T) {
+		out := &lockedBuffer{}
+		log.Init(out, out)
+		defer log.Reset()
+		ctx, cancel := context.WithCancel(context.Background())
+		wg := &sync.WaitGroup{}
+		wg.Add(1)
+
+		runWithCancel(ctx, wg, func(context.Context) {})
+		wg.Wait()
+		cancel()
+		time.Sleep(50 * time.Millisecond)
+
+		if strings.Contains(out.String(), shutdown) {
+			t.Errorf("want no shutdown message after the run, got %q", out.String())
+		}
+	})
 }

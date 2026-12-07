@@ -23,10 +23,10 @@ func TestDiff_IsChanged(t *testing.T) {
 			want: true,
 		},
 		{
-			name: "must be changed on empty Diff",
+			name: "must be unchanged on empty Diff",
 			d:    map[FileName][]Change{},
 			pos:  token.Position{},
-			want: true,
+			want: false,
 		},
 		{
 			name: "must be changed if in range",
@@ -264,5 +264,24 @@ index 1986b66..840352b 100644
 		if changed := got.IsChanged(token.Position{Filename: "x.go", Line: tc.line}); changed != tc.want {
 			t.Errorf("IsChanged(line %d) = %v, want %v", tc.line, changed, tc.want)
 		}
+	}
+}
+
+func TestDiff_ChangedGoFiles(t *testing.T) {
+	changed := []Change{{StartLine: 1, EndLine: 2}}
+	d := Diff{
+		"b.go":         changed,
+		"a.go":         changed,
+		"removed.go":   nil,
+		"a_test.go":    changed,
+		"README.md":    changed,
+		"pkg/main.go":  changed,
+		"pkg/notes.md": nil,
+	}
+
+	got := d.ChangedGoFiles()
+
+	if want := []string{"a.go", "b.go", "pkg/main.go"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("ChangedGoFiles() = %q, want %q", got, want)
 	}
 }

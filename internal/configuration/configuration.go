@@ -30,6 +30,7 @@ import (
 	"github.com/spf13/cast"
 	"github.com/spf13/viper"
 
+	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
@@ -39,25 +40,34 @@ const (
 	UnleashDryRunKey             = "unleash.dry-run"
 	UnleashOutputStatusesKey     = "unleash.output-statuses"
 	UnleashOutputKey             = "unleash.output"
+	UnleashCIOutputKey           = "unleash.ci-output"
 	UnleashTagsKey               = "unleash.tags"
 	UnleashCoverPkgKey           = "unleash.coverpkg"
 	UnleashCoverageProfileKey    = "unleash.coverage-profile"
 	UnleashCoverageElapsedKey    = "unleash.coverage-elapsed"
+	UnleashCoverageProfileOutKey = "unleash.coverage-profile-out"
 	UnleashWorkersKey            = "unleash.workers"
 	UnleashTestCPUKey            = "unleash.test-cpu"
 	UnleashTimeoutCoefficientKey = "unleash.timeout-coefficient"
 	UnleashTestMemoryLimitKey    = "unleash.test-memory-limit"
 	// UnleashTimeoutMinKey is the floor under the per-mutant timeout.
-	UnleashTimeoutMinKey         = "unleash.timeout-min"
+	UnleashTimeoutMinKey = "unleash.timeout-min"
+	// UnleashTimeoutMaxKey is the ceiling over the per-mutant timeout.
+	UnleashTimeoutMaxKey = "unleash.timeout-max"
+	// UnleashCompileAllowanceKey is the time a mutant's test command may take
+	// over its run bound, to build the tests.
+	UnleashCompileAllowanceKey   = "unleash.compile-allowance"
 	UnleashIntegrationMode       = "unleash.integration"
 	UnleashCrossPackageKey       = "unleash.cross-package"
 	UnleashTestSelectionKey      = "unleash.test-selection"
+	UnleashMapWorkersKey         = "unleash.map-workers"
 	UnleashFailOnKey             = "unleash.fail-on"
 	UnleashExcludeFiles          = "unleash.exclude-files"
 	UnleashDiffRef               = "unleash.diff"
 	UnleashThresholdEfficacyKey  = "unleash.threshold.efficacy"
 	UnleashThresholdMCoverageKey = "unleash.threshold.mutant-coverage"
 	UnleashOutputDiffStatusesKey = "unleash.output-diff-statuses"
+	UnleashMutantKey             = "unleash.mutant"
 )
 
 const (
@@ -77,6 +87,9 @@ const (
 // format:
 //
 //	GREMLINS_<COMMAND NAME>_<FLAG NAME>
+//
+// It returns an error when the config file it reads cannot be parsed or sets a
+// key Gremlins does not know; the error names the file and each unknown key.
 func Init(cPaths []string) error {
 	replacer := strings.NewReplacer(".", "_", "-", "_")
 	viper.SetEnvKeyReplacer(replacer)
@@ -101,7 +114,7 @@ func Init(cPaths []string) error {
 
 	_ = viper.ReadInConfig() // ignoring error if file not present
 
-	return nil
+	return checkConfigFile(viper.ConfigFileUsed())
 }
 
 // MutantTypeEnabledKey returns the configuration key for a mutant.
@@ -151,33 +164,16 @@ func defaultConfigPaths() []string {
 	result = append(result, homeLocation)
 
 	// Then the Go module root
-	if root := findModuleRoot(); root != "" {
-		result = append(result, root)
+	if wd, err := os.Getwd(); err == nil {
+		if root := gomodule.FindRoot(wd); root != "" {
+			result = append(result, root)
+		}
 	}
 
 	// Finally the current directory
 	result = append(result, ".")
 
 	return result
-}
-
-func findModuleRoot() string {
-	// This function is duplicated from internal/gomodule. We should find a way
-	// to use here gomodule. The problem is the point of initialization, because
-	// configuration is initialised before gomodule.
-	path, _ := os.Getwd()
-	for {
-		if fi, err := os.Stat(filepath.Join(path, "go.mod")); err == nil && !fi.IsDir() {
-			return path
-		}
-		d := filepath.Dir(path)
-		if d == path {
-			break
-		}
-		path = d
-	}
-
-	return ""
 }
 
 var mutex sync.RWMutex

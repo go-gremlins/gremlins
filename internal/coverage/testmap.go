@@ -17,14 +17,17 @@
 package coverage
 
 import (
+	"bytes"
+	"cmp"
 	"fmt"
 	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-gremlins/gremlins/internal/log"
@@ -70,12 +73,8 @@ func (t *TestMap) TestsFor(pos token.Position) []TestID {
 			found = append(found, id)
 		}
 	}
-	sort.Slice(found, func(i, j int) bool {
-		if found[i].Pkg != found[j].Pkg {
-			return found[i].Pkg < found[j].Pkg
-		}
-
-		return found[i].Name < found[j].Name
+	slices.SortFunc(found, func(a, b TestID) int {
+		return cmp.Or(strings.Compare(a.Pkg, b.Pkg), strings.Compare(a.Name, b.Name))
 	})
 
 	return found
@@ -115,15 +114,17 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 	if err != nil {
 		return nil, err
 	}
-
-	key := cacheKey(c.cacheScope(), c.buildTags)
-	path, pathErr := c.cachePath()
-	cache := &mapCache{Version: cacheVersion, Key: key, Packages: map[string]cachedPackage{}}
-	if pathErr == nil {
-		cache = loadCache(path, key)
+	for _, pkg := range pkgs {
+		if pkg.hasTests {
+			c.mapTargets = append(c.mapTargets, pkg.importPath)
+		}
 	}
-	// Rebuilt from this run, so packages that went away drop out.
-	next := &mapCache{Version: cacheVersion, Key: key, Packages: map[string]cachedPackage{}}
+
+	// Without a cache directory the map is still built, just not remembered.
+	cacheDir, err := c.cacheDirPath(cacheKey(c.cacheScope(), c.buildTags))
+	if err != nil {
+		cacheDir = ""
+	}
 
 	tm := &TestMap{
 		profiles: make(map[TestID]Profile),
@@ -131,6 +132,9 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 	}
 
 	log.Infof("Mapping the tests of %d packages to the code they execute...\n", len(pkgs))
+	if c.mapWorkers > 1 {
+		log.Infof("Running up to %d of a package's tests at a time\n", c.mapWorkers)
+	}
 
 	done, reused := 0, 0
 	for _, pkg := range pkgs {
@@ -140,18 +144,11 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 
 			continue
 		}
-		res := c.mapPackage(&pkg, tm, cache, next)
+		res := c.mapPackage(&pkg, tm, cacheDir)
 		done += res.tests
-		if res.cached {
-			reused += res.tests
-		}
+		reused += res.reused
 		if res.mapped {
 			tm.mapped[pkg.importPath] = struct{}{}
-		}
-	}
-	if pathErr == nil {
-		if err := next.save(path); err != nil {
-			log.Errorf("cannot write the test map cache: %v\n", err)
 		}
 	}
 	log.Infof("Mapped %d of %d tests in %s (%d reused from the cache)\n", tm.Len(), done, time.Since(start), reused)
@@ -159,16 +156,19 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 	return tm, nil
 }
 
-// mapResult is what became of one package's tests.
+// mapResult is what became of one package's tests, and how many came from the
+// cache.
 type mapResult struct {
 	tests  int
-	cached bool
+	reused int
 	mapped bool
 }
 
-// mapPackage maps a package's tests, unless the cache holds a mapping made from
-// a binary with the same build ID.
-func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cache, next *mapCache) mapResult {
+// mapPackage maps a package's tests, except those the cache holds and the
+// change since cannot have reached. An empty cacheDir means no cache.
+func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) mapResult {
+	// Read before compiling, so an edit made meanwhile reads as a change next run.
+	source := c.sourceOf(pkg)
 	binary, err := c.compileTests(pkg.importPath)
 	if err != nil {
 		log.Errorf("cannot compile the tests of %s, so it will run its whole suite: %v\n", pkg.importPath, err)
@@ -186,15 +186,17 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cache, next *mapCac
 		log.Errorf("cannot identify the test binary of %s, so its mapping will not be cached: %v\n",
 			pkg.importPath, err)
 	}
-	if id != "" {
-		if entry, ok := cache.Packages[pkg.importPath]; ok && entry.BuildID == id {
-			for name, profile := range c.fromCache(entry.Tests) {
-				tm.profiles[TestID{Pkg: pkg.importPath, Name: name}] = profile
-			}
-			next.Packages[pkg.importPath] = entry
-
-			return mapResult{tests: len(entry.Tests), cached: true, mapped: true}
+	var cached cachedPackage
+	hit := false
+	if id != "" && cacheDir != "" {
+		cached, hit = loadCachedPackage(cacheDir, pkg.importPath)
+	}
+	if hit && cached.BuildID == id {
+		for name, profile := range c.fromCache(cached.Tests) {
+			tm.profiles[TestID{Pkg: pkg.importPath, Name: name}] = profile
 		}
+
+		return mapResult{tests: len(cached.Tests), reused: len(cached.Tests), mapped: true}
 	}
 
 	names, err := c.listTests(pkg)
@@ -204,18 +206,41 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cache, next *mapCac
 		return mapResult{}
 	}
 
-	complete := true
-	mapped := make(map[string]Profile, len(names))
+	var kept map[string]Profile
+	if hit {
+		kept = c.reusableFrom(cached, source)
+	}
+	var toRun []string
 	for _, name := range names {
-		profile, err := c.profileForTest(pkg, name)
-		if err != nil {
+		if _, ok := kept[name]; !ok {
+			toRun = append(toRun, name)
+		}
+	}
+
+	complete, reused := true, 0
+	mapped := make(map[string]Profile, len(names))
+	results := c.runTests(pkg, toRun)
+	// Read in the listed order, not the order the runs finished in.
+	for _, name := range names {
+		if profile, ok := kept[name]; ok {
+			mapped[name] = profile
+			reused++
+
+			continue
+		}
+		r := results[name]
+		// A package already lost is not worth the re-runs.
+		if complete {
+			r = c.aloneIfBent(pkg, name, r)
+		}
+		if r.err != nil {
 			log.Errorf("cannot map %s.%s, so %s will run its whole suite: %v\n",
-				pkg.importPath, name, pkg.importPath, err)
+				pkg.importPath, name, pkg.importPath, r.err)
 			complete = false
 
 			continue
 		}
-		mapped[name] = profile
+		mapped[name] = r.profile
 	}
 	// Selecting from half a package would skip the other half.
 	if !complete {
@@ -224,20 +249,107 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cache, next *mapCac
 	for name, profile := range mapped {
 		tm.profiles[TestID{Pkg: pkg.importPath, Name: name}] = profile
 	}
-	if id != "" {
-		next.Packages[pkg.importPath] = cachedPackage{BuildID: id, Tests: c.toCache(mapped)}
+	if id != "" && cacheDir != "" {
+		entry := cachedPackage{
+			Version: cacheVersion, ImportPath: pkg.importPath, BuildID: id,
+			Source: source, Tests: c.toCache(mapped),
+		}
+		if err := entry.save(cacheDir); err != nil {
+			log.Errorf("cannot write the test map cache for %s: %v\n", pkg.importPath, err)
+		}
 	}
 
-	return mapResult{tests: len(names), mapped: true}
+	return mapResult{tests: len(names), reused: reused, mapped: true}
+}
+
+// sourceOf is the package's source print, empty when it cannot be read or a
+// profile also holds other packages' lines.
+func (c *Coverage) sourceOf(pkg *testPackage) sourcePrint {
+	if c.testMapCoverPkg(pkg.importPath) != pkg.importPath {
+		return sourcePrint{}
+	}
+	source, ok := c.sourcePrintOf(pkg)
+	if ok {
+		source.Inputs, ok = c.buildInputsOf(pkg)
+	}
+	if !ok {
+		log.Errorf("cannot read what %s is built from, so a change to it will re-map all its tests\n", pkg.importPath)
+
+		return sourcePrint{}
+	}
+
+	return source
+}
+
+// reusableFrom returns the cached mappings the change since cannot have
+// reached, named as this run names files.
+func (c *Coverage) reusableFrom(cached cachedPackage, now sourcePrint) map[string]Profile {
+	kept, ok := reusable(cached, now)
+	if !ok {
+		return nil
+	}
+
+	return c.fromCache(kept)
+}
+
+// testRun is what one test's mapping run executed, or why it could not be
+// mapped. skipped is known only beside other tests, where the run is verbose.
+type testRun struct {
+	profile Profile
+	err     error
+	skipped bool
+}
+
+func (c *Coverage) runTest(pkg *testPackage, name string) testRun {
+	profile, skipped, err := c.profileForTest(pkg, name)
+
+	return testRun{profile: profile, err: err, skipped: skipped}
+}
+
+// runTests runs the named tests, at most mapWorkers at a time, each in its own
+// process with its own profile.
+func (c *Coverage) runTests(pkg *testPackage, names []string) map[string]testRun {
+	results := make(map[string]testRun, len(names))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, c.mapWorkers)
+	for _, name := range names {
+		slots <- struct{}{}
+		wg.Go(func() {
+			r := c.runTest(pkg, name)
+			mu.Lock()
+			results[name] = r
+			mu.Unlock()
+			<-slots
+		})
+	}
+	wg.Wait()
+
+	return results
+}
+
+// aloneIfBent re-runs alone a test that failed or skipped beside others, so a
+// mapping never comes from a run that shared load (a database, memory) bent.
+func (c *Coverage) aloneIfBent(pkg *testPackage, name string, r testRun) testRun {
+	if c.mapWorkers <= 1 || (r.err == nil && !r.skipped) {
+		return r
+	}
+	what := "skipped"
+	if r.err != nil {
+		what = "failed"
+	}
+	log.Infof("re-running %s.%s alone: it %s beside other tests\n", pkg.importPath, name, what)
+
+	return c.runTest(pkg, name)
 }
 
 const wholeModule = "./..."
 
 // mapScope is the whole module with --cross-package, since a covering test can
 // be anywhere, and the scanned path otherwise.
-func (c *Coverage) mapScope() string {
+func (c *Coverage) mapScope() []string {
 	if c.crossPackage {
-		return wholeModule
+		return []string{wholeModule}
 	}
 
 	return c.scanPath()
@@ -251,7 +363,8 @@ func (c *Coverage) listPackages() ([]testPackage, error) {
 	if c.buildTags != "" {
 		args = append(args, "-tags", c.buildTags)
 	}
-	args = append(args, "-f", goListFormat, c.mapScope())
+	args = append(args, "-f", goListFormat)
+	args = append(args, c.mapScope()...)
 	out, err := c.cmdContext("go", args...).CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("impossible to list the packages of the module: %w\n%s", err, out)
@@ -282,7 +395,7 @@ func parsePackageList(out string) []testPackage {
 			hasTests:   internal+external > 0,
 		})
 	}
-	sort.Slice(pkgs, func(i, j int) bool { return pkgs[i].importPath < pkgs[j].importPath })
+	slices.SortFunc(pkgs, func(a, b testPackage) int { return strings.Compare(a.importPath, b.importPath) })
 
 	return pkgs
 }
@@ -329,38 +442,51 @@ func parseTestNames(out string) []string {
 	return names
 }
 
-// testTimeout matches `go test`'s default, so a hanging test cannot stall the map.
-const testTimeout = 10 * time.Minute
-
-func (c *Coverage) profileForTest(pkg *testPackage, name string) (Profile, error) {
-	// The binary runs in the package directory, as under `go test`, so the
-	// profile path must be absolute.
-	file, err := filepath.Abs(filepath.Join(c.workDir, "testmap.cov"))
+// profileForTest runs one test and records what it executed, and whether it
+// reported a skip. Only beside other tests is it run with -test.v, which a skip
+// report needs, so one worker runs the command it always ran.
+func (c *Coverage) profileForTest(pkg *testPackage, name string) (Profile, bool, error) {
+	// Each run gets a fresh directory under the absolute work dir: tests run at
+	// once, and one that writes no profile must find none.
+	dir, err := os.MkdirTemp(c.mapDir, "testmap-")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	// A test that writes no profile must not be credited with the previous one.
-	_ = os.Remove(file)
+	defer func() {
+		_ = os.RemoveAll(dir)
+	}()
+	file := filepath.Join(dir, "profile.cov")
 
-	cmd := c.cmdContext(pkg.binary,
-		"-test.run", "^"+regexp.QuoteMeta(name)+"$",
-		"-test.timeout", testTimeout.String(),
-		"-test.coverprofile", file)
+	// go test's default, so a hanging test cannot stall the map.
+	timeout := 10 * time.Minute
+	args := []string{
+		"-test.run", "^" + regexp.QuoteMeta(name) + "$",
+		"-test.timeout", timeout.String(),
+		"-test.coverprofile", file,
+	}
+	if c.mapWorkers > 1 {
+		args = append(args, "-test.v")
+	}
+	cmd := c.cmdContext(pkg.binary, args...)
 	cmd.Dir = pkg.dir
 
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("%w\n%s", err, out)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, false, fmt.Errorf("%w\n%s", err, out)
 	}
+	skipped := bytes.Contains(out, []byte("--- SKIP: "))
 
 	f, err := os.Open(file) //nolint:gosec // G304: the path is Gremlins' own working directory
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer func(f *os.File) {
 		_ = f.Close()
 	}(f)
 
-	return c.parse(f)
+	profile, err := c.parse(f)
+
+	return profile, skipped, err
 }
 
 // testMapCoverPkg is the coverage scope a package's tests are mapped under: the

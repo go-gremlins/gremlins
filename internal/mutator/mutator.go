@@ -32,6 +32,10 @@ import "go/token"
 //   - Errored means that the test run for the TokenMutant reached no verdict at
 //     all — the test command was terminated by a signal rather than exiting on
 //     its own — so the mutant was neither killed nor did it survive.
+//   - TimedOut means that the deadline over the whole test command, compile
+//     included, expired, so which phase used it up is unknown.
+//   - RunTimedOut means that the test binary itself reported that the tests
+//     ran past their -timeout: they started, and did not finish.
 type Status int
 
 // Currently supported MutantStatus.
@@ -44,7 +48,21 @@ const (
 	NotViable
 	TimedOut
 	Errored
+	RunTimedOut
 )
+
+// Statuses allows to iterate over Status.
+var Statuses = []Status{
+	NotCovered,
+	Runnable,
+	Skipped,
+	Lived,
+	Killed,
+	NotViable,
+	TimedOut,
+	Errored,
+	RunTimedOut,
+}
 
 func (ms Status) String() string {
 	switch ms {
@@ -64,6 +82,8 @@ func (ms Status) String() string {
 		return "TIMED OUT"
 	case Errored:
 		return "ERRORED"
+	case RunTimedOut:
+		return "RUN TIMED OUT"
 	default:
 		panic("this should not happen")
 	}
@@ -139,6 +159,10 @@ func (mt Type) String() string {
 
 // Mutator represents a possible mutation of the source code.
 type Mutator interface {
+	// ID returns the mutant's stable ID: path:function:TYPE#n, with the path
+	// relative to the module root and n counting that type in the function.
+	ID() string
+
 	// Type returns the Type of the Mutator.
 	Type() Type
 
@@ -156,25 +180,27 @@ type Mutator interface {
 	// we can consider a refactoring to remove its use and only use Mutator.Pos.
 	Position() token.Position
 
+	// EndPosition returns the token.Position where the mutated token ends.
+	EndPosition() token.Position
+
 	// Pos returns the token.Pos of the Mutator.
 	Pos() token.Pos
 
 	// Pkg returns the package where the Mutator is fount.
 	Pkg() string
 
-	// SetWorkdir sets the working directory which contains the source code on
-	// which the Mutator will apply its mutations.
+	// SetWorkdir sets the directory that holds the source code the Mutator
+	// mutates.
 	SetWorkdir(p string)
 
-	// Workdir returns the current working dir in which the Mutator will apply its mutations
+	// Workdir returns the directory that holds the source code the Mutator
+	// mutates.
 	Workdir() string
 
-	// Apply applies the mutation on the actual source code.
-	Apply() error
-
-	// Rollback removes the mutation from the source code and sets it back to
-	// its original status.
-	Rollback() error
+	// Apply writes the mutated source into dir, leaving the source code
+	// untouched, and returns the go command overlay file that lays it over
+	// the original.
+	Apply(dir string) (string, error)
 
 	// OrigSnippet returns the original code snippet around the mutation point.
 	OrigSnippet() []byte

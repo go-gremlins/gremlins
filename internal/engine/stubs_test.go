@@ -21,6 +21,7 @@ import (
 	"go/token"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -74,7 +75,9 @@ func loadFixture(fixture, fromPackage string) (fstest.MapFS, gomodule.GoModule, 
 }
 
 func filenameFromFixture(fix string) string {
-	return strings.ReplaceAll(fix, "_go", ".go")
+	// Use only the base name so the in-memory fixture fs places the file at the
+	// module root rather than under a "testdata/" path, which Run now skips.
+	return strings.ReplaceAll(filepath.Base(fix), "_go", ".go")
 }
 
 type dealerStub struct {
@@ -134,16 +137,20 @@ func (j *executorStub) Start(_ *workerpool.Worker) {
 }
 
 type mutantStub struct {
-	worDir         string
-	pkg            string
-	position       token.Position
-	status         mutator.Status
-	mutType        mutator.Type
-	applyCalled    bool
-	rollbackCalled bool
-	testsRun       []string
+	worDir      string
+	pkg         string
+	position    token.Position
+	status      mutator.Status
+	mutType     mutator.Type
+	overlay     string
+	applyCalled bool
+	testsRun    []string
 
 	hasApplyError bool
+}
+
+func (*mutantStub) ID() string {
+	return ""
 }
 
 func (m *mutantStub) Type() mutator.Type {
@@ -166,6 +173,10 @@ func (m *mutantStub) Position() token.Position {
 	return m.position
 }
 
+func (m *mutantStub) EndPosition() token.Position {
+	return m.position
+}
+
 func (*mutantStub) Pos() token.Pos {
 	panic("not used in test")
 }
@@ -182,19 +193,13 @@ func (m *mutantStub) Workdir() string {
 	return m.worDir
 }
 
-func (m *mutantStub) Apply() error {
+func (m *mutantStub) Apply(_ string) (string, error) {
 	m.applyCalled = true
 	if m.hasApplyError {
-		return errors.New("test error")
+		return "", errors.New("test error")
 	}
 
-	return nil
-}
-
-func (m *mutantStub) Rollback() error {
-	m.rollbackCalled = true
-
-	return nil
+	return m.overlay, nil
 }
 
 func (*mutantStub) OrigSnippet() []byte {

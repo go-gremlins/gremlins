@@ -5,17 +5,25 @@ on:
     branches: [ 'main' ]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   gremlins:
     runs-on: ubuntu-latest
+    # A normal run takes about 5 minutes; a hung one held the runner for hours and blocked merges.
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
+      # The build under test, not the last release, so the check uses the
+      # engine the pull request ships.
+      - name: Build Gremlins
+        run: go build -o "$RUNNER_TEMP/gremlins" ./cmd/gremlins
       - name: Run Gremlins
-        uses: go-gremlins/gremlins-action@v2
-        with:
-          version: latest
-          args: --silent
+        run: '"$RUNNER_TEMP/gremlins" unleash --test-selection --silent'

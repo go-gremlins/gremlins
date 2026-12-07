@@ -35,8 +35,10 @@ import (
 
 var version = "dev"
 
+// interruptedExitCode is the shell convention for a process stopped by SIGINT.
+const interruptedExitCode = 130
+
 func main() {
-	var exitErr *execution.ExitError
 	var exitCode int
 	defer func() {
 		os.Exit(exitCode)
@@ -46,22 +48,30 @@ func main() {
 	err := cmd.Execute(ctx, buildVersion(version))
 	if err != nil {
 		log.Errorln(err)
-		exitCode = 1
 	}
-	if errors.As(err, &exitErr) {
-		exitCode = exitErr.ExitCode()
+	exitCode = exitCodeOf(err)
+}
+
+func exitCodeOf(err error) int {
+	var exitErr *execution.ExitError
+	switch {
+	case err == nil:
+		return 0
+	case errors.Is(err, context.Canceled):
+		return interruptedExitCode
+	case errors.As(err, &exitErr):
+		return exitErr.ExitCode()
+	default:
+		return 1
 	}
 }
 
+// ctxDoneOnSignal returns a context cancelled by the first SIGINT or SIGTERM.
+// Later signals get their default handling, so a second Ctrl-C stops the
+// process at once.
 func ctxDoneOnSignal() context.Context {
-	done := make(chan os.Signal, 1)
-	signal.Notify(done, os.Interrupt, syscall.SIGINT, syscall.SIGTERM)
-	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
-		<-done
-		cancel()
-		close(done)
-	}()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop)
 
 	return ctx
 }

@@ -9,6 +9,13 @@ To execute a mutation testing run just type
 gremlins unleash
 ```
 
+To test only some packages, name them. Each path covers its directory and everything below it, and several paths
+share one run: one coverage run, one test map and one report for all of them. The paths must be in the same module.
+
+```shell
+gremlins unleash ./internal/engine ./cmd/...
+```
+
 If the module build requires tags
 
 ```shell
@@ -19,6 +26,55 @@ Gremlins mutates only the files the `go` command compiles with these tags on the
 whose `//go:build` line is false there, or whose name ends in another platform's `_GOOS` or `_GOARCH` suffix (such as
 `proc_windows.go` on Linux), is left out of the run: no test run there can reach its code, so its mutants would
 only count as not covered. To test such a file, run Gremlins where it is built, or with the tag that builds it.
+
+## Exit codes
+
+Every exit code `unleash` uses. Scripts and agents can rely on them: a code keeps its meaning across releases.
+
+| Code | Meaning                                                                                                                  |
+|------|--------------------------------------------------------------------------------------------------------------------------|
+| 0    | The run passed, or no mutant was in scope (the report says nothing was tested); with `--mutant`, every mutant was KILLED |
+| 1    | Gremlins could not run (see below)                                                                                       |
+| 10   | Test efficacy is below `--threshold-efficacy`                                                                            |
+| 11   | Mutator coverage is below `--threshold-mcover`                                                                           |
+| 12   | A mutant ended in a status listed in `--fail-on`                                                                         |
+| 13   | `--mutant`: a mutant LIVED                                                                                               |
+| 14   | `--mutant`: a mutant is NOT COVERED                                                                                      |
+| 15   | `--mutant`: a mutant TIMED OUT, or its RUN TIMED OUT                                                                     |
+| 16   | `--mutant`: a mutant is NOT VIABLE                                                                                       |
+| 17   | `--mutant`: a mutant ERRORED                                                                                             |
+| 18   | `--mutant`: a mutant was SKIPPED                                                                                         |
+| 19   | Mutants were run, but every one ended `TIMED OUT`, `RUN TIMED OUT`, `ERRORED` or `NOT VIABLE`: the tests judged none of them |
+| 20   | `--diff` changed Go files, but none of them is a file the run walked; the files are listed                               |
+| 130  | The run was interrupted by SIGINT or SIGTERM before it finished                                                          |
+
+Gremlins could not run (1): an invalid flag or configuration, no Go module, a coverage run that failed, or a
+`--mutant` ID that matches no mutant or several.
+
+Code 19 is returned whatever `--fail-on` says, and before a threshold failure.
+
+On the first SIGINT or SIGTERM, the mutants still being tested are stopped and logged as SKIPPED, and the run exits
+130. A second signal stops Gremlins at once.
+
+With [`--mutant`](#mutant), the code comes from the selected mutants (0, or 13 to 18) rather than from the
+thresholds, `--fail-on` or code 19. When they end differently, it is that of the most urgent status: ERRORED (17),
+TIMED OUT or RUN TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes before
+one that needs a test.
+
+## Mutant IDs
+
+Every mutant has an ID, printed after it in the console and written as `id` in the [JSON output](#output):
+
+```
+         LIVED CONDITIONALS_BOUNDARY at cli.go:42:9 [internal/cli/cli.go:parseArgs:CONDITIONALS_BOUNDARY#2]
+```
+
+It is made of the file, relative to the module root; the enclosing function (`Type.Method` for a method, the
+declared name for a package-level `var`, `const` or `type`); the mutant type; and `#n`, counting the mutants of that
+type in that function in source order. The ID stays the same across runs, whatever directory Gremlins is run from,
+and across edits outside the function, including ones that move its lines. It changes when the file is renamed or
+moved, when the function or its receiver type is renamed, or when a mutant of the same type is added or removed
+earlier in the same function.
 
 ## Flags
 
@@ -33,6 +89,39 @@ Enables/disables the [ARITHMETIC BASE](../../mutations/arithmetic_base.md) mutan
 ```shell
 gremlins unleash --arithmetic-base=false
 ```
+
+### CI output
+
+:material-flag: `--ci-output` · :material-sign-direction: Default: empty
+
+Appends the results of the run to the given file as `key=value` lines. This is
+the format of GitHub's `$GITHUB_OUTPUT` file, and the flag is meant for
+[gremlins-action](https://github.com/go-gremlins/gremlins-action), which passes
+it to expose the results as step outputs:
+
+```shell
+gremlins unleash --ci-output "$GITHUB_OUTPUT"
+```
+
+The file is appended to, never truncated, and gets lines like these:
+
+```
+test-efficacy=85.71
+mutations-coverage=92.30
+mutants-total=40
+mutants-killed=30
+mutants-lived=5
+mutants-not-covered=3
+mutants-not-viable=2
+report=/path/to/report.json
+```
+
+`report` is written only when [`--output`](#output) is set, and holds the
+absolute path of that file. The lines are written even when a threshold fails
+the run, but not when Gremlins fails before reporting or when no mutant is in
+scope. `--output` and `--silent` work as they do without this flag.
+
+The key names are stable: new keys may be added, but none is renamed or removed.
 
 ### Conditionals-boundary
 
@@ -77,15 +166,40 @@ that has just run that suite itself — a CI pipeline with its own coverage gate
 for instance — is paying for it twice, and on a large suite the coverage run can
 cost more than the mutation testing that follows it.
 
-The profile must describe the current state of the source, so it is up to the
-caller to be sure it is fresh: Gremlins reads it as given. A stale profile
-silently mutates the wrong lines.
+The coverage run is also the baseline check: if the unmutated tests fail, the
+run stops. Reusing a profile skips that run, so Gremlins checks the profile
+instead:
 
-Requires `--coverage-elapsed`.
+- A profile saved by [`--coverage-profile-out`](#coverage-profile-out) carries a
+  fingerprint of the tree and settings of the green run that produced it. It is
+  refused if any Go file, `go.mod`, `go.sum` or `testdata` file has changed
+  since, or if the build tags, cover packages or paths differ. The baseline is
+  verified.
+- Any other profile is refused if it names a file the module does not hold, or
+  a block past the end of its file. Nothing shows that the suite it came from
+  passed, so the summary says `Baseline: not verified` and the JSON output has
+  `"baseline_verified": false`.
+
+Requires `--coverage-elapsed`, unless Gremlins saved the profile.
 
 ```shell
 go test ./... -coverprofile coverage.out -count=1
 gremlins unleash --coverage-profile coverage.out --coverage-elapsed 2m42s
+```
+
+### Coverage profile out
+
+:material-flag: `--coverage-profile-out` · :material-sign-direction: Default: empty
+
+Saves the coverage profile of a green coverage run at this path, with a
+fingerprint next to it (`<path>.gremlins.json`) that records the tree, the
+settings and the run's duration. A later run passes the same path to
+`--coverage-profile` to skip the coverage run with a verified baseline. A run
+whose tests fail saves nothing.
+
+```shell
+gremlins unleash --coverage-profile-out coverage.out ./internal/engine
+gremlins unleash --coverage-profile coverage.out ./internal/engine
 ```
 
 ### Coverage elapsed
@@ -159,6 +273,14 @@ gremlins unleash -E "_(gen|wrap).go$" -E "^(generate|wrap)/" -E "internal/super_
 Run tests only for mutants inside code changes between current state and git reference (branch or commit).
 The default is each mutant covered by tests.
 
+If the changes touch no mutant, for example a change to docs or tests only, no mutant is tested: the run says so
+and exits with code 0, whatever the thresholds. Mutants of the changes that are not covered still fail
+`--threshold-mcover`.
+
+If the diff changes Go files but none of them is a file the run walks, for example because the paths do not meet,
+the run lists them and exits with code 20. Without `--fail-on`, a `--diff` run can pass while its changed mutants
+time out or error, so Gremlins warns about it.
+
 #### Branch merge base
 
 ```shell
@@ -209,8 +331,8 @@ gremlins unleash --output-statuses "lc"
 Output
 
 ```
-       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
- NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+   NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
 ```
 
 #### Filter out out `SKIPPED`, `KILLED`.
@@ -222,17 +344,17 @@ gremlins unleash --S lctv
 Output
 
 ```
-       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
- NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
-  NOT VIABLE CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
-   TIMED OUT CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+   NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+    NOT VIABLE CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+     TIMED OUT CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
 ```
 
 ### Filter letters
 
 - `l` - LIVED
 - `c` - NOT COVERED
-- `t` - TIMED OUT
+- `t` - TIMED OUT and RUN TIMED OUT
 - `k` - KILLED
 - `v` - NOT VIABLE
 - `s` - SKIPPED
@@ -261,9 +383,9 @@ gremlins unleash --output-diff-statuses l
 Output
 
 ```
-       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
-       -x > y
-       +x >= y
+         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+         -x > y
+         +x >= y
 ```
 
 ##### Show diff for both lived and killed mutants
@@ -283,7 +405,7 @@ gremlins unleash --output-diff-statuses lk
 
 A comma-separated list of statuses that fail the run with exit code 12 when
 any mutant ends in one of them, even if the thresholds are met. The allowed
-values are `timed-out` and `errored`. Neither status counts toward test
+values are `timed-out` (TIMED OUT or RUN TIMED OUT) and `errored`. Neither status counts toward test
 efficacy or mutator coverage, so without this flag a run can pass with
 mutants the tests never judged. A threshold failure (exit code 10 or 11) is
 reported first.
@@ -382,6 +504,30 @@ Enables/disables the [INVERT NEGATIVES](../../mutations/invert_negatives.md) mut
 gremlins unleash --invert_negatives=false
 ```
 
+### Mutant
+
+:material-flag: `--mutant` · :material-sign-direction: Default: empty
+
+Tests only the mutants with these [IDs](#mutant-ids), comma-separated, so a test written to kill one can be checked in
+seconds instead of rerunning everything. A unique prefix of an ID is enough.
+
+There is no coverage run, and `--diff` does not apply. Without `--test-selection`, each mutant's package tests run once
+against it, so a mutant no test reaches is LIVED. With `--test-selection`, only the tests the test map lists for the
+mutant run, and a mutant the map says no test reaches is NOT COVERED without running anything. With no coverage run to
+derive a timeout from, a mutant times out after `--timeout-min`, or 5 minutes when it is not set, or at
+`--timeout-max` when that is lower.
+
+The status of each mutant is printed, and `--output` writes the usual JSON report. The exit code is 0 when every
+mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, see [Exit codes](#exit-codes)).
+
+Thresholds and `--fail-on` do not apply. An ID that matches no mutant, or a prefix that matches several, is an error
+that names the candidates, so a stale ID never passes by testing nothing. IDs change when the code they name changes
+(see [Mutant IDs](#mutant-ids)), so rerun Gremlins to list the current ones.
+
+```shell
+gremlins unleash --mutant 'internal/cli/cli.go:parseArgs:CONDITIONALS_BOUNDARY#2,internal/cli/cli.go:parseArgs:CONDITIONALS_NEGATION#1'
+```
+
 ### Output
 
 :material-flag: `--output`/`-o` · :material-sign-direction: Default: empty
@@ -410,14 +556,20 @@ The output file in JSON format and has the following structure:
   //(3)
   "mutants_not_covered": 10,
   "elapsed_time": 123.456,
+  "baseline_verified": true,
   //(4)
   "files": [
     {
       "file_name": "myFile.go",
       "mutations": [
         {
+          "id": "myFile.go:parseArgs:CONDITIONALS_NEGATION#1",
+          //(5)
           "line": 10,
           "column": 8,
+          //(6)
+          "end_line": 10,
+          "end_column": 10,
           "type": "CONDITIONALS_NEGATION",
           "status": "KILLED"
         }
@@ -433,6 +585,8 @@ The output file in JSON format and has the following structure:
 2. This is a percentage expressed as floating point number.
 3. NOT VIABLE mutants are excluded from all the calculations.
 4. The elapsed time is expressed in seconds, expressed as floating point number.
+5. The mutant's stable ID, also printed after each mutant in the console. See [Mutant IDs](#mutant-ids).
+6. Where the mutated operator ends: `end_column` is the column just past it, so `line`:`column` to `end_line`:`end_column` is the text the mutant rewrites.
 
 [//]: # (@formatter:off)
 !!! warning
@@ -514,15 +668,21 @@ tests that execute the mutated line, in one `go test` with a `-run` pattern. Whe
 survives, the report names the tests that ran against it:
 
 ```
-       LIVED CONDITIONALS_BOUNDARY at vm/vm.go:6:10
-         not caught by: example.com/vm.TestSize, example.com/vm.TestClamp
+         LIVED CONDITIONALS_BOUNDARY at vm/vm.go:6:10
+           not caught by: example.com/vm.TestSize, example.com/vm.TestClamp
 ```
 
 Go's coverage profile does not record which test executed a block, so Gremlins builds a map
 first: it compiles each package's test binary once and runs each test on its own with coverage.
-The map is cached under `gremlins/testmap` in your user cache directory, one file per module
-checkout, and a package is re-mapped only when its test binary's build ID changes. On an unchanged
-tree the map costs one compile per package and no test runs.
+The map is cached under `gremlins/testmap` in your user cache directory, one file per package
+of each module checkout, so a run scoped to one package keeps the rest of the map. A package is
+re-mapped only when its test binary's build ID changes. On an unchanged tree the map costs one
+`go list` for the run, then a parse of each package's files and one compile per package, and no
+test runs. When a package's own functions change, only the tests that executed a changed
+function, and the changed tests themselves, are re-mapped. Any other change re-maps the whole
+package: to a constant, variable, type, import or test helper, to a method's or init's presence,
+receiver or signature, to a new function named like a builtin, to `TestMain`, to a dependency,
+an embedded file or the build settings, and any change under `--cross-package` or `--coverpkg`.
 
 ```shell
 gremlins unleash --test-selection
@@ -556,7 +716,8 @@ When set, it makes Gremlins exit with an error (code 10) if the _test efficacy_
 is below the threshold. The threshold is satisfied when the actual efficacy is
 greater than or equal to the configured value (so `--threshold-efficacy 100`
 is met when every reached mutant is killed). By default it is zero, which
-means Gremlins never exits with an error.
+means Gremlins never exits with an error. A run with no killed or lived mutant
+has no efficacy and does not fail this threshold.
 
 The _test efficacy_ is calculated as `KILLED / (KILLED + LIVED)` and assesses how effective are the tests.
 
@@ -571,7 +732,8 @@ gremlins unleash --threshold-efficacy 80
 When set, it makes Gremlins exit with an error (code 11) if the
 _mutant coverage_ is below the threshold. The threshold is satisfied when the
 actual coverage is greater than or equal to the configured value. By default
-it is zero, which means Gremlins never exits with an error.
+it is zero, which means Gremlins never exits with an error. A run with no
+killed, lived or not covered mutant does not fail this threshold.
 
 The _mutant coverage_ is calculated as `(KILLED + LIVED) / (KILLED + LIVED + NOT_COVERED)` and assesses how many mutants
 are covered by tests.
@@ -602,8 +764,30 @@ coefficient. For example:
 - Coverage run takes 500ms → timeout = max(500ms, 1s) × 5 = 5 seconds
 - Coverage run takes 2s → timeout = 2s × 5 = 10 seconds
 
+The timeout bounds the test run, from when the test binary starts, so a slow
+build does not use it up; a mutant whose tests run past it is RUN TIMED OUT,
+unless one of them had already failed, which makes it KILLED.
+Building the tests may take up to [`--compile-allowance`](#compile-allowance)
+more, and a mutant still unfinished at that deadline is TIMED OUT.
+
 ```shell
 gremlins unleash --timeout-coefficient=10
+```
+
+### Compile allowance
+
+:material-flag: `--compile-allowance` · :material-sign-direction: Default: `2m`
+
+How long a mutant's test command may take on top of its
+[timeout](#timeout-coefficient), to build the tests. The timeout is enforced
+by the test binary, from when it starts; this deadline stops a build that
+never ends. A mutant still running at the deadline is TIMED OUT, since nothing
+says whether its build or its tests used the time.
+
+The value needs a unit, such as `5m`; `0` uses the default.
+
+```shell
+gremlins unleash --compile-allowance=5m
 ```
 
 ### Timeout min
@@ -619,6 +803,26 @@ like `30`, and `0` (the default) means no floor.
 
 ```shell
 gremlins unleash --timeout-min=30s
+```
+
+### Timeout max
+
+:material-flag: `--timeout-max` · :material-sign-direction: Default: `0s`
+
+A ceiling over each mutant's timeout:
+`timeout = min(max(coverage time × coefficient, timeout-min), timeout-max)`.
+The coefficient gives the longest bound to the slowest suites, and a mutant
+that never ends, such as a loop that appends forever, can use that time to run
+the machine out of memory. Like the timeout it caps, the ceiling bounds the
+test run, not the build, which gets [`--compile-allowance`](#compile-allowance)
+on top: a mutant whose tests run past it is RUN TIMED OUT.
+
+The value needs a unit, such as `2m`. `0` (the default) means no ceiling; a
+ceiling below `--timeout-min` is rejected. It also lowers the timeout of a
+[`--mutant`](#mutant) run.
+
+```shell
+gremlins unleash --timeout-max=2m
 ```
 
 [//]: # (@formatter:off)

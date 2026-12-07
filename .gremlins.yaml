@@ -1,5 +1,8 @@
 unleash:
+  exclude-files:
+    - "testdata/"
+  fail-on: errored
   tags: "gremlins"
   threshold:
-    efficacy: 80
-    mutant-coverage: 90
+    efficacy: 90
+    mutant-coverage: 95

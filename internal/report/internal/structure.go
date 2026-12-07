@@ -30,6 +30,7 @@ type OutputResult struct {
 	MutantsNotCovered int          `json:"mutants_not_covered"`
 	ElapsedTime       float64      `json:"elapsed_time"`
 	MutatorStatistics MutatorType  `json:"mutator_statistics"`
+	BaselineVerified  bool         `json:"baseline_verified"`
 }
 
 // OutputFile represents a single file in the OutputResult data structure.
@@ -40,10 +41,13 @@ type OutputFile struct {
 
 // Mutation represents a single mutation in the OutputResult data structure.
 type Mutation struct {
-	Type   string `json:"type"`
-	Status string `json:"status"`
-	Line   int    `json:"line"`
-	Column int    `json:"column"`
+	ID        string `json:"id,omitempty"`
+	Type      string `json:"type"`
+	Status    string `json:"status"`
+	Line      int    `json:"line"`
+	Column    int    `json:"column"`
+	EndLine   int    `json:"end_line"`
+	EndColumn int    `json:"end_column"`
 }
 
 // MutatorType contains the list of all supported mutator types.

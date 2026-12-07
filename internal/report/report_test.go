@@ -21,9 +21,11 @@ import (
 	"encoding/json"
 	"errors"
 	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -68,7 +70,7 @@ func TestReport(t *testing.T) {
 				// Limit the time reporting to the first two units (millis are excluded)
 				testingLine +
 				"Killed: 1, Lived: 1, Not covered: 1\n" +
-				"Timed out: 1, Not viable: 1, Skipped: 1, Errored: 0\n" +
+				"Timed out: 1, Run timed out: 0, Not viable: 1, Skipped: 1, Errored: 0\n" +
 				"Test efficacy: 50.00%\n" +
 				"Mutator coverage: 66.67%\n",
 		},
@@ -81,21 +83,23 @@ func TestReport(t *testing.T) {
 				// Limit the time reporting to the first two units (millis are excluded)
 				testingLine +
 				"Killed: 0, Lived: 0, Not covered: 1\n" +
-				"Timed out: 0, Not viable: 0, Skipped: 0, Errored: 0\n" +
+				"Timed out: 0, Run timed out: 0, Not viable: 0, Skipped: 0, Errored: 0\n" +
 				"Test efficacy: 0.00%\n" +
-				coverageLine,
+				coverageLine +
+				"No mutant was tested.\n",
 		},
 		{
 			name: "reports findings with timeouts",
 			mutants: []mutator.Mutator{
 				stubMutant{status: mutator.TimedOut, mutantType: mutator.ConditionalsNegation, position: fakePosition},
 				stubMutant{status: mutator.TimedOut, mutantType: mutator.ConditionalsBoundary, position: fakePosition},
+				stubMutant{status: mutator.RunTimedOut, mutantType: mutator.ConditionalsBoundary, position: fakePosition},
 			},
 			want: "\n" +
 				// Limit the time reporting to the first two units (millis are excluded)
 				testingLine +
 				"Killed: 0, Lived: 0, Not covered: 0\n" +
-				"Timed out: 2, Not viable: 0, Skipped: 0, Errored: 0\n" +
+				"Timed out: 2, Run timed out: 1, Not viable: 0, Skipped: 0, Errored: 0\n" +
 				"Test efficacy: 0.00%\n" +
 				coverageLine,
 		},
@@ -110,15 +114,15 @@ func TestReport(t *testing.T) {
 				// Limit the time reporting to the first two units (millis are excluded)
 				testingLine +
 				"Killed: 1, Lived: 1, Not covered: 0\n" +
-				"Timed out: 0, Not viable: 0, Skipped: 0, Errored: 1\n" +
+				"Timed out: 0, Run timed out: 0, Not viable: 0, Skipped: 0, Errored: 1\n" +
 				"Test efficacy: 50.00%\n" +
 				"Mutator coverage: 100.00%\n",
 		},
 		{
-			name:    "reports nothing if no result",
+			name:    "says nothing was tested if no result",
 			mutants: []mutator.Mutator{},
 			want: "\n" +
-				"No results to report.\n",
+				"No mutants in scope: nothing was tested.\n",
 		},
 	}
 	for _, tc := range nrTestCases {
@@ -421,6 +425,7 @@ func TestAssessmentFailOn(t *testing.T) {
 		{name: "an errored mutant fails with --fail-on errored", failOn: "errored", status: mutator.Errored, wantCode: 12},
 		{name: "a timed-out mutant fails with --fail-on timed-out", failOn: "timed-out", status: mutator.TimedOut, wantCode: 12},
 		{name: "a timed-out mutant passes with --fail-on errored", failOn: "errored", status: mutator.TimedOut},
+		{name: "a run-timed-out mutant fails with --fail-on timed-out", failOn: "timed-out", status: mutator.RunTimedOut, wantCode: 12},
 		{name: "both values are accepted together", failOn: "errored, timed-out", status: mutator.TimedOut, wantCode: 12},
 		{name: "a threshold failure comes first", failOn: "errored", status: mutator.Errored, threshold: 100, wantCode: 10},
 	}
@@ -462,6 +467,162 @@ func TestAssessmentFailOn(t *testing.T) {
 	}
 }
 
+func TestAssessmentNoVerdict(t *testing.T) {
+	// A run whose mutants all time out, error or do not build judged nothing,
+	// so it must not pass, whatever --fail-on says.
+	testCases := []struct {
+		name      string
+		statuses  []mutator.Status
+		threshold float64
+		wantCode  int
+	}{
+		{name: "every mutant timed out", statuses: []mutator.Status{mutator.TimedOut, mutator.TimedOut}, wantCode: 19},
+		{name: "every mutant's run timed out", statuses: []mutator.Status{mutator.RunTimedOut}, wantCode: 19},
+		{name: "every mutant timed out or errored", statuses: []mutator.Status{mutator.TimedOut, mutator.Errored, mutator.Skipped, mutator.NotCovered}, wantCode: 19},
+		{name: "every mutant not viable", statuses: []mutator.Status{mutator.NotViable, mutator.NotViable}, wantCode: 19},
+		{name: "not viable mixed with no verdict", statuses: []mutator.Status{mutator.NotViable, mutator.TimedOut, mutator.NotCovered}, wantCode: 19},
+		{name: "one killed mutant among not viable is a verdict", statuses: []mutator.Status{mutator.Killed, mutator.NotViable}},
+		{name: "no verdict comes before a threshold", statuses: []mutator.Status{mutator.Errored}, threshold: 50, wantCode: 19},
+		{name: "one killed mutant is a verdict", statuses: []mutator.Status{mutator.Killed, mutator.TimedOut}},
+		{name: "one lived mutant is a verdict", statuses: []mutator.Status{mutator.Lived, mutator.Errored}},
+		{name: "nothing tested is not a missing verdict", statuses: []mutator.Status{mutator.Skipped, mutator.NotCovered}},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			log.Init(&bytes.Buffer{}, &bytes.Buffer{})
+			defer log.Reset()
+
+			viper.Set(configuration.UnleashThresholdEfficacyKey, tc.threshold)
+			defer viper.Reset()
+
+			data := report.Results{Elapsed: 1 * time.Minute}
+			for _, st := range tc.statuses {
+				data.Mutants = append(data.Mutants, stubMutant{status: st, mutantType: mutator.ConditionalsNegation, position: fakePosition})
+			}
+
+			assertExitCode(t, report.Do(data), tc.wantCode)
+		})
+	}
+}
+
+func TestAssessmentNothingTested(t *testing.T) {
+	// A --diff run that touches no mutant skips every one: with no score,
+	// the thresholds must not fail it.
+	testCases := []struct {
+		name     string
+		statuses []mutator.Status
+		wantCode int
+	}{
+		{name: "every mutant skipped", statuses: []mutator.Status{mutator.Skipped, mutator.Skipped}},
+		{name: "not covered mutants fail the coverage threshold", statuses: []mutator.Status{mutator.Skipped, mutator.NotCovered}, wantCode: 11},
+		{name: "a tested mutant is scored", statuses: []mutator.Status{mutator.Skipped, mutator.Lived}, wantCode: 10},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			log.Init(&bytes.Buffer{}, &bytes.Buffer{})
+			defer log.Reset()
+
+			viper.Set(configuration.UnleashThresholdEfficacyKey, 90)
+			viper.Set(configuration.UnleashThresholdMCoverageKey, 90)
+			defer viper.Reset()
+
+			data := report.Results{Elapsed: 1 * time.Minute}
+			for _, st := range tc.statuses {
+				data.Mutants = append(data.Mutants, stubMutant{status: st, mutantType: mutator.ConditionalsNegation, position: fakePosition})
+			}
+
+			assertExitCode(t, report.Do(data), tc.wantCode)
+		})
+	}
+}
+
+func TestAssessmentDiffMatchedNoFile(t *testing.T) {
+	out := &bytes.Buffer{}
+	eOut := &bytes.Buffer{}
+	log.Init(out, eOut)
+	defer log.Reset()
+
+	data := report.Results{
+		Mutants: []mutator.Mutator{
+			stubMutant{status: mutator.Skipped, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+		},
+		DiffUnmatched: []string{"pkg/a.go", "pkg/b.go"},
+		Elapsed:       1 * time.Minute,
+	}
+
+	assertExitCode(t, report.Do(data), 20)
+	for _, name := range data.DiffUnmatched {
+		if !strings.Contains(eOut.String(), name) {
+			t.Errorf("want %s named in the error output, got %q", name, eOut.String())
+		}
+	}
+}
+
+func TestReportSaysWhenNothingWasTested(t *testing.T) {
+	out := &bytes.Buffer{}
+	log.Init(out, &bytes.Buffer{})
+	defer log.Reset()
+
+	data := report.Results{
+		Mutants: []mutator.Mutator{
+			stubMutant{status: mutator.Skipped, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+			stubMutant{status: mutator.NotCovered, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+		},
+		Elapsed: 1 * time.Minute,
+	}
+
+	if err := report.Do(data); err != nil {
+		t.Errorf("expected no error, got %v", err)
+	}
+	if want := "No mutant was tested.\n"; !strings.HasSuffix(out.String(), want) {
+		t.Errorf("want the report to end with %q, got %q", want, out.String())
+	}
+}
+
+// TestReportCountsEveryTestedMutant checks that each tested status counts on its own: one killed
+// mutant beside one of each other tested status is not "nothing tested".
+func TestReportCountsEveryTestedMutant(t *testing.T) {
+	for _, st := range []mutator.Status{mutator.Lived, mutator.TimedOut, mutator.RunTimedOut, mutator.Errored, mutator.NotViable} {
+		t.Run(st.String(), func(t *testing.T) {
+			out := &bytes.Buffer{}
+			log.Init(out, &bytes.Buffer{})
+			defer log.Reset()
+
+			data := report.Results{
+				Mutants: []mutator.Mutator{
+					stubMutant{status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+					stubMutant{status: st, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+				},
+				Elapsed: 1 * time.Minute,
+			}
+
+			_ = report.Do(data)
+
+			if strings.Contains(out.String(), "No mutant was tested.") {
+				t.Errorf("want no \"No mutant was tested.\", got %q", out.String())
+			}
+		})
+	}
+}
+
+func assertExitCode(t *testing.T, err error, want int) {
+	t.Helper()
+	if want == 0 {
+		if err != nil {
+			t.Errorf("expected no error, got %v", err)
+		}
+
+		return
+	}
+	var exitErr *execution.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("expected an ExitError with code %d, got %v", want, err)
+	}
+	if exitErr.ExitCode() != want {
+		t.Errorf("want exit code %d, got %d", want, exitErr.ExitCode())
+	}
+}
+
 func TestFailOnStatuses(t *testing.T) {
 	t.Run("rejects an unknown value", func(t *testing.T) {
 		viper.Set(configuration.UnleashFailOnKey, "lived")
@@ -483,6 +644,16 @@ func TestFailOnStatuses(t *testing.T) {
 		}
 		if err := report.Do(data); err == nil || !strings.Contains(err.Error(), "fail-on") {
 			t.Errorf("expected a fail-on error, got %v", err)
+		}
+	})
+	t.Run("empty entries are skipped", func(t *testing.T) {
+		viper.Set(configuration.UnleashFailOnKey, " , timed-out,,errored")
+		defer viper.Reset()
+
+		got, err := report.FailOnStatuses()
+		want := []mutator.Status{mutator.TimedOut, mutator.Errored}
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("got %v, %v; want %v and no error", got, err, want)
 		}
 	})
 	t.Run("an empty value is no statuses", func(t *testing.T) {
@@ -508,7 +679,7 @@ func TestMutantNoDiff(t *testing.T) {
 		}
 		report.Mutant(m)
 
-		want := "       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n"
+		want := "         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n"
 		got := out.String()
 		if !cmp.Equal(got, want) {
 			t.Error(cmp.Diff(want, got))
@@ -578,7 +749,7 @@ func TestMutantDiff(t *testing.T) {
 				if errOut.Len() > 0 {
 					t.Errorf("unexpected error logged: %q", errOut.String())
 				}
-				want := "       -if x > y {\n       +if x >= y {\n          x = 10\n"
+				want := "         -if x > y {\n         +if x >= y {\n            x = 10\n"
 				got := out.String()
 				if !cmp.Equal(got, want) {
 					t.Error(cmp.Diff(want, got))
@@ -629,27 +800,48 @@ func TestMutantLog(t *testing.T) {
 	report.Mutant(m)
 	m = stubMutant{status: mutator.Skipped, mutantType: mutator.ConditionalsBoundary, position: fakePosition}
 	report.Mutant(m)
+	m = stubMutant{status: mutator.RunTimedOut, mutantType: mutator.ConditionalsBoundary, position: fakePosition}
+	report.Mutant(m)
 
 	got := out.String()
 
 	want := "" +
-		"       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
-		"      KILLED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
-		" NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
-		"    RUNNABLE CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
-		"  NOT VIABLE CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
-		"   TIMED OUT CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
-		"     SKIPPED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n"
+		"         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+		"        KILLED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+		"   NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+		"      RUNNABLE CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+		"    NOT VIABLE CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+		"     TIMED OUT CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+		"       SKIPPED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+		" RUN TIMED OUT CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n"
 
 	if !cmp.Equal(got, want) {
 		t.Error(cmp.Diff(got, want))
 	}
 }
 
+func TestMutantLogShowsTheID(t *testing.T) {
+	out := &bytes.Buffer{}
+	log.Init(out, &bytes.Buffer{})
+	defer log.Reset()
+
+	report.Mutant(stubMutant{
+		id:         "aFolder/aFile.go:f:CONDITIONALS_BOUNDARY#1",
+		status:     mutator.Lived,
+		mutantType: mutator.ConditionalsBoundary,
+		position:   fakePosition,
+	})
+
+	want := "         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3 [aFolder/aFile.go:f:CONDITIONALS_BOUNDARY#1]\n"
+	if got := out.String(); got != want {
+		t.Error(cmp.Diff(want, got))
+	}
+}
+
 func TestReportToFile(t *testing.T) {
 	outFile := "findings.json"
 	mutants := []mutator.Mutator{
-		stubMutant{status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: newPosition("file1.go", 3, 10)},
+		stubMutant{id: "file1.go:f:CONDITIONALS_NEGATION#1", status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: newPosition("file1.go", 3, 10)},
 		stubMutant{status: mutator.Lived, mutantType: mutator.ArithmeticBase, position: newPosition("file1.go", 8, 20)},
 		stubMutant{status: mutator.NotCovered, mutantType: mutator.IncrementDecrement, position: newPosition("file1.go", 7, 40)},
 		stubMutant{status: mutator.NotViable, mutantType: mutator.InvertAssignments, position: newPosition("file1.go", 8, 10)},
@@ -713,16 +905,16 @@ func TestReportToFile(t *testing.T) {
 		}
 	})
 
-	// In this case we don't want to stop the execution with an error, but we just want to log the fact.
-	t.Run("it doesn't report error when file is not writeable, but doesn't write file", func(t *testing.T) {
+	// A CI step after the run reads the file, so a run that cannot write it must fail.
+	t.Run("it reports an error when the file is not writeable", func(t *testing.T) {
 		outDir, cl := notWriteableDir(t)
 		defer cl()
 		output := filepath.Join(outDir, outFile)
 		viper.Set(configuration.UnleashOutputKey, output)
 		defer viper.Reset()
 
-		if err := report.Do(data); err != nil {
-			t.Fatal("error not expected")
+		if err := report.Do(data); err == nil {
+			t.Fatal("expected an error")
 		}
 
 		//nolint:gosec // test code reading test output
@@ -762,12 +954,17 @@ func sortMutation(x, y internal.Mutation) bool {
 }
 
 type stubMutant struct {
+	id             string
 	position       token.Position
 	status         mutator.Status
 	mutantType     mutator.Type
 	originSnippet  []byte
 	mutatedSnippet []byte
 	testsRun       []string
+}
+
+func (s stubMutant) ID() string {
+	return s.id
 }
 
 func (s stubMutant) Type() mutator.Type {
@@ -790,6 +987,13 @@ func (s stubMutant) Position() token.Position {
 	return s.position
 }
 
+func (s stubMutant) EndPosition() token.Position {
+	p := s.position
+	p.Column++
+
+	return p
+}
+
 func (stubMutant) Pos() token.Pos {
 	return 123
 }
@@ -806,11 +1010,7 @@ func (stubMutant) Workdir() string {
 	panic("implement me")
 }
 
-func (stubMutant) Apply() error {
-	panic("implement me")
-}
-
-func (stubMutant) Rollback() error {
+func (stubMutant) Apply(_ string) (string, error) {
 	panic("implement me")
 }
 
@@ -837,24 +1037,30 @@ func TestMutantLogNamesTheTestsASurvivingMutantSurvived(t *testing.T) {
 		"a surviving mutant says what did not catch it": {
 			status:   mutator.Lived,
 			testsRun: []string{"example.com.TestRange", "example.com/vm.TestSize"},
-			want: "       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
-				"         not caught by: example.com.TestRange, example.com/vm.TestSize\n",
+			want: "         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+				"           not caught by: example.com.TestRange, example.com/vm.TestSize\n",
 		},
 		// The whole suite ran, so there is no shorter answer than "your tests".
 		"nothing is added when the whole suite ran": {
 			status: mutator.Lived,
-			want:   "       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n",
+			want:   "         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n",
 		},
 		"a killed mutant needs no account of what caught it": {
 			status:   mutator.Killed,
 			testsRun: []string{"example.com.TestRange"},
-			want:     "      KILLED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n",
+			want:     "        KILLED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n",
+		},
+		"a list as long as the limit is shown whole": {
+			status:   mutator.Lived,
+			testsRun: []string{"p.T1", "p.T2", "p.T3", "p.T4", "p.T5"},
+			want: "         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+				"           not caught by: p.T1, p.T2, p.T3, p.T4, p.T5\n",
 		},
 		"a long list is cut short and counted": {
 			status:   mutator.Lived,
 			testsRun: []string{"p.T1", "p.T2", "p.T3", "p.T4", "p.T5", "p.T6", "p.T7"},
-			want: "       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
-				"         not caught by: p.T1, p.T2, p.T3, p.T4, p.T5 (+2 more)\n",
+			want: "         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+				"           not caught by: p.T1, p.T2, p.T3, p.T4, p.T5 (+2 more)\n",
 		},
 	}
 
@@ -875,5 +1081,173 @@ func TestMutantLogNamesTheTestsASurvivingMutantSurvived(t *testing.T) {
 				t.Errorf("\n got: %q\nwant: %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestReportSaysWhenTheBaselineIsNotVerified(t *testing.T) {
+	for name, unverified := range map[string]bool{"verified": false, "not_verified": true} {
+		t.Run(name, func(t *testing.T) {
+			out := &bytes.Buffer{}
+			log.Init(out, &bytes.Buffer{})
+			defer log.Reset()
+			output := filepath.Join(t.TempDir(), "out.json")
+			viper.Set(configuration.UnleashOutputKey, output)
+			defer viper.Reset()
+
+			data := report.Results{
+				Mutants: []mutator.Mutator{
+					stubMutant{status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+				},
+				BaselineUnverified: unverified,
+				Elapsed:            1 * time.Minute,
+			}
+			if err := report.Do(data); err != nil {
+				t.Fatal(err)
+			}
+
+			said := strings.Contains(out.String(), "Baseline: not verified")
+			if said != unverified {
+				t.Errorf("said the baseline is not verified: %v, want %v:\n%s", said, unverified, out.String())
+			}
+			//nolint:gosec // test output file
+			raw, err := os.ReadFile(output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got internal.OutputResult
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.BaselineVerified == unverified {
+				t.Errorf("baseline_verified = %v, want %v", got.BaselineVerified, !unverified)
+			}
+		})
+	}
+}
+
+func ciOutputResults() report.Results {
+	stub := func(st mutator.Status) mutator.Mutator {
+		return stubMutant{status: st, mutantType: mutator.ConditionalsNegation, position: fakePosition}
+	}
+
+	return report.Results{
+		Mutants: []mutator.Mutator{
+			stub(mutator.Killed), stub(mutator.Killed), stub(mutator.Killed),
+			stub(mutator.Lived), stub(mutator.NotViable), stub(mutator.NotCovered),
+		},
+		Elapsed: 1 * time.Minute,
+	}
+}
+
+// doLogged runs report.Do and returns what it logged.
+func doLogged(t *testing.T, results report.Results) (string, error) {
+	t.Helper()
+	out := &bytes.Buffer{}
+	log.Init(out, &bytes.Buffer{})
+	defer log.Reset()
+	err := report.Do(results)
+
+	return out.String(), err
+}
+
+func TestReportCIOutputAppendsKeyValueLines(t *testing.T) {
+	defer viper.Reset()
+	wantLog, _ := doLogged(t, ciOutputResults())
+
+	path := filepath.Join(t.TempDir(), "github_output")
+	if err := os.WriteFile(path, []byte("existing=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	viper.Set(configuration.UnleashCIOutputKey, path)
+
+	gotLog, err := doLogged(t, ciOutputResults())
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	got, err := os.ReadFile(path) //nolint:gosec // G304: the test's own temp file
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "existing=1\n" +
+		"test-efficacy=75.00\n" +
+		"mutations-coverage=80.00\n" +
+		"mutants-total=5\n" +
+		"mutants-killed=3\n" +
+		"mutants-lived=1\n" +
+		"mutants-not-covered=1\n" +
+		"mutants-not-viable=1\n"
+	if diff := cmp.Diff(want, string(got)); diff != "" {
+		t.Errorf("ci output mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(wantLog, gotLog); diff != "" {
+		t.Errorf("--ci-output must not change the log (-want +got):\n%s", diff)
+	}
+}
+
+func TestReportCIOutputReportKey(t *testing.T) {
+	defer viper.Reset()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	viper.Set(configuration.UnleashCIOutputKey, "github_output")
+	viper.Set(configuration.UnleashOutputKey, "report.json")
+
+	if _, err := doLogged(t, ciOutputResults()); err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	got, err := os.ReadFile(filepath.Join(dir, "github_output"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "report=" + filepath.Join(dir, "report.json") + "\n"
+	if !strings.HasSuffix(string(got), want) {
+		t.Errorf("want the ci output to end with %q, got %q", want, got)
+	}
+}
+
+func TestReportCIOutputWrittenWhenThresholdFails(t *testing.T) {
+	defer viper.Reset()
+	path := filepath.Join(t.TempDir(), "github_output")
+	viper.Set(configuration.UnleashCIOutputKey, path)
+	viper.Set(configuration.UnleashThresholdEfficacyKey, float64(99))
+
+	_, err := doLogged(t, ciOutputResults())
+
+	assertExitCode(t, err, 10)
+	got, err := os.ReadFile(path) //nolint:gosec // G304: the test's own temp file
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), "test-efficacy=") {
+		t.Errorf("want test-efficacy in the ci output, got %q", got)
+	}
+}
+
+func TestReportCIOutputNotWrittenWithoutMutants(t *testing.T) {
+	defer viper.Reset()
+	path := filepath.Join(t.TempDir(), "github_output")
+	viper.Set(configuration.UnleashCIOutputKey, path)
+
+	if _, err := doLogged(t, report.Results{}); err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("want no ci output file, got stat error %v", err)
+	}
+}
+
+func TestReportCIOutputUnwritable(t *testing.T) {
+	defer viper.Reset()
+	viper.Set(configuration.UnleashCIOutputKey, filepath.Join(t.TempDir(), "missing", "github_output"))
+
+	_, err := doLogged(t, ciOutputResults())
+
+	if err == nil || !strings.Contains(err.Error(), "--ci-output") {
+		t.Errorf("want an error naming --ci-output, got %v", err)
 	}
 }
