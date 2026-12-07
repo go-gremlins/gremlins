@@ -414,6 +414,9 @@ func TestRenderRangeEdges(t *testing.T) {
 		"probe_at_child_start": {
 			spans: [][2]int{{0, 8}, {0, 5}, {0, 2}}, probe: [2]int{0, 2}, want: "O(W(ab))ij",
 		},
+		"probe_after_a_sibling": {
+			spans: [][2]int{{0, 9}, {0, 2}, {4, 8}}, probe: [2]int{4, 8}, want: "O(W(efgh))j",
+		},
 		"probe_at_child_end": {
 			spans: [][2]int{{0, 8}, {3, 8}, {6, 8}}, probe: [2]int{6, 8}, want: "O(W(gh))ij",
 		},

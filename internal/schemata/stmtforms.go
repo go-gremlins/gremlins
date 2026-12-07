@@ -251,11 +251,7 @@ func (r *rewriter) shiftCount(t types.Type) error {
 func (r *rewriter) inBlock(st ast.Stmt) (bool, error) {
 	child := ast.Node(st)
 	p, ok := r.parent(child)
-	for ok {
-		l, label := p.(*ast.LabeledStmt)
-		if !label {
-			break
-		}
+	for l, label := p.(*ast.LabeledStmt); ok && label; l, label = p.(*ast.LabeledStmt) {
 		child = l
 		p, ok = r.parent(l)
 	}
