@@ -22,6 +22,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -77,6 +78,9 @@ func TestSignalTerminatedRunIsErrored(t *testing.T) {
 
 	if got.Status() != mutator.Errored {
 		t.Errorf("want %s, got %s", mutator.Errored, got.Status())
+	}
+	if o := got.Outcome(); o.Reason != mutator.ReasonSignal || !strings.Contains(o.Detail, "signal") {
+		t.Errorf("want the signal as the reason, got %+v", o)
 	}
 }
 

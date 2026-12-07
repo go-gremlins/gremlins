@@ -32,6 +32,8 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/coverage"
 	"github.com/go-gremlins/gremlins/internal/diff"
@@ -39,6 +41,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
+	"github.com/go-gremlins/gremlins/internal/report"
 )
 
 const (
@@ -792,6 +795,44 @@ func TestReportsADiffThatMatchesNoWalkedFile(t *testing.T) {
 				t.Errorf("DiffUnmatched = %v, want %v", res.DiffUnmatched, tc.want)
 			}
 		})
+	}
+}
+
+// The report lists each changed Go file with its changed lines, and whether the run walked it.
+func TestRunListsTheFilesTheDiffChanged(t *testing.T) {
+	f, _ := os.Open("testdata/fixtures/geq_go")
+	file, _ := io.ReadAll(f)
+	sys := fstest.MapFS{"file.go": {Data: file}}
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	fDiff := diff.Diff{
+		"file.go":      {{StartLine: 2, EndLine: 4}, {StartLine: 7, EndLine: 7}},
+		"gone.go":      {{StartLine: 1, EndLine: 1}},
+		"file_test.go": {{StartLine: 1, EndLine: 1}},
+	}
+	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
+	defer viperReset()
+
+	mut := engine.New(mod, engine.CodeData{Diff: fDiff}, newJobDealerStub(t), engine.WithDirFs(sys))
+	res := mut.Run(context.Background())
+
+	want := []report.DiffFile{
+		{Name: "file.go", Changes: [][2]int{{2, 4}, {7, 7}}, Walked: true},
+		{Name: "gone.go", Changes: [][2]int{{1, 1}}},
+	}
+	if d := cmp.Diff(want, res.DiffFiles); d != "" {
+		t.Error(d)
+	}
+	skipped := 0
+	for _, m := range res.Mutants {
+		if m.Status() == mutator.Skipped {
+			skipped++
+			if m.Outcome().Reason != mutator.ReasonNotInDiff {
+				t.Errorf("%s: want %s, got %q", m.ID(), mutator.ReasonNotInDiff, m.Outcome().Reason)
+			}
+		}
+	}
+	if skipped == 0 {
+		t.Error("want a mutant outside the diff")
 	}
 }
 

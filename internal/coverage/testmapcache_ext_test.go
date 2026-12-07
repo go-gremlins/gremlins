@@ -183,14 +183,20 @@ func TestMapCacheReusesUnchangedPackages(t *testing.T) {
 func TestMapCacheIsCountedInTheSummary(t *testing.T) {
 	h := newCacheHarness(t)
 
-	h.build("TestTestMapHelperProcess", "")
+	first := h.build("TestTestMapHelperProcess", "")
 	if want := "Mapped 3 of 3 tests in "; !strings.Contains(h.out.String(), want) {
 		t.Errorf("want %q in the log, got:\n%s", want, h.out)
 	}
+	if tests, reused := first.Stats(); tests != 3 || reused != 0 {
+		t.Errorf("want 3 tests, none reused, got %d and %d", tests, reused)
+	}
 	h.out.Reset()
-	h.build("TestTestMapHelperProcess", "")
+	second := h.build("TestTestMapHelperProcess", "")
 	if want := "(3 reused from the cache)"; !strings.Contains(h.out.String(), want) {
 		t.Errorf("want %q in the log, got:\n%s", want, h.out)
+	}
+	if tests, reused := second.Stats(); tests != 3 || reused != 3 {
+		t.Errorf("want 3 tests, all reused, got %d and %d", tests, reused)
 	}
 }
 

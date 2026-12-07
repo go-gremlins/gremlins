@@ -61,13 +61,39 @@ type Results struct {
 	// was looked at.
 	WalkErr error
 	Elapsed time.Duration
+	// DiffBase is what --diff compared against, empty when the run had no diff.
+	DiffBase string
+	// DiffFiles are the Go files --diff changed, and whether the run walked each.
+	DiffFiles []DiffFile
+	// TestMap counts the tests --test-selection mapped; nil without it.
+	TestMap *TestMapStats
+	// Timeout is how long each mutant's tests were allowed.
+	Timeout time.Duration
 	// BaselineUnverified is set when nothing showed the unmutated suite
 	// passing on this tree: a reused coverage profile with no fingerprint.
 	BaselineUnverified bool
 }
 
+// DiffFile is a Go file --diff changed, with the line ranges it changed.
+type DiffFile struct {
+	Name    string
+	Changes [][2]int
+	Walked  bool
+}
+
+// TestMapStats counts the tests a test map covers: Mapped of Tests made it
+// in, and Reused of them came from the cache rather than a fresh run.
+type TestMapStats struct {
+	Tests  int
+	Mapped int
+	Reused int
+}
+
 type reportStatus struct {
 	files map[string][]internal.Mutation
+
+	results Results
+	verdict internal.Verdict
 
 	elapsed *durafmt.Durafmt
 	module  string
@@ -91,11 +117,9 @@ type reportStatus struct {
 	baselineUnverified bool
 }
 
-func newReport(results Results) (*reportStatus, bool) {
-	if len(results.Mutants) == 0 {
-		return nil, false
-	}
+func newReport(results Results) *reportStatus {
 	rep := &reportStatus{
+		results:            results,
 		module:             results.Module,
 		elapsed:            durafmt.Parse(results.Elapsed).LimitFirstN(2),
 		baselineUnverified: results.BaselineUnverified,
@@ -118,6 +142,10 @@ func newReport(results Results) (*reportStatus, bool) {
 			TestsRun:  m.TestsRun(),
 			Retried:   m.Retried(),
 
+			Reason:         string(m.Outcome().Reason),
+			ReasonDetail:   m.Outcome().Detail,
+			Elapsed:        m.Outcome().Elapsed.Seconds(),
+			TimeoutUsed:    m.Outcome().Timeout.Seconds(),
 			CoverageReason: m.CoverageReason(),
 		})
 
@@ -135,7 +163,7 @@ func newReport(results Results) (*reportStatus, bool) {
 		rep.mCovered = float64(rep.runnable) / float64(rep.runnable+rep.notCovered) * 100
 	}
 
-	return rep, true
+	return rep
 }
 
 func reportMutationStatus(m mutator.Mutator, rep *reportStatus) {
@@ -194,7 +222,7 @@ func (*reportStatus) isDryRun() bool {
 	return configuration.Get[bool](configuration.UnleashDryRunKey)
 }
 
-func (r *reportStatus) reportFindings() error {
+func (r *reportStatus) reportFindings() {
 	if r.isDryRun() {
 		r.dryRunReport()
 	} else {
@@ -203,12 +231,58 @@ func (r *reportStatus) reportFindings() error {
 	if r.baselineUnverified {
 		log.Infoln("Baseline: not verified, the reused coverage profile has no Gremlins fingerprint")
 	}
+}
 
-	if err := r.fileReport(); err != nil {
-		return err
+// tested counts the mutants whose tests ran.
+func (r *reportStatus) tested() int {
+	return r.killed + r.lived + r.timedOut + r.runTimedOut + r.errored + r.flaky + r.notViable
+}
+
+// matchedFiles counts the changed Go files the run walked under --diff, and
+// otherwise the files holding a mutant.
+func (r *reportStatus) matchedFiles() int {
+	if r.results.DiffBase == "" {
+		return len(r.files)
+	}
+	n := 0
+	for _, f := range r.results.DiffFiles {
+		if f.Walked {
+			n++
+		}
 	}
 
-	return r.writeCIOutput()
+	return n
+}
+
+// judge logs the findings and returns the run's verdict: nil when it passes.
+func (r *reportStatus) judge() error {
+	if r.results.WalkErr != nil {
+		return fmt.Errorf("could not read the module, so nothing was tested: %w", r.results.WalkErr)
+	}
+	if len(r.results.DiffUnmatched) > 0 {
+		log.Errorf("\nThe diff changed Go files, but none of them is in the run: %s\n", strings.Join(r.results.DiffUnmatched, ", "))
+
+		return execution.NewExitErr(execution.DiffMatchedNoFile)
+	}
+	if len(r.results.Mutants) == 0 {
+		log.Infoln("\nNo mutants in scope: nothing was tested.")
+
+		return nil
+	}
+	r.reportFindings()
+	if !r.isDryRun() && r.tested() == 0 {
+		log.Infoln("No mutant was tested.")
+	}
+
+	return r.assess(r.results)
+}
+
+func (r *reportStatus) setVerdict(exitErr *execution.ExitError) {
+	r.verdict = internal.Verdict{Pass: exitErr == nil, Tested: r.tested(), MatchedFiles: r.matchedFiles()}
+	if exitErr != nil {
+		r.verdict.ExitCode = exitErr.ExitCode()
+		r.verdict.Reasons = []string{exitErr.Error()}
+	}
 }
 
 // writeCIOutput appends the results as key=value lines, the format of GitHub's
@@ -264,6 +338,31 @@ func appendFile(path, content string) error {
 	return errors.Join(err, f.Close())
 }
 
+func (r *reportStatus) outputDiff() *internal.Diff {
+	if r.results.DiffBase == "" {
+		return nil
+	}
+	d := &internal.Diff{Base: r.results.DiffBase, Files: []internal.DiffFile{}}
+	for _, f := range r.results.DiffFiles {
+		changes := make([]internal.LineRange, 0, len(f.Changes))
+		for _, c := range f.Changes {
+			changes = append(changes, internal.LineRange{StartLine: c[0], EndLine: c[1]})
+		}
+		d.Files = append(d.Files, internal.DiffFile{Filename: f.Name, Changes: changes, Walked: f.Walked})
+	}
+
+	return d
+}
+
+func (r *reportStatus) outputTestMap() *internal.TestMap {
+	tm := r.results.TestMap
+	if tm == nil {
+		return nil
+	}
+
+	return &internal.TestMap{Tests: tm.Tests, Mapped: tm.Mapped, Reused: tm.Reused}
+}
+
 // Stdout is the --output value that writes the JSON report to standard output.
 const Stdout = "-"
 
@@ -281,6 +380,11 @@ func (r *reportStatus) fileReport() error {
 
 		result := internal.OutputResult{
 			SchemaVersion:     internal.SchemaVersion,
+			Verdict:           r.verdict,
+			Diff:              r.outputDiff(),
+			TestMap:           r.outputTestMap(),
+			Config:            configuration.Effective(),
+			Timeout:           r.results.Timeout.Seconds(),
 			GoModule:          r.module,
 			TestEfficacy:      r.tEfficacy,
 			MutationsCoverage: r.mCovered,
@@ -435,28 +539,25 @@ func (r *reportStatus) count(st mutator.Status) int {
 // chosen io.Writer, so it is necessary to call log.Init before
 // the report generation.
 func Do(results Results) error {
-	if results.WalkErr != nil {
-		return fmt.Errorf("could not read the module, so nothing was tested: %w", results.WalkErr)
+	rep := newReport(results)
+	verdict := rep.judge()
+	var exitErr *execution.ExitError
+	if verdict != nil && !errors.As(verdict, &exitErr) {
+		return verdict
 	}
-	if len(results.DiffUnmatched) > 0 {
-		log.Errorf("\nThe diff changed Go files, but none of them is in the run: %s\n", strings.Join(results.DiffUnmatched, ", "))
-
-		return execution.NewExitErr(execution.DiffMatchedNoFile)
-	}
-	rep, ok := newReport(results)
-	if !ok {
-		log.Infoln("\nNo mutants in scope: nothing was tested.")
-
-		return nil
-	}
-	if err := rep.reportFindings(); err != nil {
+	rep.setVerdict(exitErr)
+	// The JSON report is written for every run, so a script can tell an empty
+	// or failed one apart from a missing report.
+	if err := rep.fileReport(); err != nil {
 		return err
 	}
-	if !rep.isDryRun() && rep.killed+rep.lived+rep.timedOut+rep.runTimedOut+rep.errored+rep.flaky+rep.notViable == 0 {
-		log.Infoln("No mutant was tested.")
+	if len(results.Mutants) > 0 && len(results.DiffUnmatched) == 0 {
+		if err := rep.writeCIOutput(); err != nil {
+			return err
+		}
 	}
 
-	return rep.assess(results)
+	return verdict
 }
 
 // Mutant logs a mutator.Mutator.

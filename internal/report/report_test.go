@@ -908,8 +908,10 @@ func TestReportToFile(t *testing.T) {
 			t.Fatal("impossible to unmarshal results")
 		}
 
-		if !cmp.Equal(got, want, cmpopts.SortSlices(sortOutputFile), cmpopts.SortSlices(sortMutation)) {
-			t.Error(cmp.Diff(got, want))
+		// The config holds this process's settings; TestReportCarriesTheEffectiveConfig checks it.
+		noConfig := cmpopts.IgnoreFields(internal.OutputResult{}, "Config")
+		if !cmp.Equal(got, want, cmpopts.SortSlices(sortOutputFile), cmpopts.SortSlices(sortMutation), noConfig) {
+			t.Error(cmp.Diff(got, want, noConfig))
 		}
 	})
 
@@ -1035,6 +1037,7 @@ type stubMutant struct {
 	testsRun       []string
 	retried        bool
 	coverageReason string
+	outcome        mutator.Outcome
 }
 
 func (s stubMutant) ID() string {
@@ -1044,6 +1047,12 @@ func (s stubMutant) ID() string {
 func (s stubMutant) Function() string {
 	return s.function
 }
+
+func (s stubMutant) Outcome() mutator.Outcome {
+	return s.outcome
+}
+
+func (stubMutant) SetOutcome(mutator.Outcome) {}
 
 func (s stubMutant) Type() mutator.Type {
 	return s.mutantType
@@ -1397,5 +1406,154 @@ func TestAWalkErrorFailsTheRun(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "Mutation testing completed") {
 		t.Errorf("want no report, got %q", out.String())
+	}
+}
+
+// reportJSON runs the report with --output - and returns the JSON it wrote.
+func reportJSON(t *testing.T, results report.Results) (internal.OutputResult, error) {
+	t.Helper()
+	viper.Set(configuration.UnleashOutputKey, report.Stdout)
+	out := &bytes.Buffer{}
+	defer report.SetStdout(out)()
+	_, err := doLogged(t, results)
+	var got internal.OutputResult
+	if jerr := json.Unmarshal(out.Bytes(), &got); jerr != nil {
+		t.Fatalf("want the JSON report, got %q: %v", out.String(), jerr)
+	}
+
+	return got, err
+}
+
+func TestReportCarriesWhyAMutantHasItsStatus(t *testing.T) {
+	defer viper.Reset()
+	mutants := []mutator.Mutator{
+		stubMutant{status: mutator.TimedOut, mutantType: mutator.ConditionalsNegation, position: fakePosition,
+			outcome: mutator.Outcome{Reason: mutator.ReasonTimeout, Elapsed: 3 * time.Second, Timeout: 2 * time.Second}},
+		stubMutant{status: mutator.Skipped, mutantType: mutator.ConditionalsNegation, position: fakePosition,
+			outcome: mutator.Outcome{Reason: mutator.ReasonSuppressed, Detail: "checked by the caller"}},
+		stubMutant{status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: fakePosition,
+			outcome: mutator.Outcome{Elapsed: 1500 * time.Millisecond, Timeout: 2 * time.Second}},
+	}
+
+	got, err := reportJSON(t, report.Results{Mutants: mutants, Timeout: 2 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []internal.Mutation{
+		{Reason: "timeout", Elapsed: 3, TimeoutUsed: 2, Status: "TIMED OUT"},
+		{Reason: "suppressed", ReasonDetail: "checked by the caller", Status: "SKIPPED"},
+		{Elapsed: 1.5, TimeoutUsed: 2, Status: "KILLED"},
+	}
+	only := cmpopts.IgnoreFields(internal.Mutation{}, "Type", "Line", "Column", "EndLine", "EndColumn")
+	if diff := cmp.Diff(want, got.Files[0].Mutations, only); diff != "" {
+		t.Error(diff)
+	}
+	if got.Timeout != 2 {
+		t.Errorf("want the run's timeout of 2s, got %v", got.Timeout)
+	}
+}
+
+func TestReportVerdict(t *testing.T) {
+	testCases := map[string]struct {
+		results    report.Results
+		efficacy   float64
+		want       internal.Verdict
+		wantCIFile bool
+	}{
+		"a passing run": {
+			results:    ciOutputResults(),
+			want:       internal.Verdict{Pass: true, Tested: 5, MatchedFiles: 1},
+			wantCIFile: true,
+		},
+		"a run below a threshold says which and exits with its code": {
+			results:    ciOutputResults(),
+			efficacy:   90,
+			want:       internal.Verdict{Reasons: []string{"below efficacy-threshold"}, ExitCode: 10, Tested: 5, MatchedFiles: 1},
+			wantCIFile: true,
+		},
+		// An empty run still writes the report, so it cannot be mistaken for a missing one.
+		"a run with no mutants": {
+			want: internal.Verdict{Pass: true},
+		},
+		"a diff that matched no file": {
+			results: report.Results{DiffUnmatched: []string{"a.go"}},
+			want:    internal.Verdict{Reasons: []string{"the diff matched no file"}, ExitCode: 20},
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			defer viper.Reset()
+			t.Chdir(t.TempDir())
+			viper.Set(configuration.UnleashThresholdEfficacyKey, tc.efficacy)
+			viper.Set(configuration.UnleashCIOutputKey, "github_output")
+
+			got, err := reportJSON(t, tc.results)
+
+			if diff := cmp.Diff(tc.want, got.Verdict); diff != "" {
+				t.Error(diff)
+			}
+			code := 0
+			var exitErr *execution.ExitError
+			if errors.As(err, &exitErr) {
+				code = exitErr.ExitCode()
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if code != tc.want.ExitCode {
+				t.Errorf("want the run to exit %d as its verdict says, got %d", tc.want.ExitCode, code)
+			}
+			if _, err := os.Stat("github_output"); (err == nil) != tc.wantCIFile {
+				t.Errorf("want the ci output written: %v, got %v", tc.wantCIFile, err)
+			}
+		})
+	}
+}
+
+func TestReportCarriesTheRunsInputs(t *testing.T) {
+	defer viper.Reset()
+	viper.Set(configuration.UnleashWorkersKey, 3)
+	results := ciOutputResults()
+	results.DiffBase = "origin/main"
+	results.DiffFiles = []report.DiffFile{
+		{Name: "a.go", Changes: [][2]int{{3, 5}, {9, 9}}, Walked: true},
+		{Name: "gen/b.go", Changes: [][2]int{{1, 1}}},
+	}
+	results.TestMap = &report.TestMapStats{Tests: 12, Mapped: 11, Reused: 4}
+
+	got, err := reportJSON(t, results)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wantDiff := &internal.Diff{Base: "origin/main", Files: []internal.DiffFile{
+		{Filename: "a.go", Changes: []internal.LineRange{{StartLine: 3, EndLine: 5}, {StartLine: 9, EndLine: 9}}, Walked: true},
+		{Filename: "gen/b.go", Changes: []internal.LineRange{{StartLine: 1, EndLine: 1}}},
+	}}
+	if diff := cmp.Diff(wantDiff, got.Diff); diff != "" {
+		t.Error(diff)
+	}
+	// Under --diff, the changed files the run walked.
+	if got.Verdict.MatchedFiles != 1 {
+		t.Errorf("want 1 matched file, got %d", got.Verdict.MatchedFiles)
+	}
+	if diff := cmp.Diff(&internal.TestMap{Tests: 12, Mapped: 11, Reused: 4}, got.TestMap); diff != "" {
+		t.Error(diff)
+	}
+	// JSON numbers decode as float64.
+	if w := got.Config[configuration.UnleashWorkersKey]; w != float64(3) {
+		t.Errorf("want the config to say 3 workers, got %v", w)
+	}
+}
+
+// Without --diff or --test-selection there is nothing to say about either.
+func TestReportLeavesOutWhatTheRunDidNotUse(t *testing.T) {
+	defer viper.Reset()
+
+	got, err := reportJSON(t, ciOutputResults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Diff != nil || got.TestMap != nil {
+		t.Errorf("want no diff and no test map, got %+v and %+v", got.Diff, got.TestMap)
 	}
 }

@@ -35,7 +35,9 @@ const (
 // all=true means every type.
 type directiveScope struct {
 	types map[mutator.Type]struct{}
-	all   bool
+	// note is the free text after the type list, saying why.
+	note string
+	all  bool
 }
 
 func (s directiveScope) matches(mt mutator.Type) bool {
@@ -49,8 +51,9 @@ func (s directiveScope) matches(mt mutator.Type) bool {
 
 // union returns a scope suppressing every type either s or o suppresses.
 func (s directiveScope) union(o directiveScope) directiveScope {
+	note := strings.Trim(s.note+"; "+o.note, "; ")
 	if s.all || o.all {
-		return directiveScope{all: true}
+		return directiveScope{all: true, note: note}
 	}
 	types := map[mutator.Type]struct{}{}
 	for mt := range s.types {
@@ -60,7 +63,7 @@ func (s directiveScope) union(o directiveScope) directiveScope {
 		types[mt] = struct{}{}
 	}
 
-	return directiveScope{types: types}
+	return directiveScope{types: types, note: note}
 }
 
 // blockDirective binds a directiveScope to the byte-offset range
@@ -80,23 +83,30 @@ type directiveIndex struct {
 }
 
 func (idx *directiveIndex) isSuppressed(pos token.Position, mt mutator.Type) bool {
+	_, ok := idx.suppression(pos, mt)
+
+	return ok
+}
+
+// suppression returns the note of the directive that suppresses the pair, if any.
+func (idx *directiveIndex) suppression(pos token.Position, mt mutator.Type) (string, bool) {
 	if idx == nil {
-		return false
+		return "", false
 	}
 	if idx.fileScope != nil && idx.fileScope.matches(mt) {
-		return true
+		return idx.fileScope.note, true
 	}
 	// Scopes add up: any enclosing directive that names the type wins.
 	for _, b := range idx.blocks {
 		if pos.Offset >= b.startOffset && pos.Offset < b.endOffset && b.scope.matches(mt) {
-			return true
+			return b.scope.note, true
 		}
 	}
 	if s, ok := idx.byLine[pos.Line]; ok && s.matches(mt) {
-		return true
+		return s.note, true
 	}
 
-	return false
+	return "", false
 }
 
 func (idx *directiveIndex) addBlock(set *token.FileSet, node ast.Node, scope directiveScope) {
@@ -181,7 +191,7 @@ func parseDirective(set *token.FileSet, c *ast.Comment) (directiveScope, bool) {
 		return directiveScope{}, false
 	}
 	pos := set.Position(c.Pos())
-	typeList, _ := splitTypeListAndReason(text[len(directivePrefix):])
+	typeList, note := splitTypeListAndReason(text[len(directivePrefix):])
 	if typeList == "" {
 		log.Errorf("ignoring malformed //nomutant directive at %s: empty type list\n", pos)
 
@@ -195,7 +205,7 @@ func parseDirective(set *token.FileSet, c *ast.Comment) (directiveScope, bool) {
 			continue
 		}
 		if name == directiveAll {
-			return directiveScope{all: true}, true
+			return directiveScope{all: true, note: note}, true
 		}
 		mt, ok := mutatorTypeByConfigKey(name)
 		if !ok {
@@ -209,7 +219,7 @@ func parseDirective(set *token.FileSet, c *ast.Comment) (directiveScope, bool) {
 		return directiveScope{}, false
 	}
 
-	return directiveScope{types: types}, true
+	return directiveScope{types: types, note: note}, true
 }
 
 // isLegacyDirective reports the bare "//nomutant" form and the "// nomutant"

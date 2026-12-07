@@ -17,7 +17,10 @@
 // Package mutator provides mutation types, statuses, and interfaces for mutation testing.
 package mutator
 
-import "go/token"
+import (
+	"go/token"
+	"time"
+)
 
 // Status represents the status of a given TokenMutant.
 //
@@ -93,6 +96,34 @@ func (ms Status) String() string {
 	default:
 		panic("this should not happen")
 	}
+}
+
+// Reason says why a mutant ended in its status when the status alone does not.
+type Reason string
+
+// The reasons a mutant reached no verdict, or was not run.
+const (
+	ReasonTimeout       Reason = "timeout"
+	ReasonMemoryLimit   Reason = "memory_limit"
+	ReasonSignal        Reason = "signal"
+	ReasonBuildFailed   Reason = "build_failed"
+	ReasonNoFailingTest Reason = "no_failing_test"
+	ReasonStartFailed   Reason = "start_failed"
+	ReasonApplyFailed   Reason = "apply_failed"
+	ReasonInterrupted   Reason = "interrupted"
+	ReasonSuppressed    Reason = "suppressed"
+	ReasonNotInDiff     Reason = "not_in_diff"
+	ReasonCached        Reason = "cached"
+)
+
+// Outcome is what testing a mutant found besides its status.
+type Outcome struct {
+	Reason Reason
+	// Detail is free text: the directive's note, the signal, the output's first line.
+	Detail string
+	// Elapsed is how long its test run took, Timeout how long it was allowed.
+	Elapsed time.Duration
+	Timeout time.Duration
 }
 
 // Type represents the category of the TokenMutant.
@@ -236,4 +267,10 @@ type Mutator interface {
 	// Mutator as run, and whether a test or a code change fixes it; empty
 	// when a test that runs its line would do.
 	CoverageReason() string
+
+	// Outcome returns what testing the Mutator found besides its status.
+	Outcome() Outcome
+
+	// SetOutcome records what testing the Mutator found besides its status.
+	SetOutcome(o Outcome)
 }

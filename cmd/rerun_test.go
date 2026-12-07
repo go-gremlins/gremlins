@@ -19,6 +19,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -372,5 +373,126 @@ func TestUnleashMutantFailsWhenTheOutputCannotBeWritten(t *testing.T) {
 	err = runUnleash(context.Background())(nil, []string{root})
 	if err == nil || !strings.Contains(err.Error(), "--output") {
 		t.Errorf("want the --output write error, got %v", err)
+	}
+}
+
+// The report says how long the mutant's tests ran, what they were allowed and
+// what the test map holds, so an agent can tell a slow mutant from a stuck one.
+func TestUnleashReportCarriesTheRunsTimingAndTestMap(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go tool")
+	}
+	root := rerunModule(t)
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(wd) })
+	gocache, err := exec.Command("go", "env", "GOCACHE").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOCACHE", strings.TrimSpace(string(gocache)))
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	output := filepath.Join(t.TempDir(), "report.json")
+	viper.Set(configuration.UnleashMutantKey, "calc/calc.go:Clamp:CONDITIONALS_NEGATION#1")
+	viper.Set(configuration.UnleashTestSelectionKey, true)
+	viper.Set(configuration.UnleashTimeoutMinKey, "90s")
+	viper.Set(configuration.MutantTypeEnabledKey(mutator.ConditionalsNegation), true)
+	viper.Set(configuration.UnleashOutputKey, output)
+	defer viper.Reset()
+	log.Init(io.Discard, io.Discard)
+	defer log.Reset()
+
+	if err := runUnleash(context.Background())(nil, []string{root}); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(output) //nolint:gosec // the test's own output
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Timeout float64 `json:"timeout"`
+		TestMap struct {
+			Tests int `json:"tests"`
+		} `json:"test_map"`
+		Files []struct {
+			Mutations []struct {
+				Elapsed     float64 `json:"elapsed"`
+				TimeoutUsed float64 `json:"timeout_used"`
+			} `json:"mutations"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Timeout != 90 || got.TestMap.Tests == 0 {
+		t.Errorf("want a 90s timeout and a test map, got %s", data)
+	}
+	if m := got.Files[0].Mutations[0]; m.Elapsed <= 0 || m.TimeoutUsed != 90 {
+		t.Errorf("want the mutant's run time and its 90s timeout, got %s", data)
+	}
+}
+
+// Under --diff the report names the base and the changed files the run walked.
+func TestUnleashReportCarriesTheDiff(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go tool")
+	}
+	root := rerunModule(t)
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(wd) })
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"add", "."},
+		{"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base"},
+	} {
+		cmd := exec.Command("git", args...) //nolint:gosec // fixed git commands of the test
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	src := "package other\n\nfunc Pos(n int) bool { return n >= 1 }\n"
+	if err := os.WriteFile(filepath.Join(root, "other", "other.go"), []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(t.TempDir(), "report.json")
+	viper.Set(configuration.UnleashDiffRef, "HEAD")
+	viper.Set(configuration.MutantTypeEnabledKey(mutator.ConditionalsBoundary), true)
+	viper.Set(configuration.UnleashOutputKey, output)
+	defer viper.Reset()
+	log.Init(io.Discard, io.Discard)
+	defer log.Reset()
+
+	// The nested calc package's test fails by design, so the run takes other alone.
+	if err := runUnleash(context.Background())(nil, []string{filepath.Join(root, "other")}); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(output) //nolint:gosec // the test's own output
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Verdict struct {
+			MatchedFiles int `json:"matched_files"`
+		} `json:"verdict"`
+		Diff struct {
+			Base  string `json:"base"`
+			Files []struct {
+				Name string `json:"file_name"`
+			} `json:"files"`
+		} `json:"diff"`
+	}
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Diff.Base != "HEAD" || len(got.Diff.Files) != 1 || got.Diff.Files[0].Name != "other.go" || got.Verdict.MatchedFiles != 1 {
+		t.Errorf("want the diff against HEAD changing other.go, got %s", data)
 	}
 }
