@@ -81,6 +81,8 @@ func TestTypeViabilityAnswersViableWhenItCannotTell(t *testing.T) {
 		"a/a.go":      plusSource,
 		"broken/b.go": "package broken\n\nfunc F(x int) int {\n\treturn x + undefined\n}\n",
 		"tagged/t.go": "//go:build never\n\n" + plusSource,
+		// Type-checks, but go list reports the missing embedded file.
+		"embeds/e.go": "package embeds\n\nimport _ \"embed\"\n\nfunc F(x int) int {\n\treturn x + 1\n}\n\n//go:embed missing.txt\nvar s string\n",
 	})
 	v := NewTypeViability(root, "")
 
@@ -89,6 +91,7 @@ func TestTypeViabilityAnswersViableWhenItCannotTell(t *testing.T) {
 		"no token there":              {Filename: "a/a.go", Line: 4, Column: 2},
 		"no token there either":       {Filename: "a/a.go", Line: 4, Column: 3},
 		"package does not type-check": {Filename: "broken/b.go", Line: 4, Column: 11},
+		"package does not load clean": {Filename: "embeds/e.go", Line: 6, Column: 11},
 		"file not in the build":       {Filename: "tagged/t.go", Line: 6, Column: 11},
 	} {
 		if !v.Viable(pos, token.LAND) {
