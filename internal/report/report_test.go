@@ -806,7 +806,7 @@ func TestReportToFile(t *testing.T) {
 	mutants := []mutator.Mutator{
 		stubMutant{id: "file1.go:f:CONDITIONALS_NEGATION#1", status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: newPosition("file1.go", 3, 10)},
 		stubMutant{status: mutator.Lived, mutantType: mutator.ArithmeticBase, position: newPosition("file1.go", 8, 20)},
-		stubMutant{status: mutator.NotCovered, mutantType: mutator.IncrementDecrement, position: newPosition("file1.go", 7, 40)},
+		stubMutant{status: mutator.NotCovered, mutantType: mutator.IncrementDecrement, position: newPosition("file1.go", 7, 40), coverageReason: "outside a function body"},
 		stubMutant{status: mutator.NotViable, mutantType: mutator.InvertAssignments, position: newPosition("file1.go", 8, 10)},
 		stubMutant{status: mutator.NotCovered, mutantType: mutator.InvertLoopCtrl, position: newPosition("file2.go", 3, 20)},
 		stubMutant{status: mutator.Killed, mutantType: mutator.IncrementDecrement, position: newPosition("file2.go", 17, 44)},
@@ -924,6 +924,7 @@ type stubMutant struct {
 	originSnippet  []byte
 	mutatedSnippet []byte
 	testsRun       []string
+	coverageReason string
 }
 
 func (s stubMutant) ID() string {
@@ -991,6 +992,10 @@ func (s stubMutant) TestsRun() []string {
 
 func (stubMutant) SetTestsRun([]string) {}
 
+func (s stubMutant) CoverageReason() string {
+	return s.coverageReason
+}
+
 func TestMutantLogNamesTheTestsASurvivingMutantSurvived(t *testing.T) {
 	testCases := map[string]struct {
 		status   mutator.Status
@@ -1038,6 +1043,49 @@ func TestMutantLogNamesTheTestsASurvivingMutantSurvived(t *testing.T) {
 				mutantType: mutator.ConditionalsBoundary,
 				position:   fakePosition,
 				testsRun:   tc.testsRun,
+			})
+
+			if got := out.String(); got != tc.want {
+				t.Errorf("\n got: %q\nwant: %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestMutantLogSaysWhyAMutantIsNotCovered(t *testing.T) {
+	testCases := map[string]struct {
+		status mutator.Status
+		reason string
+		want   string
+	}{
+		"a NOT COVERED mutant with a reason gives it": {
+			status: mutator.NotCovered,
+			reason: "outside a function body",
+			want: " NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+				"   outside a function body\n",
+		},
+		"a NOT COVERED mutant without a reason gives none": {
+			status: mutator.NotCovered,
+			want:   " NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n",
+		},
+		"only a NOT COVERED mutant gives its reason": {
+			status: mutator.Lived,
+			reason: "outside a function body",
+			want:   "       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n",
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			out := &bytes.Buffer{}
+			log.Init(out, &bytes.Buffer{})
+			defer log.Reset()
+
+			report.Mutant(stubMutant{
+				status:         tc.status,
+				mutantType:     mutator.ConditionalsBoundary,
+				position:       fakePosition,
+				coverageReason: tc.reason,
 			})
 
 			if got := out.String(); got != tc.want {

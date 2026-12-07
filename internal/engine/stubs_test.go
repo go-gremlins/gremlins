@@ -217,3 +217,7 @@ func (m *mutantStub) TestsRun() []string {
 func (m *mutantStub) SetTestsRun(tests []string) {
 	m.testsRun = tests
 }
+
+func (*mutantStub) CoverageReason() string {
+	return ""
+}

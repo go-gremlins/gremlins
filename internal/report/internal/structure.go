@@ -48,6 +48,9 @@ type Mutation struct {
 	Column    int    `json:"column"`
 	EndLine   int    `json:"end_line"`
 	EndColumn int    `json:"end_column"`
+
+	// CoverageReason says why a NOT COVERED mutant can't be covered as the code stands.
+	CoverageReason string `json:"coverage_reason,omitempty"`
 }
 
 // MutatorType contains the list of all supported mutator types.

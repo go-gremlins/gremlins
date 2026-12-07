@@ -194,4 +194,8 @@ type Mutator interface {
 
 	// SetTestsRun records the tests that were run against the Mutator.
 	SetTestsRun(tests []string)
+
+	// CoverageReason says why a NOT COVERED Mutator can't be covered as the
+	// code stands, and what to do; empty when a test reaching it would do.
+	CoverageReason() string
 }
