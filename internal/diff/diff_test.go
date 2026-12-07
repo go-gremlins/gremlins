@@ -266,3 +266,22 @@ index 1986b66..840352b 100644
 		}
 	}
 }
+
+func TestDiff_ChangedGoFiles(t *testing.T) {
+	changed := []Change{{StartLine: 1, EndLine: 2}}
+	d := Diff{
+		"b.go":         changed,
+		"a.go":         changed,
+		"removed.go":   nil,
+		"a_test.go":    changed,
+		"README.md":    changed,
+		"pkg/main.go":  changed,
+		"pkg/notes.md": nil,
+	}
+
+	got := d.ChangedGoFiles()
+
+	if want := []string{"a.go", "b.go", "pkg/main.go"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("ChangedGoFiles() = %q, want %q", got, want)
+	}
+}

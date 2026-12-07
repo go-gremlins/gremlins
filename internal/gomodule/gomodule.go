@@ -219,10 +219,8 @@ func FindRoot(path string) string {
 		}
 		d := filepath.Dir(path)
 		if d == path {
-			break
+			return ""
 		}
 		path = d
 	}
-
-	return ""
 }

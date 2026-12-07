@@ -65,6 +65,12 @@ func TestUnaryOperatorsAreNotMutatedAsBinaryOnes(t *testing.T) {
 			mutating: true,
 		},
 		{
+			name:     "a prefix + is still ARITHMETIC_BASE",
+			fixture:  "testdata/fixtures/unary_add_go",
+			want:     mutator.ArithmeticBase,
+			mutating: true,
+		},
+		{
 			name:     "an infix + is still ARITHMETIC_BASE",
 			fixture:  "testdata/fixtures/add_go",
 			want:     mutator.ArithmeticBase,

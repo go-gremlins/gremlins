@@ -236,6 +236,15 @@ func TestMutantTimeout(t *testing.T) {
 	if got := mutantTimeout(); got != 30*time.Second {
 		t.Errorf("want --timeout-min, got %s", got)
 	}
+	viper.Set(configuration.UnleashTimeoutMaxKey, "1m")
+	if got := mutantTimeout(); got != 30*time.Second {
+		t.Errorf("want --timeout-min under a higher --timeout-max, got %s", got)
+	}
+	viper.Set(configuration.UnleashTimeoutMinKey, nil)
+	viper.Set(configuration.UnleashTimeoutMaxKey, "2m")
+	if got := mutantTimeout(); got != 2*time.Minute {
+		t.Errorf("want --timeout-max under the 5m default, got %s", got)
+	}
 }
 
 func TestUnleashFindsTheMutantOutsideThePackagesGiven(t *testing.T) {
@@ -266,6 +275,7 @@ func TestMutantVerdict(t *testing.T) {
 		"lived":                {statuses: []mutator.Status{mutator.Lived}, want: 13},
 		"not covered":          {statuses: []mutator.Status{mutator.NotCovered}, want: 14},
 		"timed out":            {statuses: []mutator.Status{mutator.TimedOut}, want: 15},
+		"run timed out":        {statuses: []mutator.Status{mutator.RunTimedOut}, want: 15},
 		"not viable":           {statuses: []mutator.Status{mutator.NotViable}, want: 16},
 		"errored":              {statuses: []mutator.Status{mutator.Errored}, want: 17},
 		"skipped":              {statuses: []mutator.Status{mutator.Skipped}, want: 18},

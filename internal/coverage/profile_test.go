@@ -184,6 +184,20 @@ func TestIsCovered(t *testing.T) {
 			posC:        12,
 			expected:    false,
 		},
+		// Go never writes a block that ends before it starts, but a hand-made
+		// profile can, and it covers nothing.
+		{
+			name:        "false when the block ends on a line before it starts",
+			proFilename: "test",
+			proStartL:   12,
+			proEndL:     10,
+			proStartC:   1,
+			proEndC:     20,
+			posFilename: "test",
+			posL:        12,
+			posC:        5,
+			expected:    false,
+		},
 	}
 
 	for _, tc := range testCases {

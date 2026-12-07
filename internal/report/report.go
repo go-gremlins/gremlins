@@ -18,8 +18,10 @@ package report
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -62,14 +64,15 @@ type reportStatus struct {
 	elapsed *durafmt.Durafmt
 	module  string
 
-	killed     int
-	lived      int
-	timedOut   int
-	notCovered int
-	skipped    int
-	notViable  int
-	runnable   int
-	errored    int
+	killed      int
+	lived       int
+	timedOut    int
+	runTimedOut int
+	notCovered  int
+	skipped     int
+	notViable   int
+	runnable    int
+	errored     int
 
 	mutatorStatistics internal.MutatorType
 
@@ -91,11 +94,13 @@ func newReport(results Results) (*reportStatus, bool) {
 	rep.files = make(map[string][]internal.Mutation)
 	for _, m := range results.Mutants {
 		rep.files[m.Position().Filename] = append(rep.files[m.Position().Filename], internal.Mutation{
-			ID:     m.ID(),
-			Line:   m.Position().Line,
-			Column: m.Position().Column,
-			Type:   m.Type().String(),
-			Status: m.Status().String(),
+			ID:        m.ID(),
+			Line:      m.Position().Line,
+			Column:    m.Position().Column,
+			EndLine:   m.EndPosition().Line,
+			EndColumn: m.EndPosition().Column,
+			Type:      m.Type().String(),
+			Status:    m.Status().String(),
 		})
 
 		reportMutationStatus(m, rep)
@@ -127,6 +132,8 @@ func reportMutationStatus(m mutator.Mutator, rep *reportStatus) {
 		rep.skipped++
 	case mutator.TimedOut:
 		rep.timedOut++
+	case mutator.RunTimedOut:
+		rep.runTimedOut++
 	case mutator.NotViable:
 		rep.notViable++
 	case mutator.Runnable:
@@ -177,7 +184,64 @@ func (r *reportStatus) reportFindings() error {
 		log.Infoln("Baseline: not verified, the reused coverage profile has no Gremlins fingerprint")
 	}
 
-	return r.fileReport()
+	if err := r.fileReport(); err != nil {
+		return err
+	}
+
+	return r.writeCIOutput()
+}
+
+// writeCIOutput appends the results as key=value lines, the format of GitHub's
+// $GITHUB_OUTPUT. The keys are a public contract for gremlins-action: add keys,
+// never rename or remove one.
+func (r *reportStatus) writeCIOutput() error {
+	path := configuration.Get[string](configuration.UnleashCIOutputKey)
+	if path == "" {
+		return nil
+	}
+	lines, err := r.ciOutputLines()
+	if err == nil {
+		err = appendFile(path, lines)
+	}
+	if err != nil {
+		return fmt.Errorf("impossible to write the --ci-output file: %w", err)
+	}
+
+	return nil
+}
+
+func (r *reportStatus) ciOutputLines() (string, error) {
+	var b strings.Builder
+	fmt.Fprintf(&b, "test-efficacy=%.2f\n", r.tEfficacy)
+	fmt.Fprintf(&b, "mutations-coverage=%.2f\n", r.mCovered)
+	fmt.Fprintf(&b, "mutants-total=%d\n", r.lived+r.killed+r.notViable)
+	fmt.Fprintf(&b, "mutants-killed=%d\n", r.killed)
+	fmt.Fprintf(&b, "mutants-lived=%d\n", r.lived)
+	fmt.Fprintf(&b, "mutants-not-covered=%d\n", r.notCovered)
+	fmt.Fprintf(&b, "mutants-not-viable=%d\n", r.notViable)
+	if output := configuration.Get[string](configuration.UnleashOutputKey); output != "" {
+		// Absolute, because the caller may read it from another working directory.
+		abs, err := filepath.Abs(output)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "report=%s\n", abs)
+	}
+
+	return b.String(), nil
+}
+
+// appendFile appends, never truncates: a file such as $GITHUB_OUTPUT may
+// already hold the lines of other steps.
+func appendFile(path, content string) error {
+	//nolint:gosec // output path is from configuration, not arbitrary user input
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o666)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(content)
+
+	return errors.Join(err, f.Close())
 }
 
 func (r *reportStatus) fileReport() error {
@@ -235,7 +299,8 @@ func (r *reportStatus) fullRunReport() {
 	log.Infoln("")
 	log.Infof("Mutation testing completed in %s\n", r.elapsed.String())
 	log.Infof("Killed: %s, Lived: %s, Not covered: %s\n", killed, lived, notCovered)
-	log.Infof("Timed out: %s, Not viable: %s, Skipped: %s, Errored: %s\n", timedOut, notViable, skipped, errored)
+	log.Infof("Timed out: %s, Run timed out: %s, Not viable: %s, Skipped: %s, Errored: %s\n",
+		timedOut, fgGreen(r.runTimedOut), notViable, skipped, errored)
 	log.Infof("Test efficacy: %.2f%%\n", r.tEfficacy)
 	log.Infof("Mutator coverage: %.2f%%\n", r.mCovered)
 }
@@ -244,22 +309,18 @@ func (r *reportStatus) assess(tEfficacy, rCoverage float64) error {
 	if r.isDryRun() {
 		return nil
 	}
-	if r.killed+r.lived == 0 && r.timedOut+r.errored > 0 {
+	if r.killed+r.lived == 0 && r.timedOut+r.runTimedOut+r.errored+r.notViable > 0 {
 		return execution.NewExitErr(execution.NoVerdict)
 	}
 
-	et := configuration.Get[float64](configuration.UnleashThresholdEfficacyKey)
-	if et == 0 {
-		et = float64(configuration.Get[int](configuration.UnleashThresholdEfficacyKey))
-	}
-	if et > 0 && tEfficacy < et {
+	// No killed or lived mutant leaves no efficacy to score; NOT COVERED
+	// mutants still score 0% mutant coverage.
+	scored := r.killed+r.lived > 0
+	// Get casts an int threshold too; an unset one is 0, which no score is below.
+	if scored && tEfficacy < configuration.Get[float64](configuration.UnleashThresholdEfficacyKey) {
 		return execution.NewExitErr(execution.EfficacyThreshold)
 	}
-	ct := configuration.Get[float64](configuration.UnleashThresholdMCoverageKey)
-	if ct == 0 {
-		ct = float64(configuration.Get[int](configuration.UnleashThresholdMCoverageKey))
-	}
-	if ct > 0 && rCoverage < ct {
+	if (scored || r.notCovered > 0) && rCoverage < configuration.Get[float64](configuration.UnleashThresholdMCoverageKey) {
 		return execution.NewExitErr(execution.MutantCoverageThreshold)
 	}
 	failOn, err := FailOnStatuses()
@@ -302,7 +363,7 @@ func FailOnStatuses() ([]mutator.Status, error) {
 
 func (r *reportStatus) count(st mutator.Status) int {
 	if st == mutator.TimedOut {
-		return r.timedOut
+		return r.timedOut + r.runTimedOut
 	}
 
 	return r.errored
@@ -327,7 +388,7 @@ func Do(results Results) error {
 	if err := rep.reportFindings(); err != nil {
 		return err
 	}
-	if !rep.isDryRun() && rep.killed+rep.lived+rep.timedOut+rep.errored+rep.notViable == 0 {
+	if !rep.isDryRun() && rep.killed+rep.lived+rep.timedOut+rep.runTimedOut+rep.errored+rep.notViable == 0 {
 		log.Infoln("No mutant was tested.")
 	}
 
@@ -348,7 +409,7 @@ func Mutant(m mutator.Mutator) {
 		status = fgRed(m.Status())
 	case mutator.NotCovered:
 		status = fgHiYellow(m.Status())
-	case mutator.TimedOut:
+	case mutator.TimedOut, mutator.RunTimedOut:
 		status = fgGreen(m.Status())
 	case mutator.NotViable, mutator.Skipped:
 		status = fgHiBlack(m.Status())
@@ -415,11 +476,7 @@ func generateDiff(m mutator.Mutator) ([]string, error) {
 	}
 
 	lines := strings.Split(diffText, "\n")
-	if len(lines) <= 3 {
-		return nil, nil
-	}
-
-	diffBuilder := make([]string, 0, len(lines)-3)
+	diffBuilder := make([]string, 0, len(lines))
 	for _, line := range lines {
 		switch {
 		case line == "":
@@ -444,8 +501,18 @@ func generateDiff(m mutator.Mutator) ([]string, error) {
 	return diffBuilder, nil
 }
 
-// padding right-aligns a status in 12 columns. strings.Repeat has no loop for
+// padding right-aligns a status in statusWidth columns. strings.Repeat has no loop for
 // a mutant to make endless, which would grow the string until memory ran out.
 func padding(s mutator.Status) string {
-	return strings.Repeat(" ", max(12-len(s.String()), 0))
+	return strings.Repeat(" ", statusWidth-len(s.String()))
 }
+
+// statusWidth right-aligns every status name, with a space before the longest.
+var statusWidth = func() int {
+	w := 0
+	for _, s := range mutator.Statuses {
+		w = max(w, len(s.String()))
+	}
+
+	return w + 1
+}()

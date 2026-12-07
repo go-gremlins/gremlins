@@ -24,7 +24,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -36,9 +35,9 @@ import (
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
-// wantTimeout is the -timeout go is given: the mutant's own bound plus the two
-// seconds that keep go's timeout from firing before Gremlins' own.
-var wantTimeout = (2*time.Second + expectedTimeout*engine.DefaultTimeoutCoefficient).String()
+// wantTimeout is the -timeout go is given: the mutant's own bound, which the
+// test binary enforces from when it starts.
+var wantTimeout = (expectedTimeout * engine.DefaultTimeoutCoefficient).String()
 
 type selectorStub struct {
 	tests  []coverage.TestID
@@ -113,7 +112,7 @@ func runWith(t *testing.T, sel engine.TestSelector, intMode, crossPkg bool) (*co
 			"example.com/vm": {"example.com"},
 		}))
 	}
-	mjd := engine.NewExecutorDealer(mod, newWdDealerStub(t), expectedTimeout, opts...)
+	mjd := engine.NewExecutorDealer(t.Context(), mod, newWdDealerStub(t), expectedTimeout, opts...)
 	mut := &mutantStub{
 		status:  mutator.Runnable,
 		mutType: mutator.ConditionalsBoundary,

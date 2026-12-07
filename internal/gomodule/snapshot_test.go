@@ -235,6 +235,16 @@ func TestSnapshotWalksRootWithSkippedName(t *testing.T) {
 	}
 }
 
+// TestSnapshotOfMissingRootIsEmpty checks that a root that cannot be read
+// gives an empty snapshot.
+func TestSnapshotOfMissingRootIsEmpty(t *testing.T) {
+	s := gomodule.TakeSnapshot(filepath.Join(t.TempDir(), "missing"))
+
+	if len(s) != 0 {
+		t.Errorf("want an empty snapshot, got %v", s)
+	}
+}
+
 func write(t *testing.T, path string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte("written by a test"), 0o600); err != nil {

@@ -41,6 +41,8 @@ func TestParseMemoryLimit(t *testing.T) {
 		"2G":         2 << 30,
 		"2g":         2 << 30,
 		"8589934591": 8<<30 - 1,
+		// The largest that fits in 64 bits.
+		"17179869183G": (1<<34 - 1) << 30,
 	}
 	for in, want := range ok {
 		got, err := ParseMemoryLimit(in)
@@ -165,10 +167,16 @@ func TestParseProcStat(t *testing.T) {
 	t.Parallel()
 	// pid (comm) state ppid pgrp session tty tpgid flags minflt cminflt majflt
 	// cmajflt utime stime cutime cstime priority nice threads itreal starttime vsize rss ...
-	line := "123 (a b) c) S 1 456 456 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 5 0 99 123456789 2048 18446744073709551615 1 1 0 0 0\n"
-	pgid, pages, ok := parseProcStat([]byte(line))
-	if !ok || pgid != 456 || pages != 2048 {
-		t.Errorf("parseProcStat() = %d, %d, %v, want 456, 2048, true", pgid, pages, ok)
+	good := []string{
+		"123 (a b) c) S 1 456 456 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 5 0 99 123456789 2048 18446744073709551615 1 1 0 0 0\n",
+		// The name's parenthesis may be the first byte, and rss the last field.
+		") S 1 456 456 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 5 0 99 123456789 2048",
+	}
+	for _, line := range good {
+		pgid, pages, ok := parseProcStat([]byte(line))
+		if !ok || pgid != 456 || pages != 2048 {
+			t.Errorf("parseProcStat(%q) = %d, %d, %v, want 456, 2048, true", line, pgid, pages, ok)
+		}
 	}
 	for _, bad := range []string{"", "123 (go", "123 (go) S 1", "123 (go) S 1 x 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1", "123 (go) S 1 4 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 x"} {
 		if _, _, ok := parseProcStat([]byte(bad)); ok {
@@ -179,7 +187,8 @@ func TestParseProcStat(t *testing.T) {
 
 func TestParsePsTable(t *testing.T) {
 	t.Parallel()
-	out := "  10  1000\n 10 24\n  20 5\nbad 7\n 30\n 40 x\n"
+	// Each bad row comes before a good one, which must still count.
+	out := "bad 7\n  10  1000\n 30\n 10 24\n 40 x\n  20 5\n"
 	got := parsePsTable([]byte(out))
 	want := map[int]uint64{10: 1024 << 10, 20: 5 << 10}
 	if len(got) != len(want) {

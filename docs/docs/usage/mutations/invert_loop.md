@@ -37,9 +37,31 @@ _Invert loop control_ will perform inversions on control operations, which means
 
 [//]: # (@formatter:off)
 !!! note "Only where the statement is legal"
-    `break` and `continue` are not interchangeable everywhere they both parse. A `break` inside a
-    `switch` that no loop encloses becomes a `continue` that is not in a loop; a `continue` that is
-    what keeps a `for {}` from terminating becomes a `break` that leaves the enclosing function
-    missing a return. Gremlins type-checks a candidate mutant before emitting it, so neither is
-    generated. See [about mutations](index.md#mutants-gremlins-does-not-generate).
+    `break` and `continue` are not interchangeable everywhere they both
+    parse. A `break` inside a `switch` that no loop encloses becomes a
+    `continue` that is not in a loop; a `continue` that is what keeps a
+    `for {}` from terminating becomes a `break` that leaves the enclosing
+    function missing a return. Gremlins type-checks a candidate mutant
+    before emitting it, so neither is generated. See
+    [about mutations](index.md#mutants-gremlins-does-not-generate).
 [//]: # (@formatter:on)
+
+## Skipped statements
+
+A `continue` or `break` that ends a `switch` or `select` case, with
+nothing after it in the loop body, gets no mutant. Inverting it only
+changes whether the case or the loop iteration is left, and either way
+the next iteration starts, so no test could tell the two apart.
+
+=== "Not mutated"
+
+    ```go
+    for _, line := range lines {
+        switch {
+        case line == "":
+            continue // break would also start the next iteration
+        default:
+            out = append(out, line)
+        }
+    }
+    ```
