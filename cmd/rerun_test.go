@@ -275,6 +275,7 @@ func TestMutantVerdict(t *testing.T) {
 		"lived":                {statuses: []mutator.Status{mutator.Lived}, want: 13},
 		"not covered":          {statuses: []mutator.Status{mutator.NotCovered}, want: 14},
 		"timed out":            {statuses: []mutator.Status{mutator.TimedOut}, want: 15},
+		"run timed out":        {statuses: []mutator.Status{mutator.RunTimedOut}, want: 15},
 		"not viable":           {statuses: []mutator.Status{mutator.NotViable}, want: 16},
 		"errored":              {statuses: []mutator.Status{mutator.Errored}, want: 17},
 		"skipped":              {statuses: []mutator.Status{mutator.Skipped}, want: 18},

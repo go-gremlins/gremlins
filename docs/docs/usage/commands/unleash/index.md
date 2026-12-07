@@ -40,11 +40,11 @@ Every exit code `unleash` uses. Scripts and agents can rely on them: a code keep
 | 12   | A mutant ended in a status listed in `--fail-on`                                                                         |
 | 13   | `--mutant`: a mutant LIVED                                                                                               |
 | 14   | `--mutant`: a mutant is NOT COVERED                                                                                      |
-| 15   | `--mutant`: a mutant TIMED OUT                                                                                           |
+| 15   | `--mutant`: a mutant TIMED OUT, or its RUN TIMED OUT                                                                     |
 | 16   | `--mutant`: a mutant is NOT VIABLE                                                                                       |
 | 17   | `--mutant`: a mutant ERRORED                                                                                             |
 | 18   | `--mutant`: a mutant was SKIPPED                                                                                         |
-| 19   | Mutants were run, but every one ended `TIMED OUT`, `ERRORED` or `NOT VIABLE`: the tests judged none of them              |
+| 19   | Mutants were run, but every one ended `TIMED OUT`, `RUN TIMED OUT`, `ERRORED` or `NOT VIABLE`: the tests judged none of them |
 | 20   | `--diff` changed Go files, but none of them is a file the run walked; the files are listed                               |
 | 130  | The run was interrupted by SIGINT or SIGTERM before it finished                                                          |
 
@@ -58,7 +58,7 @@ On the first SIGINT or SIGTERM, the mutants still being tested are stopped and l
 
 With [`--mutant`](#mutant), the code comes from the selected mutants (0, or 13 to 18) rather than from the
 thresholds, `--fail-on` or code 19. When they end differently, it is that of the most urgent status: ERRORED (17),
-TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes before
+TIMED OUT or RUN TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes before
 one that needs a test.
 
 ## Mutant IDs
@@ -66,7 +66,7 @@ one that needs a test.
 Every mutant has an ID, printed after it in the console and written as `id` in the [JSON output](#output):
 
 ```
-       LIVED CONDITIONALS_BOUNDARY at cli.go:42:9 [internal/cli/cli.go:parseArgs:CONDITIONALS_BOUNDARY#2]
+         LIVED CONDITIONALS_BOUNDARY at cli.go:42:9 [internal/cli/cli.go:parseArgs:CONDITIONALS_BOUNDARY#2]
 ```
 
 It is made of the file, relative to the module root; the enclosing function (`Type.Method` for a method, the
@@ -331,8 +331,8 @@ gremlins unleash --output-statuses "lc"
 Output
 
 ```
-       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
- NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+   NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
 ```
 
 #### Filter out out `SKIPPED`, `KILLED`.
@@ -344,17 +344,17 @@ gremlins unleash --S lctv
 Output
 
 ```
-       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
- NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
-  NOT VIABLE CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
-   TIMED OUT CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+   NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+    NOT VIABLE CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+     TIMED OUT CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
 ```
 
 ### Filter letters
 
 - `l` - LIVED
 - `c` - NOT COVERED
-- `t` - TIMED OUT
+- `t` - TIMED OUT and RUN TIMED OUT
 - `k` - KILLED
 - `v` - NOT VIABLE
 - `s` - SKIPPED
@@ -383,9 +383,9 @@ gremlins unleash --output-diff-statuses l
 Output
 
 ```
-       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
-       -x > y
-       +x >= y
+         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+         -x > y
+         +x >= y
 ```
 
 ##### Show diff for both lived and killed mutants
@@ -405,7 +405,7 @@ gremlins unleash --output-diff-statuses lk
 
 A comma-separated list of statuses that fail the run with exit code 12 when
 any mutant ends in one of them, even if the thresholds are met. The allowed
-values are `timed-out` and `errored`. Neither status counts toward test
+values are `timed-out` (TIMED OUT or RUN TIMED OUT) and `errored`. Neither status counts toward test
 efficacy or mutator coverage, so without this flag a run can pass with
 mutants the tests never judged. A threshold failure (exit code 10 or 11) is
 reported first.
@@ -668,8 +668,8 @@ tests that execute the mutated line, in one `go test` with a `-run` pattern. Whe
 survives, the report names the tests that ran against it:
 
 ```
-       LIVED CONDITIONALS_BOUNDARY at vm/vm.go:6:10
-         not caught by: example.com/vm.TestSize, example.com/vm.TestClamp
+         LIVED CONDITIONALS_BOUNDARY at vm/vm.go:6:10
+           not caught by: example.com/vm.TestSize, example.com/vm.TestClamp
 ```
 
 Go's coverage profile does not record which test executed a block, so Gremlins builds a map
@@ -759,8 +759,30 @@ coefficient. For example:
 - Coverage run takes 500ms → timeout = max(500ms, 1s) × 5 = 5 seconds
 - Coverage run takes 2s → timeout = 2s × 5 = 10 seconds
 
+The timeout bounds the test run, from when the test binary starts, so a slow
+build does not use it up; a mutant whose tests run past it is RUN TIMED OUT,
+unless one of them had already failed, which makes it KILLED.
+Building the tests may take up to [`--compile-allowance`](#compile-allowance)
+more, and a mutant still unfinished at that deadline is TIMED OUT.
+
 ```shell
 gremlins unleash --timeout-coefficient=10
+```
+
+### Compile allowance
+
+:material-flag: `--compile-allowance` · :material-sign-direction: Default: `2m`
+
+How long a mutant's test command may take on top of its
+[timeout](#timeout-coefficient), to build the tests. The timeout is enforced
+by the test binary, from when it starts; this deadline stops a build that
+never ends. A mutant still running at the deadline is TIMED OUT, since nothing
+says whether its build or its tests used the time.
+
+The value needs a unit, such as `5m`; `0` uses the default.
+
+```shell
+gremlins unleash --compile-allowance=5m
 ```
 
 ### Timeout min
@@ -786,9 +808,9 @@ A ceiling over each mutant's timeout:
 `timeout = min(max(coverage time × coefficient, timeout-min), timeout-max)`.
 The coefficient gives the longest bound to the slowest suites, and a mutant
 that never ends, such as a loop that appends forever, can use that time to run
-the machine out of memory. A mutant stopped at the ceiling is TIMED OUT.
-The bound covers the whole `go test` call, building the mutant's test binary
-included, so a ceiling shorter than that build times out every mutant.
+the machine out of memory. Like the timeout it caps, the ceiling bounds the
+test run, not the build, which gets [`--compile-allowance`](#compile-allowance)
+on top: a mutant whose tests run past it is RUN TIMED OUT.
 
 The value needs a unit, such as `2m`. `0` (the default) means no ceiling; a
 ceiling below `--timeout-min` is rejected. It also lowers the timeout of a
