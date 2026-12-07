@@ -33,7 +33,8 @@
           "end_line": 10,
           "end_column": 4,
           "type": "CONDITIONALS_NEGATION",
-          "status": "KILLED"
+          "status": "KILLED",
+          "retried": true
         },
         {
           "line": 20,

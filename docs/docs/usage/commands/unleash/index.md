@@ -569,7 +569,9 @@ The output file in JSON format and has the following structure:
           "end_line": 10,
           "end_column": 10,
           "type": "CONDITIONALS_NEGATION",
-          "status": "KILLED"
+          "status": "KILLED",
+          "retried": true
+          //(7)
         }
       ]
     }
@@ -585,6 +587,8 @@ The output file in JSON format and has the following structure:
 4. The elapsed time is expressed in seconds, expressed as floating point number.
 5. The mutant's stable ID, also printed after each mutant in the console. See [Mutant IDs](#mutant-ids).
 6. Where the mutated operator ends: `end_column` is the column just past it, so `line`:`column` to `end_line`:`end_column` is the text the mutant rewrites.
+7. Present only when the status comes from a second run, after the first
+   timed out. See [Retry timed out](#retry-timed-out).
 
 [//]: # (@formatter:off)
 !!! warning
@@ -599,6 +603,23 @@ Enables/disables the [REMOVE_SELF ASSIGNMENTS](../../mutations/remove_self_assig
 
 ```shell
 gremlins unleash --remove-self-assignments
+```
+
+### Retry timed out
+
+:material-flag: `--retry-timed-out` · :material-sign-direction: Default: `true`
+
+A mutant can time out only because the machine was busy, for instance with
+the other workers' tests. Once every other mutant is done, Gremlins runs each
+`TIMED OUT` mutant once more, one at a time, with the same timeout, and
+reports the verdict of that run. In the [JSON output](#output) such a mutant
+has `"retried": true`.
+
+A mutant that really hangs times out twice, so each one costs a second
+timeout. Turn the retry off when that is too slow for your suite:
+
+```shell
+gremlins unleash --retry-timed-out=false
 ```
 
 ### Tags

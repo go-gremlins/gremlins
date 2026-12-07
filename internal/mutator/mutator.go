@@ -194,4 +194,11 @@ type Mutator interface {
 
 	// SetTestsRun records the tests that were run against the Mutator.
 	SetTestsRun(tests []string)
+
+	// Retried reports whether the Mutator's status comes from a second run,
+	// after its first run TIMED OUT.
+	Retried() bool
+
+	// SetRetried records whether the Mutator's status comes from a second run.
+	SetRetried(retried bool)
 }

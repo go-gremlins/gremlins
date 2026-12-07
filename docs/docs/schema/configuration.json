@@ -192,6 +192,12 @@
             "2m"
           ]
         },
+        "retry-timed-out": {
+          "title": "Retry timed out",
+          "description": "Runs each TIMED OUT mutant once more, alone, once the others are done, and reports that run's verdict",
+          "type": "boolean",
+          "default": true
+        },
         "test-memory-limit": {
           "title": "Test memory limit",
           "description": "The cap on each mutant's test memory, in bytes with an optional M or G suffix",

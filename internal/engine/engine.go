@@ -375,8 +375,11 @@ func (mu *Engine) mutationStatus(pos token.Position, evaluated bool) mutator.Sta
 	return status
 }
 
+// poolName names the workers that test mutants.
+const poolName = "mutator"
+
 func (mu *Engine) executeTests(ctx context.Context) report.Results {
-	pool := workerpool.Initialize("mutator")
+	pool := workerpool.Initialize(poolName)
 	pool.Start()
 
 	var mutants []mutator.Mutator
@@ -402,12 +405,46 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 		close(outCh)
 	}()
 
+	retry := configuration.Get[bool](configuration.UnleashRetryTimedOutKey)
+	var timedOut []mutator.Mutator
 	for m := range outCh {
+		if retry && m.Status() == mutator.TimedOut {
+			timedOut = append(timedOut, m)
+
+			continue
+		}
 		mu.logger.Mutant(m)
 		mutants = append(mutants, m)
 	}
+	mu.retryAlone(ctx, timedOut)
 
-	return results(mutants)
+	return results(append(mutants, timedOut...))
+}
+
+// retryAlone runs each TIMED OUT mutant once more, one at a time, now that no
+// other mutant is running, and keeps that run's verdict. An interrupted run
+// keeps the first.
+func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator) {
+	if len(timedOut) == 0 {
+		return
+	}
+	log.Infof("Running %d TIMED OUT mutant(s) again, one at a time\n", len(timedOut))
+	// Worker 0 of the pool, so the retry reuses its working directory.
+	worker := workerpool.NewWorker(0, poolName)
+	for _, m := range timedOut {
+		if checkDone(ctx) {
+			out := make(chan mutator.Mutator, 1)
+			wg := &sync.WaitGroup{}
+			wg.Add(1)
+			mu.jDealer.NewExecutor(m, out, wg).Start(worker)
+			if m.Status() == mutator.Skipped {
+				m.SetStatus(mutator.TimedOut)
+			} else {
+				m.SetRetried(true)
+			}
+		}
+		mu.logger.Mutant(m)
+	}
 }
 
 func checkDone(ctx context.Context) bool {

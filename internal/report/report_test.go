@@ -804,7 +804,7 @@ func TestMutantLogShowsTheID(t *testing.T) {
 func TestReportToFile(t *testing.T) {
 	outFile := "findings.json"
 	mutants := []mutator.Mutator{
-		stubMutant{id: "file1.go:f:CONDITIONALS_NEGATION#1", status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: newPosition("file1.go", 3, 10)},
+		stubMutant{id: "file1.go:f:CONDITIONALS_NEGATION#1", status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: newPosition("file1.go", 3, 10), retried: true},
 		stubMutant{status: mutator.Lived, mutantType: mutator.ArithmeticBase, position: newPosition("file1.go", 8, 20)},
 		stubMutant{status: mutator.NotCovered, mutantType: mutator.IncrementDecrement, position: newPosition("file1.go", 7, 40)},
 		stubMutant{status: mutator.NotViable, mutantType: mutator.InvertAssignments, position: newPosition("file1.go", 8, 10)},
@@ -924,6 +924,7 @@ type stubMutant struct {
 	originSnippet  []byte
 	mutatedSnippet []byte
 	testsRun       []string
+	retried        bool
 }
 
 func (s stubMutant) ID() string {
@@ -990,6 +991,12 @@ func (s stubMutant) TestsRun() []string {
 }
 
 func (stubMutant) SetTestsRun([]string) {}
+
+func (s stubMutant) Retried() bool {
+	return s.retried
+}
+
+func (stubMutant) SetRetried(bool) {}
 
 func TestMutantLogNamesTheTestsASurvivingMutantSurvived(t *testing.T) {
 	testCases := map[string]struct {

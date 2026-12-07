@@ -48,6 +48,8 @@ type Mutation struct {
 	Column    int    `json:"column"`
 	EndLine   int    `json:"end_line"`
 	EndColumn int    `json:"end_column"`
+	// Retried marks a status that comes from a second run, after the first TIMED OUT.
+	Retried bool `json:"retried,omitempty"`
 }
 
 // MutatorType contains the list of all supported mutator types.

@@ -54,6 +54,7 @@ const (
 	UnleashTimeoutMinKey = "unleash.timeout-min"
 	// UnleashTimeoutMaxKey is the ceiling over the per-mutant timeout.
 	UnleashTimeoutMaxKey         = "unleash.timeout-max"
+	UnleashRetryTimedOutKey      = "unleash.retry-timed-out"
 	UnleashIntegrationMode       = "unleash.integration"
 	UnleashCrossPackageKey       = "unleash.cross-package"
 	UnleashTestSelectionKey      = "unleash.test-selection"

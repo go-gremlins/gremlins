@@ -100,6 +100,7 @@ func newReport(results Results) (*reportStatus, bool) {
 			EndColumn: m.EndPosition().Column,
 			Type:      m.Type().String(),
 			Status:    m.Status().String(),
+			Retried:   m.Retried(),
 		})
 
 		reportMutationStatus(m, rep)

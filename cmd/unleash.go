@@ -78,6 +78,7 @@ const (
 	paramFailOn             = "fail-on"
 	paramTimeoutMin         = "timeout-min"
 	paramTimeoutMax         = "timeout-max"
+	paramRetryTimedOut      = "retry-timed-out"
 	paramMutant             = "mutant"
 
 	// Thresholds.
@@ -518,6 +519,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramMutant, CfgKey: configuration.UnleashMutantKey, DefaultV: "", Usage: "test only the mutant with this ID (or unique ID prefix), as printed after each mutant; exits 0 only if it is killed"},
 		{Name: paramTimeoutMin, CfgKey: configuration.UnleashTimeoutMinKey, DefaultV: time.Duration(0), Usage: "the floor under each mutant's timeout, regardless of how fast the test suite is"},
 		{Name: paramTimeoutMax, CfgKey: configuration.UnleashTimeoutMaxKey, DefaultV: time.Duration(0), Usage: "the ceiling over each mutant's timeout, regardless of how slow the test suite is; 0 means none"},
+		{Name: paramRetryTimedOut, CfgKey: configuration.UnleashRetryTimedOutKey, DefaultV: true, Usage: "run each TIMED OUT mutant once more, alone, once the others are done, and report that run's verdict"},
 	}
 
 	for _, f := range fls {
