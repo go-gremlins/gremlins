@@ -24,6 +24,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -147,9 +148,12 @@ func (m *TokenMutator) Apply(dir string) (string, error) {
 		return "", err
 	}
 	m.origSnippet = extractSnippet(orig, m.Position().Line, 3)
+	// From the source with the token swapped, not from the printed payload: the
+	// printer realigns comments and reindents, which would show lines the
+	// mutant never touched.
+	m.mutatedSnippet = extractSnippet(m.swappedSource(orig), m.Position().Line, 3)
 
 	payload := m.mutatedFile()
-	m.mutatedSnippet = extractSnippet(payload, m.Position().Line, 3)
 
 	mutated := filepath.Join(dir, filepath.Base(filename))
 	if err := os.WriteFile(mutated, payload, 0o600); err != nil {
@@ -157,6 +161,14 @@ func (m *TokenMutator) Apply(dir string) (string, error) {
 	}
 
 	return writeOverlay(dir, map[string]string{filename: mutated})
+}
+
+// swappedSource is src with the mutant's token replaced in place.
+func (m *TokenMutator) swappedSource(src []byte) []byte {
+	start, end := m.Position().Offset, m.EndPosition().Offset
+	mutated := tokenMutations[m.Type()][m.tokenNode.Tok()].String()
+
+	return slices.Concat(src[:start], []byte(mutated), src[end:])
 }
 
 // mutatedFile prints the file with the token mutated, and puts the token back.

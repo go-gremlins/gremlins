@@ -545,6 +545,8 @@ can pipe it without a temporary file:
 gremlins unleash --output - | jq '.files[].mutations[] | select(.status == "LIVED")'
 ```
 
+To write to a file that is itself named `-`, give it a path: `--output ./-`.
+
 The output file in JSON format and has the following structure:
 
 [//]: # (@formatter:off)

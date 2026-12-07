@@ -498,10 +498,11 @@ func changedLines(m mutator.Mutator) (string, string) {
 	var original, mutated []string
 	for _, line := range diff {
 		switch line[0] {
+		// A CRLF file's \r is no part of the code.
 		case '-':
-			original = append(original, line[1:])
+			original = append(original, strings.TrimSuffix(line[1:], "\r"))
 		case '+':
-			mutated = append(mutated, line[1:])
+			mutated = append(mutated, strings.TrimSuffix(line[1:], "\r"))
 		}
 	}
 
