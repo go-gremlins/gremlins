@@ -114,6 +114,11 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, pkg := range pkgs {
+		if pkg.hasTests {
+			c.mapTargets = append(c.mapTargets, pkg.importPath)
+		}
+	}
 
 	// Without a cache directory the map is still built, just not remembered.
 	cacheDir, err := c.cacheDirPath(cacheKey(c.cacheScope(), c.buildTags))
@@ -141,9 +146,7 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 		}
 		res := c.mapPackage(&pkg, tm, cacheDir)
 		done += res.tests
-		if res.cached {
-			reused += res.tests
-		}
+		reused += res.reused
 		if res.mapped {
 			tm.mapped[pkg.importPath] = struct{}{}
 		}
@@ -153,16 +156,19 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 	return tm, nil
 }
 
-// mapResult is what became of one package's tests.
+// mapResult is what became of one package's tests, and how many came from the
+// cache.
 type mapResult struct {
 	tests  int
-	cached bool
+	reused int
 	mapped bool
 }
 
-// mapPackage maps a package's tests, unless the cache holds a mapping made from
-// a binary with the same build ID. An empty cacheDir means no cache.
+// mapPackage maps a package's tests, except those the cache holds and the
+// change since cannot have reached. An empty cacheDir means no cache.
 func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) mapResult {
+	// Read before compiling, so an edit made meanwhile reads as a change next run.
+	source := c.sourceOf(pkg)
 	binary, err := c.compileTests(pkg.importPath)
 	if err != nil {
 		log.Errorf("cannot compile the tests of %s, so it will run its whole suite: %v\n", pkg.importPath, err)
@@ -180,14 +186,17 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 		log.Errorf("cannot identify the test binary of %s, so its mapping will not be cached: %v\n",
 			pkg.importPath, err)
 	}
+	var cached cachedPackage
+	hit := false
 	if id != "" && cacheDir != "" {
-		if entry, ok := loadCachedPackage(cacheDir, pkg.importPath); ok && entry.BuildID == id {
-			for name, profile := range c.fromCache(entry.Tests) {
-				tm.profiles[TestID{Pkg: pkg.importPath, Name: name}] = profile
-			}
-
-			return mapResult{tests: len(entry.Tests), cached: true, mapped: true}
+		cached, hit = loadCachedPackage(cacheDir, pkg.importPath)
+	}
+	if hit && cached.BuildID == id {
+		for name, profile := range c.fromCache(cached.Tests) {
+			tm.profiles[TestID{Pkg: pkg.importPath, Name: name}] = profile
 		}
+
+		return mapResult{tests: len(cached.Tests), reused: len(cached.Tests), mapped: true}
 	}
 
 	names, err := c.listTests(pkg)
@@ -197,11 +206,28 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 		return mapResult{}
 	}
 
-	complete := true
+	var kept map[string]Profile
+	if hit {
+		kept = c.reusableFrom(cached, source)
+	}
+	var toRun []string
+	for _, name := range names {
+		if _, ok := kept[name]; !ok {
+			toRun = append(toRun, name)
+		}
+	}
+
+	complete, reused := true, 0
 	mapped := make(map[string]Profile, len(names))
-	results := c.runTests(pkg, names)
+	results := c.runTests(pkg, toRun)
 	// Read in the listed order, not the order the runs finished in.
 	for _, name := range names {
+		if profile, ok := kept[name]; ok {
+			mapped[name] = profile
+			reused++
+
+			continue
+		}
 		r := results[name]
 		// A package already lost is not worth the re-runs.
 		if complete {
@@ -224,13 +250,46 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 		tm.profiles[TestID{Pkg: pkg.importPath, Name: name}] = profile
 	}
 	if id != "" && cacheDir != "" {
-		entry := cachedPackage{Version: cacheVersion, ImportPath: pkg.importPath, BuildID: id, Tests: c.toCache(mapped)}
+		entry := cachedPackage{
+			Version: cacheVersion, ImportPath: pkg.importPath, BuildID: id,
+			Source: source, Tests: c.toCache(mapped),
+		}
 		if err := entry.save(cacheDir); err != nil {
 			log.Errorf("cannot write the test map cache for %s: %v\n", pkg.importPath, err)
 		}
 	}
 
-	return mapResult{tests: len(names), mapped: true}
+	return mapResult{tests: len(names), reused: reused, mapped: true}
+}
+
+// sourceOf is the package's source print, empty when it cannot be read or a
+// profile also holds other packages' lines.
+func (c *Coverage) sourceOf(pkg *testPackage) sourcePrint {
+	if c.testMapCoverPkg(pkg.importPath) != pkg.importPath {
+		return sourcePrint{}
+	}
+	source, ok := c.sourcePrintOf(pkg)
+	if ok {
+		source.Inputs, ok = c.buildInputsOf(pkg)
+	}
+	if !ok {
+		log.Errorf("cannot read what %s is built from, so a change to it will re-map all its tests\n", pkg.importPath)
+
+		return sourcePrint{}
+	}
+
+	return source
+}
+
+// reusableFrom returns the cached mappings the change since cannot have
+// reached, named as this run names files.
+func (c *Coverage) reusableFrom(cached cachedPackage, now sourcePrint) map[string]Profile {
+	kept, ok := reusable(cached, now)
+	if !ok {
+		return nil
+	}
+
+	return c.fromCache(kept)
 }
 
 // testRun is what one test's mapping run executed, or why it could not be

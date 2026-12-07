@@ -43,6 +43,10 @@ import (
 // of each test run.
 const DefaultTimeoutCoefficient = 5
 
+// DefaultCompileAllowance is how long a mutant's test command may take over
+// the bound on its test run, to build the tests.
+const DefaultCompileAllowance = 2 * time.Minute //nomutant:arithmetic-base a constant declaration has no coverage block to run
+
 // ExecutorDealer is the initializer for new workerpool.Executor.
 type ExecutorDealer interface {
 	NewExecutor(mut mutator.Mutator, outCh chan<- mutator.Mutator, wg *sync.WaitGroup) workerpool.Executor
@@ -65,6 +69,7 @@ type MutantExecutorDealer struct {
 	mod               gomodule.GoModule
 	buildTags         string
 	testExecutionTime time.Duration
+	compileAllowance  time.Duration
 	testMemoryLimit   uint64
 	dryRun            bool
 	integrationMode   bool
@@ -161,6 +166,12 @@ func NewExecutorDealer(ctx context.Context, mod gomodule.GoModule, wdd workdir.D
 	}
 
 	// runUnleash has already rejected a value it cannot read.
+	allowance, _ := configuration.GetDuration(configuration.UnleashCompileAllowanceKey)
+	if allowance <= 0 {
+		allowance = DefaultCompileAllowance
+	}
+
+	// runUnleash has already rejected a value it cannot read.
 	memoryLimit, _ := TestMemoryLimit()
 
 	jd := MutantExecutorDealer{
@@ -172,6 +183,7 @@ func NewExecutorDealer(ctx context.Context, mod gomodule.GoModule, wdd workdir.D
 		integrationMode:   integrationMode,
 		testCPU:           testCPU,
 		testExecutionTime: timeout,
+		compileAllowance:  allowance,
 		testMemoryLimit:   memoryLimit,
 		execContext:       exec.CommandContext,
 	}
@@ -203,6 +215,7 @@ func (m MutantExecutorDealer) NewExecutor(mut mutator.Mutator, outCh chan<- muta
 		execContext:       m.execContext,
 		testCPU:           m.testCPU,
 		testExecutionTime: m.testExecutionTime,
+		compileAllowance:  m.compileAllowance,
 		testMemoryLimit:   m.testMemoryLimit,
 	}
 
@@ -223,6 +236,7 @@ type mutantExecutor struct {
 	module            gomodule.GoModule
 	buildTags         string
 	testExecutionTime time.Duration
+	compileAllowance  time.Duration
 	testMemoryLimit   uint64
 	dryRun            bool
 	integrationMode   bool
@@ -283,7 +297,9 @@ func (m *mutantExecutor) Start(w *workerpool.Worker) {
 }
 
 func (m *mutantExecutor) runTests(rootDir, overlay, pkg string) mutator.Status {
-	ctx, cancel := context.WithTimeout(m.runCtx, m.testExecutionTime)
+	// go test's -timeout bounds the run from when the test binary starts; this
+	// deadline is the backstop for a build that never ends.
+	ctx, cancel := context.WithTimeout(m.runCtx, m.testExecutionTime+m.compileAllowance)
 	defer cancel()
 
 	cmd := m.execContext(ctx, "go", m.getTestArgs(overlay, m.selectTests(pkg))...)
@@ -319,6 +335,12 @@ func (m *mutantExecutor) runTests(rootDir, overlay, pkg string) mutator.Status {
 			m.mutant.Position(), used>>20, m.testMemoryLimit>>20)
 
 		return mutator.Errored
+	}
+	// The test binary's own report that the run overran beats the backstop,
+	// which may expire while that report is still being written. A test that
+	// failed before then is still a kill.
+	if err != nil && out.sawRunTimeout() && !out.sawFailedTest() {
+		return mutator.RunTimedOut
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return mutator.TimedOut
@@ -443,10 +465,7 @@ func (m *mutantExecutor) getTestArgs(overlay string, sel testRun) []string {
 	if m.buildTags != "" {
 		args = append(args, "-tags", m.buildTags)
 	}
-	// Here we add some seconds to the timeout to be sure it's gremlins that catches the test
-	// timeout and not the test itself. The timeout on the test prevents the test.* processes
-	// from hanging forever.
-	args = append(args, "-timeout", (2*time.Second + m.testExecutionTime).String())
+	args = append(args, "-timeout", m.testExecutionTime.String())
 	args = append(args, "-failfast")
 
 	if m.testCPU != 0 {
@@ -545,9 +564,16 @@ const maxScannedLine = 512
 // not pass: a failing test, a panic, or a binary that exited non-zero.
 var goFailedTestRun = regexp.MustCompile(`^FAIL\t\S+\t\d+\.\d+s$`)
 
+// goFailedTest is the line a test binary prints for each test that failed. A
+// binary whose -timeout expires prints none for the test it stopped.
+var goFailedTest = regexp.MustCompile(`^\s*--- FAIL: `)
+
 // goSignalPrefix starts the line go prints right before a test binary's FAIL
 // line when that binary was terminated by a signal, such as an OOM kill.
 var goSignalPrefix = []byte("signal: ")
+
+// goRunTimedOut starts what a test binary prints when its -timeout expires.
+var goRunTimedOut = []byte("panic: test timed out after ")
 
 // goBuildFailed is the line go prints for a package that does not compile.
 var goBuildFailed = regexp.MustCompile(`^FAIL\t\S+ \[build failed\]$`)
@@ -562,6 +588,8 @@ type outputScanner struct {
 	failedRun   bool
 	buildFailed bool
 	signalled   bool
+	runTimedOut bool
+	failedTest  bool
 }
 
 func (s *outputScanner) Write(p []byte) (int, error) {
@@ -596,6 +624,10 @@ func (s *outputScanner) endLine() {
 			s.failedRun = true
 		case goBuildFailed.Match(l):
 			s.buildFailed = true
+		case bytes.HasPrefix(l, goRunTimedOut):
+			s.runTimedOut = true
+		case goFailedTest.Match(l):
+			s.failedTest = true
 		}
 	}
 	s.afterSignal = !s.overflow && bytes.HasPrefix(l, goSignalPrefix)
@@ -612,6 +644,22 @@ func (s *outputScanner) sawFailedTestRun() bool {
 	defer s.mu.Unlock()
 
 	return s.failedRun
+}
+
+// sawRunTimeout reports whether a test binary said its tests ran past -timeout.
+func (s *outputScanner) sawRunTimeout() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.runTimedOut
+}
+
+// sawFailedTest reports whether a test binary said one of its tests failed.
+func (s *outputScanner) sawFailedTest() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.failedTest
 }
 
 // sawBuildFailure reports whether go said a package did not compile.
