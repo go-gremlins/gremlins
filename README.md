@@ -10,9 +10,9 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/go-gremlins/gremlins/badge)](https://scorecard.dev/viewer/?uri=github.com/go-gremlins/gremlins)
 [![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fgo-gremlins%2Fgremlins.svg?type=shield)](https://app.fossa.com/projects/git%2Bgithub.com%2Fgo-gremlins%2Fgremlins?ref=badge_shield)
 
-Gremlins is a mutation testing tool for Go. It has been made to work well on _smallish_ Go modules, for example
-_microservices_, on which it helps validate the tests, aids the TDD process and can be used as a CI quality gate.
-As of now, Gremlins doesn't work very well on very big Go modules, mainly because a run can take hours to complete.
+Gremlins is a mutation testing tool for Go. It checks whether your tests catch real changes to your code, helps with
+TDD, and works as a quality gate in CI. On large modules, `--test-selection` runs only the tests that reach each mutant,
+and `--diff` limits a run to the code a change touched.
 
 ![](docs/docs/assets/images/gremlins-term.webp)
 
