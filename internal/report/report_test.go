@@ -70,7 +70,7 @@ func TestReport(t *testing.T) {
 				// Limit the time reporting to the first two units (millis are excluded)
 				testingLine +
 				"Killed: 1, Lived: 1, Not covered: 1\n" +
-				"Timed out: 1, Not viable: 1, Skipped: 1, Errored: 0\n" +
+				"Timed out: 1, Run timed out: 0, Not viable: 1, Skipped: 1, Errored: 0\n" +
 				"Test efficacy: 50.00% (1/2)\n" +
 				"Mutator coverage: 66.67% (2/3)\n",
 		},
@@ -83,7 +83,7 @@ func TestReport(t *testing.T) {
 				// Limit the time reporting to the first two units (millis are excluded)
 				testingLine +
 				"Killed: 0, Lived: 0, Not covered: 1\n" +
-				"Timed out: 0, Not viable: 0, Skipped: 0, Errored: 0\n" +
+				"Timed out: 0, Run timed out: 0, Not viable: 0, Skipped: 0, Errored: 0\n" +
 				"Test efficacy: 0.00% (0/0)\n" +
 				"Mutator coverage: 0.00% (0/1)\n" +
 				"No mutant was tested.\n",
@@ -93,12 +93,13 @@ func TestReport(t *testing.T) {
 			mutants: []mutator.Mutator{
 				stubMutant{status: mutator.TimedOut, mutantType: mutator.ConditionalsNegation, position: fakePosition},
 				stubMutant{status: mutator.TimedOut, mutantType: mutator.ConditionalsBoundary, position: fakePosition},
+				stubMutant{status: mutator.RunTimedOut, mutantType: mutator.ConditionalsBoundary, position: fakePosition},
 			},
 			want: "\n" +
 				// Limit the time reporting to the first two units (millis are excluded)
 				testingLine +
 				"Killed: 0, Lived: 0, Not covered: 0\n" +
-				"Timed out: 2, Not viable: 0, Skipped: 0, Errored: 0\n" +
+				"Timed out: 2, Run timed out: 1, Not viable: 0, Skipped: 0, Errored: 0\n" +
 				"Test efficacy: 0.00% (0/0)\n" +
 				coverageLine,
 		},
@@ -113,7 +114,7 @@ func TestReport(t *testing.T) {
 				// Limit the time reporting to the first two units (millis are excluded)
 				testingLine +
 				"Killed: 1, Lived: 1, Not covered: 0\n" +
-				"Timed out: 0, Not viable: 0, Skipped: 0, Errored: 1\n" +
+				"Timed out: 0, Run timed out: 0, Not viable: 0, Skipped: 0, Errored: 1\n" +
 				"Test efficacy: 50.00% (1/2)\n" +
 				"Mutator coverage: 100.00% (2/2)\n",
 		},
@@ -424,6 +425,7 @@ func TestAssessmentFailOn(t *testing.T) {
 		{name: "an errored mutant fails with --fail-on errored", failOn: "errored", status: mutator.Errored, wantCode: 12},
 		{name: "a timed-out mutant fails with --fail-on timed-out", failOn: "timed-out", status: mutator.TimedOut, wantCode: 12},
 		{name: "a timed-out mutant passes with --fail-on errored", failOn: "errored", status: mutator.TimedOut},
+		{name: "a run-timed-out mutant fails with --fail-on timed-out", failOn: "timed-out", status: mutator.RunTimedOut, wantCode: 12},
 		{name: "both values are accepted together", failOn: "errored, timed-out", status: mutator.TimedOut, wantCode: 12},
 		{name: "a threshold failure comes first", failOn: "errored", status: mutator.Errored, threshold: 100, wantCode: 10},
 	}
@@ -475,6 +477,7 @@ func TestAssessmentNoVerdict(t *testing.T) {
 		wantCode  int
 	}{
 		{name: "every mutant timed out", statuses: []mutator.Status{mutator.TimedOut, mutator.TimedOut}, wantCode: 19},
+		{name: "every mutant's run timed out", statuses: []mutator.Status{mutator.RunTimedOut}, wantCode: 19},
 		{name: "every mutant timed out or errored", statuses: []mutator.Status{mutator.TimedOut, mutator.Errored, mutator.Skipped, mutator.NotCovered}, wantCode: 19},
 		{name: "every mutant not viable", statuses: []mutator.Status{mutator.NotViable, mutator.NotViable}, wantCode: 19},
 		{name: "not viable mixed with no verdict", statuses: []mutator.Status{mutator.NotViable, mutator.TimedOut, mutator.NotCovered}, wantCode: 19},
@@ -490,6 +493,37 @@ func TestAssessmentNoVerdict(t *testing.T) {
 			defer log.Reset()
 
 			viper.Set(configuration.UnleashThresholdEfficacyKey, tc.threshold)
+			defer viper.Reset()
+
+			data := report.Results{Elapsed: 1 * time.Minute}
+			for _, st := range tc.statuses {
+				data.Mutants = append(data.Mutants, stubMutant{status: st, mutantType: mutator.ConditionalsNegation, position: fakePosition})
+			}
+
+			assertExitCode(t, report.Do(data), tc.wantCode)
+		})
+	}
+}
+
+func TestAssessmentNothingTested(t *testing.T) {
+	// A --diff run that touches no mutant skips every one: with no score,
+	// the thresholds must not fail it.
+	testCases := []struct {
+		name     string
+		statuses []mutator.Status
+		wantCode int
+	}{
+		{name: "every mutant skipped", statuses: []mutator.Status{mutator.Skipped, mutator.Skipped}},
+		{name: "not covered mutants fail the coverage threshold", statuses: []mutator.Status{mutator.Skipped, mutator.NotCovered}, wantCode: 11},
+		{name: "a tested mutant is scored", statuses: []mutator.Status{mutator.Skipped, mutator.Lived}, wantCode: 10},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			log.Init(&bytes.Buffer{}, &bytes.Buffer{})
+			defer log.Reset()
+
+			viper.Set(configuration.UnleashThresholdEfficacyKey, 90)
+			viper.Set(configuration.UnleashThresholdMCoverageKey, 90)
 			defer viper.Reset()
 
 			data := report.Results{Elapsed: 1 * time.Minute}
@@ -548,7 +582,7 @@ func TestReportSaysWhenNothingWasTested(t *testing.T) {
 // TestReportCountsEveryTestedMutant checks that each tested status counts on its own: one killed
 // mutant beside one of each other tested status is not "nothing tested".
 func TestReportCountsEveryTestedMutant(t *testing.T) {
-	for _, st := range []mutator.Status{mutator.Lived, mutator.TimedOut, mutator.Errored, mutator.NotViable} {
+	for _, st := range []mutator.Status{mutator.Lived, mutator.TimedOut, mutator.RunTimedOut, mutator.Errored, mutator.NotViable} {
 		t.Run(st.String(), func(t *testing.T) {
 			out := &bytes.Buffer{}
 			log.Init(out, &bytes.Buffer{})
@@ -645,7 +679,7 @@ func TestMutantNoDiff(t *testing.T) {
 		}
 		report.Mutant(m)
 
-		want := "       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n"
+		want := "         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n"
 		got := out.String()
 		if !cmp.Equal(got, want) {
 			t.Error(cmp.Diff(want, got))
@@ -715,7 +749,7 @@ func TestMutantDiff(t *testing.T) {
 				if errOut.Len() > 0 {
 					t.Errorf("unexpected error logged: %q", errOut.String())
 				}
-				want := "       -if x > y {\n       +if x >= y {\n          x = 10\n"
+				want := "         -if x > y {\n         +if x >= y {\n            x = 10\n"
 				got := out.String()
 				if !cmp.Equal(got, want) {
 					t.Error(cmp.Diff(want, got))
@@ -766,17 +800,20 @@ func TestMutantLog(t *testing.T) {
 	report.Mutant(m)
 	m = stubMutant{status: mutator.Skipped, mutantType: mutator.ConditionalsBoundary, position: fakePosition}
 	report.Mutant(m)
+	m = stubMutant{status: mutator.RunTimedOut, mutantType: mutator.ConditionalsBoundary, position: fakePosition}
+	report.Mutant(m)
 
 	got := out.String()
 
 	want := "" +
-		"       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
-		"      KILLED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
-		" NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
-		"    RUNNABLE CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
-		"  NOT VIABLE CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
-		"   TIMED OUT CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
-		"     SKIPPED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n"
+		"         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+		"        KILLED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+		"   NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+		"      RUNNABLE CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+		"    NOT VIABLE CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+		"     TIMED OUT CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+		"       SKIPPED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+		" RUN TIMED OUT CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n"
 
 	if !cmp.Equal(got, want) {
 		t.Error(cmp.Diff(got, want))
@@ -795,7 +832,7 @@ func TestMutantLogShowsTheID(t *testing.T) {
 		position:   fakePosition,
 	})
 
-	want := "       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3 [aFolder/aFile.go:f:CONDITIONALS_BOUNDARY#1]\n"
+	want := "         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3 [aFolder/aFile.go:f:CONDITIONALS_BOUNDARY#1]\n"
 	if got := out.String(); got != want {
 		t.Error(cmp.Diff(want, got))
 	}
@@ -950,6 +987,13 @@ func (s stubMutant) Position() token.Position {
 	return s.position
 }
 
+func (s stubMutant) EndPosition() token.Position {
+	p := s.position
+	p.Column++
+
+	return p
+}
+
 func (stubMutant) Pos() token.Pos {
 	return 123
 }
@@ -993,30 +1037,30 @@ func TestMutantLogNamesTheTestsASurvivingMutantSurvived(t *testing.T) {
 		"a surviving mutant says what did not catch it": {
 			status:   mutator.Lived,
 			testsRun: []string{"example.com.TestRange", "example.com/vm.TestSize"},
-			want: "       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
-				"         not caught by: example.com.TestRange, example.com/vm.TestSize\n",
+			want: "         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+				"           not caught by: example.com.TestRange, example.com/vm.TestSize\n",
 		},
 		// The whole suite ran, so there is no shorter answer than "your tests".
 		"nothing is added when the whole suite ran": {
 			status: mutator.Lived,
-			want:   "       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n",
+			want:   "         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n",
 		},
 		"a killed mutant needs no account of what caught it": {
 			status:   mutator.Killed,
 			testsRun: []string{"example.com.TestRange"},
-			want:     "      KILLED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n",
+			want:     "        KILLED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n",
 		},
 		"a list as long as the limit is shown whole": {
 			status:   mutator.Lived,
 			testsRun: []string{"p.T1", "p.T2", "p.T3", "p.T4", "p.T5"},
-			want: "       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
-				"         not caught by: p.T1, p.T2, p.T3, p.T4, p.T5\n",
+			want: "         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+				"           not caught by: p.T1, p.T2, p.T3, p.T4, p.T5\n",
 		},
 		"a long list is cut short and counted": {
 			status:   mutator.Lived,
 			testsRun: []string{"p.T1", "p.T2", "p.T3", "p.T4", "p.T5", "p.T6", "p.T7"},
-			want: "       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
-				"         not caught by: p.T1, p.T2, p.T3, p.T4, p.T5 (+2 more)\n",
+			want: "         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+				"           not caught by: p.T1, p.T2, p.T3, p.T4, p.T5 (+2 more)\n",
 		},
 	}
 

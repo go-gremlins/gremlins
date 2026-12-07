@@ -24,6 +24,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/tools/cover"
@@ -74,6 +75,16 @@ type Coverage struct {
 	profileOut string
 	// root is the module root made absolute, for the fingerprint.
 	root string
+
+	// env is the toolchain's answer to go env, asked once per run.
+	env     *goEnvironment
+	envOnce sync.Once
+
+	// mapTargets are the packages whose tests the map runs, and depsIndex what
+	// one go list says of their test binaries, asked once per run.
+	mapTargets []string
+	depsIndex  map[string]listedDeps
+	depsOnce   sync.Once
 }
 
 // Option for the Coverage initialization.

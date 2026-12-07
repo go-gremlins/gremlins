@@ -43,6 +43,7 @@ import (
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
+	"github.com/go-gremlins/gremlins/internal/log"
 )
 
 // Engine is the "engine" that performs the mutation testing.
@@ -128,7 +129,8 @@ func (mu *Engine) Discover() []mutator.Mutator {
 
 // Run executes the mutation testing.
 //
-// It walks the fs.FS provided and checks every .go file which is not a test.
+// It walks the fs.FS provided and checks every .go file which is not a test,
+// except for files in testdata and vendor directories.
 // For each file it will scan for tokenMutations and gather all the mutants found.
 func (mu *Engine) Run(ctx context.Context) report.Results {
 	mu.mutantStream = make(chan mutator.Mutator)
@@ -156,7 +158,7 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 func (mu *Engine) walk() map[string]bool {
 	walked := map[string]bool{}
 	_ = fs.WalkDir(mu.fs, ".", func(path string, d fs.DirEntry, _ error) error {
-		if d != nil && d.IsDir() && !mu.module.Reaches(path) {
+		if d != nil && d.IsDir() && (isSkippedDir(path, d) || !mu.module.Reaches(path)) {
 			return fs.SkipDir
 		}
 		isGoCode := filepath.Ext(path) == ".go" && !strings.HasSuffix(path, "_test.go")
@@ -172,6 +174,13 @@ func (mu *Engine) walk() map[string]bool {
 	})
 
 	return walked
+}
+
+// isSkippedDir reports whether dir holds code that is not the module's own:
+// testdata routinely holds intentionally malformed Go fixtures, and vendor
+// holds third-party code. The go command's ./... skips both as well.
+func isSkippedDir(path string, d fs.DirEntry) bool {
+	return path != "." && (d.Name() == "testdata" || d.Name() == "vendor")
 }
 
 // diffUnmatched returns the Go files the diff changed when none of them was
@@ -218,10 +227,22 @@ func (mu *Engine) runOnFile(fileName string) {
 	}) {
 		return
 	}
-	src, _ := mu.fs.Open(fileName)
+	src, err := mu.fs.Open(fileName)
+	if err != nil {
+		log.Errorf("could not open %s, skipping: %v\n", fileName, err)
+
+		return
+	}
 	set := token.NewFileSet()
-	file, _ := parser.ParseFile(set, fileName, src, parser.ParseComments)
+	file, err := parser.ParseFile(set, fileName, src, parser.ParseComments)
 	_ = src.Close()
+	if file == nil {
+		// ParseFile returns a partial AST for recoverable syntax errors; a nil
+		// file means the source was too broken to produce anything.
+		log.Errorf("could not parse %s, skipping: %v\n", fileName, err)
+
+		return
+	}
 
 	evaluated := append(evaluatedCases(set, file, mu.codeData.Cov), funcLitGaps(set, file, mu.codeData.Cov)...)
 	directives := buildDirectiveIndex(set, file)
@@ -236,6 +257,9 @@ func (mu *Engine) runOnFile(fileName string) {
 			}
 			for _, e := range typeSetExprs(node) {
 				skip[e] = true
+			}
+			for _, b := range tailBranches(node) {
+				skip[b] = true
 			}
 			n, ok := NewTokenNode(node)
 			if !ok {

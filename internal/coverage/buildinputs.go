@@ -1,0 +1,223 @@
+/*
+ * Copyright 2026 The Gremlins Authors
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
+ */
+
+package coverage
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+)
+
+// buildEnvVars are the settings that change a test binary without a change to
+// any source file.
+var buildEnvVars = []string{
+	"GOOS", "GOARCH", "GOAMD64", "GOARM", "GOARM64", "GO386", "GOMIPS", "GOMIPS64", "GOPPC64", "GORISCV64", "GOWASM",
+	"CGO_ENABLED", "CC", "CXX", "CGO_CFLAGS", "CGO_CPPFLAGS", "CGO_CXXFLAGS", "CGO_FFLAGS", "CGO_LDFLAGS",
+	"GOEXPERIMENT", "GOFIPS140", "GOFLAGS",
+}
+
+// buildInputsOf hashes what the test binary is built from besides the package's
+// own files: build settings, go.mod, editable dependencies and embedded files.
+func (c *Coverage) buildInputsOf(pkg *testPackage) (string, bool) {
+	env, ok := c.goEnv()
+	if !ok {
+		return "", false
+	}
+	deps, ok := c.dependencies(pkg, env)
+	if !ok {
+		return "", false
+	}
+
+	parts := []string{env.settings}
+	for _, name := range []string{"go.mod", "go.sum", "go.work", "go.work.sum"} {
+		parts = append(parts, name+"\x00"+hashFileOrAbsent(filepath.Join(c.mod.Root, name)))
+	}
+	own := filepath.Clean(pkg.dir)
+	for _, dir := range sortedKeys(deps) {
+		// Named from the package, so the hash does not depend on the checkout. Rel
+		// fails only across volumes, where the content still tells dirs apart.
+		name, _ := filepath.Rel(own, dir)
+		name = filepath.ToSlash(name)
+		if dir != own {
+			sum, ok := hashDirectory(dir)
+			if !ok {
+				return "", false
+			}
+			parts = append(parts, name+"\x00"+sum)
+		}
+		for _, file := range deps[dir] {
+			parts = append(parts, name+"\x00"+file+"\x00"+hashFileOrAbsent(filepath.Join(dir, filepath.FromSlash(file))))
+		}
+	}
+
+	return hashOf([]byte(strings.Join(parts, "\x00"))), true
+}
+
+// listedDeps is the part of `go list -json` the dependency index reads.
+type listedDeps struct {
+	ImportPath string
+	Dir        string
+	EmbedFiles []string
+	Deps       []string
+}
+
+// listDependencies asks go list once about every package the map runs the
+// tests of, rather than once per package, which cost a process each. An empty
+// index makes every package's inputs unreadable, so each is re-mapped whole.
+func (c *Coverage) listDependencies() map[string]listedDeps {
+	args := []string{"list", "-deps", "-test", "-json=ImportPath,Dir,EmbedFiles,Deps"}
+	if c.buildTags != "" {
+		args = append(args, "-tags", c.buildTags)
+	}
+	out, err := c.cmdContext("go", append(args, c.mapTargets...)...).Output()
+	if err != nil {
+		return nil
+	}
+	index := map[string]listedDeps{}
+	for dec := json.NewDecoder(bytes.NewReader(out)); ; {
+		var p listedDeps
+		if err := dec.Decode(&p); err != nil {
+			if !errors.Is(err, io.EOF) {
+				return nil
+			}
+
+			return index
+		}
+		index[p.ImportPath] = p
+	}
+}
+
+// dependencies maps every directory the test binary links a package from,
+// besides GOROOT's and the module cache's, to the files embedded from it. The
+// test variants of the package list what its tests embed.
+func (c *Coverage) dependencies(pkg *testPackage, env goEnvironment) (map[string][]string, bool) {
+	c.depsOnce.Do(func() { c.depsIndex = c.listDependencies() })
+	testMain, ok := c.depsIndex[pkg.importPath+".test"]
+	if !ok {
+		return nil, false
+	}
+
+	deps := map[string][]string{}
+	for _, name := range testMain.Deps {
+		p, ok := c.depsIndex[name]
+		if !ok {
+			return nil, false
+		}
+		// A synthesised package has no directory.
+		if !filepath.IsAbs(p.Dir) || under(p.Dir, env.Root) || under(p.Dir, env.ModCache) {
+			continue
+		}
+		dir := filepath.Clean(p.Dir)
+		deps[dir] = append(deps[dir], p.EmbedFiles...)
+	}
+	for dir, files := range deps {
+		sort.Strings(files)
+		deps[dir] = slices.Compact(files)
+	}
+
+	return deps, true
+}
+
+func sortedKeys(m map[string][]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	return keys
+}
+
+// hashDirectory hashes every regular file at the top of dir by name and content.
+func hashDirectory(dir string) (string, bool) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", false
+	}
+	parts := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if isRegularFile(dir, e) {
+			parts = append(parts, e.Name()+"\x00"+hashFileOrAbsent(filepath.Join(dir, e.Name())))
+		}
+	}
+
+	return hashOf([]byte(strings.Join(parts, "\x00"))), true
+}
+
+// hashFileOrAbsent hashes a file, or says it is not there or not readable.
+func hashFileOrAbsent(path string) string {
+	data, err := os.ReadFile(path) //nolint:gosec // G304: a file of the module or one it embeds
+	if err != nil {
+		return "absent"
+	}
+
+	return hashOf(data)
+}
+
+// goEnvironment is where the toolchain and module cache live, and a hash of
+// the settings that shape a build.
+type goEnvironment struct {
+	Root     string
+	ModCache string
+	settings string
+}
+
+// goEnv asks the toolchain once per run.
+func (c *Coverage) goEnv() (goEnvironment, bool) {
+	c.envOnce.Do(func() {
+		args := append([]string{"env", "-json", "GOROOT", "GOMODCACHE", "GOVERSION"}, buildEnvVars...)
+		out, err := c.cmdContext("go", args...).Output()
+		vars := map[string]string{}
+		if err != nil || json.Unmarshal(out, &vars) != nil {
+			return
+		}
+		settings := make([]string, 0, len(vars))
+		for _, k := range append([]string{"GOVERSION"}, buildEnvVars...) {
+			settings = append(settings, k+"="+vars[k])
+		}
+		c.env = &goEnvironment{Root: vars["GOROOT"], ModCache: vars["GOMODCACHE"], settings: strings.Join(settings, "\x00")}
+	})
+	if c.env == nil {
+		return goEnvironment{}, false
+	}
+
+	return *c.env, true
+}
+
+// under reports whether path is dir or inside it.
+func under(path, dir string) bool {
+	if dir == "" {
+		return false
+	}
+	rel, err := filepath.Rel(dir, path)
+
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func hashOf(data []byte) string {
+	sum := sha256.Sum256(data)
+
+	return hex.EncodeToString(sum[:])
+}

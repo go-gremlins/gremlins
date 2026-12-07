@@ -238,7 +238,7 @@ func (s *packageScore) count(st mutator.Status) {
 		s.lived++
 	case mutator.NotCovered:
 		s.notCovered++
-	case mutator.Runnable, mutator.Skipped, mutator.NotViable, mutator.TimedOut, mutator.Errored:
+	case mutator.Runnable, mutator.Skipped, mutator.NotViable, mutator.TimedOut, mutator.RunTimedOut, mutator.Errored:
 		// Neither score counts them, as in the run-wide ones.
 	}
 }

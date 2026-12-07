@@ -53,7 +53,10 @@ const (
 	// UnleashTimeoutMinKey is the floor under the per-mutant timeout.
 	UnleashTimeoutMinKey = "unleash.timeout-min"
 	// UnleashTimeoutMaxKey is the ceiling over the per-mutant timeout.
-	UnleashTimeoutMaxKey         = "unleash.timeout-max"
+	UnleashTimeoutMaxKey = "unleash.timeout-max"
+	// UnleashCompileAllowanceKey is the time a mutant's test command may take
+	// over its run bound, to build the tests.
+	UnleashCompileAllowanceKey   = "unleash.compile-allowance"
 	UnleashIntegrationMode       = "unleash.integration"
 	UnleashCrossPackageKey       = "unleash.cross-package"
 	UnleashTestSelectionKey      = "unleash.test-selection"

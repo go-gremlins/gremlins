@@ -310,6 +310,20 @@ func TestPackageThresholds(t *testing.T) {
 			mutants:    halfKilled("billing.go"),
 		},
 		{
+			// As with the run-wide thresholds, a package with nothing scored
+			// is not held, as when --diff touched none of its mutants.
+			name:     "a package whose mutants were all skipped is not held",
+			packages: map[string]any{modName + "/internal/billing": map[string]any{"efficacy": 100, "mutant-coverage": 100}},
+			mutants:  []mutator.Mutator{mutantIn(billing, mutator.Skipped), mutantIn(api, mutator.Killed)},
+		},
+		{
+			name:       "a package whose mutants are all NOT COVERED still fails its coverage floor",
+			packages:   map[string]any{modName + "/internal/billing": map[string]any{"mutant-coverage": 100}},
+			mutants:    []mutator.Mutator{mutantIn(billing, mutator.NotCovered), mutantIn(api, mutator.Killed)},
+			wantErrOut: []string{"example.com/app/internal/billing: mutator coverage 0.00% (0/1) is below 100.00%\n"},
+			wantCode:   11,
+		},
+		{
 			name:     "an exact key does not reach a subpackage",
 			packages: map[string]any{modName + "/internal/billing": map[string]any{"efficacy": 100}},
 			mutants:  append([]mutator.Mutator{mutantIn(billing, mutator.Killed)}, halfKilled(tax)...),
