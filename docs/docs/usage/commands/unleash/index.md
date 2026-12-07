@@ -536,12 +536,21 @@ When set, Gremlins will write the give output file with machine readable results
 gremlins unleash --output=output.json
 ```
 
+With `-`, the report goes to standard output and the run's progress to standard error, so a script or an agent
+can pipe it without a temporary file:
+
+```shell
+gremlins unleash --output - | jq '.files[].mutations[] | select(.status == "LIVED")'
+```
+
 The output file in JSON format and has the following structure:
 
 [//]: # (@formatter:off)
 
 ```json
 {
+  "schema_version": 1,
+  //(7)
   "go_module": "github.com/go-gremlins/gremlins",
   "test_efficacy": 82.00,
   //(1)
@@ -569,7 +578,15 @@ The output file in JSON format and has the following structure:
           "end_line": 10,
           "end_column": 10,
           "type": "CONDITIONALS_NEGATION",
-          "status": "KILLED"
+          "status": "LIVED",
+          "package": "github.com/go-gremlins/gremlins",
+          "function": "parseArgs",
+          //(8)
+          "original": "\tif len(args) == 0 {",
+          //(9)
+          "mutated": "\tif len(args) != 0 {",
+          "tests_run": ["github.com/go-gremlins/gremlins.TestParseArgs"]
+          //(10)
         }
       ]
     }
@@ -585,6 +602,13 @@ The output file in JSON format and has the following structure:
 4. The elapsed time is expressed in seconds, expressed as floating point number.
 5. The mutant's stable ID, also printed after each mutant in the console. See [Mutant IDs](#mutant-ids).
 6. Where the mutated operator ends: `end_column` is the column just past it, so `line`:`column` to `end_line`:`end_column` is the text the mutant rewrites.
+7. The version of this format. Fields may be added within a version; it changes only when a field is removed or
+   changes meaning.
+8. The declaration that holds the mutant, as in its [ID](#mutant-ids).
+9. `original` and `mutated` are the lines the mutant rewrites, before and after. They are set only for mutants that
+   were run, so not for NOT COVERED, SKIPPED or dry-run ones.
+10. The tests run against the mutant when [`--test-selection`](#test-selection) narrowed them; for a LIVED mutant,
+    the tests that reached it and still passed. Absent when the package's whole suite ran.
 
 [//]: # (@formatter:off)
 !!! warning

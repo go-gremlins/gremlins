@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,14 +93,20 @@ func newReport(results Results) (*reportStatus, bool) {
 	}
 	rep.files = make(map[string][]internal.Mutation)
 	for _, m := range results.Mutants {
+		original, mutated := changedLines(m)
 		rep.files[m.Position().Filename] = append(rep.files[m.Position().Filename], internal.Mutation{
 			ID:        m.ID(),
+			Package:   m.Pkg(),
+			Function:  m.Function(),
 			Line:      m.Position().Line,
 			Column:    m.Position().Column,
 			EndLine:   m.EndPosition().Line,
 			EndColumn: m.EndPosition().Column,
 			Type:      m.Type().String(),
 			Status:    m.Status().String(),
+			Original:  original,
+			Mutated:   mutated,
+			TestsRun:  m.TestsRun(),
 		})
 
 		reportMutationStatus(m, rep)
@@ -216,7 +223,7 @@ func (r *reportStatus) ciOutputLines() (string, error) {
 	fmt.Fprintf(&b, "mutants-lived=%d\n", r.lived)
 	fmt.Fprintf(&b, "mutants-not-covered=%d\n", r.notCovered)
 	fmt.Fprintf(&b, "mutants-not-viable=%d\n", r.notViable)
-	if output := configuration.Get[string](configuration.UnleashOutputKey); output != "" {
+	if output := configuration.Get[string](configuration.UnleashOutputKey); output != "" && output != Stdout {
 		// Absolute, because the caller may read it from another working directory.
 		abs, err := filepath.Abs(output)
 		if err != nil {
@@ -241,6 +248,12 @@ func appendFile(path, content string) error {
 	return errors.Join(err, f.Close())
 }
 
+// Stdout is the --output value that writes the JSON report to standard output.
+const Stdout = "-"
+
+// stdout is where an --output of Stdout goes.
+var stdout io.Writer = os.Stdout
+
 func (r *reportStatus) fileReport() error {
 	if output := configuration.Get[string](configuration.UnleashOutputKey); output != "" {
 		files := make([]internal.OutputFile, 0, len(r.files))
@@ -251,6 +264,7 @@ func (r *reportStatus) fileReport() error {
 		}
 
 		result := internal.OutputResult{
+			SchemaVersion:     internal.SchemaVersion,
 			GoModule:          r.module,
 			TestEfficacy:      r.tEfficacy,
 			MutationsCoverage: r.mCovered,
@@ -266,6 +280,13 @@ func (r *reportStatus) fileReport() error {
 		}
 
 		jsonResult, _ := json.Marshal(result)
+		if output == Stdout {
+			if _, err := fmt.Fprintln(stdout, string(jsonResult)); err != nil {
+				return fmt.Errorf("impossible to write the report to stdout: %w", err)
+			}
+
+			return nil
+		}
 		// The mode is the one os.Create uses.
 		//nolint:gosec // output path is from configuration, not arbitrary user input
 		if err := os.WriteFile(output, jsonResult, 0o666); err != nil {
@@ -450,12 +471,38 @@ func MutantDiff(m mutator.Mutator) {
 		return
 	}
 	for _, line := range diff {
+		switch line[0] {
+		case '-':
+			line = fgRed(line)
+		case '+':
+			line = fgGreen(line)
+		default:
+			line = fgHiBlack(line)
+		}
 		log.Infof("%s%s\n", padding(m.Status()), line)
 	}
 }
 
-// generateDiff returns a colored unified diff string for a survived mutant,
-// or an empty string if no diff is available.
+// changedLines returns the lines the mutant rewrites, before and after, or
+// empty strings when it was never applied.
+func changedLines(m mutator.Mutator) (string, string) {
+	// A diff of two in-memory snippets has nothing to fail on.
+	diff, _ := generateDiff(m)
+	var original, mutated []string
+	for _, line := range diff {
+		switch line[0] {
+		case '-':
+			original = append(original, line[1:])
+		case '+':
+			mutated = append(mutated, line[1:])
+		}
+	}
+
+	return strings.Join(original, "\n"), strings.Join(mutated, "\n")
+}
+
+// generateDiff returns the lines of the unified diff between the snippets of
+// a mutant, without headers, or none if no diff is available.
 func generateDiff(m mutator.Mutator) ([]string, error) {
 	original := m.OrigSnippet()
 	mutated := m.MutatedSnippet()
@@ -482,12 +529,8 @@ func generateDiff(m mutator.Mutator) ([]string, error) {
 			continue
 		case strings.Contains(line, "No newline at end of file"):
 			continue
-		case strings.HasPrefix(line, "-"):
-			diffBuilder = append(diffBuilder, fgRed(line))
-		case strings.HasPrefix(line, "+"):
-			diffBuilder = append(diffBuilder, fgGreen(line))
 		default:
-			diffBuilder = append(diffBuilder, fgHiBlack(line))
+			diffBuilder = append(diffBuilder, line)
 		}
 	}
 

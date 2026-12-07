@@ -42,6 +42,7 @@ import (
 type TokenMutator struct {
 	pkg        string
 	id         string
+	function   string
 	fs         *token.FileSet
 	file       *ast.File
 	tokenNode  *NodeToken
@@ -72,6 +73,16 @@ func (m *TokenMutator) ID() string {
 // SetID sets the mutant's stable ID.
 func (m *TokenMutator) SetID(id string) {
 	m.id = id
+}
+
+// Function returns the declaration that holds the mutant.
+func (m *TokenMutator) Function() string {
+	return m.function
+}
+
+// SetFunction sets the declaration that holds the mutant.
+func (m *TokenMutator) SetFunction(name string) {
+	m.function = name
 }
 
 // Type returns the mutator.Type of the mutant.Mutator.

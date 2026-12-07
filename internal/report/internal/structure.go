@@ -17,8 +17,13 @@
 // Package internal provides data structures for the Gremlins JSON output format.
 package internal
 
+// SchemaVersion is the version of the JSON report. It changes only when a
+// field is removed or changes meaning; added fields keep it.
+const SchemaVersion = 1
+
 // OutputResult is the data structure for the Gremlins file output format.
 type OutputResult struct {
+	SchemaVersion     int          `json:"schema_version"`
 	GoModule          string       `json:"go_module"`
 	Files             []OutputFile `json:"files"`
 	TestEfficacy      float64      `json:"test_efficacy"`
@@ -41,13 +46,19 @@ type OutputFile struct {
 
 // Mutation represents a single mutation in the OutputResult data structure.
 type Mutation struct {
-	ID        string `json:"id,omitempty"`
-	Type      string `json:"type"`
-	Status    string `json:"status"`
-	Line      int    `json:"line"`
-	Column    int    `json:"column"`
-	EndLine   int    `json:"end_line"`
-	EndColumn int    `json:"end_column"`
+	ID       string `json:"id,omitempty"`
+	Package  string `json:"package,omitempty"`
+	Function string `json:"function,omitempty"`
+	Type     string `json:"type"`
+	Status   string `json:"status"`
+	// Original and Mutated are the lines the mutant rewrites, set once it ran.
+	Original  string   `json:"original,omitempty"`
+	Mutated   string   `json:"mutated,omitempty"`
+	TestsRun  []string `json:"tests_run,omitempty"`
+	Line      int      `json:"line"`
+	Column    int      `json:"column"`
+	EndLine   int      `json:"end_line"`
+	EndColumn int      `json:"end_column"`
 }
 
 // MutatorType contains the list of all supported mutator types.

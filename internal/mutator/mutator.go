@@ -143,6 +143,10 @@ type Mutator interface {
 	// relative to the module root and n counting that type in the function.
 	ID() string
 
+	// Function returns the declaration that holds the mutant: Type.Method for
+	// a method, else the declared name.
+	Function() string
+
 	// Type returns the Type of the Mutator.
 	Type() Type
 
