@@ -75,8 +75,15 @@ func (h *cacheHarness) build(helper, buildIDs string) *coverage.TestMap {
 	return h.buildIn(".", helper, buildIDs)
 }
 
+// buildWith is build with extra options.
+func (h *cacheHarness) buildWith(helper, buildIDs string, opts ...coverage.Option) *coverage.TestMap {
+	h.t.Helper()
+
+	return h.buildIn(".", helper, buildIDs, opts...)
+}
+
 // buildIn maps the module as a run pointed at callingDir would.
-func (h *cacheHarness) buildIn(callingDir, helper, buildIDs string) *coverage.TestMap {
+func (h *cacheHarness) buildIn(callingDir, helper, buildIDs string, opts ...coverage.Option) *coverage.TestMap {
 	h.t.Helper()
 
 	_ = os.Remove(h.logPath)
@@ -84,7 +91,7 @@ func (h *cacheHarness) buildIn(callingDir, helper, buildIDs string) *coverage.Te
 	cov := coverage.NewWithCmd(
 		fakeGoCommandWith(helper, h.pkgRoot, buildIDs, h.logPath, h.only, h.env...),
 		h.t.TempDir(), mod,
-		coverage.WithTestMapCacheDir(h.cacheDir))
+		append([]coverage.Option{coverage.WithTestMapCacheDir(h.cacheDir)}, opts...)...)
 
 	tm, err := cov.BuildTestMap()
 	if err != nil {

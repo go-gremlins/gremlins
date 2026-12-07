@@ -184,6 +184,10 @@ func (fakeMutant) Position() token.Position {
 	panic("not used in test")
 }
 
+func (fakeMutant) EndPosition() token.Position {
+	panic("not used in test")
+}
+
 func (fakeMutant) Pos() token.Pos {
 	panic("not used in test")
 }
