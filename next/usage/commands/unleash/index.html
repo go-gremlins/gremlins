@@ -1756,6 +1756,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#compile-allowance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compile allowance
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#timeout-min" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1870,7 +1881,7 @@ only count as not covered. To test such a file, run Gremlins where it is built, 
 </tr>
 <tr>
 <td>15</td>
-<td><code>--mutant</code>: a mutant TIMED OUT</td>
+<td><code>--mutant</code>: a mutant TIMED OUT, or its RUN TIMED OUT</td>
 </tr>
 <tr>
 <td>16</td>
@@ -1886,7 +1897,7 @@ only count as not covered. To test such a file, run Gremlins where it is built, 
 </tr>
 <tr>
 <td>19</td>
-<td>Mutants were run, but every one ended <code>TIMED OUT</code>, <code>ERRORED</code> or <code>NOT VIABLE</code>: the tests judged none of them</td>
+<td>Mutants were run, but every one ended <code>TIMED OUT</code>, <code>RUN TIMED OUT</code>, <code>ERRORED</code> or <code>NOT VIABLE</code>: the tests judged none of them</td>
 </tr>
 <tr>
 <td>20</td>
@@ -1905,11 +1916,11 @@ only count as not covered. To test such a file, run Gremlins where it is built, 
 130. A second signal stops Gremlins at once.</p>
 <p>With <a href="#mutant"><code>--mutant</code></a>, the code comes from the selected mutants (0, or 13 to 18) rather than from the
 thresholds, <code>--fail-on</code> or code 19. When they end differently, it is that of the most urgent status: ERRORED (17),
-TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes before
+TIMED OUT or RUN TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes before
 one that needs a test.</p>
 <h2 id="mutant-ids">Mutant IDs<a class="headerlink" href="#mutant-ids" title="Permanent link">&para;</a></h2>
 <p>Every mutant has an ID, printed after it in the console and written as <code>id</code> in the <a href="#output">JSON output</a>:</p>
-<div class="highlight"><pre><span></span><code>       LIVED CONDITIONALS_BOUNDARY at cli.go:42:9 [internal/cli/cli.go:parseArgs:CONDITIONALS_BOUNDARY#2]
+<div class="highlight"><pre><span></span><code>         LIVED CONDITIONALS_BOUNDARY at cli.go:42:9 [internal/cli/cli.go:parseArgs:CONDITIONALS_BOUNDARY#2]
 </code></pre></div>
 <p>It is made of the file, relative to the module root; the enclosing function (<code>Type.Method</code> for a method, the
 declared name for a package-level <code>var</code>, <code>const</code> or <code>type</code>); the mutant type; and <code>#n</code>, counting the mutants of that
@@ -2073,23 +2084,23 @@ Alternative to <code>gremlins r | grep LIVED</code> configured from file.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output-statuses<span class="w"> </span><span class="s2">"lc"</span>
 </code></pre></div>
 <p>Output</p>
-<div class="highlight"><pre><span></span><code>       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
- NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+<div class="highlight"><pre><span></span><code>         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+   NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
 </code></pre></div>
 <h4 id="filter-out-out-skipped-killed">Filter out out <code>SKIPPED</code>, <code>KILLED</code>.<a class="headerlink" href="#filter-out-out-skipped-killed" title="Permanent link">&para;</a></h4>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--S<span class="w"> </span>lctv
 </code></pre></div>
 <p>Output</p>
-<div class="highlight"><pre><span></span><code>       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
- NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
-  NOT VIABLE CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
-   TIMED OUT CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+<div class="highlight"><pre><span></span><code>         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+   NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+    NOT VIABLE CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+     TIMED OUT CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
 </code></pre></div>
 <h3 id="filter-letters">Filter letters<a class="headerlink" href="#filter-letters" title="Permanent link">&para;</a></h3>
 <ul>
 <li><code>l</code> - LIVED</li>
 <li><code>c</code> - NOT COVERED</li>
-<li><code>t</code> - TIMED OUT</li>
+<li><code>t</code> - TIMED OUT and RUN TIMED OUT</li>
 <li><code>k</code> - KILLED</li>
 <li><code>v</code> - NOT VIABLE</li>
 <li><code>s</code> - SKIPPED</li>
@@ -2108,9 +2119,9 @@ diffs are only meaningful for mutants that were actually executed and had their 
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output-diff-statuses<span class="w"> </span>l
 </code></pre></div>
 <p>Output</p>
-<div class="highlight"><pre><span></span><code>       LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
-       -x &gt; y
-       +x &gt;= y
+<div class="highlight"><pre><span></span><code>         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
+         -x &gt; y
+         +x &gt;= y
 </code></pre></div>
 <h5 id="show-diff-for-both-lived-and-killed-mutants">Show diff for both lived and killed mutants<a class="headerlink" href="#show-diff-for-both-lived-and-killed-mutants" title="Permanent link">&para;</a></h5>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output-diff-statuses<span class="w"> </span>lk
@@ -2124,7 +2135,7 @@ diffs are only meaningful for mutants that were actually executed and had their 
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--fail-on</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
 <p>A comma-separated list of statuses that fail the run with exit code 12 when
 any mutant ends in one of them, even if the thresholds are met. The allowed
-values are <code>timed-out</code> and <code>errored</code>. Neither status counts toward test
+values are <code>timed-out</code> (TIMED OUT or RUN TIMED OUT) and <code>errored</code>. Neither status counts toward test
 efficacy or mutator coverage, so without this flag a run can pass with
 mutants the tests never judged. A threshold failure (exit code 10 or 11) is
 reported first.</p>
@@ -2293,8 +2304,8 @@ does not count toward it.</p>
 <p>By default a mutant is tested by every test of its package. With this flag Gremlins runs only the
 tests that execute the mutated line, in one <code>go test</code> with a <code>-run</code> pattern. When a mutant
 survives, the report names the tests that ran against it:</p>
-<div class="highlight"><pre><span></span><code>       LIVED CONDITIONALS_BOUNDARY at vm/vm.go:6:10
-         not caught by: example.com/vm.TestSize, example.com/vm.TestClamp
+<div class="highlight"><pre><span></span><code>         LIVED CONDITIONALS_BOUNDARY at vm/vm.go:6:10
+           not caught by: example.com/vm.TestSize, example.com/vm.TestClamp
 </code></pre></div>
 <p>Go's coverage profile does not record which test executed a block, so Gremlins builds a map
 first: it compiles each package's test binary once and runs each test on its own with coverage.
@@ -2380,7 +2391,22 @@ coefficient. For example:</p>
 <li>Coverage run takes 500ms → timeout = max(500ms, 1s) × 5 = 5 seconds</li>
 <li>Coverage run takes 2s → timeout = 2s × 5 = 10 seconds</li>
 </ul>
+<p>The timeout bounds the test run, from when the test binary starts, so a slow
+build does not use it up; a mutant whose tests run past it is RUN TIMED OUT,
+unless one of them had already failed, which makes it KILLED.
+Building the tests may take up to <a href="#compile-allowance"><code>--compile-allowance</code></a>
+more, and a mutant still unfinished at that deadline is TIMED OUT.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--timeout-coefficient<span class="o">=</span><span class="m">10</span>
+</code></pre></div>
+<h3 id="compile-allowance">Compile allowance<a class="headerlink" href="#compile-allowance" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--compile-allowance</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>2m</code></p>
+<p>How long a mutant's test command may take on top of its
+<a href="#timeout-coefficient">timeout</a>, to build the tests. The timeout is enforced
+by the test binary, from when it starts; this deadline stops a build that
+never ends. A mutant still running at the deadline is TIMED OUT, since nothing
+says whether its build or its tests used the time.</p>
+<p>The value needs a unit, such as <code>5m</code>; <code>0</code> uses the default.</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--compile-allowance<span class="o">=</span>5m
 </code></pre></div>
 <h3 id="timeout-min">Timeout min<a class="headerlink" href="#timeout-min" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--timeout-min</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>0s</code></p>
@@ -2397,9 +2423,9 @@ like <code>30</code>, and <code>0</code> (the default) means no floor.</p>
 <code>timeout = min(max(coverage time × coefficient, timeout-min), timeout-max)</code>.
 The coefficient gives the longest bound to the slowest suites, and a mutant
 that never ends, such as a loop that appends forever, can use that time to run
-the machine out of memory. A mutant stopped at the ceiling is TIMED OUT.
-The bound covers the whole <code>go test</code> call, building the mutant's test binary
-included, so a ceiling shorter than that build times out every mutant.</p>
+the machine out of memory. Like the timeout it caps, the ceiling bounds the
+test run, not the build, which gets <a href="#compile-allowance"><code>--compile-allowance</code></a>
+on top: a mutant whose tests run past it is RUN TIMED OUT.</p>
 <p>The value needs a unit, such as <code>2m</code>. <code>0</code> (the default) means no ceiling; a
 ceiling below <code>--timeout-min</code> is rejected. It also lowers the timeout of a
 <a href="#mutant"><code>--mutant</code></a> run.</p>

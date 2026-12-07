@@ -1475,6 +1475,7 @@ A config file that is not valid YAML is an error too.</p>
 <span class="w">  </span><span class="nt">timeout-coefficient</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span><span class="w"> </span><span class="c1">#(3)</span>
 <span class="w">  </span><span class="nt">timeout-min</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0s</span><span class="w"> </span><span class="c1">#(4)</span>
 <span class="w">  </span><span class="nt">timeout-max</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0s</span><span class="w"> </span><span class="c1">#(9)</span>
+<span class="w">  </span><span class="nt">compile-allowance</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2m0s</span><span class="w"> </span><span class="c1">#(10)</span>
 <span class="w">  </span><span class="nt">test-memory-limit</span><span class="p">:</span><span class="w"> </span><span class="s">""</span>
 <span class="w">  </span><span class="nt">map-workers</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span><span class="w"> </span><span class="c1">#(8)</span>
 <span class="w">  </span><span class="nt">fail-on</span><span class="p">:</span><span class="w"> </span><span class="s">""</span><span class="w"> </span><span class="c1">#(7)</span>
@@ -1522,6 +1523,8 @@ A config file that is not valid YAML is an error too.</p>
 <li>By default <code>1</code>: the test map of <code>test-selection</code> runs a package's tests
    one at a time.</li>
 <li>By default <code>0s</code>, which means no ceiling. A value needs a unit, such as <code>2m</code>.</li>
+<li>By default <code>2m0s</code>: how long building a mutant's tests may take on top of
+    its timeout. <code>0s</code> uses the default.</li>
 </ol>
 <p>For further information check the specific command documentation.</p>
 <div class="admonition tip">
