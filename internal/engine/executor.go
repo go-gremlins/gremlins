@@ -635,7 +635,9 @@ func within(tests []coverage.TestID, pkgs []string) []coverage.TestID {
 func (m *mutantExecutor) getTestArgs(overlay string, sel testRun) []string {
 	// A mutant must be judged by tests that actually ran against it, never by a cached
 	// result: -count=1 makes the run ineligible for Go's test cache.
-	args := []string{"test", "-count=1"}
+	// -vet=off: a mutant is judged by the compiler and the tests, not vet, whose
+	// "suspect and" fails the build of every `a == x && a == y` INVERT_LOGICAL makes.
+	args := []string{"test", "-count=1", "-vet=off"}
 	if overlay != "" {
 		args = append(args, "-overlay", overlay)
 	}
