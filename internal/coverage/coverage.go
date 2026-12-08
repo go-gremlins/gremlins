@@ -326,7 +326,7 @@ func (c *Coverage) filePath() string {
 
 func (c *Coverage) downloadModules() error {
 	cmd := c.cmdContext("go", "mod", "download")
-	cmd.Stdout = os.Stdout
+	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
 
 	return cmd.Run()

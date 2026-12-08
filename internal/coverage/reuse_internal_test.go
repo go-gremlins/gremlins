@@ -356,3 +356,21 @@ func TestTheShellKeepsWhatFollowsTheLastFunction(t *testing.T) {
 		t.Error("want a change after the last function in the shell")
 	}
 }
+
+// go mod download says nothing on its own, but GOFLAGS=-x would print its
+// commands, and with --output - standard output carries the JSON report.
+func TestDownloadModulesKeepsStandardOutputForTheReport(t *testing.T) {
+	var cmd *exec.Cmd
+	quiet := fakeGo("", "", false)
+	c := &Coverage{cmdContext: func(name string, args ...string) *exec.Cmd {
+		cmd = quiet(name, args...)
+
+		return cmd
+	}}
+	if err := c.downloadModules(); err != nil {
+		t.Fatal(err)
+	}
+	if cmd.Stdout != os.Stderr || cmd.Stderr != os.Stderr {
+		t.Errorf("want go mod download's output on standard error, got stdout %v, stderr %v", cmd.Stdout, cmd.Stderr)
+	}
+}
