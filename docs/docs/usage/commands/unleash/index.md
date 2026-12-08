@@ -112,6 +112,80 @@ Enables/disables the [ARITHMETIC BASE](../../mutations/arithmetic_base.md) mutan
 gremlins unleash --arithmetic-base=false
 ```
 
+### Cache dir
+
+:material-flag: `--cache-dir` · :material-sign-direction: Default: `""` (no cache)
+
+A directory, outside the module, in which Gremlins keeps each mutant's verdict under a key
+derived from the content of everything the verdict depends on. A later run over the same content
+reuses the verdict instead of running the mutant's tests again.
+
+The key holds the Gremlins binary, the Go toolchain and its build environment, every variable of
+the environment but `PWD`, `OLDPWD`, `SHLVL`, `_`, `GOTMPDIR` and those
+[`--cache-env-ignore`](#cache-env-ignore) names, [`--cache-salt`](#cache-salt), `--tags`,
+`--test-cpu`, the tests that judge the mutant (with [`--test-selection`](#test-selection), the
+selected ones), the mutated file's content, and the content of the tested package's
+`go list -deps -test` closure: the files that build each package outside the module and its
+module's `go.mod`, every file of each package directory inside it, up to a nested module and
+leaving out hidden directories and other packages' test files, every file a package or its tests
+embed, and `go.mod`, `go.sum`, `vendor/modules.txt` and any `go.work`.
+
+The test binary also runs with `-test.testlogfile`, the log `go test` keeps for its own result
+cache, and `-test.memprofile`, which the binary writes only once that log is complete. The entry
+records a digest of every file the tests opened or looked at, a missing one included, and of every
+variable they read; a lookup misses when any of them differs. A file outside the module that the
+tests opened by its absolute path ties the entry to the checkout that kept it, and nothing is kept
+when one of the files changed after the tests started. Only `LIVED` is kept, and only from a test
+binary that completed its log and a `go test` that passed. Like `go test`'s own cache, it keeps
+passing runs only: a `KILLED` could come from one flaky failure, and would then be served until
+something in the key changed, so a killed mutant is tested again on every run.
+
+What an initialiser or a `TestMain` reads before the tests start leaves no trace in the log. A file
+it reads outside the package directories of the closure, such as `../testdata/shared.json`, is
+therefore not in the key: when such a file can change a verdict, put its digest in
+[`--cache-salt`](#cache-salt), or leave the cache off.
+
+The directory holds nothing but entries, each a small JSON file, so it is safe to delete at any
+time, or to prune by age: a missing entry is a miss. A run that crashed can leave `.entry-*`
+temporary files, which can go too.
+
+```shell
+gremlins unleash --cache-dir="$HOME/.cache/gremlins"
+```
+
+[//]: # (@formatter:off)
+!!! note
+    The timeout is not part of the key, so a kept verdict is the one reached under the run that
+    kept it. The cache is not used in [integration mode](#integration-mode), nor for a mutant
+    whose tests span several packages under [`--cross-package`](#cross-package): every test
+    binary would write the same log.
+[//]: # (@formatter:on)
+
+### Cache env ignore
+
+:material-flag: `--cache-env-ignore` · :material-sign-direction: Default: `""`
+
+A comma-separated list of environment variables left out of every cache key, each a name or a
+prefix ending in `*`. Because the key holds the whole environment, a variable that changes on
+every run, such as a CI job's identifier, makes every lookup miss until it is listed here. List
+only variables nothing reads before a test starts: a test's own reads are still recorded.
+
+```shell
+gremlins unleash --cache-dir="$HOME/.cache/gremlins" --cache-env-ignore="GITHUB_RUN_*,CI_JOB_ID"
+```
+
+### Cache salt
+
+:material-flag: `--cache-salt` · :material-sign-direction: Default: `""`
+
+A string entered into every cache key, for what can change a verdict outside Gremlins' view:
+files an initialiser or a `TestMain` reads outside the closure's package directories, what a
+process started by a test reads, anything reached over a network, or a `go test -exec` wrapper.
+
+```shell
+gremlins unleash --cache-dir="$HOME/.cache/gremlins" --cache-salt="$(sha256sum testdata.db)"
+```
+
 ### CI output
 
 :material-flag: `--ci-output` · :material-sign-direction: Default: empty
@@ -579,12 +653,23 @@ When set, Gremlins will write the give output file with machine readable results
 gremlins unleash --output=output.json
 ```
 
+With `-`, the report goes to standard output and the run's progress to standard error, so a script or an agent
+can pipe it without a temporary file:
+
+```shell
+gremlins unleash --output - | jq '.files[].mutations[] | select(.status == "LIVED")'
+```
+
+To write to a file that is itself named `-`, give it a path: `--output ./-`.
+
 The output file in JSON format and has the following structure:
 
 [//]: # (@formatter:off)
 
 ```json
 {
+  "schema_version": 1,
+  //(7)
   "go_module": "github.com/go-gremlins/gremlins",
   "test_efficacy": 82.00,
   //(1)
@@ -612,9 +697,38 @@ The output file in JSON format and has the following structure:
           "end_line": 10,
           "end_column": 10,
           "type": "CONDITIONALS_NEGATION",
+          "status": "LIVED",
+          "package": "github.com/go-gremlins/gremlins",
+          "function": "parseArgs",
+          //(8)
+          "original": "\tif len(args) == 0 {",
+          //(9)
+          "mutated": "\tif len(args) != 0 {",
+          "tests_run": ["github.com/go-gremlins/gremlins.TestParseArgs"]
+          //(10)
+        },
+        {
+          "id": "myFile.go:maxSize:ARITHMETIC_BASE#1",
+          "line": 3,
+          "column": 18,
+          "end_line": 3,
+          "end_column": 19,
+          "type": "ARITHMETIC_BASE",
+          "status": "NOT COVERED",
+          "package": "github.com/go-gremlins/gremlins",
+          "coverage_reason": "outside a function body, where Go's coverage profile has no blocks: ..."
+          //(11)
+        },
+        {
+          "id": "myFile.go:parseArgs:CONDITIONALS_BOUNDARY#1",
+          "line": 14,
+          "column": 9,
+          "end_line": 14,
+          "end_column": 10,
+          "type": "CONDITIONALS_BOUNDARY",
           "status": "KILLED",
           "retried": true
-          //(7)
+          //(12)
         }
       ]
     }
@@ -630,12 +744,17 @@ The output file in JSON format and has the following structure:
 4. The elapsed time is expressed in seconds, expressed as floating point number.
 5. The mutant's stable ID, also printed after each mutant in the console. See [Mutant IDs](#mutant-ids).
 6. Where the mutated operator ends: `end_column` is the column just past it, so `line`:`column` to `end_line`:`end_column` is the text the mutant rewrites.
-7. Present only when the status comes from a second run, after the first
-   timed out. See [Retry timed out](#retry-timed-out).
-
-A NOT COVERED mutant whose line the coverage profile can't show as run also has a `coverage_reason`, which says
-whether a test or a code change fixes it; see
-[Why a mutant is NOT COVERED](#why-a-mutant-is-not-covered).
+7. The version of this format. Fields may be added within a version; it changes only when a field is removed or
+   changes meaning.
+8. The declaration that holds the mutant, as in its [ID](#mutant-ids).
+9. `original` and `mutated` are the lines the mutant rewrites, before and after. They are set only for mutants that
+   were run, so not for NOT COVERED, SKIPPED or dry-run ones.
+10. The tests run against the mutant when [`--test-selection`](#test-selection) narrowed them; for a LIVED mutant,
+    the tests that reached it and still passed. Absent when the package's whole suite ran.
+11. On a NOT COVERED mutant whose line the coverage profile can't show as run, why, and whether a test or a code
+    change fixes it; see [Why a mutant is NOT COVERED](#why-a-mutant-is-not-covered). Absent otherwise.
+12. Present only when the status comes from a second run, after the first
+    timed out. See [Retry timed out](#retry-timed-out).
 
 [//]: # (@formatter:off)
 !!! warning

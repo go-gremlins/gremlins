@@ -64,6 +64,9 @@ func knownKeys() []string {
 		UnleashThresholdMinMutantsKey,
 		UnleashThresholdPackagesKey,
 		UnleashOutputDiffStatusesKey,
+		UnleashCacheDirKey,
+		UnleashCacheSaltKey,
+		UnleashCacheEnvIgnoreKey,
 	}
 	for _, mt := range mutator.Types {
 		keys = append(keys, MutantTypeEnabledKey(mt))

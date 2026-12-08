@@ -859,7 +859,12 @@ func TestMutantLogShowsTheID(t *testing.T) {
 func TestReportToFile(t *testing.T) {
 	outFile := "findings.json"
 	mutants := []mutator.Mutator{
-		stubMutant{id: "file1.go:f:CONDITIONALS_NEGATION#1", status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: newPosition("file1.go", 3, 10), retried: true},
+		stubMutant{
+			id: "file1.go:f:CONDITIONALS_NEGATION#1", pkg: "example.com/go/module", function: "f",
+			status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: newPosition("file1.go", 3, 10),
+			originSnippet: []byte("func f(a, b int) {\n\tif a == b {\n\t\treturn\n"), mutatedSnippet: []byte("func f(a, b int) {\n\tif a != b {\n\t\treturn\n"),
+			testsRun: []string{"example.com/go/module.TestF"}, retried: true,
+		},
 		stubMutant{status: mutator.Lived, mutantType: mutator.ArithmeticBase, position: newPosition("file1.go", 8, 20)},
 		stubMutant{status: mutator.NotCovered, mutantType: mutator.IncrementDecrement, position: newPosition("file1.go", 7, 40), coverageReason: "outside a function body"},
 		stubMutant{status: mutator.NotViable, mutantType: mutator.InvertAssignments, position: newPosition("file1.go", 8, 10)},
@@ -943,6 +948,53 @@ func TestReportToFile(t *testing.T) {
 	})
 }
 
+// An agent pipes the report, so "-" writes it to standard output and nowhere else.
+func TestReportToStdout(t *testing.T) {
+	defer viper.Reset()
+	t.Chdir(t.TempDir())
+	viper.Set(configuration.UnleashOutputKey, report.Stdout)
+	viper.Set(configuration.UnleashCIOutputKey, "github_output")
+	out := &bytes.Buffer{}
+	defer report.SetStdout(out)()
+
+	if _, err := doLogged(t, ciOutputResults()); err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	var got internal.OutputResult
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatalf("want the JSON report on stdout, got %q: %v", out.String(), err)
+	}
+	if got.SchemaVersion != internal.SchemaVersion {
+		t.Errorf("want schema_version %d, got %d", internal.SchemaVersion, got.SchemaVersion)
+	}
+	if _, err := os.Stat("-"); err == nil {
+		t.Error("want no file named -")
+	}
+	ci, err := os.ReadFile("github_output")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(ci), "report=") {
+		t.Errorf("want no report key when the report went to stdout, got %q", ci)
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("closed pipe") }
+
+// A reader that went away must fail the run, as an unwritable file does.
+func TestReportToStdoutFailsWhenItCannotWrite(t *testing.T) {
+	defer viper.Reset()
+	viper.Set(configuration.UnleashOutputKey, report.Stdout)
+	defer report.SetStdout(failingWriter{})()
+
+	if _, err := doLogged(t, ciOutputResults()); err == nil || !strings.Contains(err.Error(), "closed pipe") {
+		t.Errorf("want the write error, got %v", err)
+	}
+}
+
 func notWriteableDir(t *testing.T) (string, func()) {
 	t.Helper()
 	tmp := t.TempDir()
@@ -973,6 +1025,8 @@ func sortMutation(x, y internal.Mutation) bool {
 
 type stubMutant struct {
 	id             string
+	pkg            string
+	function       string
 	position       token.Position
 	status         mutator.Status
 	mutantType     mutator.Type
@@ -985,6 +1039,10 @@ type stubMutant struct {
 
 func (s stubMutant) ID() string {
 	return s.id
+}
+
+func (s stubMutant) Function() string {
+	return s.function
 }
 
 func (s stubMutant) Type() mutator.Type {
@@ -1018,8 +1076,8 @@ func (stubMutant) Pos() token.Pos {
 	return 123
 }
 
-func (stubMutant) Pkg() string {
-	panic("implement me")
+func (s stubMutant) Pkg() string {
+	return s.pkg
 }
 
 func (stubMutant) SetWorkdir(_ string) {

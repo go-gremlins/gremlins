@@ -69,9 +69,12 @@ unleash:
   timeout-min: 0s #(4)
   timeout-max: 0s #(9)
   compile-allowance: 2m0s #(10)
-  retry-timed-out: false #(13)
+  retry-timed-out: false #(14)
   test-memory-limit: ""
   map-workers: 1 #(8)
+  cache-dir: "" #(13)
+  cache-salt: ""
+  cache-env-ignore: ""
   fail-on: "" #(7)
   confirm-kills: 0 #(12)
   threshold: #(5)
@@ -126,7 +129,9 @@ mutants:
 11. By default empty: the thresholds hold for the run as a whole. See
     [Package thresholds](#package-thresholds).
 12. By default `0`, which means a kill is booked after one test run.
-13. By default `false`. Set to `true` to run a mutant that times out once
+13. By default empty, which means no verdict cache. See the
+    [`unleash` command](commands/unleash/index.md#cache-dir).
+14. By default `false`. Set to `true` to run a mutant that times out once
     more, alone, before it is reported.
 
 For further information check the specific command documentation.

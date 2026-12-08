@@ -329,6 +329,7 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		tm := NewTokenMutant(pkg, set, file, node)
 		tm.SetType(mutantType)
 		tm.SetID(ids.next(mutantType))
+		tm.SetFunction(ids.decl)
 		if len(mu.mutantIDs) > 0 && !slices.Contains(mu.mutantIDs, tm.ID()) {
 			continue
 		}
