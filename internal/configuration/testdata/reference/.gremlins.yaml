@@ -19,6 +19,7 @@ unleash:
   timeout-min: 0s #(4)
   timeout-max: 0s #(9)
   compile-allowance: 2m0s #(10)
+  retry-timed-out: false #(14)
   test-memory-limit: ""
   map-workers: 1 #(8)
   cache-dir: "" #(13)

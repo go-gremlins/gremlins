@@ -61,6 +61,8 @@ type Engine struct {
 	build build.Context
 	// mutantIDs, when set, restricts the run to the mutants with these IDs.
 	mutantIDs []string
+	// viability, when set, drops the mutants the compiler would reject.
+	viability Viability
 }
 
 // CodeData is used to check if the mutant should be executed.
@@ -78,14 +80,16 @@ type Option func(m Engine) Engine
 // It gets a fs.FS on which to perform the analysis, a CodeData to
 // check if the mutants are executable and a sets of Option.
 func New(mod gomodule.GoModule, codeData CodeData, jDealer ExecutorDealer, opts ...Option) Engine {
-	dirFS := os.DirFS(filepath.Join(mod.Root, mod.CallingDir))
+	dir := filepath.Join(mod.Root, mod.CallingDir)
+	tags := configuration.Get[string](configuration.UnleashTagsKey)
 	mut := Engine{
-		module:   mod,
-		jDealer:  jDealer,
-		codeData: codeData,
-		fs:       dirFS,
-		logger:   report.NewLogger(),
-		build:    buildContext(configuration.Get[string](configuration.UnleashTagsKey)),
+		module:    mod,
+		jDealer:   jDealer,
+		codeData:  codeData,
+		fs:        os.DirFS(dir),
+		logger:    report.NewLogger(),
+		build:     buildContext(tags),
+		viability: NewTypeViability(dir, tags),
 	}
 	for _, opt := range opts {
 		mut = opt(mut)
@@ -107,6 +111,16 @@ func WithDirFs(dirFS fs.FS) Option {
 func WithMutantIDs(ids ...string) Option {
 	return func(m Engine) Engine {
 		m.mutantIDs = ids
+
+		return m
+	}
+}
+
+// WithViability overrides the Viability asked before a mutant is emitted; nil
+// emits every mutant the token table maps.
+func WithViability(v Viability) Option {
+	return func(m Engine) Engine {
+		m.viability = v
 
 		return m
 	}
@@ -336,6 +350,9 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 	}
 
 	pkg := mu.pkgName(fileName)
+	pos := set.Position(node.TokPos)
+	// Read before the first mutant is sent: a worker may then mutate the token.
+	tok := node.Tok()
 	for _, mt := range mutantTypes {
 		if !configuration.Get[bool](configuration.MutantTypeEnabledKey(mt)) || !node.fits(mt) {
 			continue
@@ -348,7 +365,6 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		if len(mu.mutantIDs) > 0 && !slices.Contains(mu.mutantIDs, tm.ID()) {
 			continue
 		}
-		pos := set.Position(node.TokPos)
 		if directives.isSuppressed(pos, mutantType) {
 			tm.SetStatus(mutator.Skipped)
 		} else {
@@ -356,12 +372,48 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 			unknown := mu.mutantIDs != nil && mu.codeData.Cov == nil
 			tm.SetStatus(mu.mutationStatus(pos, unknown || inSpans(evaluated, node.TokPos)))
 		}
+		if !mu.viable(tm.Status(), pos, tok, mt) {
+			continue
+		}
 		if tm.Status() == mutator.NotCovered {
 			tm.SetCoverageReason(coverageReason(reasons, node.TokPos))
 		}
 
 		mu.mutantStream <- tm
 	}
+}
+
+// viable reports whether applying mt to tok at pos yields legal Go. A skipped
+// mutant (outside the diff, say) is not asked about, as the check type-checks
+// a whole package; nor is one the run selected by ID: the compiler judges it.
+// Nor is a mutation that always compiles where its token did.
+func (mu *Engine) viable(status mutator.Status, pos token.Position, tok token.Token, mt mutator.Type) bool {
+	if mu.viability == nil || status == mutator.Skipped || len(mu.mutantIDs) > 0 || !mayNotCompile(mt, tok) {
+		return true
+	}
+
+	return mu.viability.Viable(pos, tokenMutations[mt][tok])
+}
+
+// mayNotCompile reports whether mt can turn tok into code the compiler rejects:
+// arithmetic on strings or on a constant later divided by, an assignment
+// operator on strings, a break or continue moved out of its place, and a shift
+// that overflows a constant or a shift assignment whose count has another type.
+// Every other mutation swaps an operator for one defined on the same operands.
+func mayNotCompile(mt mutator.Type, tok token.Token) bool {
+	switch mt {
+	case mutator.ArithmeticBase, mutator.InvertAssignments, mutator.InvertLoopCtrl:
+		return true
+	case mutator.InvertBitwise:
+		return tok == token.SHL || tok == token.SHR
+	case mutator.RemoveSelfAssignments:
+		return tok == token.SHL_ASSIGN || tok == token.SHR_ASSIGN
+	case mutator.ConditionalsBoundary, mutator.ConditionalsNegation, mutator.IncrementDecrement,
+		mutator.InvertBitwiseAssignments, mutator.InvertLogical, mutator.InvertNegatives:
+		return false
+	}
+
+	return false
 }
 
 // pkgName is the import path of the package fileName (relative to the calling directory)
@@ -399,8 +451,11 @@ func (mu *Engine) mutationStatus(pos token.Position, evaluated bool) mutator.Sta
 	return status
 }
 
+// poolName names the workers that test mutants.
+const poolName = "mutator"
+
 func (mu *Engine) executeTests(ctx context.Context) report.Results {
-	pool := workerpool.Initialize("mutator")
+	pool := workerpool.Initialize(poolName)
 	pool.Start()
 
 	var mutants []mutator.Mutator
@@ -426,12 +481,50 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 		close(outCh)
 	}()
 
+	// A mutant that ran with no other beside it, with one worker or under
+	// --mutant, would only repeat its run.
+	retry := configuration.Get[bool](configuration.UnleashRetryTimedOutKey) &&
+		pool.ActiveWorkers() > 1 && len(mu.mutantIDs) == 0
+	var timedOut []mutator.Mutator
 	for m := range outCh {
+		if retry && (m.Status() == mutator.TimedOut || m.Status() == mutator.RunTimedOut) {
+			timedOut = append(timedOut, m)
+
+			continue
+		}
 		mu.logger.Mutant(m)
 		mutants = append(mutants, m)
 	}
+	mu.retryAlone(ctx, timedOut)
 
-	return results(mutants)
+	return results(append(mutants, timedOut...))
+}
+
+// retryAlone runs each TIMED OUT or RUN TIMED OUT mutant once more, one at a
+// time, now that no other mutant is running, and keeps that run's verdict. An
+// interrupted run keeps the first.
+func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator) {
+	if len(timedOut) == 0 {
+		return
+	}
+	log.Infof("Running %d timed-out mutant(s) again, one at a time\n", len(timedOut))
+	// Worker 0 of the pool, so the retry reuses its working directory.
+	worker := workerpool.NewWorker(0, poolName)
+	for _, m := range timedOut {
+		if checkDone(ctx) {
+			first := m.Status()
+			out := make(chan mutator.Mutator, 1)
+			wg := &sync.WaitGroup{}
+			wg.Add(1)
+			mu.jDealer.NewExecutor(m, out, wg).Start(worker)
+			if m.Status() == mutator.Skipped {
+				m.SetStatus(first)
+			} else {
+				m.SetRetried(true)
+			}
+		}
+		mu.logger.Mutant(m)
+	}
 }
 
 func checkDone(ctx context.Context) bool {
