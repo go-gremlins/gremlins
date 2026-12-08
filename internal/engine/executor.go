@@ -76,6 +76,7 @@ type MutantExecutorDealer struct {
 	dryRun            bool
 	integrationMode   bool
 	testCPU           int
+	confirmKills      int
 }
 
 // ExecutorDealerOption is the defining option for the initialisation of a ExecutorDealer.
@@ -187,6 +188,7 @@ func NewExecutorDealer(ctx context.Context, mod gomodule.GoModule, wdd workdir.D
 		testExecutionTime: timeout,
 		compileAllowance:  allowance,
 		testMemoryLimit:   memoryLimit,
+		confirmKills:      configuration.Get[int](configuration.UnleashConfirmKillsKey),
 		execContext:       exec.CommandContext,
 	}
 	if !dryRun {
@@ -277,6 +279,7 @@ func (m MutantExecutorDealer) NewExecutor(mut mutator.Mutator, outCh chan<- muta
 		compileAllowance:  m.compileAllowance,
 		testMemoryLimit:   m.testMemoryLimit,
 		cache:             m.cache,
+		confirmKills:      m.confirmKills,
 	}
 
 	return &mj
@@ -302,6 +305,7 @@ type mutantExecutor struct {
 	dryRun            bool
 	integrationMode   bool
 	testCPU           int
+	confirmKills      int
 }
 
 // Start is the implementation of the workerpool.Executor definition and is the
@@ -366,11 +370,14 @@ func (m *mutantExecutor) judge(rootDir, overlay string) mutator.Status {
 		dir = rootDir
 	}
 	env := m.testEnv(dir)
-	// A run of several test binaries would write one test log over another.
-	if m.cache == nil || len(sel.pkgs) != 1 {
+	rerun := func() mutator.Status {
 		status, _ := m.runTests(dir, env, overlay, sel, nil)
 
 		return status
+	}
+	// A run of several test binaries would write one test log over another.
+	if m.cache == nil || len(sel.pkgs) != 1 {
+		return m.confirmKill(rerun(), rerun)
 	}
 	key, err := m.cache.Key(sel.pkgs[0], sel.tests, overlay)
 	if err == nil {
@@ -384,18 +391,41 @@ func (m *mutantExecutor) judge(rootDir, overlay string) mutator.Status {
 	}
 	if err != nil {
 		log.Errorf("verdict cache: %s is tested without it: %v\n", m.mutant.Position(), err)
-		status, _ := m.runTests(dir, env, overlay, sel, nil)
 
-		return status
+		return m.confirmKill(rerun(), rerun)
 	}
 	defer logs.remove()
 	started := time.Now()
 	status, exitedZero := m.runTests(dir, env, overlay, sel, logs)
+	status = m.confirmKill(status, rerun)
 	ev := cache.Evidence{
 		Testlog: logs.testlog, Env: env, LogComplete: logs.sealed(), ExitedZero: exitedZero, Started: started,
 	}
 	if _, err := m.cache.Store(key, sel.pkgs[0], status, ev); err != nil {
 		log.Errorf("verdict cache: cannot store %s: %v\n", m.mutant.Position(), err)
+	}
+
+	return status
+}
+
+// confirmKill runs a KILLED mutant's tests again, up to --confirm-kills
+// times. A rerun that passes makes it FLAKY; one with no verdict keeps its own status.
+func (m *mutantExecutor) confirmKill(status mutator.Status, rerun func() mutator.Status) mutator.Status {
+	if status != mutator.Killed {
+		return status
+	}
+	// A range has no counter for a mutant to turn into a loop that never ends.
+	for i := range m.confirmKills {
+		again := rerun()
+		if again == mutator.Killed {
+			continue
+		}
+		log.Errorf("mutant at %s was KILLED, then %s on rerun %d of %d\n", m.mutant.Position(), again, i+1, m.confirmKills)
+		if again == mutator.Lived {
+			return mutator.Flaky
+		}
+
+		return again
 	}
 
 	return status

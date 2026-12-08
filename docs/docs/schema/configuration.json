@@ -290,12 +290,19 @@
         },
         "fail-on": {
           "title": "Fail on",
-          "description": "A comma-separated list of statuses that fail the run, from 'timed-out' and 'errored'",
+          "description": "A comma-separated list of statuses that fail the run, from 'timed-out', 'errored' and 'flaky'",
           "type": "string",
           "default": "",
           "examples": [
             "timed-out,errored"
           ]
+        },
+        "confirm-kills": {
+          "title": "Confirm kills",
+          "description": "How many more times a KILLED mutant's tests run; a mutant a rerun passes is FLAKY, and one a rerun reaches no verdict on keeps that status",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0
         },
         "cross-package": {
           "title": "Cross package",

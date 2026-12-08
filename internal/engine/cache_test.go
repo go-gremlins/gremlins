@@ -632,3 +632,36 @@ func TestTheVerdictCacheStepsAside(t *testing.T) {
 		})
 	}
 }
+
+// With the cache on, --confirm-kills still reruns a KILLED mutant, so a kill
+// that does not repeat is FLAKY, and only the LIVED verdict is kept.
+func TestConfirmKillsRunsWithTheCache(t *testing.T) {
+	files := maps(cacheModule)
+	files["a/a_test.go"] = `package a
+
+import (
+	"os"
+	"testing"
+)
+
+func TestBig(t *testing.T) {
+	mark := os.Getenv("CACHE_MARK")
+	if _, err := os.Stat(mark); err != nil {
+		_ = os.WriteFile(mark, nil, 0o600)
+		t.Fatal("only the first run fails")
+	}
+	_ = Big(1)
+}
+`
+	dir := writeModule(t, files)
+	t.Setenv("CACHE_MARK", filepath.Join(t.TempDir(), "ran"))
+	got := runCacheSetup(t, dir, t.TempDir(), cacheSetup{set: map[string]any{
+		configuration.UnleashWorkersKey:      1,
+		configuration.UnleashConfirmKillsKey: 1,
+	}})
+
+	flaky := slices.ContainsFunc(got.statuses, func(s string) bool { return strings.HasSuffix(s, " FLAKY") })
+	if !flaky || got.stores != 1 {
+		t.Errorf("want one FLAKY and the LIVED one stored, got %+v", got)
+	}
+}
