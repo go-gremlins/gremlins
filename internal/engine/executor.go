@@ -400,6 +400,8 @@ func (m *mutantExecutor) judge(rootDir, overlay string) mutator.Status {
 	status = m.confirmKill(status, rerun)
 	ev := cache.Evidence{
 		Testlog: logs.testlog, Env: env, LogComplete: logs.sealed(), ExitedZero: exitedZero, Started: started,
+		// confirmKill returns KILLED only when every rerun killed it too.
+		Confirmed: m.confirmKills > 0,
 	}
 	if _, err := m.cache.Store(key, sel.pkgs[0], status, ev); err != nil {
 		log.Errorf("verdict cache: cannot store %s: %v\n", m.mutant.Position(), err)

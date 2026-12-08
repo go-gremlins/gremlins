@@ -135,10 +135,11 @@ cache, and `-test.memprofile`, which the binary writes only once that log is com
 records a digest of every file the tests opened or looked at, a missing one included, and of every
 variable they read; a lookup misses when any of them differs. A file outside the module that the
 tests opened by its absolute path ties the entry to the checkout that kept it, and nothing is kept
-when one of the files changed after the tests started. Only `LIVED` is kept, and only from a test
-binary that completed its log and a `go test` that passed. Like `go test`'s own cache, it keeps
-passing runs only: a `KILLED` could come from one flaky failure, and would then be served until
-something in the key changed, so a killed mutant is tested again on every run.
+when one of the files changed after the tests started. A verdict is kept only from a test binary
+that completed its log. `LIVED` is kept from a `go test` that passed, as `go test`'s own cache
+keeps passing runs. A `KILLED` could come from one flaky failure, and would then be served until
+something in the key changed, so it is kept only under [`--confirm-kills`](#confirm-kills), once
+every rerun killed it too; without that flag a killed mutant is tested again on every run.
 
 What an initialiser or a `TestMain` reads before the tests start leaves no trace in the log. A file
 it reads outside the package directories of the closure, such as `../testdata/shared.json`, is

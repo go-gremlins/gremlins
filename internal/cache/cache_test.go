@@ -300,6 +300,12 @@ func TestStoreRules(t *testing.T) {
 	incomplete.LogComplete = false
 	malformed := killed
 	malformed.Testlog = filepath.Join(s.scratch, "missing")
+	confirmed := killed
+	confirmed.Confirmed = true
+	confirmedIncomplete := confirmed
+	confirmedIncomplete.LogComplete = false
+	confirmedZero := confirmed
+	confirmedZero.ExitedZero = true
 
 	testCases := []struct {
 		name   string
@@ -309,6 +315,10 @@ func TestStoreRules(t *testing.T) {
 		stored bool
 	}{
 		{name: "KILLED, which one flaky failure could fake", status: mutator.Killed, ev: killed},
+		{name: "KILLED that --confirm-kills confirmed", status: mutator.Killed, ev: confirmed, stored: true},
+		{name: "a confirmed KILLED with an incomplete log", status: mutator.Killed, ev: confirmedIncomplete},
+		{name: "a confirmed KILLED from a go test that exited 0", status: mutator.Killed, ev: confirmedZero},
+		{name: "LIVED marked confirmed, which only a kill can be", status: mutator.Lived, ev: confirmed},
 		{name: "KILLED with an incomplete log", status: mutator.Killed, ev: incomplete},
 		{name: "KILLED without a test log", status: mutator.Killed, ev: malformed},
 		{name: "KILLED from a go test that exited 0", status: mutator.Killed, ev: lived},
@@ -336,8 +346,8 @@ func TestStoreRules(t *testing.T) {
 			}
 		})
 	}
-	if c.Stores() != 1 || c.Hits() != 1 {
-		t.Errorf("stores %d, hits %d; want 1 and 1", c.Stores(), c.Hits())
+	if c.Stores() != 2 || c.Hits() != 2 {
+		t.Errorf("stores %d, hits %d; want 2 and 2", c.Stores(), c.Hits())
 	}
 
 	// A module edited after the key was taken must not have its new content
@@ -451,7 +461,7 @@ func TestAnEntryIsBelievedOnlyWhenItValidates(t *testing.T) {
 		{name: "another schema", raw: encode(func(x *entry) { x.Schema = "v0" }), env: env},
 		{name: "another key", raw: encode(func(x *entry) { x.Key = "other" }), env: env},
 		{name: "a status never stored", raw: encode(func(x *entry) { x.Status = mutator.TimedOut.String() }), env: env},
-		{name: "KILLED, which is no longer stored", raw: encode(func(x *entry) { x.Status = mutator.Killed.String() }), env: env},
+		{name: "ERRORED, never stored either", raw: encode(func(x *entry) { x.Status = mutator.Errored.String() }), env: env},
 		{name: "a changed variable", raw: raw, env: []string{"PROBE=b"}},
 		{name: "an unset variable", raw: raw},
 	}
