@@ -19,10 +19,10 @@ package engine_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -34,21 +34,27 @@ import (
 	"github.com/go-gremlins/gremlins/internal/coverage"
 	"github.com/go-gremlins/gremlins/internal/engine"
 	"github.com/go-gremlins/gremlins/internal/engine/workdir"
+	"github.com/go-gremlins/gremlins/internal/engine/workerpool"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
-// cacheModule has a package a, whose tests read a data file and a variable
-// and leave both of Big's mutants LIVED, the only verdict the cache keeps;
-// a dependency of it, dep, with tests of its own; b, which imports a; and
-// other, which nothing in a's closure imports.
+// The rules of what the verdict cache keys, stores and believes are pinned in
+// internal/cache. The tests here pin what the executor adds: which runs use
+// the cache, what it hands the cache, and the two facts only a real go test
+// shows, that -test.testlogfile records what the tests read and that the
+// memory profile is written only once that log is complete. Each real run
+// drives the engine end to end, and mutation testing repeats them for every
+// engine mutant they reach, so they are few; the rest use a fake go test.
+
+// cacheModule has a package a whose tests read a data file outside the
+// package, which only the test log ties to the verdict, and a variable,
+// leaving Big's CONDITIONALS_BOUNDARY mutant LIVED and killing its
+// CONDITIONALS_NEGATION one.
 var cacheModule = map[string]string{
-	"go.mod":          "module example.com/cachemod\n\ngo 1.21\n",
-	"dep/dep.go":      "package dep\n\n// Threshold is what a compares against.\nfunc Threshold() int { return 1 }\n",
-	"dep/dep_test.go": "package dep\n",
-	"other/other.go":  "package other\n\n// X is in no closure of a.\nfunc X() int { return 2 }\n",
-	"b/b.go":          "package b\n\nimport \"example.com/cachemod/a\"\n\n// Two is big.\nvar Two = a.Big(2)\n",
+	"go.mod":     "module example.com/cachemod\n\ngo 1.21\n",
+	"dep/dep.go": "package dep\n\n// Threshold is what a compares against.\nfunc Threshold() int { return 1 }\n",
 	"a/a.go": `package a
 
 import "example.com/cachemod/dep"
@@ -64,21 +70,22 @@ import (
 )
 
 func TestBig(t *testing.T) {
-	if _, err := os.ReadFile("testdata/cases.txt"); err != nil {
+	if _, err := os.ReadFile("../shared/cases.txt"); err != nil {
 		t.Fatal(err)
 	}
 	_ = os.Getenv("CACHE_PROBE")
-	_, _ = Big(1), Big(2)
+	if !Big(5) || Big(0) {
+		t.Fatal("wrong")
+	}
 }
 `,
-	"a/testdata/cases.txt": "1 2\n",
+	"shared/cases.txt": "1 2\n",
 }
 
 const (
-	boundaryKilled = "CONDITIONALS_BOUNDARY KILLED"
+	cachePkg       = "example.com/cachemod/a"
 	boundaryLived  = "CONDITIONALS_BOUNDARY LIVED"
 	negationKilled = "CONDITIONALS_NEGATION KILLED"
-	negationLived  = "CONDITIONALS_NEGATION LIVED"
 )
 
 // cacheRun is what one gremlins run over package a reported.
@@ -88,37 +95,22 @@ type cacheRun struct {
 	goTests int64
 	hits    int64
 	stores  int64
-	cached  bool
 }
 
-type cacheSetup struct {
-	set    map[string]any
-	opts   []engine.ExecutorDealerOption
-	dealer workdir.Dealer
-	root   string
-	name   string
-}
-
-func runWithCache(t *testing.T, dir, cacheDir string) cacheRun {
+// runWithCache drives the engine over package a with real go test runs.
+func runWithCache(t *testing.T, dir, cacheDir string, set map[string]any) cacheRun {
 	t.Helper()
-
-	return runCacheSetup(t, dir, cacheDir, cacheSetup{})
-}
-
-func runCacheSetup(t *testing.T, dir, cacheDir string, s cacheSetup) cacheRun {
-	t.Helper()
-	set := map[string]any{
-		configuration.UnleashDryRunKey:         false,
-		configuration.UnleashCacheDirKey:       cacheDir,
-		configuration.UnleashCacheEnvIgnoreKey: "CACHE_IGNORED_*, CACHE_RUN_ID",
+	settings := map[string]any{
+		configuration.UnleashDryRunKey:   false,
+		configuration.UnleashCacheDirKey: cacheDir,
 		// Only the two conditionals mutants of Big.
 		configuration.MutantTypeEnabledKey(mutator.ArithmeticBase):  false,
 		configuration.MutantTypeEnabledKey(mutator.InvertNegatives): false,
 	}
-	for k, v := range s.set {
-		set[k] = v
+	for k, v := range set {
+		settings[k] = v
 	}
-	viperSet(set)
+	viperSet(settings)
 	defer viperReset()
 
 	var goTests atomic.Int64
@@ -130,26 +122,15 @@ func runCacheSetup(t *testing.T, dir, cacheDir string, s cacheSetup) cacheRun {
 		//nolint:gosec // the go command the executor asked for
 		return exec.CommandContext(ctx, name, args...)
 	}
-	root, name := dir, "example.com/cachemod"
-	if s.root != "" {
-		root = s.root
-	}
-	if s.name != "" {
-		name = s.name
-	}
-	mod := gomodule.GoModule{Name: name, Root: root, CallingDir: "a"}
+	mod := gomodule.GoModule{Name: "example.com/cachemod", Root: dir, CallingDir: "a"}
 	cov := coverage.Profile{"a.go": {{StartLine: 1, StartCol: 1, EndLine: 1000, EndCol: 1}}}
-	dealer := s.dealer
-	if dealer == nil {
-		dealer = workdir.NewCachedDealer(t.TempDir())
-	}
-	opts := append([]engine.ExecutorDealerOption{engine.WithExecContext(counting), engine.WithTimeout(2 * time.Minute)}, s.opts...)
-	jDealer := engine.NewExecutorDealer(t.Context(), mod, dealer, time.Second, opts...)
+	jDealer := engine.NewExecutorDealer(t.Context(), mod, workdir.NewCachedDealer(t.TempDir()), time.Second,
+		engine.WithExecContext(counting), engine.WithTimeout(2*time.Minute))
 	eng := engine.New(mod, engine.CodeData{Cov: cov}, jDealer)
 	res := eng.Run(context.Background())
 
 	run := cacheRun{goTests: goTests.Load()}
-	run.hits, run.stores, run.cached = jDealer.CacheStats()
+	run.hits, run.stores, _ = jDealer.CacheStats()
 	for _, m := range res.Mutants {
 		run.statuses = append(run.statuses, m.Type().String()+" "+m.Status().String())
 	}
@@ -174,332 +155,258 @@ func writeModuleFile(t *testing.T, dir, name, content string) {
 	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	//nolint:gosec // a file of the throwaway module
 	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func appendTo(t *testing.T, dir, name, text string) {
-	t.Helper()
-	p := filepath.Join(dir, filepath.FromSlash(name))
-	//nolint:gosec // a file of the throwaway module
-	b, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeModuleFile(t, dir, name, string(b)+text)
-}
-
-// TestTheVerdictCacheIsInvalidatedByWhatAVerdictReads runs the same mutants
-// again and again, changing one thing between runs, and asserts whether
-// gremlins ran the tests again. After a miss, a repeat must come wholly from
-// the cache, so the next step's miss is its own.
-func TestTheVerdictCacheIsInvalidatedByWhatAVerdictReads(t *testing.T) {
+// TestTheVerdictCacheWithRealTests stores a LIVED, never the KILLED beside
+// it, serves the LIVED again without its tests, and runs them again once a
+// file only the test log names has changed.
+func TestTheVerdictCacheWithRealTests(t *testing.T) {
 	dir := writeModule(t, cacheModule)
 	cacheDir := t.TempDir()
 	t.Setenv("CACHE_PROBE", "one")
+	want := []string{boundaryLived, negationKilled}
 
-	first := runWithCache(t, dir, cacheDir)
-	if want := []string{boundaryLived, negationLived}; !slices.Equal(first.statuses, want) {
-		t.Fatalf("got %v, want %v", first.statuses, want)
+	if got := runWithCache(t, dir, cacheDir, nil); !slices.Equal(got.statuses, want) || got.goTests != 2 || got.stores != 1 {
+		t.Fatalf("cold run: %+v, want %v from 2 go test runs, the LIVED stored", got, want)
 	}
-	if first.goTests != 2 || first.stores != 2 || first.hits != 0 {
-		t.Fatalf("a cold cache must run and store every mutant: %+v", first)
+	if got := runWithCache(t, dir, cacheDir, nil); !slices.Equal(got.statuses, want) || got.goTests != 1 || got.hits != 1 {
+		t.Fatalf("repeat: %+v, want the LIVED from the cache", got)
 	}
-	assertHit := func(t *testing.T, why string) {
-		t.Helper()
-		got := runWithCache(t, dir, cacheDir)
-		if got.goTests != 0 || got.hits != 2 || !slices.Equal(got.statuses, first.statuses) {
-			t.Fatalf("%s: expected every verdict from the cache, got %+v", why, got)
+	writeModuleFile(t, dir, "shared/cases.txt", "1 2 3\n")
+	if got := runWithCache(t, dir, cacheDir, nil); got.goTests != 2 || got.hits != 0 {
+		t.Fatalf("after the data file changed: %+v, want both mutants run again", got)
+	}
+}
+
+// TestALivedWhoseLogIsIncompleteIsNotStored: go test passes when a TestMain
+// never runs the tests, but no memory profile proves the log complete.
+func TestALivedWhoseLogIsIncompleteIsNotStored(t *testing.T) {
+	files := map[string]string{}
+	for k, v := range cacheModule {
+		files[k] = v
+	}
+	files["a/a_test.go"] = "package a\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMain(m *testing.M) {\n\t_ = Big(1)\n\tos.Exit(0)\n}\n"
+	dir := writeModule(t, files)
+
+	got := runWithCache(t, dir, t.TempDir(), map[string]any{
+		configuration.MutantTypeEnabledKey(mutator.ConditionalsNegation): false,
+	})
+
+	if !slices.Equal(got.statuses, []string{boundaryLived}) || got.goTests != 1 || got.stores != 0 {
+		t.Fatalf("got %+v, want one LIVED, not stored", got)
+	}
+}
+
+// fakeGoTest stands in for go test. It writes the test log the executor asks
+// for, listing reads, and a memory profile of seal; it fails while fails is
+// above zero, and passes after.
+type fakeGoTest struct {
+	seal  string
+	reads []string
+	args  [][]string
+	fails int
+	m     sync.Mutex
+}
+
+func (f *fakeGoTest) exec(ctx context.Context, name string, args ...string) *exec.Cmd {
+	f.m.Lock()
+	defer f.m.Unlock()
+	f.args = append(f.args, args)
+	for _, a := range args {
+		if p, ok := strings.CutPrefix(a, "-test.testlogfile="); ok {
+			content := strings.Join(append([]string{"# test log"}, f.reads...), "\n") + "\n"
+			_ = os.WriteFile(p, []byte(content), 0o600)
+		}
+		if p, ok := strings.CutPrefix(a, "-test.memprofile="); ok {
+			_ = os.WriteFile(p, []byte(f.seal), 0o600)
 		}
 	}
-	assertMiss := func(t *testing.T, why string) {
-		t.Helper()
-		got := runWithCache(t, dir, cacheDir)
-		if got.goTests != 2 || got.hits != 0 {
-			t.Fatalf("%s: expected every mutant to run again, got %+v", why, got)
-		}
-		assertHit(t, why+", repeated")
+	helper := "TestCoverageProcessSuccess"
+	if f.fails > 0 {
+		f.fails--
+		helper = "TestProcessTestsFailure"
 	}
 
-	assertHit(t, "nothing changed")
+	return getCmd(ctx, []string{"-test.run=" + helper, "--", name})
+}
+
+// failNext makes the next n runs fail.
+func (f *fakeGoTest) failNext(n int) {
+	f.m.Lock()
+	defer f.m.Unlock()
+	f.fails = n
+}
+
+// runs reports how many go test runs there were, and how many of them were
+// handed a test log.
+func (f *fakeGoTest) runs() (int, int) {
+	f.m.Lock()
+	defer f.m.Unlock()
+	logged := 0
+	for _, a := range f.args {
+		if slices.ContainsFunc(a, func(s string) bool { return strings.HasPrefix(s, "-test.testlogfile=") }) {
+			logged++
+		}
+	}
+
+	return len(f.args), logged
+}
+
+// fakeCache is an executor dealer with a fake go test over a module laid out
+// like cacheModule, and the overlay of a mutant of package a.
+type fakeCache struct {
+	dealer  *engine.MutantExecutorDealer
+	overlay string
+}
+
+type fakeCacheSetup struct {
+	set    map[string]any
+	wdd    workdir.Dealer
+	opts   []engine.ExecutorDealerOption
+	modDir string
+}
+
+func newFakeCache(t *testing.T, fake *fakeGoTest, s fakeCacheSetup) *fakeCache {
+	t.Helper()
+	dir := s.modDir
+	if dir == "" {
+		dir = writeModule(t, cacheModule)
+	}
+	settings := map[string]any{
+		configuration.UnleashDryRunKey:         false,
+		configuration.UnleashCacheDirKey:       filepath.Join(t.TempDir(), "cache"),
+		configuration.UnleashCacheEnvIgnoreKey: " CACHE_IGNORED_* ,, CACHE_RUN_ID",
+	}
+	for k, v := range s.set {
+		settings[k] = v
+	}
+	viperSet(settings)
+	defer viperReset()
+
+	mutated := filepath.Join(t.TempDir(), "a.go")
+	writeModuleFile(t, filepath.Dir(mutated), filepath.Base(mutated), "package a\n")
+	overlay, _ := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(dir, "a", "a.go"): mutated}})
+	overlayPath := filepath.Join(t.TempDir(), "overlay.json")
+	writeModuleFile(t, filepath.Dir(overlayPath), filepath.Base(overlayPath), string(overlay))
+
+	wdd := s.wdd
+	if wdd == nil {
+		wdd = workdir.NewCachedDealer(t.TempDir())
+	}
+	mod := gomodule.GoModule{Name: "example.com/cachemod", Root: dir, CallingDir: "a"}
+	opts := append([]engine.ExecutorDealerOption{engine.WithExecContext(fake.exec)}, s.opts...)
+
+	return &fakeCache{
+		dealer:  engine.NewExecutorDealer(t.Context(), mod, wdd, time.Second, opts...),
+		overlay: overlayPath,
+	}
+}
+
+// judge runs one mutant of pkg through an executor and returns its status.
+func (c *fakeCache) judge(pkg string) mutator.Status {
+	mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ConditionalsBoundary, pkg: pkg, overlay: c.overlay}
+	outCh := make(chan mutator.Mutator, 1)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	c.dealer.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
+	wg.Wait()
+
+	return (<-outCh).Status()
+}
+
+// TestTheExecutorStoresWhatItsRunProves follows one mutant through the
+// cache: what is stored is served without a go test, a run is handed a test
+// log only when the cache takes part, and a log is believed complete only
+// when the memory profile has content.
+func TestTheExecutorStoresWhatItsRunProves(t *testing.T) {
+	testCases := []struct {
+		name       string
+		seal       string
+		want       mutator.Status
+		fails      int
+		confirm    int
+		wantRuns   int
+		wantLogged int
+		stored     bool
+	}{
+		{name: "a LIVED with a sealed log", seal: "x", want: mutator.Lived, stored: true, wantRuns: 1, wantLogged: 1},
+		{name: "a LIVED whose profile is empty", want: mutator.Lived, wantRuns: 2, wantLogged: 2},
+		{name: "a KILLED", seal: "x", fails: 1, want: mutator.Killed, wantRuns: 2, wantLogged: 2},
+		{
+			// The rerun is judged without the cache's log, and a FLAKY is
+			// not a verdict to keep.
+			name: "a kill that does not repeat", seal: "x", fails: 1, confirm: 1,
+			want: mutator.Flaky, wantRuns: 4, wantLogged: 2,
+		},
+		{
+			name: "a kill that repeats", seal: "x", fails: 2, confirm: 1,
+			want: mutator.Killed, wantRuns: 4, wantLogged: 2,
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeGoTest{seal: tc.seal}
+			c := newFakeCache(t, fake, fakeCacheSetup{set: map[string]any{configuration.UnleashConfirmKillsKey: tc.confirm}})
+			for i := range 2 {
+				fake.failNext(tc.fails)
+				if got := c.judge(cachePkg); got != tc.want {
+					t.Fatalf("run %d: got %s, want %s", i, got, tc.want)
+				}
+			}
+			hits, stores, cached := c.dealer.CacheStats()
+			wantHits, wantStores := int64(0), int64(0)
+			if tc.stored {
+				wantHits, wantStores = 1, 1
+			}
+			if !cached || hits != wantHits || stores != wantStores {
+				t.Errorf("hits %d, stores %d, cached %v; want %d, %d, true", hits, stores, cached, wantHits, wantStores)
+			}
+			if runs, logged := fake.runs(); runs != tc.wantRuns || logged != tc.wantLogged {
+				t.Errorf("%d go test runs, %d with a test log; want %d and %d", runs, logged, tc.wantRuns, tc.wantLogged)
+			}
+		})
+	}
+}
+
+// TestTheExecutorKeysTheEnvironment: the cache sees the environment gremlins
+// runs in, less the variables --cache-env-ignore names, and each test run's
+// own environment, which holds what the test log says the tests read.
+func TestTheExecutorKeysTheEnvironment(t *testing.T) {
+	dir := writeModule(t, cacheModule)
+	cacheDir := filepath.Join(t.TempDir(), "cache")
+	fake := &fakeGoTest{seal: "x", reads: []string{"getenv CACHE_PROBE"}}
+	judge := func() {
+		t.Helper()
+		c := newFakeCache(t, fake, fakeCacheSetup{modDir: dir, set: map[string]any{configuration.UnleashCacheDirKey: cacheDir}})
+		if got := c.judge(cachePkg); got != mutator.Lived {
+			t.Fatalf("got %s", got)
+		}
+	}
 	steps := []struct {
 		change func(t *testing.T)
 		name   string
 		miss   bool
 	}{
-		{name: "the package's test file", change: func(t *testing.T) { appendTo(t, dir, "a/a_test.go", "\n// edited\n") }, miss: true},
-		{name: "a data file the tests read", change: func(t *testing.T) { appendTo(t, dir, "a/testdata/cases.txt", "3\n") }, miss: true},
-		{name: "a variable the tests read", change: func(t *testing.T) { t.Setenv("CACHE_PROBE", "two") }, miss: true},
-		{name: "a dependency's source", change: func(t *testing.T) { appendTo(t, dir, "dep/dep.go", "\n// edited\n") }, miss: true},
-		{name: "go.mod", change: func(t *testing.T) { appendTo(t, dir, "go.mod", "\n// edited\n") }, miss: true},
-		{name: "a dependency's test file", change: func(t *testing.T) { appendTo(t, dir, "dep/dep_test.go", "\n// edited\n") }},
-		{name: "a package outside the closure", change: func(t *testing.T) { appendTo(t, dir, "other/other.go", "\n// edited\n") }},
-		// An initialiser or a TestMain could read it before the log starts.
-		{name: "a variable nothing reads", change: func(t *testing.T) { t.Setenv("CACHE_UNREAD", "x") }, miss: true},
+		{name: "a cold cache", change: func(*testing.T) {}, miss: true},
+		{name: "nothing", change: func(*testing.T) {}},
 		{name: "ignored variables", change: func(t *testing.T) {
 			t.Setenv("CACHE_IGNORED_RUN", "x")
 			t.Setenv("CACHE_RUN_ID", "7")
 		}},
+		{name: "a variable the tests read", change: func(t *testing.T) { t.Setenv("CACHE_PROBE", "two") }, miss: true},
+		// An initialiser or a TestMain could read it before the log starts.
+		{name: "any other variable", change: func(t *testing.T) { t.Setenv("CACHE_UNREAD", "x") }, miss: true},
 	}
 	for _, step := range steps {
+		before, _ := fake.runs()
 		step.change(t)
-		if step.miss {
-			assertMiss(t, step.name+" changes")
-		} else {
-			assertHit(t, step.name+" changes")
+		judge()
+		if after, _ := fake.runs(); (after > before) != step.miss {
+			t.Errorf("%s changed: ran the tests %v, want %v", step.name, after > before, step.miss)
 		}
-	}
-}
-
-// TestOnlyVerdictsTheCacheCanProveAreStored: a KILLED is never kept, since one
-// flaky failure would be served as a kill for good, whether the binary failed
-// a test or panicked before closing its test log; a LIVED is.
-func TestOnlyVerdictsTheCacheCanProveAreStored(t *testing.T) {
-	testCases := []struct {
-		name   string
-		test   string
-		want   []string
-		stores int64
-	}{
-		{
-			// The test reads enough variables first that the log's buffer is
-			// flushed: the log on disk is a well-formed prefix, and only the
-			// missing memory profile keeps it from being stored.
-			name: "a KILLED from a panicking test binary",
-			test: `package a
-
-import (
-	"fmt"
-	"os"
-	"testing"
-)
-
-func TestBig(t *testing.T) {
-	for i := 0; i < 2000; i++ {
-		_ = os.Getenv(fmt.Sprintf("CACHE_FILL_%d", i))
-	}
-	if Big(1) || !Big(2) {
-		panic("wrong")
-	}
-}
-`,
-			want: []string{boundaryKilled, negationKilled},
-		},
-		{
-			// go test passes without a test log the binary completed, so
-			// nothing proves what the tests read.
-			name: "a LIVED from a TestMain that never runs the tests",
-			test: "package a\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMain(m *testing.M) {\n\t_ = Big(1)\n\tos.Exit(0)\n}\n",
-			want: []string{boundaryLived, negationLived},
-		},
-		{
-			name: "a KILLED from a failing test",
-			test: "package a\n\nimport \"testing\"\n\nfunc TestBig(t *testing.T) {\n\tif Big(1) || !Big(2) {\n\t\tt.Fatal(\"wrong\")\n\t}\n}\n",
-			want: []string{boundaryKilled, negationKilled},
-		},
-		{
-			name:   "a LIVED beside a KILLED",
-			test:   "package a\n\nimport \"testing\"\n\nfunc TestBig(t *testing.T) {\n\tif !Big(5) || Big(0) {\n\t\tt.Fatal(\"wrong\")\n\t}\n}\n",
-			want:   []string{boundaryLived, negationKilled},
-			stores: 1,
-		},
-	}
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			files := maps(cacheModule)
-			files["a/a_test.go"] = tc.test
-			dir := writeModule(t, files)
-			cacheDir := t.TempDir()
-			for i := range 2 {
-				got := runWithCache(t, dir, cacheDir)
-				if !slices.Equal(got.statuses, tc.want) {
-					t.Fatalf("run %d: got %v, want %v", i, got.statuses, tc.want)
-				}
-				wantStores, wantHits := tc.stores, int64(0)
-				if i == 1 {
-					wantStores, wantHits = 0, tc.stores
-				}
-				if got.stores != wantStores || got.hits != wantHits {
-					t.Fatalf("run %d: %+v, want stores %d hits %d", i, got, wantStores, wantHits)
-				}
-			}
-		})
-	}
-}
-
-func maps(m map[string]string) map[string]string {
-	out := make(map[string]string, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
-
-	return out
-}
-
-// TestInputsOutsideTheTestLogStillInvalidate covers reads the test log
-// alone does not tie to the module: a TestMain reading before the log starts,
-// a fixture outside the module, a missing flag file, and a module reached
-// through a symbolic link. Each case is LIVED on a loose expectation and
-// KILLED on a strict one, so a stale entry would report LIVED after the change.
-// Only the LIVED is stored; the KILLED beside it runs every time.
-func TestInputsOutsideTheTestLogStillInvalidate(t *testing.T) {
-	const strictBody = `
-func TestBig(t *testing.T) {
-	if !Big(5) {
-		t.Fatal("5 is big")
-	}
-	if strict() && Big(1) {
-		t.Fatal("1 is not big")
-	}
-}
-`
-	flag := filepath.Join(t.TempDir(), "flag")
-	t.Setenv("CACHE_FLAG", flag)
-	fixture := filepath.Join(t.TempDir(), "fixture")
-	writeModuleFile(t, filepath.Dir(fixture), filepath.Base(fixture), "loose\n")
-	t.Setenv("CACHE_FIXTURE", fixture)
-	const readWant = `package a
-
-import (
-	"os"
-	"path/filepath"
-	"strings"
-	"testing"
-)
-
-func strict() bool {
-	p, _ := filepath.Abs("want.txt")
-	b, _ := os.ReadFile(p)
-
-	return strings.TrimSpace(string(b)) == "strict"
-}
-`
-	testCases := []struct {
-		tighten func(t *testing.T, dir string)
-		name    string
-		test    string
-		linked  bool
-	}{
-		{
-			name: "a TestMain reads a file of a subdirectory of its package",
-			test: `package a
-
-import (
-	"os"
-	"strings"
-	"testing"
-)
-
-var mode string
-
-func strict() bool { return mode == "strict" }
-
-func TestMain(m *testing.M) {
-	b, _ := os.ReadFile("fixtures/want")
-	mode = strings.TrimSpace(string(b))
-	os.Exit(m.Run())
-}
-` + strictBody,
-			tighten: func(t *testing.T, dir string) { writeModuleFile(t, dir, "a/fixtures/want", "strict\n") },
-		},
-		{
-			name: "a TestMain reads a variable",
-			test: `package a
-
-import (
-	"os"
-	"testing"
-)
-
-var mode string
-
-func strict() bool { return mode == "strict" }
-
-func TestMain(m *testing.M) {
-	mode = os.Getenv("CACHE_MODE")
-	os.Exit(m.Run())
-}
-` + strictBody,
-			tighten: func(t *testing.T, _ string) { t.Setenv("CACHE_MODE", "strict") },
-		},
-		{
-			name: "a test reads a fixture outside the module",
-			test: `package a
-
-import (
-	"os"
-	"strings"
-	"testing"
-)
-
-func strict() bool {
-	b, _ := os.ReadFile(os.Getenv("CACHE_FIXTURE"))
-
-	return strings.TrimSpace(string(b)) == "strict"
-}
-` + strictBody,
-			tighten: func(t *testing.T, _ string) {
-				writeModuleFile(t, filepath.Dir(fixture), filepath.Base(fixture), "strict\n")
-			},
-		},
-		{
-			name: "a test checks that a flag file does not exist",
-			test: `package a
-
-import (
-	"os"
-	"testing"
-)
-
-func strict() bool {
-	_, err := os.Stat(os.Getenv("CACHE_FLAG"))
-
-	return err == nil
-}
-` + strictBody,
-			tighten: func(t *testing.T, _ string) { writeModuleFile(t, filepath.Dir(flag), filepath.Base(flag), "") },
-		},
-		{
-			name:    "a test reads by absolute path in a module reached through a link",
-			test:    readWant + strictBody,
-			tighten: func(t *testing.T, dir string) { writeModuleFile(t, dir, "a/want.txt", "strict\n") },
-			linked:  true,
-		},
-	}
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			if tc.linked && runtime.GOOS == "windows" {
-				t.Skip("symlinks need privileges on Windows")
-			}
-			files := maps(cacheModule)
-			files["a/a_test.go"] = tc.test
-			files["a/want.txt"] = "loose\n"
-			files["a/fixtures/want"] = "loose\n"
-			dir := writeModule(t, files)
-			cacheDir := t.TempDir()
-			setup := cacheSetup{}
-			if tc.linked {
-				setup.root = filepath.Join(t.TempDir(), "link")
-				if err := os.Symlink(dir, setup.root); err != nil {
-					t.Fatal(err)
-				}
-			}
-			run := func() cacheRun { return runCacheSetup(t, dir, cacheDir, setup) }
-
-			loose := []string{boundaryLived, negationKilled}
-			if got := run(); !slices.Equal(got.statuses, loose) || got.stores != 1 {
-				t.Fatalf("cold run: %+v, want %v, the LIVED stored", got, loose)
-			}
-			if got := run(); got.hits != 1 || got.goTests != 1 {
-				t.Fatalf("repeat: %+v, want the LIVED from the cache", got)
-			}
-			tc.tighten(t, dir)
-			if got := run(); !slices.Equal(got.statuses, []string{boundaryKilled, negationKilled}) {
-				t.Fatalf("after the change: %v", got.statuses)
-			}
-		})
 	}
 }
 
@@ -535,70 +442,72 @@ func (d missingWorkDir) WorkDir() string {
 // TestTheVerdictCacheStepsAside covers the runs the cache does not take part
 // in, and the failures that leave a mutant to its tests.
 func TestTheVerdictCacheStepsAside(t *testing.T) {
-	dir := writeModule(t, cacheModule)
 	file := filepath.Join(t.TempDir(), "file")
 	writeModuleFile(t, filepath.Dir(file), filepath.Base(file), "")
 	testCases := []struct {
-		setup     func(t *testing.T, cacheDir string) cacheSetup
-		name      string
-		wantLog   string
-		cached    bool
-		wantTests int64
+		setup      func(t *testing.T, cacheDir string) fakeCacheSetup
+		name       string
+		pkg        string
+		wantLog    string
+		cached     bool
+		wantRuns   int
+		wantLogged int
 	}{
 		{
 			name: "no cache dir",
-			setup: func(*testing.T, string) cacheSetup {
-				return cacheSetup{set: map[string]any{configuration.UnleashCacheDirKey: ""}}
+			setup: func(*testing.T, string) fakeCacheSetup {
+				return fakeCacheSetup{set: map[string]any{configuration.UnleashCacheDirKey: ""}}
 			},
-			wantTests: 2,
+			wantRuns: 1,
 		},
 		{
 			name: "a dry run",
-			setup: func(*testing.T, string) cacheSetup {
-				return cacheSetup{set: map[string]any{configuration.UnleashDryRunKey: true}}
+			setup: func(*testing.T, string) fakeCacheSetup {
+				return fakeCacheSetup{set: map[string]any{configuration.UnleashDryRunKey: true}}
 			},
 		},
 		{
 			name: "integration mode",
-			setup: func(*testing.T, string) cacheSetup {
-				return cacheSetup{set: map[string]any{configuration.UnleashIntegrationMode: true}}
+			setup: func(*testing.T, string) fakeCacheSetup {
+				return fakeCacheSetup{set: map[string]any{configuration.UnleashIntegrationMode: true}}
 			},
-			wantLog:   "not used in integration mode",
-			wantTests: 2,
+			wantLog:  "not used in integration mode",
+			wantRuns: 1,
 		},
 		{
 			name: "a cache that cannot be opened",
-			setup: func(*testing.T, string) cacheSetup {
-				return cacheSetup{set: map[string]any{configuration.UnleashCacheDirKey: filepath.Join(file, "cache")}}
+			setup: func(*testing.T, string) fakeCacheSetup {
+				return fakeCacheSetup{set: map[string]any{configuration.UnleashCacheDirKey: filepath.Join(file, "cache")}}
 			},
-			wantLog:   "verdict cache disabled",
-			wantTests: 2,
+			wantLog:  "verdict cache disabled",
+			wantRuns: 1,
 		},
 		{
 			name: "tests in several packages",
-			setup: func(*testing.T, string) cacheSetup {
-				return cacheSetup{opts: []engine.ExecutorDealerOption{engine.WithDependents(dependentsStub{"example.com/cachemod/a": {"example.com/cachemod/b"}})}}
+			setup: func(*testing.T, string) fakeCacheSetup {
+				return fakeCacheSetup{opts: []engine.ExecutorDealerOption{engine.WithDependents(dependentsStub{cachePkg: {"example.com/cachemod/b"}})}}
 			},
-			cached:    true,
-			wantTests: 2,
+			cached:   true,
+			wantRuns: 1,
 		},
 		{
-			name:      "a package go list cannot find",
-			setup:     func(*testing.T, string) cacheSetup { return cacheSetup{name: "example.com/elsewhere"} },
-			wantLog:   "is tested without it",
-			cached:    true,
-			wantTests: 2,
+			name:     "a package go list cannot find",
+			setup:    func(*testing.T, string) fakeCacheSetup { return fakeCacheSetup{} },
+			pkg:      "example.com/elsewhere",
+			wantLog:  "is tested without it",
+			cached:   true,
+			wantRuns: 1,
 		},
 		{
-			name:      "no place for the test log",
-			setup:     func(t *testing.T, _ string) cacheSetup { return cacheSetup{dealer: missingWorkDir{t}} },
-			wantLog:   "is tested without it",
-			cached:    true,
-			wantTests: 2,
+			name:     "no place for the test log",
+			setup:    func(t *testing.T, _ string) fakeCacheSetup { return fakeCacheSetup{wdd: missingWorkDir{t}} },
+			wantLog:  "is tested without it",
+			cached:   true,
+			wantRuns: 1,
 		},
 		{
 			name: "a cache that cannot be written",
-			setup: func(t *testing.T, cacheDir string) cacheSetup {
+			setup: func(t *testing.T, cacheDir string) fakeCacheSetup {
 				// Every entry's directory is taken by a file.
 				for _, c := range "0123456789abcdef" {
 					for _, d := range "0123456789abcdef" {
@@ -606,62 +515,39 @@ func TestTheVerdictCacheStepsAside(t *testing.T) {
 					}
 				}
 
-				return cacheSetup{}
+				return fakeCacheSetup{set: map[string]any{configuration.UnleashCacheDirKey: cacheDir}}
 			},
-			wantLog:   "cannot store",
-			cached:    true,
-			wantTests: 2,
+			wantLog:    "cannot store",
+			cached:     true,
+			wantRuns:   1,
+			wantLogged: 1,
 		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			cacheDir := t.TempDir()
 			out := &lockedBuffer{}
 			log.Init(out, out)
 			defer log.Reset()
-			setup := tc.setup(t, cacheDir)
+			fake := &fakeGoTest{seal: "x"}
+			c := newFakeCache(t, fake, tc.setup(t, t.TempDir()))
+			pkg := tc.pkg
+			if pkg == "" {
+				pkg = cachePkg
+			}
 
-			got := runCacheSetup(t, dir, cacheDir, setup)
+			c.judge(pkg)
 
-			if got.cached != tc.cached || got.goTests != tc.wantTests || got.hits != 0 || got.stores != 0 {
-				t.Errorf("got %+v, want cached %v and %d test runs, nothing reused or stored", got, tc.cached, tc.wantTests)
+			hits, stores, cached := c.dealer.CacheStats()
+			if cached != tc.cached || hits != 0 || stores != 0 {
+				t.Errorf("hits %d, stores %d, cached %v; want nothing reused or stored, cached %v", hits, stores, cached, tc.cached)
+			}
+			// A run the cache does not judge has no test log to write.
+			if runs, logged := fake.runs(); runs != tc.wantRuns || logged != tc.wantLogged {
+				t.Errorf("%d go test runs, %d with a test log; want %d and %d", runs, logged, tc.wantRuns, tc.wantLogged)
 			}
 			if !strings.Contains(out.String(), tc.wantLog) {
 				t.Errorf("log %q does not say %q", out.String(), tc.wantLog)
 			}
 		})
-	}
-}
-
-// With the cache on, --confirm-kills still reruns a KILLED mutant, so a kill
-// that does not repeat is FLAKY, and only the LIVED verdict is kept.
-func TestConfirmKillsRunsWithTheCache(t *testing.T) {
-	files := maps(cacheModule)
-	files["a/a_test.go"] = `package a
-
-import (
-	"os"
-	"testing"
-)
-
-func TestBig(t *testing.T) {
-	mark := os.Getenv("CACHE_MARK")
-	if _, err := os.Stat(mark); err != nil {
-		_ = os.WriteFile(mark, nil, 0o600)
-		t.Fatal("only the first run fails")
-	}
-	_ = Big(1)
-}
-`
-	dir := writeModule(t, files)
-	t.Setenv("CACHE_MARK", filepath.Join(t.TempDir(), "ran"))
-	got := runCacheSetup(t, dir, t.TempDir(), cacheSetup{set: map[string]any{
-		configuration.UnleashWorkersKey:      1,
-		configuration.UnleashConfirmKillsKey: 1,
-	}})
-
-	flaky := slices.ContainsFunc(got.statuses, func(s string) bool { return strings.HasSuffix(s, " FLAKY") })
-	if !flaky || got.stores != 1 {
-		t.Errorf("want one FLAKY and the LIVED one stored, got %+v", got)
 	}
 }
