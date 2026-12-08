@@ -2354,8 +2354,15 @@ that names the candidates, so a stale ID never passes by testing nothing. IDs ch
 <p>When set, Gremlins will write the give output file with machine readable results.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output<span class="o">=</span>output.json
 </code></pre></div>
+<p>With <code>-</code>, the report goes to standard output and the run's progress to standard error, so a script or an agent
+can pipe it without a temporary file:</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output<span class="w"> </span>-<span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span><span class="s1">'.files[].mutations[] | select(.status == "LIVED")'</span>
+</code></pre></div>
+<p>To write to a file that is itself named <code>-</code>, give it a path: <code>--output ./-</code>.</p>
 <p>The output file in JSON format and has the following structure:</p>
 <div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"schema_version"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
+<span class="w">  </span><span class="c1">//(7)</span>
 <span class="w">  </span><span class="nt">"go_module"</span><span class="p">:</span><span class="w"> </span><span class="s2">"github.com/go-gremlins/gremlins"</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"test_efficacy"</span><span class="p">:</span><span class="w"> </span><span class="mf">82.00</span><span class="p">,</span>
 <span class="w">  </span><span class="c1">//(1)</span>
@@ -2383,7 +2390,27 @@ that names the candidates, so a stale ID never passes by testing nothing. IDs ch
 <span class="w">          </span><span class="nt">"end_line"</span><span class="p">:</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"end_column"</span><span class="p">:</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"CONDITIONALS_NEGATION"</span><span class="p">,</span>
-<span class="w">          </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"KILLED"</span>
+<span class="w">          </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"LIVED"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"package"</span><span class="p">:</span><span class="w"> </span><span class="s2">"github.com/go-gremlins/gremlins"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"function"</span><span class="p">:</span><span class="w"> </span><span class="s2">"parseArgs"</span><span class="p">,</span>
+<span class="w">          </span><span class="c1">//(8)</span>
+<span class="w">          </span><span class="nt">"original"</span><span class="p">:</span><span class="w"> </span><span class="s2">"\tif len(args) == 0 {"</span><span class="p">,</span>
+<span class="w">          </span><span class="c1">//(9)</span>
+<span class="w">          </span><span class="nt">"mutated"</span><span class="p">:</span><span class="w"> </span><span class="s2">"\tif len(args) != 0 {"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"tests_run"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"github.com/go-gremlins/gremlins.TestParseArgs"</span><span class="p">]</span>
+<span class="w">          </span><span class="c1">//(10)</span>
+<span class="w">        </span><span class="p">},</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"myFile.go:maxSize:ARITHMETIC_BASE#1"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"line"</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"column"</span><span class="p">:</span><span class="w"> </span><span class="mi">18</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"end_line"</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"end_column"</span><span class="p">:</span><span class="w"> </span><span class="mi">19</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ARITHMETIC_BASE"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"NOT COVERED"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"package"</span><span class="p">:</span><span class="w"> </span><span class="s2">"github.com/go-gremlins/gremlins"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"coverage_reason"</span><span class="p">:</span><span class="w"> </span><span class="s2">"outside a function body, where Go's coverage profile has no blocks: ..."</span>
+<span class="w">          </span><span class="c1">//(11)</span>
 <span class="w">        </span><span class="p">}</span>
 <span class="w">      </span><span class="p">]</span>
 <span class="w">    </span><span class="p">}</span>
@@ -2397,10 +2424,16 @@ that names the candidates, so a stale ID never passes by testing nothing. IDs ch
 <li>The elapsed time is expressed in seconds, expressed as floating point number.</li>
 <li>The mutant's stable ID, also printed after each mutant in the console. See <a href="#mutant-ids">Mutant IDs</a>.</li>
 <li>Where the mutated operator ends: <code>end_column</code> is the column just past it, so <code>line</code>:<code>column</code> to <code>end_line</code>:<code>end_column</code> is the text the mutant rewrites.</li>
+<li>The version of this format. Fields may be added within a version; it changes only when a field is removed or
+   changes meaning.</li>
+<li>The declaration that holds the mutant, as in its <a href="#mutant-ids">ID</a>.</li>
+<li><code>original</code> and <code>mutated</code> are the lines the mutant rewrites, before and after. They are set only for mutants that
+   were run, so not for NOT COVERED, SKIPPED or dry-run ones.</li>
+<li>The tests run against the mutant when <a href="#test-selection"><code>--test-selection</code></a> narrowed them; for a LIVED mutant,
+    the tests that reached it and still passed. Absent when the package's whole suite ran.</li>
+<li>On a NOT COVERED mutant whose line the coverage profile can't show as run, why, and whether a test or a code
+    change fixes it; see <a href="#why-a-mutant-is-not-covered">Why a mutant is NOT COVERED</a>. Absent otherwise.</li>
 </ol>
-<p>A NOT COVERED mutant whose line the coverage profile can't show as run also has a <code>coverage_reason</code>, which says
-whether a test or a code change fixes it; see
-<a href="#why-a-mutant-is-not-covered">Why a mutant is NOT COVERED</a>.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p>The JSON output file is not <em>pretty printed</em>; it is optimised for machine reading.</p>
