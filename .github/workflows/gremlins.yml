@@ -11,9 +11,8 @@ permissions:
 jobs:
   gremlins:
     runs-on: ubuntu-latest
-    # A full run takes about 20 minutes since the verdict cache tests (#470); a hung one held the runner for hours
-    # and blocked merges.
-    timeout-minutes: 45
+    # A normal run takes about 5 minutes; a hung one held the runner for hours and blocked merges.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
