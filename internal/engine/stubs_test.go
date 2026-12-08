@@ -226,3 +226,7 @@ func (m *mutantStub) Retried() bool {
 func (m *mutantStub) SetRetried(retried bool) {
 	m.retried = retried
 }
+
+func (*mutantStub) CoverageReason() string {
+	return ""
+}

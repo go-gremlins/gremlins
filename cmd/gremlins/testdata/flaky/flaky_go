@@ -1,0 +1,7 @@
+package flaky
+
+// Add is checked by a test that fails only the first time it sees it wrong.
+func Add(a, b int) int { return a + b }
+
+// Sub is checked by a test that fails every time it sees it wrong.
+func Sub(a, b int) int { return a - b }

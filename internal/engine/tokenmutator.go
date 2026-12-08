@@ -52,6 +52,7 @@ type TokenMutator struct {
 	origSnippet    []byte
 	mutatedSnippet []byte
 	testsRun       []string
+	coverageReason string
 	retried        bool
 }
 
@@ -240,6 +241,16 @@ func (m *TokenMutator) Retried() bool {
 // SetRetried records whether the TokenMutator's status comes from a second run.
 func (m *TokenMutator) SetRetried(retried bool) {
 	m.retried = retried
+}
+
+// CoverageReason says why the TokenMutator can't be covered, if it can't.
+func (m *TokenMutator) CoverageReason() string {
+	return m.coverageReason
+}
+
+// SetCoverageReason records why the TokenMutator can't be covered.
+func (m *TokenMutator) SetCoverageReason(reason string) {
+	m.coverageReason = reason
 }
 
 // MutatedSnippet returns the mutated code snippet around the mutation point.

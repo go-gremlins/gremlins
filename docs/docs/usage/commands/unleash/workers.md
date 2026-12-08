@@ -31,6 +31,11 @@ Before testing any mutant, Gremlins checks whether running the tests changed any
 they did, for example a test that creates a file in its package directory rather than in `t.TempDir()`, Gremlins logs
 what changed and runs one mutant at a time, so that those tests cannot collide.
 
+The check watches only the tests Gremlins runs before the mutants: the coverage run and, with `--test-selection`, the
+tests it maps. With [`--coverage-profile`](index.md#coverage-profile) the coverage run is skipped, so unless tests are
+mapped the check sees no change and the workers stay parallel. If your tests write into the module, pass
+`--workers 1` alongside `--coverage-profile`.
+
 ## Tests that read their own source
 
 Gremlins never changes a file on disk: it lays each mutated file over the original with `go test -overlay`, which

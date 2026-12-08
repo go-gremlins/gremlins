@@ -69,10 +69,11 @@ unleash:
   timeout-min: 0s #(4)
   timeout-max: 0s #(9)
   compile-allowance: 2m0s #(10)
-  retry-timed-out: false #(12)
+  retry-timed-out: false #(13)
   test-memory-limit: ""
   map-workers: 1 #(8)
   fail-on: "" #(7)
+  confirm-kills: 0 #(12)
   threshold: #(5)
     efficacy: 0
     mutant-coverage: 0
@@ -116,7 +117,7 @@ mutants:
    (single statement, block, or file) without editing the configuration,
    see the [`//nomutant` directive](nomutant-directive.md).
 7. By default empty, which means no status fails the run by itself. Allowed
-   values are `timed-out` and `errored`, comma-separated.
+   values are `timed-out`, `errored` and `flaky`, comma-separated.
 8. By default `1`: the test map of `test-selection` runs a package's tests
    one at a time.
 9. By default `0s`, which means no ceiling. A value needs a unit, such as `2m`.
@@ -124,7 +125,8 @@ mutants:
     its timeout. `0s` uses the default.
 11. By default empty: the thresholds hold for the run as a whole. See
     [Package thresholds](#package-thresholds).
-12. By default `false`. Set to `true` to run a mutant that times out once
+12. By default `0`, which means a kill is booked after one test run.
+13. By default `false`. Set to `true` to run a mutant that times out once
     more, alone, before it is reported.
 
 For further information check the specific command documentation.

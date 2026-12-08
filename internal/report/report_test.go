@@ -119,6 +119,20 @@ func TestReport(t *testing.T) {
 				"Mutator coverage: 100.00% (2/2)\n",
 		},
 		{
+			name: "a flaky mutant is counted apart and left out of both denominators",
+			mutants: []mutator.Mutator{
+				stubMutant{status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+				stubMutant{status: mutator.Lived, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+				stubMutant{status: mutator.Flaky, mutantType: mutator.ConditionalsBoundary, position: fakePosition},
+			},
+			want: "\n" +
+				testingLine +
+				"Killed: 1, Lived: 1, Not covered: 0\n" +
+				"Timed out: 0, Run timed out: 0, Not viable: 0, Skipped: 0, Errored: 0, Flaky: 1\n" +
+				"Test efficacy: 50.00% (1/2)\n" +
+				"Mutator coverage: 100.00% (2/2)\n",
+		},
+		{
 			name:    "says nothing was tested if no result",
 			mutants: []mutator.Mutator{},
 			want: "\n" +
@@ -428,6 +442,9 @@ func TestAssessmentFailOn(t *testing.T) {
 		{name: "a run-timed-out mutant fails with --fail-on timed-out", failOn: "timed-out", status: mutator.RunTimedOut, wantCode: 12},
 		{name: "both values are accepted together", failOn: "errored, timed-out", status: mutator.TimedOut, wantCode: 12},
 		{name: "a threshold failure comes first", failOn: "errored", status: mutator.Errored, threshold: 100, wantCode: 10},
+		{name: "a flaky mutant passes without --fail-on", status: mutator.Flaky},
+		{name: "a flaky mutant fails with --fail-on flaky", failOn: "flaky", status: mutator.Flaky, wantCode: 12},
+		{name: "a flaky mutant passes with --fail-on errored", failOn: "errored", status: mutator.Flaky},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -483,6 +500,7 @@ func TestAssessmentNoVerdict(t *testing.T) {
 		{name: "not viable mixed with no verdict", statuses: []mutator.Status{mutator.NotViable, mutator.TimedOut, mutator.NotCovered}, wantCode: 19},
 		{name: "one killed mutant among not viable is a verdict", statuses: []mutator.Status{mutator.Killed, mutator.NotViable}},
 		{name: "no verdict comes before a threshold", statuses: []mutator.Status{mutator.Errored}, threshold: 50, wantCode: 19},
+		{name: "every mutant flaky", statuses: []mutator.Status{mutator.Flaky, mutator.TimedOut}, wantCode: 19},
 		{name: "one killed mutant is a verdict", statuses: []mutator.Status{mutator.Killed, mutator.TimedOut}},
 		{name: "one lived mutant is a verdict", statuses: []mutator.Status{mutator.Lived, mutator.Errored}},
 		{name: "nothing tested is not a missing verdict", statuses: []mutator.Status{mutator.Skipped, mutator.NotCovered}},
@@ -582,7 +600,7 @@ func TestReportSaysWhenNothingWasTested(t *testing.T) {
 // TestReportCountsEveryTestedMutant checks that each tested status counts on its own: one killed
 // mutant beside one of each other tested status is not "nothing tested".
 func TestReportCountsEveryTestedMutant(t *testing.T) {
-	for _, st := range []mutator.Status{mutator.Lived, mutator.TimedOut, mutator.RunTimedOut, mutator.Errored, mutator.NotViable} {
+	for _, st := range []mutator.Status{mutator.Lived, mutator.TimedOut, mutator.RunTimedOut, mutator.Errored, mutator.NotViable, mutator.Flaky} {
 		t.Run(st.String(), func(t *testing.T) {
 			out := &bytes.Buffer{}
 			log.Init(out, &bytes.Buffer{})
@@ -843,7 +861,7 @@ func TestReportToFile(t *testing.T) {
 	mutants := []mutator.Mutator{
 		stubMutant{id: "file1.go:f:CONDITIONALS_NEGATION#1", status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: newPosition("file1.go", 3, 10), retried: true},
 		stubMutant{status: mutator.Lived, mutantType: mutator.ArithmeticBase, position: newPosition("file1.go", 8, 20)},
-		stubMutant{status: mutator.NotCovered, mutantType: mutator.IncrementDecrement, position: newPosition("file1.go", 7, 40)},
+		stubMutant{status: mutator.NotCovered, mutantType: mutator.IncrementDecrement, position: newPosition("file1.go", 7, 40), coverageReason: "outside a function body"},
 		stubMutant{status: mutator.NotViable, mutantType: mutator.InvertAssignments, position: newPosition("file1.go", 8, 10)},
 		stubMutant{status: mutator.NotCovered, mutantType: mutator.InvertLoopCtrl, position: newPosition("file2.go", 3, 20)},
 		stubMutant{status: mutator.Killed, mutantType: mutator.IncrementDecrement, position: newPosition("file2.go", 17, 44)},
@@ -962,6 +980,7 @@ type stubMutant struct {
 	mutatedSnippet []byte
 	testsRun       []string
 	retried        bool
+	coverageReason string
 }
 
 func (s stubMutant) ID() string {
@@ -1035,6 +1054,10 @@ func (s stubMutant) Retried() bool {
 
 func (stubMutant) SetRetried(bool) {}
 
+func (s stubMutant) CoverageReason() string {
+	return s.coverageReason
+}
+
 func TestMutantLogNamesTheTestsASurvivingMutantSurvived(t *testing.T) {
 	testCases := map[string]struct {
 		status   mutator.Status
@@ -1082,6 +1105,49 @@ func TestMutantLogNamesTheTestsASurvivingMutantSurvived(t *testing.T) {
 				mutantType: mutator.ConditionalsBoundary,
 				position:   fakePosition,
 				testsRun:   tc.testsRun,
+			})
+
+			if got := out.String(); got != tc.want {
+				t.Errorf("\n got: %q\nwant: %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestMutantLogSaysWhyAMutantIsNotCovered(t *testing.T) {
+	testCases := map[string]struct {
+		status mutator.Status
+		reason string
+		want   string
+	}{
+		"a NOT COVERED mutant with a reason gives it": {
+			status: mutator.NotCovered,
+			reason: "outside a function body",
+			want: "   NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+				"     outside a function body\n",
+		},
+		"a NOT COVERED mutant without a reason gives none": {
+			status: mutator.NotCovered,
+			want:   "   NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n",
+		},
+		"only a NOT COVERED mutant gives its reason": {
+			status: mutator.Lived,
+			reason: "outside a function body",
+			want:   "         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n",
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			out := &bytes.Buffer{}
+			log.Init(out, &bytes.Buffer{})
+			defer log.Reset()
+
+			report.Mutant(stubMutant{
+				status:         tc.status,
+				mutantType:     mutator.ConditionalsBoundary,
+				position:       fakePosition,
+				coverageReason: tc.reason,
 			})
 
 			if got := out.String(); got != tc.want {
