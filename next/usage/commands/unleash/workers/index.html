@@ -1388,6 +1388,10 @@ your correct value, you can run Gremlins with a single worker and see the result
 Before testing any mutant, Gremlins checks whether running the tests changed any file or directory in the module. If
 they did, for example a test that creates a file in its package directory rather than in <code>t.TempDir()</code>, Gremlins logs
 what changed and runs one mutant at a time, so that those tests cannot collide.</p>
+<p>The check watches only the tests Gremlins runs before the mutants: the coverage run and, with <code>--test-selection</code>, the
+tests it maps. With <a href="../#coverage-profile"><code>--coverage-profile</code></a> the coverage run is skipped, so unless tests are
+mapped the check sees no change and the workers stay parallel. If your tests write into the module, pass
+<code>--workers 1</code> alongside <code>--coverage-profile</code>.</p>
 <h2 id="tests-that-read-their-own-source">Tests that read their own source<a class="headerlink" href="#tests-that-read-their-own-source" title="Permanent link">&para;</a></h2>
 <p>Gremlins never changes a file on disk: it lays each mutated file over the original with <code>go test -overlay</code>, which
 applies to the build only. A test that reads a <code>.go</code> file of the module while it runs sees the original code, not the
