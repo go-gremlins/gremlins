@@ -698,6 +698,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#package-thresholds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Package thresholds
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1384,6 +1395,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#package-thresholds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Package thresholds
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1482,6 +1504,8 @@ A config file that is not valid YAML is an error too.</p>
 <span class="w">  </span><span class="nt">threshold</span><span class="p">:</span><span class="w"> </span><span class="c1">#(5)</span>
 <span class="w">    </span><span class="nt">efficacy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span>
 <span class="w">    </span><span class="nt">mutant-coverage</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span>
+<span class="w">    </span><span class="nt">min-mutants</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span>
+<span class="w">    </span><span class="nt">packages</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{}</span><span class="w"> </span><span class="c1">#(11)</span>
 <span class="w">  </span><span class="nt">exclude-files</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[]</span><span class="w"> </span><span class="c1">#(6)</span>
 
 <span class="nt">mutants</span><span class="p">:</span>
@@ -1525,6 +1549,8 @@ A config file that is not valid YAML is an error too.</p>
 <li>By default <code>0s</code>, which means no ceiling. A value needs a unit, such as <code>2m</code>.</li>
 <li>By default <code>2m0s</code>: how long building a mutant's tests may take on top of
     its timeout. <code>0s</code> uses the default.</li>
+<li>By default empty: the thresholds hold for the run as a whole. See
+    <a href="#package-thresholds">Package thresholds</a>.</li>
 </ol>
 <p>For further information check the specific command documentation.</p>
 <div class="admonition tip">
@@ -1532,6 +1558,46 @@ A config file that is not valid YAML is an error too.</p>
 <p>You can validate the configuration file using the provided JSON Schema (ex. using it in your editor). The schema
 can be found at <a href="https://gremlins.dev/next/schema/configuration.json">https://gremlins.dev/next/schema/configuration.json</a>. </p>
 </div>
+<h3 id="package-thresholds">Package thresholds<a class="headerlink" href="#package-thresholds" title="Permanent link">&para;</a></h3>
+<p>The thresholds are scored over the whole run, so one weak package can hide
+behind strong ones. <code>packages</code> gives single packages their own thresholds:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">unleash</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">threshold</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">efficacy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">90</span>
+<span class="w">    </span><span class="nt">mutant-coverage</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">90</span>
+<span class="w">    </span><span class="nt">packages</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">example.com/app/billing/...</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">efficacy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">100</span>
+<span class="w">        </span><span class="nt">mutant-coverage</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">100</span>
+<span class="w">      </span><span class="nt">example.com/app/billing/legacy</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">efficacy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">80</span>
+</code></pre></div>
+<ul>
+<li>A key is an import path. A key ending in <code>/...</code> matches that package and
+  every package below it. When several keys match a package, the most
+  specific one wins: an exact key, then the longest <code>/...</code> key.</li>
+<li>Each matched package is scored on its own mutants, against the thresholds
+  of its key. A threshold the key leaves out is the run-wide one, and a key
+  with no thresholds at all holds the package to the run-wide ones on its own.
+  The run-wide thresholds still hold for the run as a whole.</li>
+<li>A package below a threshold fails the run with the usual exit code: 10 for
+  test efficacy, 11 for mutator coverage. The report prints every matched
+  package with its counts, and names the package and the threshold it missed:</li>
+</ul>
+<div class="highlight"><pre><span></span><code>example.com/app/billing: efficacy 50.00% (1/2), mutator coverage 100.00% (2/2)
+example.com/app/billing: efficacy 50.00% (1/2) is below 100.00%
+</code></pre></div>
+<ul>
+<li>A key that matches no package in the module is an error, so a typo or a
+  moved package cannot drop its threshold. A run that does not reach a key's
+  packages, such as <code>gremlins unleash ./cmd</code> or a <code>--diff</code> run, skips it.</li>
+<li>With <code>--diff</code>, a package may have a mutant or two in the run, so one LIVED
+  mutant reads as 0% or 50%. <code>min-mutants</code> holds a package to its thresholds
+  only when it has at least that many mutants (KILLED, LIVED or NOT COVERED);
+  by default <code>0</code>, every package is held.</li>
+</ul>
+<p>The keys are matched without regard to case, as the configuration file does
+not keep it.</p>
 <h2 id="environment-variables">Environment variables<a class="headerlink" href="#environment-variables" title="Permanent link">&para;</a></h2>
 <p>Gremlins can be configured via environment variables as well. You can construct the variable name referring to the
 configuration file format. They start with <code>GREMLINS_</code>, and each dot and dash becomes an underscore.</p>

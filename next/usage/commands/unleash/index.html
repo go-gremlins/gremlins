@@ -1861,11 +1861,11 @@ only count as not covered. To test such a file, run Gremlins where it is built, 
 </tr>
 <tr>
 <td>10</td>
-<td>Test efficacy is below <code>--threshold-efficacy</code></td>
+<td>Test efficacy is below <code>--threshold-efficacy</code>, or a package's is below its threshold</td>
 </tr>
 <tr>
 <td>11</td>
-<td>Mutator coverage is below <code>--threshold-mcover</code></td>
+<td>Mutator coverage is below <code>--threshold-mcover</code>, or a package's is below its threshold</td>
 </tr>
 <tr>
 <td>12</td>
@@ -2378,6 +2378,8 @@ killed, lived or not covered mutant does not fail this threshold.</p>
 are covered by tests.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--threshold-mcover<span class="w"> </span><span class="m">80</span>
 </code></pre></div>
+<p>Both thresholds can also be set for single packages in the configuration
+file: see <a href="../../configuration/#package-thresholds">Package thresholds</a>.</p>
 <h3 id="timeout-coefficient">Timeout coefficient<a class="headerlink" href="#timeout-coefficient" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--timeout-coefficient</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span>
 Default: <code>0</code> (uses default value of <code>5</code>)</p>
