@@ -147,6 +147,7 @@ type mutantStub struct {
 	testsRun    []string
 
 	hasApplyError bool
+	retried       bool
 }
 
 func (*mutantStub) ID() string {
@@ -220,6 +221,14 @@ func (m *mutantStub) TestsRun() []string {
 
 func (m *mutantStub) SetTestsRun(tests []string) {
 	m.testsRun = tests
+}
+
+func (m *mutantStub) Retried() bool {
+	return m.retried
+}
+
+func (m *mutantStub) SetRetried(retried bool) {
+	m.retried = retried
 }
 
 func (*mutantStub) CoverageReason() string {

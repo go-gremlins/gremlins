@@ -113,6 +113,7 @@ func newReport(results Results) (*reportStatus, bool) {
 			Original:  original,
 			Mutated:   mutated,
 			TestsRun:  m.TestsRun(),
+			Retried:   m.Retried(),
 
 			CoverageReason: m.CoverageReason(),
 		})

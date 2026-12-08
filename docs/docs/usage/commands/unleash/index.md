@@ -719,6 +719,17 @@ The output file in JSON format and has the following structure:
           "package": "github.com/go-gremlins/gremlins",
           "coverage_reason": "outside a function body, where Go's coverage profile has no blocks: ..."
           //(11)
+        },
+        {
+          "id": "myFile.go:parseArgs:CONDITIONALS_BOUNDARY#1",
+          "line": 14,
+          "column": 9,
+          "end_line": 14,
+          "end_column": 10,
+          "type": "CONDITIONALS_BOUNDARY",
+          "status": "KILLED",
+          "retried": true
+          //(12)
         }
       ]
     }
@@ -743,6 +754,8 @@ The output file in JSON format and has the following structure:
     the tests that reached it and still passed. Absent when the package's whole suite ran.
 11. On a NOT COVERED mutant whose line the coverage profile can't show as run, why, and whether a test or a code
     change fixes it; see [Why a mutant is NOT COVERED](#why-a-mutant-is-not-covered). Absent otherwise.
+12. Present only when the status comes from a second run, after the first
+    timed out. See [Retry timed out](#retry-timed-out).
 
 [//]: # (@formatter:off)
 !!! warning
@@ -757,6 +770,24 @@ Enables/disables the [REMOVE_SELF ASSIGNMENTS](../../mutations/remove_self_assig
 
 ```shell
 gremlins unleash --remove-self-assignments
+```
+
+### Retry timed out
+
+:material-flag: `--retry-timed-out` · :material-sign-direction: Default: `false`
+
+A mutant can time out only because the machine was busy, for instance with
+the other workers' tests. With this flag, once every other mutant is done,
+Gremlins runs each `TIMED OUT` or `RUN TIMED OUT` mutant once more, one at a
+time, with the same timeout, and reports the verdict of that run. In the
+[JSON output](#output) such a mutant has `"retried": true`.
+
+A mutant that ran with nothing beside it, with one worker or under
+[`--mutant`](#mutant), is not run again: a second run would only repeat it. A
+mutant that really hangs times out twice, so each one costs a second timeout.
+
+```shell
+gremlins unleash --retry-timed-out
 ```
 
 ### Tags
