@@ -1375,3 +1375,20 @@ func TestReportCIOutputUnwritable(t *testing.T) {
 		t.Errorf("want an error naming --ci-output, got %v", err)
 	}
 }
+
+// A module root the walk couldn't read means nothing was looked at, so the
+// run fails instead of reporting no mutants.
+func TestAWalkErrorFailsTheRun(t *testing.T) {
+	out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+	log.Init(out, errOut)
+	defer log.Reset()
+	walkErr := errors.New("permission denied")
+
+	err := report.Do(report.Results{WalkErr: walkErr, Elapsed: time.Minute})
+	if !errors.Is(err, walkErr) {
+		t.Errorf("want the walk error, got %v", err)
+	}
+	if strings.Contains(out.String(), "Mutation testing completed") {
+		t.Errorf("want no report, got %q", out.String())
+	}
+}

@@ -57,7 +57,10 @@ type Results struct {
 	// DiffUnmatched lists the Go files --diff changed when none of them is a
 	// file the run walked.
 	DiffUnmatched []string
-	Elapsed       time.Duration
+	// WalkErr is why the module's root could not be walked, so that nothing
+	// was looked at.
+	WalkErr error
+	Elapsed time.Duration
 	// BaselineUnverified is set when nothing showed the unmutated suite
 	// passing on this tree: a reused coverage profile with no fingerprint.
 	BaselineUnverified bool
@@ -431,6 +434,9 @@ func (r *reportStatus) count(st mutator.Status) int {
 // chosen io.Writer, so it is necessary to call log.Init before
 // the report generation.
 func Do(results Results) error {
+	if results.WalkErr != nil {
+		return fmt.Errorf("could not read the module, so nothing was tested: %w", results.WalkErr)
+	}
 	if len(results.DiffUnmatched) > 0 {
 		log.Errorf("\nThe diff changed Go files, but none of them is in the run: %s\n", strings.Join(results.DiffUnmatched, ", "))
 
