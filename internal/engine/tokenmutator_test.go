@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 
@@ -402,5 +403,46 @@ func TestTokenMutatorApplyFailsWithoutAWorkingDirectory(t *testing.T) {
 
 	if _, err := mut.Apply(t.TempDir()); err == nil {
 		t.Error("want an error, got none")
+	}
+}
+
+// The snippets differ only on the mutant's own line, however the file is laid
+// out: the printer would realign comments, re-indent a file that is not
+// gofmt'd, and drop a CRLF's \r, so the mutated snippet swaps the token in the
+// source itself.
+func TestTokenMutatorSnippetsDifferOnlyOnTheMutantsLine(t *testing.T) {
+	for name, src := range map[string]string{
+		"an aligned comment nearby": "package main\n\nfunc main() {\n\ta := 1 + 2 // sum\n\tbb := 3    // three\n\t_, _ = a, bb\n}\n",
+		"a CRLF file":               "package main\r\n\r\nfunc main() {\r\n\ta := 1 + 2\r\n\t_ = a\r\n}\r\n",
+		"a file not gofmt'd":        "package main\n\nfunc main() {\n  a := 1 + 2\n    _ = a\n}\n",
+		// Offsets count bytes, so multi-byte text before the token must not
+		// shift the swap.
+		"multi-byte text before it": "package main\n\n// café, naïve\nfunc main() {\n\ts := \"é\"; a := 1 + 2\n\t_, _ = s, a\n}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			workdir := t.TempDir()
+			set, f, nodes := parseBinaryExprs(t, workdir, "sourceFile.go", src)
+			mut := engine.NewTokenMutant("example.com/test", set, f, nodes[0])
+			mut.SetType(mutator.ArithmeticBase)
+			mut.SetStatus(mutator.Runnable)
+			mut.SetWorkdir(workdir)
+			if _, err := mut.Apply(t.TempDir()); err != nil {
+				t.Fatal(err)
+			}
+
+			orig, mutated := strings.Split(string(mut.OrigSnippet()), "\n"), strings.Split(string(mut.MutatedSnippet()), "\n")
+			if len(orig) != len(mutated) {
+				t.Fatalf("the snippets have %d and %d lines:\n%q\n%q", len(orig), len(mutated), orig, mutated)
+			}
+			var differ []int
+			for i := range orig {
+				if orig[i] != mutated[i] {
+					differ = append(differ, i)
+				}
+			}
+			if len(differ) != 1 || !strings.Contains(mutated[differ[0]], "1 - 2") {
+				t.Errorf("want only the mutant's line changed to 1 - 2, got lines %v:\n%q\n%q", differ, orig, mutated)
+			}
+		})
 	}
 }

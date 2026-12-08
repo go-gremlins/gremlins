@@ -153,6 +153,10 @@ func (*mutantStub) ID() string {
 	return ""
 }
 
+func (*mutantStub) Function() string {
+	return ""
+}
+
 func (m *mutantStub) Type() mutator.Type {
 	return m.mutType
 }

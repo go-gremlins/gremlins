@@ -88,6 +88,27 @@ func TestMutantIDFormat(t *testing.T) {
 	}
 }
 
+// The report carries the function and package on their own, so an agent need not parse the ID.
+func TestMutantFunctionAndPackage(t *testing.T) {
+	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
+	defer viperReset()
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	fsys := fstest.MapFS{"calc/calc.go": {Data: []byte(idSource)}}
+	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(fsys))
+	res := mut.Run(context.Background())
+	if len(res.Mutants) == 0 {
+		t.Fatal("want mutants")
+	}
+	for _, m := range res.Mutants {
+		if want := strings.Split(m.ID(), ":")[1]; m.Function() != want {
+			t.Errorf("%s: want function %q, got %q", m.ID(), want, m.Function())
+		}
+		if m.Pkg() != "example.com/calc" {
+			t.Errorf("%s: want package example.com/calc, got %q", m.ID(), m.Pkg())
+		}
+	}
+}
+
 func TestMutantIDStableAcrossRuns(t *testing.T) {
 	first := mutantIDs(t, ".", "calc/calc.go", idSource)
 	second := mutantIDs(t, ".", "calc/calc.go", idSource)

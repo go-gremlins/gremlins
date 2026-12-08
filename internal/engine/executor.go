@@ -30,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-gremlins/gremlins/internal/cache"
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/coverage"
 	"github.com/go-gremlins/gremlins/internal/engine/workdir"
@@ -63,6 +64,7 @@ type ExecutorDealer interface {
 type MutantExecutorDealer struct {
 	runCtx            context.Context //nolint:containedctx // the run the dealer serves
 	wdDealer          workdir.Dealer
+	cache             *cache.Cache
 	execContext       execContext
 	dependents        DependentFinder
 	testMap           TestSelector
@@ -189,12 +191,69 @@ func NewExecutorDealer(ctx context.Context, mod gomodule.GoModule, wdd workdir.D
 		confirmKills:      configuration.Get[int](configuration.UnleashConfirmKillsKey),
 		execContext:       exec.CommandContext,
 	}
+	if !dryRun {
+		jd.cache = newCache(mod, wdd, buildTags, testCPU, integrationMode)
+	}
 
 	for _, opt := range opts {
 		jd = opt(jd)
 	}
 
 	return &jd
+}
+
+// newCache opens the verdict cache when --cache-dir is set. One that cannot
+// be opened is reported, and the run goes on without it.
+func newCache(mod gomodule.GoModule, wdd workdir.Dealer, buildTags string, testCPU int, integrationMode bool) *cache.Cache {
+	dir := configuration.Get[string](configuration.UnleashCacheDirKey)
+	if dir == "" {
+		return nil
+	}
+	if integrationMode {
+		// The test binaries of ./... would all write the one test log.
+		log.Infoln("the verdict cache is not used in integration mode")
+
+		return nil
+	}
+	c, err := cache.New(cache.Options{
+		Dir:       dir,
+		ModRoot:   mod.Root,
+		Scratch:   wdd.WorkDir(),
+		Salt:      configuration.Get[string](configuration.UnleashCacheSaltKey),
+		Tags:      buildTags,
+		TestCPU:   testCPU,
+		Env:       os.Environ(),
+		EnvIgnore: cacheEnvIgnore(),
+	})
+	if err != nil {
+		log.Errorf("verdict cache disabled: %v\n", err)
+
+		return nil
+	}
+
+	return c
+}
+
+// cacheEnvIgnore splits --cache-env-ignore on commas; no variable name has one.
+func cacheEnvIgnore() []string {
+	var out []string
+	for _, p := range strings.Split(configuration.Get[string](configuration.UnleashCacheEnvIgnoreKey), ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+
+	return out
+}
+
+// CacheStats reports how many verdicts the cache served and stored, and
+// whether a cache was in use at all.
+func (m *MutantExecutorDealer) CacheStats() (int64, int64, bool) {
+	if m.cache == nil {
+		return 0, 0, false
+	}
+
+	return m.cache.Hits(), m.cache.Stores(), true
 }
 
 // NewExecutor returns a new workerpool.Executor for the given mutator.Mutator.
@@ -219,6 +278,7 @@ func (m MutantExecutorDealer) NewExecutor(mut mutator.Mutator, outCh chan<- muta
 		testExecutionTime: m.testExecutionTime,
 		compileAllowance:  m.compileAllowance,
 		testMemoryLimit:   m.testMemoryLimit,
+		cache:             m.cache,
 		confirmKills:      m.confirmKills,
 	}
 
@@ -231,6 +291,7 @@ type mutantExecutor struct {
 	runCtx            context.Context //nolint:containedctx // the run the executor serves
 	mutant            mutator.Mutator
 	wdDealer          workdir.Dealer
+	cache             *cache.Cache
 	outCh             chan<- mutator.Mutator
 	wg                *sync.WaitGroup
 	execContext       execContext
@@ -295,10 +356,56 @@ func (m *mutantExecutor) Start(w *workerpool.Worker) {
 		return
 	}
 
-	run := func() mutator.Status { return m.runTests(rootDir, overlay, m.mutant.Pkg()) }
-	m.mutant.SetStatus(m.confirmKill(run(), run))
+	m.mutant.SetStatus(m.judge(rootDir, overlay))
 
 	m.outCh <- m.mutant
+}
+
+// judge returns the mutant's verdict: from the verdict cache when it holds a
+// valid entry, otherwise from its tests, keeping it when the cache may.
+func (m *mutantExecutor) judge(rootDir, overlay string) mutator.Status {
+	sel := m.selectTests(m.mutant.Pkg())
+	dir := m.mutant.Workdir()
+	if m.integrationMode {
+		dir = rootDir
+	}
+	env := m.testEnv(dir)
+	rerun := func() mutator.Status {
+		status, _ := m.runTests(dir, env, overlay, sel, nil)
+
+		return status
+	}
+	// A run of several test binaries would write one test log over another.
+	if m.cache == nil || len(sel.pkgs) != 1 {
+		return m.confirmKill(rerun(), rerun)
+	}
+	key, err := m.cache.Key(sel.pkgs[0], sel.tests, overlay)
+	if err == nil {
+		if status, ok := m.cache.Lookup(key, env); ok {
+			return status
+		}
+	}
+	var logs *testLog
+	if err == nil {
+		logs, err = newTestLog(m.wdDealer.WorkDir())
+	}
+	if err != nil {
+		log.Errorf("verdict cache: %s is tested without it: %v\n", m.mutant.Position(), err)
+
+		return m.confirmKill(rerun(), rerun)
+	}
+	defer logs.remove()
+	started := time.Now()
+	status, exitedZero := m.runTests(dir, env, overlay, sel, logs)
+	status = m.confirmKill(status, rerun)
+	ev := cache.Evidence{
+		Testlog: logs.testlog, Env: env, LogComplete: logs.sealed(), ExitedZero: exitedZero, Started: started,
+	}
+	if _, err := m.cache.Store(key, sel.pkgs[0], status, ev); err != nil {
+		log.Errorf("verdict cache: cannot store %s: %v\n", m.mutant.Position(), err)
+	}
+
+	return status
 }
 
 // confirmKill runs a KILLED mutant's tests again, up to --confirm-kills
@@ -324,23 +431,65 @@ func (m *mutantExecutor) confirmKill(status mutator.Status, rerun func() mutator
 	return status
 }
 
-func (m *mutantExecutor) runTests(rootDir, overlay, pkg string) mutator.Status {
+// testEnv is the environment of a mutant's go test, run in dir.
+func (m *mutantExecutor) testEnv(dir string) []string {
+	// The inherited PWD names gremlins' directory: without one naming dir, the
+	// go command resolves dir's symlinks (macOS's /var) and the overlay's keys
+	// no longer match the files it reads.
+	return append(os.Environ(), "GOTMPDIR="+m.wdDealer.WorkDir(), "PWD="+dir)
+}
+
+// testLog is the test log a cached run's binary writes, and the memory
+// profile whose presence proves the log complete.
+type testLog struct {
+	testlog, seal string
+}
+
+func newTestLog(dir string) (*testLog, error) {
+	l := &testLog{}
+	for _, p := range []*string{&l.testlog, &l.seal} {
+		f, err := os.CreateTemp(dir, "testlog-*")
+		if err != nil {
+			l.remove()
+
+			return nil, err
+		}
+		_ = f.Close()
+		*p = f.Name()
+	}
+
+	return l, nil
+}
+
+func (l *testLog) remove() {
+	for _, p := range []string{l.testlog, l.seal} {
+		_ = os.Remove(p)
+	}
+}
+
+// sealed reports whether the binary wrote its memory profile, which testing.M
+// does only after it has flushed and closed the test log.
+func (l *testLog) sealed() bool {
+	info, err := os.Stat(l.seal)
+
+	return err == nil && info.Size() != 0
+}
+
+// runTests runs sel in dir and returns the mutant's status, and whether go
+// test exited 0. Non-nil logs are handed to the test binary.
+func (m *mutantExecutor) runTests(dir string, env []string, overlay string, sel testRun, logs *testLog) (mutator.Status, bool) {
 	// go test's -timeout bounds the run from when the test binary starts; this
 	// deadline is the backstop for a build that never ends.
 	ctx, cancel := context.WithTimeout(m.runCtx, m.testExecutionTime+m.compileAllowance)
 	defer cancel()
 
-	cmd := m.execContext(ctx, "go", m.getTestArgs(overlay, m.selectTests(pkg))...)
-	cmd.Dir = m.mutant.Workdir()
-	if m.integrationMode {
-		cmd.Dir = rootDir
+	args := m.getTestArgs(overlay, sel)
+	if logs != nil {
+		args = append(args, "-args", "-test.testlogfile="+logs.testlog, "-test.memprofile="+logs.seal)
 	}
-	cmd.Env = append(cmd.Env, os.Environ()...)
-	cmd.Env = append(cmd.Env, fmt.Sprintf("GOTMPDIR=%s", m.wdDealer.WorkDir()))
-	// The inherited PWD names gremlins' directory: without one naming Dir, the
-	// go command resolves Dir's symlinks (macOS's /var) and the overlay's keys
-	// no longer match the files it reads.
-	cmd.Env = append(cmd.Env, "PWD="+cmd.Dir)
+	cmd := m.execContext(ctx, "go", args...)
+	cmd.Dir = dir
+	cmd.Env = append(cmd.Env, env...)
 
 	out := &outputScanner{}
 	cmd.Stdout = out
@@ -356,22 +505,22 @@ func (m *mutantExecutor) runTests(rootDir, overlay, pkg string) mutator.Status {
 
 	if err != nil && m.runCtx.Err() != nil {
 		// The run was interrupted before the tests reached a verdict.
-		return mutator.Skipped
+		return mutator.Skipped, false
 	}
 	if used > 0 {
 		log.Errorf("test run for %s ended by --test-memory-limit: it used %d MiB of %d MiB\n",
 			m.mutant.Position(), used>>20, m.testMemoryLimit>>20)
 
-		return mutator.Errored
+		return mutator.Errored, false
 	}
 	// The test binary's own report that the run overran beats the backstop,
 	// which may expire while that report is still being written. A test that
 	// failed before then is still a kill.
 	if err != nil && out.sawRunTimeout() && !out.sawFailedTest() {
-		return mutator.RunTimedOut
+		return mutator.RunTimedOut, false
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return mutator.TimedOut
+		return mutator.TimedOut, false
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
@@ -393,17 +542,17 @@ func (m *mutantExecutor) runTests(rootDir, overlay, pkg string) mutator.Status {
 				" its output began: %s\n", m.mutant.Position(), out.firstLine())
 		}
 
-		return status
+		return status, false
 	}
 	// A run that passed but left a process holding its output is still a pass.
 	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		log.Errorf("test run for %s reached no verdict: the test command could not start: %v\n",
 			m.mutant.Position(), err)
 
-		return mutator.Errored
+		return mutator.Errored, false
 	}
 
-	return mutator.Lived
+	return mutator.Lived, true
 }
 
 // packages returns the packages whose tests judge a mutant in pkg: pkg itself
