@@ -1383,6 +1383,10 @@ of the machine.</p>
 <p>The symptom of a run excessively stressed is the number of mutants going into <code>TIMED OUT</code>. You should tweak the two
 values above until your runs stabilize on a low and constant number of <code>TIMED OUT</code> mutants. To understand what could be
 your correct value, you can run Gremlins with a single worker and see the results.</p>
+<p>With <code>--retry-timed-out</code>, Gremlins runs each timed-out mutant once more,
+alone, after the others are done, so a mutant that timed out only because the
+machine was busy gets a real verdict. The ones still timed out after that
+timed out twice.</p>
 <h2 id="tests-that-write-into-the-module">Tests that write into the module<a class="headerlink" href="#tests-that-write-into-the-module" title="Permanent link">&para;</a></h2>
 <p>Every worker runs its mutant's tests in the module itself, so two workers can run the same test at the same time.
 Before testing any mutant, Gremlins checks whether running the tests changed any file or directory in the module. If
