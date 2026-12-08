@@ -665,3 +665,29 @@ func TestBig(t *testing.T) {
 		t.Errorf("want one FLAKY and the LIVED one stored, got %+v", got)
 	}
 }
+
+// A kill that --confirm-kills saw repeat is kept, so the next run reuses it;
+// without the flag a KILLED mutant runs again every time.
+func TestAConfirmedKillIsReused(t *testing.T) {
+	files := maps(cacheModule)
+	files["a/a_test.go"] = "package a\n\nimport \"testing\"\n\nfunc TestBig(t *testing.T) {\n\tif Big(1) || !Big(2) {\n\t\tt.Fatal(\"wrong\")\n\t}\n}\n"
+	for name, tc := range map[string]struct {
+		confirm int
+		stores  int64
+	}{
+		"confirmed":   {confirm: 1, stores: 2},
+		"unconfirmed": {confirm: 0, stores: 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, cacheDir := writeModule(t, files), t.TempDir()
+			setup := cacheSetup{set: map[string]any{configuration.UnleashConfirmKillsKey: tc.confirm}}
+			first := runCacheSetup(t, dir, cacheDir, setup)
+			if !slices.Equal(first.statuses, []string{boundaryKilled, negationKilled}) || first.stores != tc.stores {
+				t.Fatalf("first run: %+v, want both KILLED and %d stored", first, tc.stores)
+			}
+			if again := runCacheSetup(t, dir, cacheDir, setup); again.hits != tc.stores {
+				t.Errorf("second run: %+v, want %d from the cache", again, tc.stores)
+			}
+		})
+	}
+}
