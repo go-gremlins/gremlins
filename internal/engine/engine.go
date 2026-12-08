@@ -370,12 +370,31 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 // viable reports whether applying mt to tok at pos yields legal Go. A skipped
 // mutant (outside the diff, say) is not asked about, as the check type-checks
 // a whole package; nor is one the run selected by ID: the compiler judges it.
+// Nor is a mutation that always compiles where its token did.
 func (mu *Engine) viable(status mutator.Status, pos token.Position, tok token.Token, mt mutator.Type) bool {
-	if mu.viability == nil || status == mutator.Skipped || len(mu.mutantIDs) > 0 {
+	if mu.viability == nil || status == mutator.Skipped || len(mu.mutantIDs) > 0 || !mayNotCompile(mt, tok) {
 		return true
 	}
 
 	return mu.viability.Viable(pos, tokenMutations[mt][tok])
+}
+
+// mayNotCompile reports whether mt can turn tok into code the compiler rejects:
+// arithmetic on strings or on a constant later divided by, an assignment
+// operator on strings, a break or continue moved out of its place, and a shift
+// that overflows a constant or a shift assignment whose count has another type.
+// Every other mutation swaps an operator for one defined on the same operands.
+func mayNotCompile(mt mutator.Type, tok token.Token) bool {
+	switch mt {
+	case mutator.ArithmeticBase, mutator.InvertAssignments, mutator.InvertLoopCtrl:
+		return true
+	case mutator.InvertBitwise:
+		return tok == token.SHL || tok == token.SHR
+	case mutator.RemoveSelfAssignments:
+		return tok == token.SHL_ASSIGN || tok == token.SHR_ASSIGN
+	default:
+		return false
+	}
 }
 
 // pkgName is the import path of the package fileName (relative to the calling directory)

@@ -22,7 +22,7 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
-	"runtime"
+	"strings"
 	"sync"
 
 	"golang.org/x/tools/go/packages"
@@ -52,11 +52,12 @@ type TypeViability struct {
 
 	// mu guards the fields below and the in-place token rewrites of a check.
 	mu sync.Mutex
-	// dir and pkg are the package last asked about: each loaded package pins
-	// its dependencies' syntax and types, and the engine walks one directory
-	// at a time, so keeping every one grows with the module.
-	dir string
-	pkg *viabilityPackage
+	// pkgs holds, by directory, the package last asked about and those of the
+	// directories above it, a nil one where a package can't be checked. Each
+	// loaded package pins its dependencies' syntax and types, so keeping every
+	// one would grow with the module; the engine walks the tree depth first,
+	// so it comes back only to an ancestor.
+	pkgs map[string]*viabilityPackage
 	// reported holds the paths already logged as unchecked, to log each once.
 	reported map[string]bool
 }
@@ -71,6 +72,7 @@ func NewTypeViability(dir, tags string) *TypeViability {
 	return &TypeViability{
 		root:     root,
 		tags:     tags,
+		pkgs:     make(map[string]*viabilityPackage),
 		reported: make(map[string]bool),
 	}
 }
@@ -125,15 +127,29 @@ func (v *TypeViability) Viable(pos token.Position, mutated token.Token) bool {
 	return pkg.typeChecks()
 }
 
-// packageFor returns the package owning file, loading it unless it is the one
-// last asked about, or nil when that package cannot be checked.
+// packageFor returns the package owning file, loading it unless it is held,
+// or nil when that package cannot be checked.
 func (v *TypeViability) packageFor(file string) *viabilityPackage {
-	if dir := filepath.Dir(file); dir != v.dir {
-		v.dir, v.pkg = dir, nil // let the old package go before loading the next
-		v.pkg = v.load(dir, file)
+	dir := filepath.Dir(file)
+	if pkg, ok := v.pkgs[dir]; ok {
+		return pkg
 	}
+	// Let go of every package off this directory's line before loading.
+	for held := range v.pkgs {
+		if !isUnder(dir, held) {
+			delete(v.pkgs, held)
+		}
+	}
+	v.pkgs[dir] = v.load(dir, file)
 
-	return v.pkg
+	return v.pkgs[dir]
+}
+
+// isUnder reports whether dir is ancestor or below it.
+func isUnder(dir, ancestor string) bool {
+	rel, err := filepath.Rel(ancestor, dir)
+
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func (v *TypeViability) load(dir, file string) *viabilityPackage {
@@ -145,7 +161,7 @@ func (v *TypeViability) load(dir, file string) *viabilityPackage {
 	fset := token.NewFileSet()
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles |
-			packages.NeedImports | packages.NeedTypes | packages.NeedSyntax,
+			packages.NeedImports | packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesSizes,
 		Dir:  dir,
 		Fset: fset,
 	}
@@ -180,8 +196,9 @@ func newViabilityPackage(fset *token.FileSet, loaded *packages.Package) *viabili
 		fset:     fset,
 		files:    loaded.Syntax,
 		importer: dependencyImporter(loaded),
-		sizes:    types.SizesFor("gc", runtime.GOARCH),
-		tokens:   make(map[tokenSite]*token.Token),
+		// The target's sizes, which GOARCH may set apart from gremlins' own.
+		sizes:  loaded.TypesSizes,
+		tokens: make(map[tokenSite]*token.Token),
 	}
 	for _, f := range pkg.files {
 		indexTokens(fset, f, pkg.tokens)

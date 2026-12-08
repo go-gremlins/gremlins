@@ -47,11 +47,11 @@ func (r *recordingViability) Viable(pos token.Position, _ token.Token) bool {
 	return false
 }
 
-// viabilityRun runs the engine over two copies of the geq fixture with a
+// viabilityRun runs the engine over two copies of the add fixture with a
 // recordingViability, and returns the mutants and the files it was asked about.
 func viabilityRun(t *testing.T, codeData engine.CodeData, opts ...engine.Option) ([]mutator.Mutator, map[string]bool) {
 	t.Helper()
-	src, err := os.ReadFile("testdata/fixtures/geq_go")
+	src, err := os.ReadFile("testdata/fixtures/add_go")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestADiffRunAsksViabilityOnlyInsideTheDiff(t *testing.T) {
 // --mutant resolved always names a mutant.
 func TestAMutantSelectedByIDIsNotAskedAboutViability(t *testing.T) {
 	t.Parallel()
-	id := "changed.go:main:CONDITIONALS_BOUNDARY#1"
+	id := "changed.go:main:ARITHMETIC_BASE#1"
 	mutants, asked := viabilityRun(t, engine.CodeData{}, engine.WithMutantIDs(id))
 
 	if len(asked) != 0 {
@@ -102,5 +102,28 @@ func TestAMutantSelectedByIDIsNotAskedAboutViability(t *testing.T) {
 	}
 	if len(mutants) != 1 || mutants[0].ID() != id {
 		t.Errorf("want only %s, got %s", id, describe(mutants))
+	}
+}
+
+// Only a mutation that can stop the code compiling is checked: a comparison
+// swapped for another is defined on the same operands, so it costs no
+// type-check.
+func TestAMutationThatAlwaysCompilesIsNotAskedAboutViability(t *testing.T) {
+	t.Parallel()
+	src, err := os.ReadFile("testdata/fixtures/geq_go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sys := fstest.MapFS{"geq.go": {Data: src}}
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
+	defer viperReset()
+
+	via := &recordingViability{asked: map[string]bool{}}
+	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(sys), engine.WithViability(via))
+	mutants := mut.Run(context.Background()).Mutants
+
+	if len(mutants) == 0 || len(via.asked) != 0 {
+		t.Errorf("want the comparison mutants kept unasked, got %d mutants, asked about %v", len(mutants), via.asked)
 	}
 }
