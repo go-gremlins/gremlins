@@ -162,6 +162,7 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 	}
 	res.Elapsed = time.Since(start)
 	res.Module = mu.module.Name
+	res.CallingDir = mu.module.CallingDir
 
 	return res
 }
@@ -258,6 +259,7 @@ func (mu *Engine) runOnFile(fileName string) {
 	}
 
 	evaluated := append(evaluatedCases(set, file, mu.codeData.Cov), funcLitGaps(set, file, mu.codeData.Cov)...)
+	reasons := coverageReasons(set, file, mu.codeData.Cov)
 	directives := buildDirectiveIndex(set, file)
 	ids := newMutantIDs(idPath)
 
@@ -278,7 +280,7 @@ func (mu *Engine) runOnFile(fileName string) {
 			if !ok {
 				return true
 			}
-			mu.findMutations(fileName, set, file, n, evaluated, directives, ids)
+			mu.findMutations(fileName, set, file, n, evaluated, reasons, directives, ids)
 
 			return true
 		})
@@ -326,7 +328,7 @@ func fieldTypes(fields *ast.FieldList) []ast.Expr {
 	return types
 }
 
-func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, evaluated []span, directives *directiveIndex, ids *mutantIDs) {
+func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, evaluated []span, reasons []reasonSpan, directives *directiveIndex, ids *mutantIDs) {
 	mutantTypes, ok := MutantTypesFor(node)
 	if !ok {
 		return
@@ -356,6 +358,9 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		}
 		if !mu.viable(tm.Status(), pos, tok, mt) {
 			continue
+		}
+		if tm.Status() == mutator.NotCovered {
+			tm.SetCoverageReason(coverageReason(reasons, node.TokPos))
 		}
 
 		mu.mutantStream <- tm

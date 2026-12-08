@@ -78,6 +78,11 @@ func TestUnleash(t *testing.T) {
 			defValue: "true",
 		},
 		{
+			name:     "confirm-kills",
+			flagType: "int",
+			defValue: "0",
+		},
+		{
 			name:     "coverage-elapsed",
 			flagType: "string",
 			defValue: "",
@@ -389,6 +394,16 @@ func TestUnleashRejectsAnUnknownFailOnValue(t *testing.T) {
 	err := runUnleash(context.Background())(nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "fail-on") {
 		t.Errorf("expected a fail-on error, got %v", err)
+	}
+}
+
+func TestUnleashRejectsANegativeConfirmKills(t *testing.T) {
+	viper.Set(configuration.UnleashConfirmKillsKey, -1)
+	defer viper.Reset()
+
+	err := runUnleash(context.Background())(nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "confirm-kills") {
+		t.Errorf("expected a confirm-kills error, got %v", err)
 	}
 }
 
@@ -749,6 +764,20 @@ func TestUnleashRejectsTargetsInDifferentModules(t *testing.T) {
 	err := runUnleash(context.Background())(nil, []string{one, other})
 	if err == nil || !strings.Contains(err.Error(), "not in module") {
 		t.Errorf("expected a module error, got %v", err)
+	}
+}
+
+func TestUnleashRejectsAPackageThresholdThatMatchesNoPackage(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	viper.Set(configuration.UnleashThresholdPackagesKey, map[string]any{"example.com/gone": nil})
+	defer viper.Reset()
+
+	err := runUnleash(context.Background())(nil, []string{dir})
+	if err == nil || !strings.Contains(err.Error(), `"example.com/gone" matches no package in module example.com`) {
+		t.Errorf("expected a package threshold error, got %v", err)
 	}
 }
 

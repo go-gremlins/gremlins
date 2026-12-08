@@ -78,6 +78,24 @@ func TestExitErr(t *testing.T) {
 			wantExitCode: 17,
 		},
 		{
+			name:         "no-verdict",
+			errorType:    execution.NoVerdict,
+			wantExitMsg:  "no mutant reached a verdict",
+			wantExitCode: 19,
+		},
+		{
+			name:         "diff-matched-no-file",
+			errorType:    execution.DiffMatchedNoFile,
+			wantExitMsg:  "the diff matched no file",
+			wantExitCode: 20,
+		},
+		{
+			name:         "mutant-flaky",
+			errorType:    execution.MutantFlaky,
+			wantExitMsg:  "a mutant's kill did not repeat",
+			wantExitCode: 21,
+		},
+		{
 			name:         "mutant-skipped",
 			errorType:    execution.MutantSkipped,
 			wantExitMsg:  "a mutant was skipped",

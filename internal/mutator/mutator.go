@@ -36,6 +36,8 @@ import "go/token"
 //     included, expired, so which phase used it up is unknown.
 //   - RunTimedOut means that the test binary itself reported that the tests
 //     ran past their -timeout: they started, and did not finish.
+//   - Flaky means that the tests killed the TokenMutant, but a rerun of them
+//     with --confirm-kills passed.
 type Status int
 
 // Currently supported MutantStatus.
@@ -49,6 +51,7 @@ const (
 	TimedOut
 	Errored
 	RunTimedOut
+	Flaky
 )
 
 // Statuses allows to iterate over Status.
@@ -62,6 +65,7 @@ var Statuses = []Status{
 	TimedOut,
 	Errored,
 	RunTimedOut,
+	Flaky,
 }
 
 func (ms Status) String() string {
@@ -84,6 +88,8 @@ func (ms Status) String() string {
 		return "ERRORED"
 	case RunTimedOut:
 		return "RUN TIMED OUT"
+	case Flaky:
+		return "FLAKY"
 	default:
 		panic("this should not happen")
 	}
@@ -214,4 +220,9 @@ type Mutator interface {
 
 	// SetTestsRun records the tests that were run against the Mutator.
 	SetTestsRun(tests []string)
+
+	// CoverageReason says why the coverage profile can't show a NOT COVERED
+	// Mutator as run, and whether a test or a code change fixes it; empty
+	// when a test that runs its line would do.
+	CoverageReason() string
 }

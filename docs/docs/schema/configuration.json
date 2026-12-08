@@ -119,6 +119,60 @@
                 81.2,
                 10
               ]
+            },
+            "min-mutants": {
+              "title": "Minimum mutants",
+              "description": "How many mutants a package in the packages map needs before its thresholds hold",
+              "type": "integer",
+              "default": 0,
+              "minimum": 0,
+              "examples": [
+                0,
+                5
+              ]
+            },
+            "packages": {
+              "title": "Package thresholds",
+              "description": "Thresholds for single packages, keyed by import path; a key ending in /... matches the package and every package below it, the most specific key wins, and a threshold left out is the run-wide one",
+              "type": "object",
+              "default": {},
+              "additionalProperties": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "efficacy": {
+                    "title": "Test efficacy",
+                    "description": "Test efficacy threshold for the package",
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "examples": [
+                      100
+                    ]
+                  },
+                  "mutant-coverage": {
+                    "title": "Mutant-coverage",
+                    "description": "Mutant coverage threshold for the package",
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "examples": [
+                      100
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "examples": [
+                {
+                  "github.com/acme/app/internal/billing/...": {
+                    "efficacy": 100,
+                    "mutant-coverage": 100
+                  }
+                }
+              ]
             }
           },
           "additionalProperties": false
@@ -212,12 +266,19 @@
         },
         "fail-on": {
           "title": "Fail on",
-          "description": "A comma-separated list of statuses that fail the run, from 'timed-out' and 'errored'",
+          "description": "A comma-separated list of statuses that fail the run, from 'timed-out', 'errored' and 'flaky'",
           "type": "string",
           "default": "",
           "examples": [
             "timed-out,errored"
           ]
+        },
+        "confirm-kills": {
+          "title": "Confirm kills",
+          "description": "How many more times a KILLED mutant's tests run; a mutant a rerun passes is FLAKY, and one a rerun reaches no verdict on keeps that status",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0
         },
         "cross-package": {
           "title": "Cross package",

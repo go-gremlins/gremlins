@@ -45,6 +45,8 @@ func (e ErrorType) String() string {
 		return "no mutant reached a verdict"
 	case DiffMatchedNoFile:
 		return "the diff matched no file"
+	case MutantFlaky:
+		return "a mutant's kill did not repeat"
 	}
 	panic("this should not happen")
 }
@@ -75,13 +77,16 @@ const (
 	MutantSkipped
 
 	// NoVerdict is the error type raised when mutants were run but every one
-	// ended TIMED OUT, RUN TIMED OUT, ERRORED or NOT VIABLE, so the tests judged
-	// none of them.
+	// ended TIMED OUT, RUN TIMED OUT, ERRORED, NOT VIABLE or FLAKY, so the tests
+	// judged none of them.
 	NoVerdict
 
 	// DiffMatchedNoFile is the error type raised when --diff changed Go files
 	// but none of them is a file the run walked.
 	DiffMatchedNoFile
+
+	// MutantFlaky is raised when a mutant selected with --mutant is FLAKY.
+	MutantFlaky
 )
 
 var errorMapping = map[ErrorType]int{
@@ -96,6 +101,7 @@ var errorMapping = map[ErrorType]int{
 	MutantSkipped:           18,
 	NoVerdict:               19,
 	DiffMatchedNoFile:       20,
+	MutantFlaky:             21,
 }
 
 // ExitError is a special Error that is raised when special conditions require
