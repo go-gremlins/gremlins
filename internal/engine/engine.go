@@ -148,6 +148,7 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 	}
 	res.Elapsed = time.Since(start)
 	res.Module = mu.module.Name
+	res.CallingDir = mu.module.CallingDir
 
 	return res
 }

@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -47,8 +48,11 @@ var (
 // Results contains the list of mutator.Mutator to be reported
 // and the time it took to discover and test them.
 type Results struct {
-	Module  string
-	Mutants []mutator.Mutator
+	Module string
+	// CallingDir is the folder the run started in, relative to the module
+	// root; a mutant's file name is relative to it.
+	CallingDir string
+	Mutants    []mutator.Mutator
 	// DiffUnmatched lists the Go files --diff changed when none of them is a
 	// file the run walked.
 	DiffUnmatched []string
@@ -73,6 +77,7 @@ type reportStatus struct {
 	notViable   int
 	runnable    int
 	errored     int
+	flaky       int
 
 	mutatorStatistics internal.MutatorType
 
@@ -142,6 +147,8 @@ func reportMutationStatus(m mutator.Mutator, rep *reportStatus) {
 		rep.runnable++
 	case mutator.Errored:
 		rep.errored++
+	case mutator.Flaky:
+		rep.flaky++
 	}
 }
 
@@ -287,7 +294,7 @@ func (r *reportStatus) dryRunReport() {
 	log.Infoln("")
 	log.Infof("Dry run completed in %s\n", r.elapsed.String())
 	log.Infof("Runnable: %s, Not covered: %s\n", runnable, notCovered)
-	log.Infof("Mutator coverage: %.2f%%\n", r.mCovered)
+	log.Infof("Mutator coverage: %s\n", percent(r.mCovered, r.runnable, r.runnable+r.notCovered))
 }
 
 func (r *reportStatus) fullRunReport() {
@@ -301,17 +308,26 @@ func (r *reportStatus) fullRunReport() {
 	log.Infoln("")
 	log.Infof("Mutation testing completed in %s\n", r.elapsed.String())
 	log.Infof("Killed: %s, Lived: %s, Not covered: %s\n", killed, lived, notCovered)
-	log.Infof("Timed out: %s, Run timed out: %s, Not viable: %s, Skipped: %s, Errored: %s\n",
-		timedOut, fgGreen(r.runTimedOut), notViable, skipped, errored)
-	log.Infof("Test efficacy: %.2f%%\n", r.tEfficacy)
-	log.Infof("Mutator coverage: %.2f%%\n", r.mCovered)
+	flaky := ""
+	if r.flaky > 0 {
+		flaky = ", Flaky: " + fgRed(r.flaky)
+	}
+	log.Infof("Timed out: %s, Run timed out: %s, Not viable: %s, Skipped: %s, Errored: %s%s\n",
+		timedOut, fgGreen(r.runTimedOut), notViable, skipped, errored, flaky)
+	log.Infof("Test efficacy: %s\n", percent(r.tEfficacy, r.killed, r.killed+r.lived))
+	log.Infof("Mutator coverage: %s\n", percent(r.mCovered, r.killed+r.lived, r.killed+r.lived+r.notCovered))
 }
 
-func (r *reportStatus) assess(tEfficacy, rCoverage float64) error {
+// percent formats a run-wide score, which reads 0% when there is nothing to count.
+func percent(p float64, n, d int) string {
+	return fmt.Sprintf("%.2f%% (%d/%d)", p, n, d)
+}
+
+func (r *reportStatus) assess(results Results) error {
 	if r.isDryRun() {
 		return nil
 	}
-	if r.killed+r.lived == 0 && r.timedOut+r.runTimedOut+r.errored+r.notViable > 0 {
+	if r.killed+r.lived == 0 && r.timedOut+r.runTimedOut+r.errored+r.notViable+r.flaky > 0 {
 		return execution.NewExitErr(execution.NoVerdict)
 	}
 
@@ -319,10 +335,24 @@ func (r *reportStatus) assess(tEfficacy, rCoverage float64) error {
 	// mutants still score 0% mutant coverage.
 	scored := r.killed+r.lived > 0
 	// Get casts an int threshold too; an unset one is 0, which no score is below.
-	if scored && tEfficacy < configuration.Get[float64](configuration.UnleashThresholdEfficacyKey) {
+	et := configuration.Get[float64](configuration.UnleashThresholdEfficacyKey)
+	ct := configuration.Get[float64](configuration.UnleashThresholdMCoverageKey)
+	floors, err := packageFloors()
+	if err != nil {
+		return err
+	}
+	minimum, err := minMutants()
+	if err != nil {
+		return err
+	}
+	misses := assessPackages(scorePackages(results.Module, results.CallingDir, results.Mutants, floors), et, ct, minimum)
+	for _, m := range misses {
+		log.Errorln(m.line)
+	}
+	if (scored && r.tEfficacy < et) || slices.ContainsFunc(misses, func(m packageMiss) bool { return m.efficacy }) {
 		return execution.NewExitErr(execution.EfficacyThreshold)
 	}
-	if (scored || r.notCovered > 0) && rCoverage < configuration.Get[float64](configuration.UnleashThresholdMCoverageKey) {
+	if ((scored || r.notCovered > 0) && r.mCovered < ct) || len(misses) > 0 {
 		return execution.NewExitErr(execution.MutantCoverageThreshold)
 	}
 	failOn, err := FailOnStatuses()
@@ -342,6 +372,7 @@ func (r *reportStatus) assess(tEfficacy, rCoverage float64) error {
 var failOnValues = map[string]mutator.Status{
 	"timed-out": mutator.TimedOut,
 	"errored":   mutator.Errored,
+	"flaky":     mutator.Flaky,
 }
 
 // FailOnStatuses returns the statuses listed in --fail-on, which fail the run
@@ -355,7 +386,7 @@ func FailOnStatuses() ([]mutator.Status, error) {
 		}
 		st, ok := failOnValues[v]
 		if !ok {
-			return nil, fmt.Errorf("--fail-on: unknown status %q, want timed-out or errored", v)
+			return nil, fmt.Errorf("--fail-on: unknown status %q, want timed-out, errored or flaky", v)
 		}
 		out = append(out, st)
 	}
@@ -366,6 +397,9 @@ func FailOnStatuses() ([]mutator.Status, error) {
 func (r *reportStatus) count(st mutator.Status) int {
 	if st == mutator.TimedOut {
 		return r.timedOut + r.runTimedOut
+	}
+	if st == mutator.Flaky {
+		return r.flaky
 	}
 
 	return r.errored
@@ -390,11 +424,11 @@ func Do(results Results) error {
 	if err := rep.reportFindings(); err != nil {
 		return err
 	}
-	if !rep.isDryRun() && rep.killed+rep.lived+rep.timedOut+rep.runTimedOut+rep.errored+rep.notViable == 0 {
+	if !rep.isDryRun() && rep.killed+rep.lived+rep.timedOut+rep.runTimedOut+rep.errored+rep.flaky+rep.notViable == 0 {
 		log.Infoln("No mutant was tested.")
 	}
 
-	return rep.assess(rep.tEfficacy, rep.mCovered)
+	return rep.assess(results)
 }
 
 // Mutant logs a mutator.Mutator.
@@ -415,7 +449,7 @@ func Mutant(m mutator.Mutator) {
 		status = fgGreen(m.Status())
 	case mutator.NotViable, mutator.Skipped:
 		status = fgHiBlack(m.Status())
-	case mutator.Errored:
+	case mutator.Errored, mutator.Flaky:
 		status = fgRed(m.Status())
 	}
 	id := ""

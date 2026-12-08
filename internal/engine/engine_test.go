@@ -500,6 +500,21 @@ var mutationsTests = []mutationsTest{
 	},
 }
 
+// The report names a mutant's package from its file name, which is relative
+// to the folder the run started in.
+func TestRunReportsTheFolderItStartedIn(t *testing.T) {
+	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
+	defer viperReset()
+	mapFS, mod, c := loadFixture("testdata/fixtures/geq_go", "internal/billing")
+	defer c()
+
+	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(mapFS))
+	res := mut.Run(context.Background())
+	if res.CallingDir != "internal/billing" {
+		t.Errorf("want the calling dir internal/billing, got %q", res.CallingDir)
+	}
+}
+
 func TestMutations(t *testing.T) {
 	t.Parallel()
 	for _, tc := range mutationsTests {

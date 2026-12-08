@@ -104,6 +104,19 @@ func TestUnleashEndToEnd(t *testing.T) {
 			// exit code comes before the one --fail-on asks for.
 			wantExit: 19,
 		},
+		{
+			name:     "a kill that does not repeat is booked without confirm-kills",
+			fixture:  "flaky",
+			want:     []string{"flaky.go:4:35 ARITHMETIC_BASE KILLED", "flaky.go:7:35 ARITHMETIC_BASE KILLED"},
+			wantExit: 0,
+		},
+		{
+			name:     "confirm-kills reports a kill that does not repeat as flaky",
+			fixture:  "flaky",
+			args:     []string{"--confirm-kills", "2", "--fail-on", "flaky"},
+			want:     []string{"flaky.go:4:35 ARITHMETIC_BASE FLAKY", "flaky.go:7:35 ARITHMETIC_BASE KILLED"},
+			wantExit: 12,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -119,6 +132,8 @@ func TestUnleashEndToEnd(t *testing.T) {
 			}
 			cmd := exec.Command(gremlinsBin, append(args, pkg)...) //nolint:gosec // the binary this test built
 			cmd.Dir = mod
+			// The flaky fixture's test fails only until this file exists.
+			cmd.Env = append(os.Environ(), "FLAKY_MARKER="+filepath.Join(t.TempDir(), "failed-once"))
 			var log bytes.Buffer
 			cmd.Stdout = &log
 			cmd.Stderr = &log
