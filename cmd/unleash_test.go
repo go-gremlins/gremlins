@@ -41,6 +41,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
+	"github.com/go-gremlins/gremlins/internal/report"
 )
 
 func TestUnleash(t *testing.T) {
@@ -66,6 +67,21 @@ func TestUnleash(t *testing.T) {
 			name:     "arithmetic-base",
 			flagType: "bool",
 			defValue: "true",
+		},
+		{
+			name:     "cache-dir",
+			flagType: "string",
+			defValue: "",
+		},
+		{
+			name:     "cache-env-ignore",
+			flagType: "string",
+			defValue: "",
+		},
+		{
+			name:     "cache-salt",
+			flagType: "string",
+			defValue: "",
 		},
 		{
 			name:     "conditionals-boundary",
@@ -292,6 +308,27 @@ func TestUnleashSaysWhereTheTestMemoryLimitIsNotEnforced(t *testing.T) {
 	said := strings.Count(out.String(), "--test-memory-limit is not enforced")
 	if want := map[bool]int{true: 0, false: 1}[engine.MemoryLimitEnforced]; said != want {
 		t.Errorf("said %d times that the limit is not enforced, want %d:\n%s", said, want, out.String())
+	}
+}
+
+// With the report on stdout, the run's progress goes to stderr so the JSON stays parseable.
+func TestUnleashLogsToStderrWhenTheReportGoesToStdout(t *testing.T) {
+	for name, output := range map[string]string{"stdout": report.Stdout, "file": "report.json"} {
+		t.Run(name, func(t *testing.T) {
+			viper.Set(configuration.UnleashOutputKey, output)
+			defer viper.Reset()
+			out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+			log.Init(out, errOut)
+			defer log.Reset()
+
+			// Not a module, so the run stops right after its checks.
+			_ = runUnleash(context.Background())(nil, []string{t.TempDir()})
+
+			got := map[bool]string{true: errOut.String(), false: out.String()}[output == report.Stdout]
+			if !strings.Contains(got, "Starting...") {
+				t.Errorf("want the progress on the %s writer, got stdout %q and stderr %q", name, out, errOut)
+			}
+		})
 	}
 }
 

@@ -51,6 +51,16 @@ func Init(out, eOut io.Writer) {
 	}
 }
 
+// InfoToErr sends information to the error writer too, which leaves the
+// standard output to a report written there.
+func InfoToErr() {
+	mutex.Lock()
+	defer mutex.Unlock()
+	if instance != nil {
+		instance.out = instance.eOut
+	}
+}
+
 // Reset removes the current log instance.
 func Reset() {
 	instance = nil

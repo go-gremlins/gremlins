@@ -163,3 +163,24 @@ func TestSilentMode(t *testing.T) {
 		t.Errorf("expected errors to be reported")
 	}
 }
+
+func TestInfoToErr(t *testing.T) {
+	out, eOut := &bytes.Buffer{}, &bytes.Buffer{}
+	log.Reset()
+	defer log.Reset()
+	log.Init(out, eOut)
+
+	log.InfoToErr()
+	log.Infoln("info")
+
+	if out.String() != "" || eOut.String() != "info\n" {
+		t.Errorf("want the information on the error writer only, got %q and %q", out, eOut)
+	}
+}
+
+// InfoToErr before Init has no logger to change and must not panic.
+func TestInfoToErrUninitialised(*testing.T) {
+	log.Reset()
+
+	log.InfoToErr()
+}
