@@ -25,6 +25,8 @@ unleash:
   threshold: #(5)
     efficacy: 0
     mutant-coverage: 0
+    min-mutants: 0
+    packages: {} #(11)
   exclude-files: [] #(6)
 
 mutants:
