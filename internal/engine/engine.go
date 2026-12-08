@@ -131,7 +131,7 @@ func (mu *Engine) Discover() []mutator.Mutator {
 	mu.mutantStream = make(chan mutator.Mutator)
 	go func() {
 		defer close(mu.mutantStream)
-		mu.walk()
+		_, _ = mu.walk()
 	}()
 	var mutants []mutator.Mutator
 	for m := range mu.mutantStream {
@@ -148,16 +148,22 @@ func (mu *Engine) Discover() []mutator.Mutator {
 // For each file it will scan for tokenMutations and gather all the mutants found.
 func (mu *Engine) Run(ctx context.Context) report.Results {
 	mu.mutantStream = make(chan mutator.Mutator)
-	unmatched := make(chan []string, 1)
+	type walkResult struct {
+		unmatched []string
+		err       error
+	}
+	walked := make(chan walkResult, 1)
 	go func() {
 		defer close(mu.mutantStream)
-		unmatched <- mu.diffUnmatched(mu.walk())
+		files, err := mu.walk()
+		walked <- walkResult{unmatched: mu.diffUnmatched(files), err: err}
 	}()
 
 	start := time.Now()
 	res := mu.executeTests(ctx)
 	select {
-	case res.DiffUnmatched = <-unmatched:
+	case w := <-walked:
+		res.DiffUnmatched, res.WalkErr = w.unmatched, w.err
 	default: // cancelled before the walk finished
 	}
 	res.Elapsed = time.Since(start)
@@ -168,10 +174,19 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 }
 
 // walk sends the mutants of every file the run covers and returns the Go
-// files it walked.
-func (mu *Engine) walk() map[string]bool {
+// files it walked. A directory it can't read is logged and passed over; the
+// root failing is returned, since then nothing was looked at.
+func (mu *Engine) walk() (map[string]bool, error) {
 	walked := map[string]bool{}
-	_ = fs.WalkDir(mu.fs, ".", func(path string, d fs.DirEntry, _ error) error {
+	err := fs.WalkDir(mu.fs, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if path == "." {
+				return err
+			}
+			log.Errorf("could not read %s, skipping it: %v\n", path, err)
+
+			return nil
+		}
 		if d != nil && d.IsDir() && (isSkippedDir(path, d) || !mu.module.Reaches(path)) {
 			return fs.SkipDir
 		}
@@ -187,7 +202,7 @@ func (mu *Engine) walk() map[string]bool {
 		return nil
 	})
 
-	return walked
+	return walked, err
 }
 
 // isSkippedDir reports whether dir holds code that is not the module's own:
