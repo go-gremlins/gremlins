@@ -1292,6 +1292,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#confirm-kills" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Confirm kills
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#cover-packages" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1897,11 +1908,15 @@ only count as not covered. To test such a file, run Gremlins where it is built, 
 </tr>
 <tr>
 <td>19</td>
-<td>Mutants were run, but every one ended <code>TIMED OUT</code>, <code>RUN TIMED OUT</code>, <code>ERRORED</code> or <code>NOT VIABLE</code>: the tests judged none of them</td>
+<td>Mutants were run, but every one ended <code>TIMED OUT</code>, <code>RUN TIMED OUT</code>, <code>ERRORED</code>, <code>NOT VIABLE</code> or <code>FLAKY</code>: the tests judged none of them</td>
 </tr>
 <tr>
 <td>20</td>
 <td><code>--diff</code> changed Go files, but none of them is a file the run walked; the files are listed</td>
+</tr>
+<tr>
+<td>21</td>
+<td><code>--mutant</code>: a mutant is FLAKY</td>
 </tr>
 <tr>
 <td>130</td>
@@ -1914,9 +1929,9 @@ only count as not covered. To test such a file, run Gremlins where it is built, 
 <p>Code 19 is returned whatever <code>--fail-on</code> says, and before a threshold failure.</p>
 <p>On the first SIGINT or SIGTERM, the mutants still being tested are stopped and logged as SKIPPED, and the run exits
 130. A second signal stops Gremlins at once.</p>
-<p>With <a href="#mutant"><code>--mutant</code></a>, the code comes from the selected mutants (0, or 13 to 18) rather than from the
+<p>With <a href="#mutant"><code>--mutant</code></a>, the code comes from the selected mutants (0, 13 to 18, or 21) rather than from the
 thresholds, <code>--fail-on</code> or code 19. When they end differently, it is that of the most urgent status: ERRORED (17),
-TIMED OUT or RUN TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes before
+FLAKY (21), TIMED OUT or RUN TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes before
 one that needs a test.</p>
 <h2 id="mutant-ids">Mutant IDs<a class="headerlink" href="#mutant-ids" title="Permanent link">&para;</a></h2>
 <p>Every mutant has an ID, printed after it in the console and written as <code>id</code> in the <a href="#output">JSON output</a>:</p>
@@ -1967,6 +1982,19 @@ scope. <code>--output</code> and <code>--silent</code> work as they do without t
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--conditionals-negation</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>true</code></p>
 <p>Enables/disables the <a href="../../mutations/conditionals_negation/">CONDITIONALS NEGATION</a> mutant type.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--conditionals_negation<span class="o">=</span><span class="nb">false</span>
+</code></pre></div>
+<h3 id="confirm-kills">Confirm kills<a class="headerlink" href="#confirm-kills" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--confirm-kills</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>0</code></p>
+<p>Runs a KILLED mutant's tests this many more times before the kill is booked. A
+test that fails at random, or only in some orders, reads as a kill when the
+failure falls on a mutant's run, which raises test efficacy without any test
+having caught the mutant. With this flag a mutant stays KILLED only if every
+rerun kills it too. If a rerun passes, the mutant is <code>FLAKY</code>, which counts
+toward neither test efficacy nor mutator coverage; if a rerun reaches no
+verdict, the mutant takes that rerun's status (<code>TIMED OUT</code> or <code>ERRORED</code>). The
+log names the rerun either way. Pair it with <code>--fail-on flaky</code> so a flaky kill
+fails the run. It costs up to this many more test runs per killed mutant.</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--confirm-kills<span class="o">=</span><span class="m">2</span><span class="w"> </span>--fail-on<span class="o">=</span>flaky
 </code></pre></div>
 <h3 id="cover-packages">Cover packages<a class="headerlink" href="#cover-packages" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--coverpkg</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
@@ -2106,6 +2134,7 @@ Alternative to <code>gremlins r | grep LIVED</code> configured from file.</p>
 <li><code>s</code> - SKIPPED</li>
 <li><code>r</code> - RUNNABLE</li>
 <li><code>e</code> - ERRORED</li>
+<li><code>f</code> - FLAKY</li>
 </ul>
 <h3 id="diff-statuses-output">Diff statuses output<a class="headerlink" href="#diff-statuses-output" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--output-diff-statuses</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty - no diffs shown</p>
@@ -2135,7 +2164,7 @@ diffs are only meaningful for mutants that were actually executed and had their 
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--fail-on</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
 <p>A comma-separated list of statuses that fail the run with exit code 12 when
 any mutant ends in one of them, even if the thresholds are met. The allowed
-values are <code>timed-out</code> (TIMED OUT or RUN TIMED OUT) and <code>errored</code>. Neither status counts toward test
+values are <code>timed-out</code> (TIMED OUT or RUN TIMED OUT), <code>errored</code> and <code>flaky</code>. None of them counts toward test
 efficacy or mutator coverage, so without this flag a run can pass with
 mutants the tests never judged. A threshold failure (exit code 10 or 11) is
 reported first.</p>

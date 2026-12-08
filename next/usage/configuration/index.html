@@ -1501,6 +1501,7 @@ A config file that is not valid YAML is an error too.</p>
 <span class="w">  </span><span class="nt">test-memory-limit</span><span class="p">:</span><span class="w"> </span><span class="s">""</span>
 <span class="w">  </span><span class="nt">map-workers</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span><span class="w"> </span><span class="c1">#(8)</span>
 <span class="w">  </span><span class="nt">fail-on</span><span class="p">:</span><span class="w"> </span><span class="s">""</span><span class="w"> </span><span class="c1">#(7)</span>
+<span class="w">  </span><span class="nt">confirm-kills</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span><span class="w"> </span><span class="c1">#(12)</span>
 <span class="w">  </span><span class="nt">threshold</span><span class="p">:</span><span class="w"> </span><span class="c1">#(5)</span>
 <span class="w">    </span><span class="nt">efficacy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span>
 <span class="w">    </span><span class="nt">mutant-coverage</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span>
@@ -1543,7 +1544,7 @@ A config file that is not valid YAML is an error too.</p>
    (single statement, block, or file) without editing the configuration,
    see the <a href="../nomutant-directive/"><code>//nomutant</code> directive</a>.</li>
 <li>By default empty, which means no status fails the run by itself. Allowed
-   values are <code>timed-out</code> and <code>errored</code>, comma-separated.</li>
+   values are <code>timed-out</code>, <code>errored</code> and <code>flaky</code>, comma-separated.</li>
 <li>By default <code>1</code>: the test map of <code>test-selection</code> runs a package's tests
    one at a time.</li>
 <li>By default <code>0s</code>, which means no ceiling. A value needs a unit, such as <code>2m</code>.</li>
@@ -1551,6 +1552,7 @@ A config file that is not valid YAML is an error too.</p>
     its timeout. <code>0s</code> uses the default.</li>
 <li>By default empty: the thresholds hold for the run as a whole. See
     <a href="#package-thresholds">Package thresholds</a>.</li>
+<li>By default <code>0</code>, which means a kill is booked after one test run.</li>
 </ol>
 <p>For further information check the specific command documentation.</p>
 <div class="admonition tip">
