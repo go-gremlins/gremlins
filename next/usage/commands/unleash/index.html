@@ -1236,6 +1236,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#why-a-mutant-is-not-covered" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why a mutant is NOT COVERED
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#flags" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1943,6 +1954,23 @@ type in that function in source order. The ID stays the same across runs, whatev
 and across edits outside the function, including ones that move its lines. It changes when the file is renamed or
 moved, when the function or its receiver type is renamed, or when a mutant of the same type is added or removed
 earlier in the same function.</p>
+<h2 id="why-a-mutant-is-not-covered">Why a mutant is NOT COVERED<a class="headerlink" href="#why-a-mutant-is-not-covered" title="Permanent link">&para;</a></h2>
+<p>Most NOT COVERED mutants sit on code no test runs, and a test that runs it covers them. Some sit where Go's coverage
+profile has no block, so even code the tests run can't show as covered. Gremlins prints the reason under those
+mutants, and writes it as <code>coverage_reason</code> in the <a href="#output">JSON output</a>:</p>
+<div class="highlight"><pre><span></span><code> NOT COVERED ARITHMETIC_BASE at limits.go:3:18 [limits.go:maxSize:ARITHMETIC_BASE#1]
+   outside a function body, where Go's coverage profile has no blocks: move the expression into a function, or ...
+</code></pre></div>
+<ul>
+<li><strong>Outside a function body</strong>: package-level <code>const</code>, <code>var</code> and <code>type</code> declarations and function signatures. No test
+  can cover them; move the expression into a function, or suppress it with a <code>//nomutant</code> directive.</li>
+<li><strong>A switch case</strong>: a case condition has no block of its own, so it counts as covered only once a test selects its
+  clause, a later clause or the default. A test fixes this one: add it, or rewrite the switch as <code>if</code>/<code>else</code>.</li>
+<li><strong>A later expression of a case list</strong>: in <code>case a, b+1:</code>, the clause can run because <code>a</code> matched, so only a later
+  clause or the default shows that <code>b+1</code> was evaluated. A test that reaches one fixes it, or give the expression a
+  case of its own.</li>
+</ul>
+<p>A NOT COVERED mutant with no reason needs a test that runs its line.</p>
 <h2 id="flags">Flags<a class="headerlink" href="#flags" title="Permanent link">&para;</a></h2>
 <p><code>unleash</code> supports several flags to fine tune its behaviour.</p>
 <h3 id="arithmetic-base">Arithmetic base<a class="headerlink" href="#arithmetic-base" title="Permanent link">&para;</a></h3>
@@ -2283,6 +2311,9 @@ that names the candidates, so a stale ID never passes by testing nothing. IDs ch
 <li>The mutant's stable ID, also printed after each mutant in the console. See <a href="#mutant-ids">Mutant IDs</a>.</li>
 <li>Where the mutated operator ends: <code>end_column</code> is the column just past it, so <code>line</code>:<code>column</code> to <code>end_line</code>:<code>end_column</code> is the text the mutant rewrites.</li>
 </ol>
+<p>A NOT COVERED mutant whose line the coverage profile can't show as run also has a <code>coverage_reason</code>, which says
+whether a test or a code change fixes it; see
+<a href="#why-a-mutant-is-not-covered">Why a mutant is NOT COVERED</a>.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p>The JSON output file is not <em>pretty printed</em>; it is optimised for machine reading.</p>
