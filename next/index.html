@@ -338,6 +338,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#why-it-matters-when-agents-write-the-tests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why it matters when agents write the tests
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#features" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1286,6 +1297,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#why-it-matters-when-agents-write-the-tests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why it matters when agents write the tests
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#features" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1318,8 +1340,9 @@
 
 <p><img align="right" alt="Gremlins mascotte" src="assets/images/gremlins_mascotte.png" /></p>
 <h1 id="welcome-to-gremlins">Welcome to Gremlins<a class="headerlink" href="#welcome-to-gremlins" title="Permanent link">&para;</a></h1>
-<p>Gremlins is a mutation testing tool for Go. It checks whether your tests catch real changes to your code, helps with
-TDD, and works as a quality gate in CI.</p>
+<p>Gremlins is a mutation testing tool for Go. It makes small changes to your code, runs your tests against each one, and
+reports the changes no test noticed. Use it on tests you write yourself, on tests a coding agent writes for you, and as a
+quality gate in CI.</p>
 <p>On large modules, <a href="usage/commands/unleash/#test-selection"><code>--test-selection</code></a> runs only the tests that reach
 each mutant, and <a href="usage/commands/unleash/#diff"><code>--diff</code></a> limits a run to the code a change touched.</p>
 <p><img alt="" src="assets/images/gremlins-term.webp" /></p>
@@ -1338,14 +1361,28 @@ releases to maintain at the same time (ex. up to two minors before, as Go itself
 don't test anything at all. Mutation testing works by mutating the code exercised by the tests and verifying if the
 mutation is caught by the test suite. Imagine gremlins going into your code and messing around: will your test suit
 catch their damage?</p>
+<h2 id="why-it-matters-when-agents-write-the-tests">Why it matters when agents write the tests<a class="headerlink" href="#why-it-matters-when-agents-write-the-tests" title="Permanent link">&para;</a></h2>
+<p>Coding agents write tests quickly, and the tests they write compile, pass and push coverage up. None of that shows
+whether a test would fail if the code were wrong. When the same agent writes the code and its tests, the tests often
+check what the code does, mistakes included, so a green suite can hide exactly the bugs you hoped it would catch.</p>
+<p>Mutation testing answers that question. Gremlins turns a <code>&gt;</code> into <code>&gt;=</code>, a <code>+</code> into <code>-</code>, a <code>continue</code> into a
+<code>break</code>, and runs the tests again. If they still pass, the mutant LIVED: no test pins that behaviour. The result doesn't
+depend on how convincing the tests look or how closely someone reviewed them, and Gremlins uses no model and no network.</p>
+<p>For an agent, each surviving mutant is a concrete task. It comes with its file, line and change, and the
+<a href="usage/commands/unleash/#output">JSON report</a> adds the function, the line before and after, and the tests that
+reached it without failing. The agent writes a test, then reruns that one mutant by its ID with
+<a href="usage/commands/unleash/#mutant"><code>--mutant</code></a> to check it's KILLED now, without running the whole module again.
+<a href="usage/commands/unleash/#diff"><code>--diff</code></a> keeps a run to what the change touched, and the
+<a href="usage/commands/unleash/#exit-codes">exit codes</a> tell a pass apart from a run that tested nothing.</p>
 <h2 id="features">Features<a class="headerlink" href="#features" title="Permanent link">&para;</a></h2>
 <ul>
-<li>Discovers mutant candidates and tests them</li>
-<li>Only tests mutants covered by tests</li>
-<li>Can test mutants only in PR changes</li>
-<li>Supports five mutant types</li>
-<li>Yaml-based configuration</li>
-<li>Can run as quality gate on CI</li>
+<li>Tests only the mutants your tests reach, and with <code>--test-selection</code> runs only the tests that reach each one</li>
+<li>Limits a run to the code a change or a pull request touched, with <code>--diff</code></li>
+<li>Eleven <a href="usage/mutations/">mutation types</a>, five of them on by default</li>
+<li>Gives each mutant a stable ID, so a single mutant can be rerun with <code>--mutant</code></li>
+<li>Writes a JSON report with what's needed to fix a surviving mutant</li>
+<li>Works as a quality gate in CI, with thresholds and documented exit codes</li>
+<li>YAML configuration, with flags to override it</li>
 </ul>
 
 
