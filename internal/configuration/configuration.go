@@ -67,8 +67,13 @@ const (
 	UnleashDiffRef               = "unleash.diff"
 	UnleashThresholdEfficacyKey  = "unleash.threshold.efficacy"
 	UnleashThresholdMCoverageKey = "unleash.threshold.mutant-coverage"
-	UnleashOutputDiffStatusesKey = "unleash.output-diff-statuses"
-	UnleashMutantKey             = "unleash.mutant"
+	// UnleashThresholdPackagesKey maps import paths to their own thresholds.
+	UnleashThresholdPackagesKey = "unleash.threshold.packages"
+	// UnleashThresholdMinMutantsKey is how many mutants a package needs before
+	// its thresholds hold.
+	UnleashThresholdMinMutantsKey = "unleash.threshold.min-mutants"
+	UnleashOutputDiffStatusesKey  = "unleash.output-diff-statuses"
+	UnleashMutantKey              = "unleash.mutant"
 )
 
 const (
