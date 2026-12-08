@@ -131,7 +131,7 @@ func (mu *Engine) Discover() []mutator.Mutator {
 	mu.mutantStream = make(chan mutator.Mutator)
 	go func() {
 		defer close(mu.mutantStream)
-		mu.walk()
+		_, _ = mu.walk()
 	}()
 	var mutants []mutator.Mutator
 	for m := range mu.mutantStream {
@@ -148,16 +148,22 @@ func (mu *Engine) Discover() []mutator.Mutator {
 // For each file it will scan for tokenMutations and gather all the mutants found.
 func (mu *Engine) Run(ctx context.Context) report.Results {
 	mu.mutantStream = make(chan mutator.Mutator)
-	unmatched := make(chan []string, 1)
+	type walkResult struct {
+		unmatched []string
+		err       error
+	}
+	walked := make(chan walkResult, 1)
 	go func() {
 		defer close(mu.mutantStream)
-		unmatched <- mu.diffUnmatched(mu.walk())
+		files, err := mu.walk()
+		walked <- walkResult{unmatched: mu.diffUnmatched(files), err: err}
 	}()
 
 	start := time.Now()
 	res := mu.executeTests(ctx)
 	select {
-	case res.DiffUnmatched = <-unmatched:
+	case w := <-walked:
+		res.DiffUnmatched, res.WalkErr = w.unmatched, w.err
 	default: // cancelled before the walk finished
 	}
 	res.Elapsed = time.Since(start)
@@ -168,10 +174,19 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 }
 
 // walk sends the mutants of every file the run covers and returns the Go
-// files it walked.
-func (mu *Engine) walk() map[string]bool {
+// files it walked. A directory it can't read is logged and passed over; the
+// root failing is returned, since then nothing was looked at.
+func (mu *Engine) walk() (map[string]bool, error) {
 	walked := map[string]bool{}
-	_ = fs.WalkDir(mu.fs, ".", func(path string, d fs.DirEntry, _ error) error {
+	err := fs.WalkDir(mu.fs, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if path == "." {
+				return err
+			}
+			log.Errorf("could not read %s, skipping it: %v\n", path, err)
+
+			return nil
+		}
 		if d != nil && d.IsDir() && (isSkippedDir(path, d) || !mu.module.Reaches(path)) {
 			return fs.SkipDir
 		}
@@ -187,7 +202,7 @@ func (mu *Engine) walk() map[string]bool {
 		return nil
 	})
 
-	return walked
+	return walked, err
 }
 
 // isSkippedDir reports whether dir holds code that is not the module's own:
@@ -436,8 +451,11 @@ func (mu *Engine) mutationStatus(pos token.Position, evaluated bool) mutator.Sta
 	return status
 }
 
+// poolName names the workers that test mutants.
+const poolName = "mutator"
+
 func (mu *Engine) executeTests(ctx context.Context) report.Results {
-	pool := workerpool.Initialize("mutator")
+	pool := workerpool.Initialize(poolName)
 	pool.Start()
 
 	var mutants []mutator.Mutator
@@ -463,12 +481,50 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 		close(outCh)
 	}()
 
+	// A mutant that ran with no other beside it, with one worker or under
+	// --mutant, would only repeat its run.
+	retry := configuration.Get[bool](configuration.UnleashRetryTimedOutKey) &&
+		pool.ActiveWorkers() > 1 && len(mu.mutantIDs) == 0
+	var timedOut []mutator.Mutator
 	for m := range outCh {
+		if retry && (m.Status() == mutator.TimedOut || m.Status() == mutator.RunTimedOut) {
+			timedOut = append(timedOut, m)
+
+			continue
+		}
 		mu.logger.Mutant(m)
 		mutants = append(mutants, m)
 	}
+	mu.retryAlone(ctx, timedOut)
 
-	return results(mutants)
+	return results(append(mutants, timedOut...))
+}
+
+// retryAlone runs each TIMED OUT or RUN TIMED OUT mutant once more, one at a
+// time, now that no other mutant is running, and keeps that run's verdict. An
+// interrupted run keeps the first.
+func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator) {
+	if len(timedOut) == 0 {
+		return
+	}
+	log.Infof("Running %d timed-out mutant(s) again, one at a time\n", len(timedOut))
+	// Worker 0 of the pool, so the retry reuses its working directory.
+	worker := workerpool.NewWorker(0, poolName)
+	for _, m := range timedOut {
+		if checkDone(ctx) {
+			first := m.Status()
+			out := make(chan mutator.Mutator, 1)
+			wg := &sync.WaitGroup{}
+			wg.Add(1)
+			mu.jDealer.NewExecutor(m, out, wg).Start(worker)
+			if m.Status() == mutator.Skipped {
+				m.SetStatus(first)
+			} else {
+				m.SetRetried(true)
+			}
+		}
+		mu.logger.Mutant(m)
+	}
 }
 
 func checkDone(ctx context.Context) bool {

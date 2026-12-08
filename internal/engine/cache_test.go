@@ -334,7 +334,8 @@ func TestTheExecutorStoresWhatItsRunProves(t *testing.T) {
 	}{
 		{name: "a LIVED with a sealed log", seal: "x", want: mutator.Lived, stored: true, wantRuns: 1, wantLogged: 1},
 		{name: "a LIVED whose profile is empty", want: mutator.Lived, wantRuns: 2, wantLogged: 2},
-		{name: "a KILLED", seal: "x", fails: 1, want: mutator.Killed, wantRuns: 2, wantLogged: 2},
+		// Without --confirm-kills nothing says the kill would repeat.
+		{name: "an unconfirmed KILLED", seal: "x", fails: 1, want: mutator.Killed, wantRuns: 2, wantLogged: 2},
 		{
 			// The rerun is judged without the cache's log, and a FLAKY is
 			// not a verdict to keep.
@@ -342,8 +343,8 @@ func TestTheExecutorStoresWhatItsRunProves(t *testing.T) {
 			want: mutator.Flaky, wantRuns: 4, wantLogged: 2,
 		},
 		{
-			name: "a kill that repeats", seal: "x", fails: 2, confirm: 1,
-			want: mutator.Killed, wantRuns: 4, wantLogged: 2,
+			name: "a kill every rerun confirms", seal: "x", fails: 2, confirm: 1,
+			want: mutator.Killed, stored: true, wantRuns: 2, wantLogged: 1,
 		},
 	}
 	for _, tc := range testCases {

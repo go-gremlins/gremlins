@@ -24,6 +24,8 @@ Gremlins will report each mutation as:
 - `RUN TIMED OUT`: The tests started and ran past their timeout,
   as the test binary itself reported.
   A test that failed before then still makes the mutation `KILLED`.
+  With `--retry-timed-out`, Gremlins runs a timed-out mutant once more,
+  alone, before it reports either status.
 - `NOT VIABLE`: The mutation makes the build fail.
 - `ERRORED`: The test run reached no verdict: the test command, or a test binary it ran, was terminated by a signal
   (an out-of-memory kill, for instance), or `go test` failed without any test reaching a result (a package it could
