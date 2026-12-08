@@ -21,6 +21,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -395,5 +396,64 @@ func TestAnEditDuringTheRunIsAChangeNextRun(t *testing.T) {
 
 	if diff := cmp.Diff([]string{"TestTriple"}, h.testsRun()); diff != "" {
 		t.Errorf("want the test whose code changed mid-run re-mapped (-want +got):\n%s", diff)
+	}
+}
+
+// A test can read its testdata as it runs, which no build ID covers, so a change
+// there re-maps the whole package, alone or beside an edit the map could narrow.
+func TestAChangedTestDataFileReMapsThePackage(t *testing.T) {
+	testCases := map[string]struct {
+		buildIDs string
+		edit     bool
+	}{
+		"alone":                        {buildIDs: ""},
+		"beside an edit to a function": {buildIDs: changedCalc, edit: true},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			h := newCacheHarness(t)
+			h.edit("calc/testdata/fuzz/FuzzDouble/seed", "go test fuzz v1\nint(1)\n")
+			h.buildCalc("TestTestMapHelperProcess", "")
+
+			if tc.edit {
+				h.edit("calc/calc.go", calcSourceDoubleGrown)
+			}
+			h.edit("calc/testdata/fuzz/FuzzDouble/seed", "go test fuzz v1\nint(2)\n")
+			h.buildCalc("TestTestMapHelperProcess", tc.buildIDs)
+
+			if diff := cmp.Diff(bothCalcTests(), h.testsRun()); diff != "" {
+				t.Errorf("want the whole package re-mapped (-want +got):\n%s", diff)
+			}
+
+			h.buildCalc("TestTestMapHelperProcess", tc.buildIDs)
+			if got := h.testsRun(); len(got) != 0 {
+				t.Errorf("want the re-mapped package reused next run, got %v re-run", got)
+			}
+		})
+	}
+}
+
+// Testdata that cannot be read cannot be compared, so the package is re-mapped
+// whole every run and says why.
+func TestUnreadableTestDataReMapsThePackage(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs POSIX permissions, which root ignores")
+	}
+	h := newCacheHarness(t)
+	h.edit("calc/testdata/locked/a.txt", "1\n")
+	locked := filepath.Join(h.pkgRoot, "calc", "testdata", "locked")
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o750) }) //nolint:gosec // G302: restores a directory for cleanup
+
+	h.buildCalc("TestTestMapHelperProcess", "")
+	h.buildCalc("TestTestMapHelperProcess", "")
+
+	if diff := cmp.Diff(bothCalcTests(), h.testsRun()); diff != "" {
+		t.Errorf("want the whole package re-mapped (-want +got):\n%s", diff)
+	}
+	if !strings.Contains(h.out.String(), "cannot read the testdata of example.com/calc") {
+		t.Errorf("want the reason logged, got:\n%s", h.out)
 	}
 }

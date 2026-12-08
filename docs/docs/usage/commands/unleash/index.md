@@ -135,10 +135,11 @@ cache, and `-test.memprofile`, which the binary writes only once that log is com
 records a digest of every file the tests opened or looked at, a missing one included, and of every
 variable they read; a lookup misses when any of them differs. A file outside the module that the
 tests opened by its absolute path ties the entry to the checkout that kept it, and nothing is kept
-when one of the files changed after the tests started. Only `LIVED` is kept, and only from a test
-binary that completed its log and a `go test` that passed. Like `go test`'s own cache, it keeps
-passing runs only: a `KILLED` could come from one flaky failure, and would then be served until
-something in the key changed, so a killed mutant is tested again on every run.
+when one of the files changed after the tests started. A verdict is kept only from a test binary
+that completed its log. `LIVED` is kept from a `go test` that passed, as `go test`'s own cache
+keeps passing runs. A `KILLED` could come from one flaky failure, and would then be served until
+something in the key changed, so it is kept only under [`--confirm-kills`](#confirm-kills), once
+every rerun killed it too; without that flag a killed mutant is tested again on every run.
 
 What an initialiser or a `TestMain` reads before the tests start leaves no trace in the log. A file
 it reads outside the package directories of the closure, such as `../testdata/shared.json`, is
@@ -862,13 +863,15 @@ Go's coverage profile does not record which test executed a block, so Gremlins b
 first: it compiles each package's test binary once and runs each test on its own with coverage.
 The map is cached under `gremlins/testmap` in your user cache directory, one file per package
 of each module checkout, so a run scoped to one package keeps the rest of the map. A package is
-re-mapped only when its test binary's build ID changes. On an unchanged tree the map costs one
-`go list` for the run, then a parse of each package's files and one compile per package, and no
-test runs. When a package's own functions change, only the tests that executed a changed
-function, and the changed tests themselves, are re-mapped. Any other change re-maps the whole
-package: to a constant, variable, type, import or test helper, to a method's or init's presence,
-receiver or signature, to a new function named like a builtin, to `TestMain`, to a dependency,
-an embedded file or the build settings, and any change under `--cross-package` or `--coverpkg`.
+re-mapped only when its test binary's build ID or a file under its `testdata` directory changes.
+On an unchanged tree the map costs one `go list` for the run, then a parse of each package's
+files, a hash of its `testdata` and one compile per package, and no test runs. When a package's
+own functions change, only the tests that executed a changed function, and the changed tests
+themselves, are re-mapped. Any other change re-maps the whole package: to a constant, variable,
+type, import or test helper, to a method's or init's presence, receiver or signature, to a new
+function named like a builtin, to `TestMain`, to a dependency, an embedded file, a `testdata`
+file (fuzz corpora included) or the build settings, and any change under `--cross-package` or
+`--coverpkg`. A package that does not load leaves the others' narrowing alone.
 
 ```shell
 gremlins unleash --test-selection
@@ -890,8 +893,9 @@ be anywhere; without it, only the scanned packages are mapped.
 !!! note
     Selection is used only where the map is complete. A package whose tests cannot all be mapped
     runs its whole suite, as does a mutant the map names no test for. The flag has no effect in
-    [integration mode](#integration-mode). The build ID cannot see state outside the build, such
-    as a database or the clock; delete the cache directory to force a full re-map.
+    [integration mode](#integration-mode). Neither the build ID nor the `testdata` hash sees
+    state outside them, such as a file outside `testdata`, a database or the clock; delete the
+    cache directory to force a full re-map.
 [//]: # (@formatter:on)
 
 ### Threshold efficacy

@@ -255,9 +255,10 @@ func selectMutants(mod gomodule.GoModule, prefixes []string) (gomodule.GoModule,
 	if err != nil {
 		return mod, sel, err
 	}
-	// IDs are module-wide, whatever packages the run was given.
+	// IDs are module-wide, whatever packages the run was given, and do not
+	// depend on viability, so discovery type-checks nothing.
 	mod.CallingDir, mod.Targets = ".", nil
-	discovery := engine.New(mod, engine.CodeData{Exclusion: exclude}, nil)
+	discovery := engine.New(mod, engine.CodeData{Exclusion: exclude}, nil, engine.WithViability(nil))
 	files := map[string]string{}
 	var ids []string
 	for _, m := range discovery.Discover() {

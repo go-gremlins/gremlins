@@ -33,9 +33,10 @@
 // tests opened or stat-ed and every variable they read, and a lookup misses on
 // any difference. An entry with an input outside the module, named by its
 // absolute path, is valid only in the checkout that stored it, and no entry is
-// stored when an input changed after the run began. Only LIVED is stored, as
-// go test's own cache keeps only passing runs, and only from a binary that
-// wrote its -test.memprofile, which testing.M does after closing the log.
+// stored when an input changed after the run began. LIVED is stored, as go
+// test's own cache keeps passing runs, and KILLED only once --confirm-kills
+// saw every rerun kill it too, both only from a binary that wrote its
+// -test.memprofile, which testing.M does after closing the log.
 // Anything that does not validate is a miss, never an error.
 package cache
 
@@ -138,6 +139,9 @@ type Evidence struct {
 	LogComplete bool
 	// ExitedZero is true when go test exited 0.
 	ExitedZero bool
+	// Confirmed is true when --confirm-kills ran a KILLED mutant's tests again
+	// and every rerun killed it too.
+	Confirmed bool
 	// Started is when the test run began; an input modified after it was
 	// read by the run at content the cache can no longer see.
 	Started time.Time
@@ -368,15 +372,24 @@ func (c *Cache) Lookup(key string, env []string) (mutator.Status, bool) {
 
 // storedStatus maps an entry's status back, accepting only the one Store writes.
 func storedStatus(s string) (mutator.Status, bool) {
-	return mutator.Lived, s == mutator.Lived.String()
+	for _, st := range []mutator.Status{mutator.Lived, mutator.Killed} {
+		if st.String() == s {
+			return st, true
+		}
+	}
+
+	return 0, false
 }
 
 // Store records status for key, a key of pkg, when ev proves it, and reports
-// whether it did. Only LIVED is stored, from a complete test log and a go test
-// that exited 0: like go test's own cache, it keeps passing runs only, since
-// one flaky failure would otherwise be served as a kill until the key changed.
+// whether it did. Both need a complete test log. LIVED needs a go test that
+// exited 0, like go test's own cache. KILLED needs one that did not, and
+// --confirm-kills to have seen every rerun kill it too: one flaky failure
+// would otherwise be served as a kill until the key changed.
 func (c *Cache) Store(key, pkg string, status mutator.Status, ev Evidence) (bool, error) {
-	if status != mutator.Lived || !ev.ExitedZero || !ev.LogComplete {
+	passed := status == mutator.Lived && ev.ExitedZero
+	confirmedKill := status == mutator.Killed && !ev.ExitedZero && ev.Confirmed
+	if !passed && !confirmedKill || !ev.LogComplete {
 		return false, nil
 	}
 	// A module edited during the run must not credit its new content with a
