@@ -392,9 +392,12 @@ func mayNotCompile(mt mutator.Type, tok token.Token) bool {
 		return tok == token.SHL || tok == token.SHR
 	case mutator.RemoveSelfAssignments:
 		return tok == token.SHL_ASSIGN || tok == token.SHR_ASSIGN
-	default:
+	case mutator.ConditionalsBoundary, mutator.ConditionalsNegation, mutator.IncrementDecrement,
+		mutator.InvertBitwiseAssignments, mutator.InvertLogical, mutator.InvertNegatives:
 		return false
 	}
+
+	return false
 }
 
 // pkgName is the import path of the package fileName (relative to the calling directory)
