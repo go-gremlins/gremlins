@@ -57,6 +57,7 @@ const (
 	// UnleashCompileAllowanceKey is the time a mutant's test command may take
 	// over its run bound, to build the tests.
 	UnleashCompileAllowanceKey   = "unleash.compile-allowance"
+	UnleashRetryTimedOutKey      = "unleash.retry-timed-out"
 	UnleashIntegrationMode       = "unleash.integration"
 	UnleashCrossPackageKey       = "unleash.cross-package"
 	UnleashTestSelectionKey      = "unleash.test-selection"

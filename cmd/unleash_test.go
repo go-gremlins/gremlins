@@ -194,6 +194,11 @@ func TestUnleash(t *testing.T) {
 			defValue: "false",
 		},
 		{
+			name:     "retry-timed-out",
+			flagType: "bool",
+			defValue: "false",
+		},
+		{
 			name:      "tags",
 			shorthand: "t",
 			flagType:  "string",

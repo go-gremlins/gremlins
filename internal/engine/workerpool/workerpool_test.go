@@ -226,6 +226,12 @@ func (fakeMutant) TestsRun() []string {
 
 func (fakeMutant) SetTestsRun([]string) {}
 
+func (fakeMutant) Retried() bool {
+	return false
+}
+
+func (fakeMutant) SetRetried(bool) {}
+
 func (fakeMutant) CoverageReason() string {
 	return ""
 }

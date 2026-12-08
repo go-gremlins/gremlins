@@ -81,6 +81,7 @@ const (
 	paramTimeoutMin         = "timeout-min"
 	paramTimeoutMax         = "timeout-max"
 	paramCompileAllowance   = "compile-allowance"
+	paramRetryTimedOut      = "retry-timed-out"
 	paramMutant             = "mutant"
 	paramCacheDir           = "cache-dir"
 	paramCacheSalt          = "cache-salt"
@@ -254,9 +255,10 @@ func selectMutants(mod gomodule.GoModule, prefixes []string) (gomodule.GoModule,
 	if err != nil {
 		return mod, sel, err
 	}
-	// IDs are module-wide, whatever packages the run was given.
+	// IDs are module-wide, whatever packages the run was given, and do not
+	// depend on viability, so discovery type-checks nothing.
 	mod.CallingDir, mod.Targets = ".", nil
-	discovery := engine.New(mod, engine.CodeData{Exclusion: exclude}, nil)
+	discovery := engine.New(mod, engine.CodeData{Exclusion: exclude}, nil, engine.WithViability(nil))
 	files := map[string]string{}
 	var ids []string
 	for _, m := range discovery.Discover() {
@@ -572,6 +574,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramTimeoutMin, CfgKey: configuration.UnleashTimeoutMinKey, DefaultV: time.Duration(0), Usage: "the floor under each mutant's timeout, regardless of how fast the test suite is"},
 		{Name: paramTimeoutMax, CfgKey: configuration.UnleashTimeoutMaxKey, DefaultV: time.Duration(0), Usage: "the ceiling over each mutant's timeout, regardless of how slow the test suite is; 0 means none"},
 		{Name: paramCompileAllowance, CfgKey: configuration.UnleashCompileAllowanceKey, DefaultV: engine.DefaultCompileAllowance, Usage: "how long a mutant's tests may take to build, on top of the timeout on their run; 0 uses the default"},
+		{Name: paramRetryTimedOut, CfgKey: configuration.UnleashRetryTimedOutKey, DefaultV: false, Usage: "run each TIMED OUT or RUN TIMED OUT mutant once more, alone, once the others are done, and report that run's verdict, unless nothing ran beside it"},
 	}
 
 	for _, f := range fls {
