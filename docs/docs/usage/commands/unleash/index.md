@@ -35,8 +35,8 @@ Every exit code `unleash` uses. Scripts and agents can rely on them: a code keep
 |------|--------------------------------------------------------------------------------------------------------------------------|
 | 0    | The run passed, or no mutant was in scope (the report says nothing was tested); with `--mutant`, every mutant was KILLED |
 | 1    | Gremlins could not run (see below)                                                                                       |
-| 10   | Test efficacy is below `--threshold-efficacy`                                                                            |
-| 11   | Mutator coverage is below `--threshold-mcover`                                                                           |
+| 10   | Test efficacy is below `--threshold-efficacy`, or a package's is below its threshold                                     |
+| 11   | Mutator coverage is below `--threshold-mcover`, or a package's is below its threshold                                    |
 | 12   | A mutant ended in a status listed in `--fail-on`                                                                         |
 | 13   | `--mutant`: a mutant LIVED                                                                                               |
 | 14   | `--mutant`: a mutant is NOT COVERED                                                                                      |
@@ -44,8 +44,9 @@ Every exit code `unleash` uses. Scripts and agents can rely on them: a code keep
 | 16   | `--mutant`: a mutant is NOT VIABLE                                                                                       |
 | 17   | `--mutant`: a mutant ERRORED                                                                                             |
 | 18   | `--mutant`: a mutant was SKIPPED                                                                                         |
-| 19   | Mutants were run, but every one ended `TIMED OUT`, `RUN TIMED OUT`, `ERRORED` or `NOT VIABLE`: the tests judged none of them |
+| 19   | Mutants were run, but every one ended `TIMED OUT`, `RUN TIMED OUT`, `ERRORED`, `NOT VIABLE` or `FLAKY`: the tests judged none of them |
 | 20   | `--diff` changed Go files, but none of them is a file the run walked; the files are listed                               |
+| 21   | `--mutant`: a mutant is FLAKY                                                                                            |
 | 130  | The run was interrupted by SIGINT or SIGTERM before it finished                                                          |
 
 Gremlins could not run (1): an invalid flag or configuration, no Go module, a coverage run that failed, or a
@@ -56,9 +57,9 @@ Code 19 is returned whatever `--fail-on` says, and before a threshold failure.
 On the first SIGINT or SIGTERM, the mutants still being tested are stopped and logged as SKIPPED, and the run exits
 130. A second signal stops Gremlins at once.
 
-With [`--mutant`](#mutant), the code comes from the selected mutants (0, or 13 to 18) rather than from the
+With [`--mutant`](#mutant), the code comes from the selected mutants (0, 13 to 18, or 21) rather than from the
 thresholds, `--fail-on` or code 19. When they end differently, it is that of the most urgent status: ERRORED (17),
-TIMED OUT or RUN TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes before
+FLAKY (21), TIMED OUT or RUN TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes before
 one that needs a test.
 
 ## Mutant IDs
@@ -75,6 +76,27 @@ type in that function in source order. The ID stays the same across runs, whatev
 and across edits outside the function, including ones that move its lines. It changes when the file is renamed or
 moved, when the function or its receiver type is renamed, or when a mutant of the same type is added or removed
 earlier in the same function.
+
+## Why a mutant is NOT COVERED
+
+Most NOT COVERED mutants sit on code no test runs, and a test that runs it covers them. Some sit where Go's coverage
+profile has no block, so even code the tests run can't show as covered. Gremlins prints the reason under those
+mutants, and writes it as `coverage_reason` in the [JSON output](#output):
+
+```
+ NOT COVERED ARITHMETIC_BASE at limits.go:3:18 [limits.go:maxSize:ARITHMETIC_BASE#1]
+   outside a function body, where Go's coverage profile has no blocks: move the expression into a function, or ...
+```
+
+- **Outside a function body**: package-level `const`, `var` and `type` declarations and function signatures. No test
+  can cover them; move the expression into a function, or suppress it with a `//nomutant` directive.
+- **A switch case**: a case condition has no block of its own, so it counts as covered only once a test selects its
+  clause, a later clause or the default. A test fixes this one: add it, or rewrite the switch as `if`/`else`.
+- **A later expression of a case list**: in `case a, b+1:`, the clause can run because `a` matched, so only a later
+  clause or the default shows that `b+1` was evaluated. A test that reaches one fixes it, or give the expression a
+  case of its own.
+
+A NOT COVERED mutant with no reason needs a test that runs its line.
 
 ## Flags
 
@@ -141,6 +163,24 @@ Enables/disables the [CONDITIONALS NEGATION](../../mutations/conditionals_negati
 
 ```shell
 gremlins unleash --conditionals_negation=false
+```
+
+### Confirm kills
+
+:material-flag: `--confirm-kills` · :material-sign-direction: Default: `0`
+
+Runs a KILLED mutant's tests this many more times before the kill is booked. A
+test that fails at random, or only in some orders, reads as a kill when the
+failure falls on a mutant's run, which raises test efficacy without any test
+having caught the mutant. With this flag a mutant stays KILLED only if every
+rerun kills it too. If a rerun passes, the mutant is `FLAKY`, which counts
+toward neither test efficacy nor mutator coverage; if a rerun reaches no
+verdict, the mutant takes that rerun's status (`TIMED OUT` or `ERRORED`). The
+log names the rerun either way. Pair it with `--fail-on flaky` so a flaky kill
+fails the run. It costs up to this many more test runs per killed mutant.
+
+```shell
+gremlins unleash --confirm-kills=2 --fail-on=flaky
 ```
 
 ### Cover packages
@@ -360,6 +400,7 @@ Output
 - `s` - SKIPPED
 - `r` - RUNNABLE
 - `e` - ERRORED
+- `f` - FLAKY
 
 ### Diff statuses output
 
@@ -405,7 +446,7 @@ gremlins unleash --output-diff-statuses lk
 
 A comma-separated list of statuses that fail the run with exit code 12 when
 any mutant ends in one of them, even if the thresholds are met. The allowed
-values are `timed-out` (TIMED OUT or RUN TIMED OUT) and `errored`. Neither status counts toward test
+values are `timed-out` (TIMED OUT or RUN TIMED OUT), `errored` and `flaky`. None of them counts toward test
 efficacy or mutator coverage, so without this flag a run can pass with
 mutants the tests never judged. A threshold failure (exit code 10 or 11) is
 reported first.
@@ -588,6 +629,10 @@ The output file in JSON format and has the following structure:
 5. The mutant's stable ID, also printed after each mutant in the console. See [Mutant IDs](#mutant-ids).
 6. Where the mutated operator ends: `end_column` is the column just past it, so `line`:`column` to `end_line`:`end_column` is the text the mutant rewrites.
 
+A NOT COVERED mutant whose line the coverage profile can't show as run also has a `coverage_reason`, which says
+whether a test or a code change fixes it; see
+[Why a mutant is NOT COVERED](#why-a-mutant-is-not-covered).
+
 [//]: # (@formatter:off)
 !!! warning
     The JSON output file is not _pretty printed_; it is optimised for machine reading.
@@ -744,6 +789,9 @@ are covered by tests.
 ```shell
 gremlins unleash --threshold-mcover 80
 ```
+
+Both thresholds can also be set for single packages in the configuration
+file: see [Package thresholds](../../configuration.md#package-thresholds).
 
 ### Timeout coefficient
 

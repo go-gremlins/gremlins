@@ -48,6 +48,10 @@ type Mutation struct {
 	Column    int    `json:"column"`
 	EndLine   int    `json:"end_line"`
 	EndColumn int    `json:"end_column"`
+
+	// CoverageReason says why the profile can't show a NOT COVERED mutant as run,
+	// and whether a test or a code change fixes it.
+	CoverageReason string `json:"coverage_reason,omitempty"`
 }
 
 // MutatorType contains the list of all supported mutator types.
