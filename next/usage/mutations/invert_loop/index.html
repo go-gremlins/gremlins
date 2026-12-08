@@ -1382,6 +1382,16 @@
 </div>
 </div>
 </div>
+<div class="admonition note">
+<p class="admonition-title">Only where the statement is legal</p>
+<p><code>break</code> and <code>continue</code> are not interchangeable everywhere they both
+parse. A <code>break</code> inside a <code>switch</code> that no loop encloses becomes a
+<code>continue</code> that is not in a loop; a <code>continue</code> that is what keeps a
+<code>for {}</code> from terminating becomes a <code>break</code> that leaves the enclosing
+function missing a return. Gremlins type-checks a candidate mutant
+before emitting it, so neither is generated. See
+<a href="../#mutants-gremlins-does-not-generate">about mutations</a>.</p>
+</div>
 <h2 id="skipped-statements">Skipped statements<a class="headerlink" href="#skipped-statements" title="Permanent link">&para;</a></h2>
 <p>A <code>continue</code> or <code>break</code> that ends a <code>switch</code> or <code>select</code> case, with
 nothing after it in the loop body, gets no mutant. Inverting it only

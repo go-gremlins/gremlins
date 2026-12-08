@@ -1368,6 +1368,13 @@
 </div>
 </div>
 </div>
+<div class="admonition note">
+<p class="admonition-title">Only where the operands allow it</p>
+<p>Go's <code>+</code> is also string concatenation, and no other arithmetic operator is defined on strings.
+Gremlins type-checks a candidate mutant before emitting it, so <code>a + "-" + b</code> yields no
+<code>ADD -&gt; SUB</code> mutant, and a <code>MUL -&gt; QUO</code> that turns a constant into zero yields none either when
+something divides by that constant. See <a href="../#mutants-gremlins-does-not-generate">about mutations</a>.</p>
+</div>
 
 
 

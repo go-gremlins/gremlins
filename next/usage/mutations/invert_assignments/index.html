@@ -1371,6 +1371,13 @@ and right operands to the left operand.</p>
 </div>
 </div>
 </div>
+<div class="admonition note">
+<p class="admonition-title">Only where the operands allow it</p>
+<p><code>s += suffix</code> on a string has no <code>-=</code> counterpart: Go defines <code>+</code> on strings and nothing else.
+Gremlins type-checks a candidate mutant before emitting it, so that mutation is not generated.
+<code>REMOVE_SELF_ASSIGNMENTS</code> still applies at the same site. See
+<a href="../#mutants-gremlins-does-not-generate">about mutations</a>.</p>
+</div>
 
 
 

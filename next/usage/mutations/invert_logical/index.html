@@ -1356,6 +1356,13 @@
 </div>
 </div>
 </div>
+<div class="admonition note">
+<p class="admonition-title">These mutants trip <code>go vet</code>, and are generated anyway</p>
+<p><code>name == a || name == b</code> inverted to <code>&amp;&amp;</code> is what <code>go vet</code>'s <code>bools</code> analyzer calls
+"suspect and", and <code>go test</code> turns that into <code>FAIL pkg [build failed]</code> before any test runs.
+The mutant is legal Go and a real change of behaviour, so Gremlins generates it and runs the
+mutated tests with <code>-vet=off</code>. See <a href="../#mutants-gremlins-does-not-generate">about mutations</a>.</p>
+</div>
 
 
 

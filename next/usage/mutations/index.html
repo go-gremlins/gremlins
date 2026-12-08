@@ -1205,6 +1205,25 @@
     
   
   
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#mutants-gremlins-does-not-generate" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Mutants Gremlins does not generate
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
 </nav>
                   </div>
                 </div>
@@ -1283,6 +1302,30 @@ A <em>mutant</em> is the "gremlin" that actually changes the source code.</p>
 </tr>
 </tbody>
 </table>
+<h2 id="mutants-gremlins-does-not-generate">Mutants Gremlins does not generate<a class="headerlink" href="#mutants-gremlins-does-not-generate" title="Permanent link">&para;</a></h2>
+<p>A mutant the Go compiler rejects is not a fault a test suite failed to catch, so Gremlins does not
+generate one. The mutation tables say which rewrites are meaningful for a token on its own; whether
+the result compiles also depends on things the token does not carry:</p>
+<ul>
+<li><strong>The operand types.</strong> Go defines <code>+</code> on strings and nothing else on them, so
+  <a href="arithmetic_base/">arithmetic base</a> and <a href="invert_assignments/">invert assignments</a> can map a
+  token whose operands forbid the mutation.</li>
+<li><strong>The constant values around it.</strong> <code>7 * 24</code> rewritten to <code>7 / 24</code> is the constant <code>0</code>, and a
+  division by it further down the file no longer compiles.</li>
+<li><strong>The statements the enclosing function admits.</strong> <a href="invert_loop/">invert loop ctrl</a> can turn a
+  <code>break</code> in a <code>switch</code> into a <code>continue</code> outside any loop, or leave a function missing a return.</li>
+</ul>
+<p>Gremlins type-checks each candidate mutant's whole package before emitting it. A package that does
+not load and type-check as it stands is not checked: its mutants are generated and left to the
+compiler, and a line naming the package says so. A mutant selected with <code>--mutant</code> is not checked
+either, so its mutant ID always resolves.</p>
+<div class="admonition note">
+<p class="admonition-title"><code>go vet</code> is not the compiler</p>
+<p><code>go test</code> runs part of <code>go vet</code> before it builds, and reports a finding as a build failure.
+Its <code>bools</code> analyzer rejects what <a href="invert_logical/">invert logical</a> makes of
+<code>name == a || name == b</code> ("suspect and"), though that mutant is legal Go and a real change of
+behaviour. Gremlins runs the mutated tests with <code>-vet=off</code>.</p>
+</div>
 
 
 
