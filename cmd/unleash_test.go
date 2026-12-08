@@ -69,6 +69,21 @@ func TestUnleash(t *testing.T) {
 			defValue: "true",
 		},
 		{
+			name:     "cache-dir",
+			flagType: "string",
+			defValue: "",
+		},
+		{
+			name:     "cache-env-ignore",
+			flagType: "string",
+			defValue: "",
+		},
+		{
+			name:     "cache-salt",
+			flagType: "string",
+			defValue: "",
+		},
+		{
 			name:     "conditionals-boundary",
 			flagType: "bool",
 			defValue: "true",
