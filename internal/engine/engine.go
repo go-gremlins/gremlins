@@ -148,6 +148,7 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 	}
 	res.Elapsed = time.Since(start)
 	res.Module = mu.module.Name
+	res.CallingDir = mu.module.CallingDir
 
 	return res
 }
@@ -256,6 +257,9 @@ func (mu *Engine) runOnFile(fileName string) {
 			}
 			for _, e := range typeSetExprs(node) {
 				skip[e] = true
+			}
+			for _, b := range tailBranches(node) {
+				skip[b] = true
 			}
 			n, ok := NewTokenNode(node)
 			if !ok {

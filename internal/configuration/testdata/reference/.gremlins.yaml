@@ -19,13 +19,15 @@ unleash:
   timeout-min: 0s #(4)
   timeout-max: 0s #(9)
   compile-allowance: 2m0s #(10)
-  retry-timed-out: false #(11)
+  retry-timed-out: false #(12)
   test-memory-limit: ""
   map-workers: 1 #(8)
   fail-on: "" #(7)
   threshold: #(5)
     efficacy: 0
     mutant-coverage: 0
+    min-mutants: 0
+    packages: {} #(11)
   exclude-files: [] #(6)
 
 mutants:

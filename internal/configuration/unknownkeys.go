@@ -60,6 +60,8 @@ func knownKeys() []string {
 		UnleashDiffRef,
 		UnleashThresholdEfficacyKey,
 		UnleashThresholdMCoverageKey,
+		UnleashThresholdMinMutantsKey,
+		UnleashThresholdPackagesKey,
 		UnleashOutputDiffStatusesKey,
 	}
 	for _, mt := range mutator.Types {
@@ -79,6 +81,10 @@ func unknownKeysError(keys []string) error {
 
 	var unknown []string
 	for _, k := range keys {
+		// Import paths hold dots, so the packages map is checked where it is read.
+		if strings.HasPrefix(k, UnleashThresholdPackagesKey+".") {
+			continue
+		}
 		if _, ok := accepted[k]; !ok {
 			unknown = append(unknown, describeUnknown(k, known))
 		}

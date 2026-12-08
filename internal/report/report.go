@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -47,8 +48,11 @@ var (
 // Results contains the list of mutator.Mutator to be reported
 // and the time it took to discover and test them.
 type Results struct {
-	Module  string
-	Mutants []mutator.Mutator
+	Module string
+	// CallingDir is the folder the run started in, relative to the module
+	// root; a mutant's file name is relative to it.
+	CallingDir string
+	Mutants    []mutator.Mutator
 	// DiffUnmatched lists the Go files --diff changed when none of them is a
 	// file the run walked.
 	DiffUnmatched []string
@@ -286,7 +290,7 @@ func (r *reportStatus) dryRunReport() {
 	log.Infoln("")
 	log.Infof("Dry run completed in %s\n", r.elapsed.String())
 	log.Infof("Runnable: %s, Not covered: %s\n", runnable, notCovered)
-	log.Infof("Mutator coverage: %.2f%%\n", r.mCovered)
+	log.Infof("Mutator coverage: %s\n", percent(r.mCovered, r.runnable, r.runnable+r.notCovered))
 }
 
 func (r *reportStatus) fullRunReport() {
@@ -302,11 +306,16 @@ func (r *reportStatus) fullRunReport() {
 	log.Infof("Killed: %s, Lived: %s, Not covered: %s\n", killed, lived, notCovered)
 	log.Infof("Timed out: %s, Run timed out: %s, Not viable: %s, Skipped: %s, Errored: %s\n",
 		timedOut, fgGreen(r.runTimedOut), notViable, skipped, errored)
-	log.Infof("Test efficacy: %.2f%%\n", r.tEfficacy)
-	log.Infof("Mutator coverage: %.2f%%\n", r.mCovered)
+	log.Infof("Test efficacy: %s\n", percent(r.tEfficacy, r.killed, r.killed+r.lived))
+	log.Infof("Mutator coverage: %s\n", percent(r.mCovered, r.killed+r.lived, r.killed+r.lived+r.notCovered))
 }
 
-func (r *reportStatus) assess(tEfficacy, rCoverage float64) error {
+// percent formats a run-wide score, which reads 0% when there is nothing to count.
+func percent(p float64, n, d int) string {
+	return fmt.Sprintf("%.2f%% (%d/%d)", p, n, d)
+}
+
+func (r *reportStatus) assess(results Results) error {
 	if r.isDryRun() {
 		return nil
 	}
@@ -318,10 +327,24 @@ func (r *reportStatus) assess(tEfficacy, rCoverage float64) error {
 	// mutants still score 0% mutant coverage.
 	scored := r.killed+r.lived > 0
 	// Get casts an int threshold too; an unset one is 0, which no score is below.
-	if scored && tEfficacy < configuration.Get[float64](configuration.UnleashThresholdEfficacyKey) {
+	et := configuration.Get[float64](configuration.UnleashThresholdEfficacyKey)
+	ct := configuration.Get[float64](configuration.UnleashThresholdMCoverageKey)
+	floors, err := packageFloors()
+	if err != nil {
+		return err
+	}
+	minimum, err := minMutants()
+	if err != nil {
+		return err
+	}
+	misses := assessPackages(scorePackages(results.Module, results.CallingDir, results.Mutants, floors), et, ct, minimum)
+	for _, m := range misses {
+		log.Errorln(m.line)
+	}
+	if (scored && r.tEfficacy < et) || slices.ContainsFunc(misses, func(m packageMiss) bool { return m.efficacy }) {
 		return execution.NewExitErr(execution.EfficacyThreshold)
 	}
-	if (scored || r.notCovered > 0) && rCoverage < configuration.Get[float64](configuration.UnleashThresholdMCoverageKey) {
+	if ((scored || r.notCovered > 0) && r.mCovered < ct) || len(misses) > 0 {
 		return execution.NewExitErr(execution.MutantCoverageThreshold)
 	}
 	failOn, err := FailOnStatuses()
@@ -393,7 +416,7 @@ func Do(results Results) error {
 		log.Infoln("No mutant was tested.")
 	}
 
-	return rep.assess(rep.tEfficacy, rep.mCovered)
+	return rep.assess(results)
 }
 
 // Mutant logs a mutator.Mutator.
