@@ -106,6 +106,8 @@ func newReport(results Results) (*reportStatus, bool) {
 			EndColumn: m.EndPosition().Column,
 			Type:      m.Type().String(),
 			Status:    m.Status().String(),
+
+			CoverageReason: m.CoverageReason(),
 		})
 
 		reportMutationStatus(m, rep)
@@ -456,6 +458,9 @@ func Mutant(m mutator.Mutator) {
 	}
 	log.Infof("%s%s %s at %s%s\n", padding(m.Status()), status, m.Type(), m.Position(), id)
 	reportTestsRun(m)
+	if m.Status() == mutator.NotCovered && m.CoverageReason() != "" {
+		log.Infof("%s  %s\n", padding(m.Status()), m.CoverageReason())
+	}
 }
 
 // maxReportedTests bounds the list; a count stands in for the rest.
