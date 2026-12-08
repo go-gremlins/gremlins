@@ -44,8 +44,9 @@ Every exit code `unleash` uses. Scripts and agents can rely on them: a code keep
 | 16   | `--mutant`: a mutant is NOT VIABLE                                                                                       |
 | 17   | `--mutant`: a mutant ERRORED                                                                                             |
 | 18   | `--mutant`: a mutant was SKIPPED                                                                                         |
-| 19   | Mutants were run, but every one ended `TIMED OUT`, `RUN TIMED OUT`, `ERRORED` or `NOT VIABLE`: the tests judged none of them |
+| 19   | Mutants were run, but every one ended `TIMED OUT`, `RUN TIMED OUT`, `ERRORED`, `NOT VIABLE` or `FLAKY`: the tests judged none of them |
 | 20   | `--diff` changed Go files, but none of them is a file the run walked; the files are listed                               |
+| 21   | `--mutant`: a mutant is FLAKY                                                                                            |
 | 130  | The run was interrupted by SIGINT or SIGTERM before it finished                                                          |
 
 Gremlins could not run (1): an invalid flag or configuration, no Go module, a coverage run that failed, or a
@@ -56,9 +57,9 @@ Code 19 is returned whatever `--fail-on` says, and before a threshold failure.
 On the first SIGINT or SIGTERM, the mutants still being tested are stopped and logged as SKIPPED, and the run exits
 130. A second signal stops Gremlins at once.
 
-With [`--mutant`](#mutant), the code comes from the selected mutants (0, or 13 to 18) rather than from the
+With [`--mutant`](#mutant), the code comes from the selected mutants (0, 13 to 18, or 21) rather than from the
 thresholds, `--fail-on` or code 19. When they end differently, it is that of the most urgent status: ERRORED (17),
-TIMED OUT or RUN TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes before
+FLAKY (21), TIMED OUT or RUN TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes before
 one that needs a test.
 
 ## Mutant IDs
@@ -141,6 +142,24 @@ Enables/disables the [CONDITIONALS NEGATION](../../mutations/conditionals_negati
 
 ```shell
 gremlins unleash --conditionals_negation=false
+```
+
+### Confirm kills
+
+:material-flag: `--confirm-kills` · :material-sign-direction: Default: `0`
+
+Runs a KILLED mutant's tests this many more times before the kill is booked. A
+test that fails at random, or only in some orders, reads as a kill when the
+failure falls on a mutant's run, which raises test efficacy without any test
+having caught the mutant. With this flag a mutant stays KILLED only if every
+rerun kills it too. If a rerun passes, the mutant is `FLAKY`, which counts
+toward neither test efficacy nor mutator coverage; if a rerun reaches no
+verdict, the mutant takes that rerun's status (`TIMED OUT` or `ERRORED`). The
+log names the rerun either way. Pair it with `--fail-on flaky` so a flaky kill
+fails the run. It costs up to this many more test runs per killed mutant.
+
+```shell
+gremlins unleash --confirm-kills=2 --fail-on=flaky
 ```
 
 ### Cover packages
@@ -360,6 +379,7 @@ Output
 - `s` - SKIPPED
 - `r` - RUNNABLE
 - `e` - ERRORED
+- `f` - FLAKY
 
 ### Diff statuses output
 
@@ -405,7 +425,7 @@ gremlins unleash --output-diff-statuses lk
 
 A comma-separated list of statuses that fail the run with exit code 12 when
 any mutant ends in one of them, even if the thresholds are met. The allowed
-values are `timed-out` (TIMED OUT or RUN TIMED OUT) and `errored`. Neither status counts toward test
+values are `timed-out` (TIMED OUT or RUN TIMED OUT), `errored` and `flaky`. None of them counts toward test
 efficacy or mutator coverage, so without this flag a run can pass with
 mutants the tests never judged. A threshold failure (exit code 10 or 11) is
 reported first.

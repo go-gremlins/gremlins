@@ -324,6 +324,14 @@ func TestPackageThresholds(t *testing.T) {
 			wantCode:   11,
 		},
 		{
+			// As in the run-wide scores, a kill that did not repeat counts
+			// toward neither.
+			name:     "a FLAKY mutant counts toward neither package score",
+			packages: map[string]any{modName + "/internal/billing": map[string]any{"efficacy": 100, "mutant-coverage": 100}},
+			mutants:  []mutator.Mutator{mutantIn(billing, mutator.Killed), mutantIn(billing, mutator.Flaky)},
+			wantOut:  []string{"example.com/app/internal/billing: efficacy 100.00% (1/1), mutator coverage 100.00% (1/1)\n"},
+		},
+		{
 			name:     "an exact key does not reach a subpackage",
 			packages: map[string]any{modName + "/internal/billing": map[string]any{"efficacy": 100}},
 			mutants:  append([]mutator.Mutator{mutantIn(billing, mutator.Killed)}, halfKilled(tax)...),
