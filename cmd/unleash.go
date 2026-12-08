@@ -76,6 +76,7 @@ const (
 	paramTestSelection      = "test-selection"
 	paramMapWorkers         = "map-workers"
 	paramFailOn             = "fail-on"
+	paramConfirmKills       = "confirm-kills"
 	paramTimeoutMin         = "timeout-min"
 	paramTimeoutMax         = "timeout-max"
 	paramCompileAllowance   = "compile-allowance"
@@ -136,6 +137,9 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if _, err := report.FailOnStatuses(); err != nil {
 			return err
 		}
+		if configuration.Get[int](configuration.UnleashConfirmKillsKey) < 0 {
+			return errors.New("--confirm-kills: want 0 or more reruns")
+		}
 		memoryLimit, err := engine.TestMemoryLimit()
 		if err != nil {
 			return err
@@ -157,6 +161,9 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		mod, err := gomodule.Init(args...)
 		if err != nil {
 			return fmt.Errorf("not in a Go module: %w", err)
+		}
+		if err := report.CheckPackageThresholds(mod.Name, mod.Root); err != nil {
+			return err
 		}
 		prefixes, err := mutantPrefixes()
 		if err != nil {
@@ -270,6 +277,7 @@ var mutantVerdicts = []struct {
 	exit   execution.ErrorType
 }{
 	{mutator.Errored, execution.MutantErrored},
+	{mutator.Flaky, execution.MutantFlaky},
 	{mutator.TimedOut, execution.MutantTimedOut},
 	{mutator.RunTimedOut, execution.MutantTimedOut},
 	{mutator.NotViable, execution.MutantNotViable},
@@ -501,7 +509,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 
 	fls := []*flags.Flag{
 		{Name: paramDryRun, CfgKey: configuration.UnleashDryRunKey, Shorthand: "d", DefaultV: false, Usage: "find mutations but do not executes tests"},
-		{Name: paramOutputStatuses, CfgKey: configuration.UnleashOutputStatusesKey, Shorthand: "S", DefaultV: "", Usage: "print only statuses from this flag, allowed values - 'lctkvsre'"},
+		{Name: paramOutputStatuses, CfgKey: configuration.UnleashOutputStatusesKey, Shorthand: "S", DefaultV: "", Usage: "print only statuses from this flag, allowed values - 'lctkvsref'"},
 		{Name: paramOutputDiffStatuses, CfgKey: configuration.UnleashOutputDiffStatusesKey, DefaultV: "", Usage: "print diff for mutants with these statuses, allowed values - 'lk'"},
 		{Name: paramBuildTags, CfgKey: configuration.UnleashTagsKey, Shorthand: "t", DefaultV: "", Usage: "a comma-separated list of build tags"},
 		{Name: paramCoverPackages, CfgKey: configuration.UnleashCoverPkgKey, DefaultV: "", Usage: "a comma-separated list of package patterns"},
@@ -519,7 +527,8 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramTestCPU, CfgKey: configuration.UnleashTestCPUKey, DefaultV: 0, Usage: "the number of CPUs to allow each test run to use"},
 		{Name: paramTimeoutCoefficient, CfgKey: configuration.UnleashTimeoutCoefficientKey, DefaultV: 0, Usage: "the coefficient by which the timeout is increased"},
 		{Name: paramTestMemoryLimit, CfgKey: configuration.UnleashTestMemoryLimitKey, DefaultV: "", Usage: "cap on the resident memory of each mutant's go test and test binary, in bytes with an optional M or G suffix (e.g. 2G); a run over it is ended and the mutant is ERRORED. Not enforced on Windows; empty or 0 means no limit"},
-		{Name: paramFailOn, CfgKey: configuration.UnleashFailOnKey, DefaultV: "", Usage: "a comma-separated list of statuses that fail the run when any mutant ends in one, allowed values - 'timed-out', 'errored'"},
+		{Name: paramFailOn, CfgKey: configuration.UnleashFailOnKey, DefaultV: "", Usage: "a comma-separated list of statuses that fail the run when any mutant ends in one, allowed values - 'timed-out', 'errored', 'flaky'"},
+		{Name: paramConfirmKills, CfgKey: configuration.UnleashConfirmKillsKey, DefaultV: 0, Usage: "run a KILLED mutant's tests this many more times; a mutant a rerun passes is FLAKY instead, and one a rerun reaches no verdict on keeps that status. 0 is off"},
 		{Name: paramCrossPackage, CfgKey: configuration.UnleashCrossPackageKey, DefaultV: false, Usage: "also run the tests of the packages that depend on the mutated one"},
 		{Name: paramTestSelection, CfgKey: configuration.UnleashTestSelectionKey, DefaultV: false, Usage: "run only the tests that execute the mutated line"},
 		{Name: paramMapWorkers, CfgKey: configuration.UnleashMapWorkersKey, DefaultV: 1, Usage: "how many of a package's tests --test-selection's map runs at once, each in its own process; above 1, a test that fails or skips beside others is re-run alone"},

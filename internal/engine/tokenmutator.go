@@ -54,6 +54,7 @@ type TokenMutator struct {
 	origSnippet    []byte
 	mutatedSnippet []byte
 	testsRun       []string
+	coverageReason string
 }
 
 // NewTokenMutant initialises a TokenMutator.
@@ -252,6 +253,16 @@ func (m *TokenMutator) TestsRun() []string {
 // SetTestsRun records the tests run against the TokenMutator.
 func (m *TokenMutator) SetTestsRun(tests []string) {
 	m.testsRun = tests
+}
+
+// CoverageReason says why the TokenMutator can't be covered, if it can't.
+func (m *TokenMutator) CoverageReason() string {
+	return m.coverageReason
+}
+
+// SetCoverageReason records why the TokenMutator can't be covered.
+func (m *TokenMutator) SetCoverageReason(reason string) {
+	m.coverageReason = reason
 }
 
 // MutatedSnippet returns the mutated code snippet around the mutation point.

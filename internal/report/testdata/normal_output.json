@@ -55,7 +55,8 @@
           "end_line": 40,
           "end_column": 8,
           "type": "INCREMENT_DECREMENT",
-          "status": "NOT COVERED"
+          "status": "NOT COVERED",
+          "coverage_reason": "outside a function body"
         },
         {
           "line": 10,

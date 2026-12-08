@@ -415,6 +415,9 @@ func TestTokenMutatorSnippetsDifferOnlyOnTheMutantsLine(t *testing.T) {
 		"an aligned comment nearby": "package main\n\nfunc main() {\n\ta := 1 + 2 // sum\n\tbb := 3    // three\n\t_, _ = a, bb\n}\n",
 		"a CRLF file":               "package main\r\n\r\nfunc main() {\r\n\ta := 1 + 2\r\n\t_ = a\r\n}\r\n",
 		"a file not gofmt'd":        "package main\n\nfunc main() {\n  a := 1 + 2\n    _ = a\n}\n",
+		// Offsets count bytes, so multi-byte text before the token must not
+		// shift the swap.
+		"multi-byte text before it": "package main\n\n// café, naïve\nfunc main() {\n\ts := \"é\"; a := 1 + 2\n\t_, _ = s, a\n}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			workdir := t.TempDir()

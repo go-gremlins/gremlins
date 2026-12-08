@@ -280,6 +280,12 @@ func TestMutantVerdict(t *testing.T) {
 		"errored":              {statuses: []mutator.Status{mutator.Errored}, want: 17},
 		"skipped":              {statuses: []mutator.Status{mutator.Skipped}, want: 18},
 		"errored before lived": {statuses: []mutator.Status{mutator.Lived, mutator.Errored, mutator.Killed}, want: 17},
+		"flaky":                {statuses: []mutator.Status{mutator.Flaky}, want: 21},
+		"errored before flaky": {statuses: []mutator.Status{mutator.Flaky, mutator.Errored}, want: 17},
+		"flaky before timed out": {
+			statuses: []mutator.Status{mutator.TimedOut, mutator.Flaky},
+			want:     21,
+		},
 		"timed out before not viable": {
 			statuses: []mutator.Status{mutator.NotViable, mutator.TimedOut},
 			want:     15,

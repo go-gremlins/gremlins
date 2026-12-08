@@ -226,6 +226,10 @@ func (fakeMutant) TestsRun() []string {
 
 func (fakeMutant) SetTestsRun([]string) {}
 
+func (fakeMutant) CoverageReason() string {
+	return ""
+}
+
 func TestPoolOfOneInIntegrationMode(t *testing.T) {
 	configuration.Set(configuration.UnleashWorkersKey, 1)
 	configuration.Set(configuration.UnleashIntegrationMode, true)

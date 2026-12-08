@@ -55,8 +55,8 @@ func TestInvertLoopCtrlSkipsTailBranches(t *testing.T) {
 	slices.Sort(got)
 
 	// 27 and 49: labelled. 41: a statement follows the switch. 54: no switch. 67: the continue
-	// ends a loop of its own. 75: a statement follows the if.
-	want := []int{27, 41, 49, 54, 67, 75}
+	// ends a loop of its own. 75 and 95: a statement follows the if or the switch.
+	want := []int{27, 41, 49, 54, 67, 75, 95}
 	if !slices.Equal(got, want) {
 		t.Errorf("want %s mutants on lines %v, got %v", mutator.InvertLoopCtrl, want, got)
 	}
