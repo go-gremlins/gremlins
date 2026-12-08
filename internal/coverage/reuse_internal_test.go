@@ -465,6 +465,27 @@ func TestTestDataOfThatCannotBeRead(t *testing.T) {
 	if _, ok := testDataOf(dir); ok {
 		t.Error("want an unreadable directory under testdata to fail the hash")
 	}
+
+	// A file the tests can't read either: its hash would not change when it
+	// does, so the package is not cached.
+	file := t.TempDir()
+	unreadable := filepath.Join(file, "testdata", "secret.txt")
+	writeFile(t, unreadable, "1\n")
+	if err := os.Chmod(unreadable, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(unreadable, 0o600) })
+	if _, ok := testDataOf(file); ok {
+		t.Error("want an unreadable file under testdata to fail the hash")
+	}
+}
+
+// Entries written before testdata was hashed read back as having none, the
+// same as a package without testdata, so the version moved past them.
+func TestCacheVersionCoversTheTestDataHash(t *testing.T) {
+	if cacheVersion < 5 {
+		t.Errorf("cacheVersion %d predates the testdata hash", cacheVersion)
+	}
 }
 
 // A path that opens but cannot be read, such as a directory, hashes as absent.

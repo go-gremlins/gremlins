@@ -30,8 +30,9 @@ import (
 // cacheVersion is the shape of a cache file; another version is discarded.
 // Version 1 named files from the calling directory. Version 2 was one file per
 // module, which a scoped run rewrote without the packages it did not map.
-// Version 3 had no source print.
-const cacheVersion = 4
+// Version 3 had no source print. Version 4 had no testdata hash, which reads
+// back the same as a package without testdata.
+const cacheVersion = 5
 
 // cachedPackage is one package's mapping and its test binary's build ID, which
 // covers its source and all its dependencies. Source says what changed when the

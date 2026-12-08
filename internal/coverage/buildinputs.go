@@ -171,20 +171,29 @@ func hashDirectory(dir string) (string, bool) {
 	return hashOf([]byte(strings.Join(parts, "\x00"))), true
 }
 
-// hashFileOrAbsent hashes a file, or says it is not there or not readable. It
-// streams the file, since a testdata file can be large.
+// hashFileOrAbsent hashes a file, or says it is not there or not readable.
 func hashFileOrAbsent(path string) string {
-	f, err := os.Open(path) //nolint:gosec // G304: a file of the module or one it embeds
+	sum, err := hashFile(path)
 	if err != nil {
 		return "absent"
+	}
+
+	return sum
+}
+
+// hashFile streams a file into its hash, since a testdata file can be large.
+func hashFile(path string) (string, error) {
+	f, err := os.Open(path) //nolint:gosec // G304: a file of the module or one it embeds
+	if err != nil {
+		return "", err
 	}
 	defer func() { _ = f.Close() }()
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
-		return "absent"
+		return "", err
 	}
 
-	return hex.EncodeToString(h.Sum(nil))
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // testDataOf hashes the package's testdata directory by path and content. Tests
@@ -232,7 +241,13 @@ func hashTree(dir, rel string, seen map[string]bool, parts *[]string) bool {
 				return false
 			}
 		case info.Mode().IsRegular():
-			*parts = append(*parts, name+"\x00"+hashFileOrAbsent(full))
+			// A file the tests can't read either would hash the same whatever
+			// it held, so the package can't be cached.
+			sum, err := hashFile(full)
+			if err != nil {
+				return false
+			}
+			*parts = append(*parts, name+"\x00"+sum)
 		}
 	}
 
