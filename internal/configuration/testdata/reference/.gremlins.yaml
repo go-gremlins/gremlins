@@ -21,13 +21,15 @@ unleash:
   compile-allowance: 2m0s #(10)
   test-memory-limit: ""
   map-workers: 1 #(8)
-  cache-dir: "" #(11)
+  cache-dir: "" #(12)
   cache-salt: ""
   cache-env-ignore: ""
   fail-on: "" #(7)
   threshold: #(5)
     efficacy: 0
     mutant-coverage: 0
+    min-mutants: 0
+    packages: {} #(11)
   exclude-files: [] #(6)
 
 mutants:

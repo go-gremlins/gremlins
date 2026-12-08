@@ -35,8 +35,8 @@ Every exit code `unleash` uses. Scripts and agents can rely on them: a code keep
 |------|--------------------------------------------------------------------------------------------------------------------------|
 | 0    | The run passed, or no mutant was in scope (the report says nothing was tested); with `--mutant`, every mutant was KILLED |
 | 1    | Gremlins could not run (see below)                                                                                       |
-| 10   | Test efficacy is below `--threshold-efficacy`                                                                            |
-| 11   | Mutator coverage is below `--threshold-mcover`                                                                           |
+| 10   | Test efficacy is below `--threshold-efficacy`, or a package's is below its threshold                                     |
+| 11   | Mutator coverage is below `--threshold-mcover`, or a package's is below its threshold                                    |
 | 12   | A mutant ended in a status listed in `--fail-on`                                                                         |
 | 13   | `--mutant`: a mutant LIVED                                                                                               |
 | 14   | `--mutant`: a mutant is NOT COVERED                                                                                      |
@@ -815,6 +815,9 @@ are covered by tests.
 ```shell
 gremlins unleash --threshold-mcover 80
 ```
+
+Both thresholds can also be set for single packages in the configuration
+file: see [Package thresholds](../../configuration.md#package-thresholds).
 
 ### Timeout coefficient
 
