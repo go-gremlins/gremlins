@@ -1500,6 +1500,9 @@ A config file that is not valid YAML is an error too.</p>
 <span class="w">  </span><span class="nt">compile-allowance</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2m0s</span><span class="w"> </span><span class="c1">#(10)</span>
 <span class="w">  </span><span class="nt">test-memory-limit</span><span class="p">:</span><span class="w"> </span><span class="s">""</span>
 <span class="w">  </span><span class="nt">map-workers</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span><span class="w"> </span><span class="c1">#(8)</span>
+<span class="w">  </span><span class="nt">cache-dir</span><span class="p">:</span><span class="w"> </span><span class="s">""</span><span class="w"> </span><span class="c1">#(13)</span>
+<span class="w">  </span><span class="nt">cache-salt</span><span class="p">:</span><span class="w"> </span><span class="s">""</span>
+<span class="w">  </span><span class="nt">cache-env-ignore</span><span class="p">:</span><span class="w"> </span><span class="s">""</span>
 <span class="w">  </span><span class="nt">fail-on</span><span class="p">:</span><span class="w"> </span><span class="s">""</span><span class="w"> </span><span class="c1">#(7)</span>
 <span class="w">  </span><span class="nt">confirm-kills</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span><span class="w"> </span><span class="c1">#(12)</span>
 <span class="w">  </span><span class="nt">threshold</span><span class="p">:</span><span class="w"> </span><span class="c1">#(5)</span>
@@ -1553,6 +1556,8 @@ A config file that is not valid YAML is an error too.</p>
 <li>By default empty: the thresholds hold for the run as a whole. See
     <a href="#package-thresholds">Package thresholds</a>.</li>
 <li>By default <code>0</code>, which means a kill is booked after one test run.</li>
+<li>By default empty, which means no verdict cache. See the
+    <a href="../commands/unleash/#cache-dir"><code>unleash</code> command</a>.</li>
 </ol>
 <p>For further information check the specific command documentation.</p>
 <div class="admonition tip">
