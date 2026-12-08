@@ -10,9 +10,10 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/go-gremlins/gremlins/badge)](https://scorecard.dev/viewer/?uri=github.com/go-gremlins/gremlins)
 [![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fgo-gremlins%2Fgremlins.svg?type=shield)](https://app.fossa.com/projects/git%2Bgithub.com%2Fgo-gremlins%2Fgremlins?ref=badge_shield)
 
-Gremlins is a mutation testing tool for Go. It checks whether your tests catch real changes to your code, helps with
-TDD, and works as a quality gate in CI. On large modules, `--test-selection` runs only the tests that reach each mutant,
-and `--diff` limits a run to the code a change touched.
+Gremlins is a mutation testing tool for Go. It makes small changes to your code, runs your tests against each one, and
+reports the changes no test noticed. Use it on tests you write yourself, on tests a coding agent writes for you, and as a
+quality gate in CI. On large modules, `--test-selection` runs only the tests that reach each mutant, and `--diff` limits
+a run to the code a change touched.
 
 ![](docs/docs/assets/images/gremlins-term.webp)
 
@@ -36,6 +37,23 @@ _Mutation testing_ works by mutating the code exercised by the tests and verifyi
 the test suite. Imagine _gremlins_ going into your code and messing around: will your test suit catch their damage?
 
 Here is a nice [intro to mutation testing](https://pedrorijo.com/blog/intro-mutation/).
+
+## Why it matters when agents write the tests
+
+Coding agents write tests quickly, and the tests they write compile, pass and push coverage up. None of that shows
+whether a test would fail if the code were wrong. When the same agent writes the code and its tests, the tests often
+check what the code does, mistakes included, so a green suite can hide exactly the bugs you hoped it would catch.
+
+Mutation testing answers that question. Gremlins turns a `>` into `>=`, a `+` into `-`, a `continue` into a
+`break`, and runs the tests again. If they still pass, the mutant LIVED: no test pins that behaviour. The result doesn't
+depend on how convincing the tests look or how closely someone reviewed them, and Gremlins uses no model and no network.
+
+For an agent, each surviving mutant is a concrete task. It comes with its file, line and change, and the
+JSON report adds the function, the line before and after, and the tests that reached it without failing. The agent
+writes a test, then reruns that one mutant by its ID with `--mutant` to check it's KILLED now, without running the
+whole module again. `--diff` keeps a run to what the change touched, and the
+[exit codes](https://gremlins.dev/latest/usage/commands/unleash/#exit-codes) tell a pass apart from a run that tested
+nothing.
 
 ## How to use Gremlins
 
@@ -63,6 +81,10 @@ Gremlins will report each mutation as:
   explicitly. The deadline covers building the tests too.
 - `RUN TIMED OUT`: The tests started and ran past their timeout, as the test binary itself reported.
 - `NOT VIABLE`: The mutation makes the build fail.
+- `ERRORED`: The test command was stopped by a signal, so the tests reached no verdict.
+- `FLAKY`: The tests killed the mutation once, but a rerun with `--confirm-kills` passed.
+- `SKIPPED`: The mutation wasn't tested: it's outside `--diff`, suppressed with `//nomutant`, or the run was
+  interrupted first.
 
 ## What inspired Gremlins
 
