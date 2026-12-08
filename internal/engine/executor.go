@@ -400,6 +400,8 @@ func (m *mutantExecutor) judge(rootDir, overlay string) mutator.Status {
 	status = m.confirmKill(status, rerun)
 	ev := cache.Evidence{
 		Testlog: logs.testlog, Env: env, LogComplete: logs.sealed(), ExitedZero: exitedZero, Started: started,
+		// confirmKill returns KILLED only when every rerun killed it too.
+		Confirmed: m.confirmKills > 0,
 	}
 	if _, err := m.cache.Store(key, sel.pkgs[0], status, ev); err != nil {
 		log.Errorf("verdict cache: cannot store %s: %v\n", m.mutant.Position(), err)
@@ -635,7 +637,9 @@ func within(tests []coverage.TestID, pkgs []string) []coverage.TestID {
 func (m *mutantExecutor) getTestArgs(overlay string, sel testRun) []string {
 	// A mutant must be judged by tests that actually ran against it, never by a cached
 	// result: -count=1 makes the run ineligible for Go's test cache.
-	args := []string{"test", "-count=1"}
+	// -vet=off: a mutant is judged by the compiler and the tests, not vet, whose
+	// "suspect and" fails the build of every `a == x && a == y` INVERT_LOGICAL makes.
+	args := []string{"test", "-count=1", "-vet=off"}
 	if overlay != "" {
 		args = append(args, "-overlay", overlay)
 	}
