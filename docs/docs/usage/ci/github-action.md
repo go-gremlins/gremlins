@@ -1,5 +1,6 @@
 ---
 title: GitHub Action
+render_macros: false
 ---
 
 # GitHub Action
@@ -20,13 +21,24 @@ on:
 
 jobs:
   gremlins:
-    - uses: actions/checkout@v3
-    - uses: actions/setup-go@v3
-    - uses: go-gremlins/gremlins-action@v1
-      with:
-        version: latest
-        args: --tags="tag1,tag2"
-        workdir: test/dir
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - uses: go-gremlins/gremlins-action@v2
+        with:
+          version: latest
+          args: --tags="tag1,tag2"
+          workdir: test/dir
+```
+
+To pin the action to an exact commit, as some organizations require, use the release's commit SHA and keep the
+version in a comment so Dependabot can update it:
+
+```yaml
+      - uses: go-gremlins/gremlins-action@9b296c3e06c03adbf216c63ebdcdbb6e78aa94e6 # v2.0.1
 ```
 
 The action verifies every Gremlins archive it downloads against the
@@ -34,11 +46,70 @@ release's `checksums.txt` and fails the step if the SHA-256 does not match.
 
 ## Customization
 
-| Name          | Type     | Default  | Description                                              |
-|---------------|----------|----------|----------------------------------------------------------|
-| `version`[^1] | `string` | `latest` | Te version of Gremlins to use                            | 
-| `args`        | `string` |          | The command line arguments to pass to `gremlins unleash` |
-| `workdir`     | `string` | `.`      | Working directory relative to repository root            |  
+| Name          | Type     | Default        | Description                   |
+|---------------|----------|----------------|-------------------------------|
+| `version`[^1] | `string` | `latest`       | Gremlins version to use       |
+| `args`        | `string` |                | Flags for `gremlins unleash`  |
+| `workdir`     | `string` | `.`            | Working dir, relative to root |
+| `token`[^2]   | `string` | `github.token` | Token for the GitHub API      |
 
-[^1]: Can be `latest`, a fixed version like `v0.1.2` or `0.1.2`, or a semver range like `~0.2`. In this case this will
-     return `v0.2.2`.
+[^1]: Can be `latest`, a fixed version like `v0.1.2` or `0.1.2`, or a semver range like `~0.2`, which resolves to
+    the newest matching release (e.g. `v0.2.2`).
+[^2]: Used to look up Gremlins releases. Authenticated requests avoid the low rate limit GitHub applies to anonymous
+    API calls.
+
+## Pull requests
+
+To mutate only the code a pull request changes, pass [`--diff`](../commands/unleash/index.md#diff) the base branch.
+Check out the full history, so the base branch is there to diff against:
+
+```yaml
+name: gremlins
+
+on:
+  pull_request:
+
+jobs:
+  gremlins:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - uses: go-gremlins/gremlins-action@v2
+        with:
+          args: --diff "origin/${{ github.base_ref }}"
+```
+
+## Failing the build
+
+The step fails whenever Gremlins exits with a non-zero code. To fail the job when mutation testing results are
+too low, pass Gremlins' thresholds in `args`:
+
+```yaml
+      - uses: go-gremlins/gremlins-action@v2
+        with:
+          args: --threshold-efficacy 80 --threshold-mcover 70
+```
+
+Gremlins exits with an error when test efficacy or mutant coverage (in percent) is below the given value.
+
+Timed out and errored mutants count toward neither, so a run can pass with mutants the tests never judged. To fail on
+them too, use [`--fail-on`](../commands/unleash/index.md#fail-on) (Gremlins v0.8.0 or later):
+
+```yaml
+      - uses: go-gremlins/gremlins-action@v2
+        with:
+          args: --fail-on timed-out,errored
+```
+
+The [exit code reference](../commands/unleash/index.md#exit-codes) says what each code means.
+
+[//]: # (@formatter:off)
+!!! note
+    With `version: latest`, a new Gremlins release can add failure codes (v0.8.0 added 19, when the tests judged no
+    mutant, and 20, when `--diff` matched no file Gremlins walked). Pin a version or a range for stable behavior.
+[//]: # (@formatter:on)
