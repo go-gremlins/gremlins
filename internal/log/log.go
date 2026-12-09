@@ -61,6 +61,25 @@ func InfoToErr() {
 	}
 }
 
+// Redirect replaces both writers of the initialised logger and returns a
+// function that puts the previous ones back. It does nothing, and neither does
+// the returned function, when the logger isn't initialised.
+func Redirect(out, eOut io.Writer) func() {
+	mutex.Lock()
+	defer mutex.Unlock()
+	if instance == nil {
+		return func() {}
+	}
+	prevOut, prevEOut := instance.out, instance.eOut
+	instance.out, instance.eOut = out, eOut
+
+	return func() {
+		mutex.Lock()
+		defer mutex.Unlock()
+		instance.out, instance.eOut = prevOut, prevEOut
+	}
+}
+
 // Reset removes the current log instance.
 func Reset() {
 	instance = nil
