@@ -1342,6 +1342,8 @@ official <a href="https://github.com/marketplace/actions/run-gremlins-unleash">R
 <span class="w">        </span><span class="nt">args</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">--tags="tag1,tag2"</span>
 <span class="w">        </span><span class="nt">workdir</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">test/dir</span>
 </code></pre></div>
+<p>The action verifies every Gremlins archive it downloads against the
+release's <code>checksums.txt</code> and fails the step if the SHA-256 does not match.</p>
 <h2 id="customization">Customization<a class="headerlink" href="#customization" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
