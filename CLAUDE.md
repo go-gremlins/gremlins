@@ -162,6 +162,18 @@ make clean
 - **Context cancellation**: Graceful shutdown on SIGINT/SIGTERM via
   `ctxDoneOnSignal()`
 
+## Keeping Gremlins, its docs and the agent plugin in sync
+
+The agent skill lives in go-gremlins/gremlins-agent-plugin. It drives
+`gremlins unleash` through `--diff`, `--mutant`, the JSON report (`-o -`)
+and `gremlins unleash --help`, and tells users how to install Gremlins.
+
+If a change here alters any of that (a flag the skill uses, a JSON field
+or status, an exit code or the help text that explains it, an install
+method), update the docs in the same change, then propose opening a pull
+request against go-gremlins/gremlins-agent-plugin that updates the skill
+and its `README.md`, linked from this repo's pull request.
+
 ## Testing Conventions
 
 - All test files use `_test.go` suffix
