@@ -192,7 +192,13 @@ func TestRedirectSendsOutputToTheNewWritersUntilRestored(t *testing.T) {
 	t.Cleanup(log.Reset)
 	log.Init(a, b)
 
-	restore := log.Redirect(c, d)
+	restore := log.Redirect(func(w io.Writer) io.Writer {
+		if w == io.Writer(a) {
+			return c
+		}
+
+		return d
+	})
 	log.Infof("x")
 	log.Errorln("y")
 
@@ -212,7 +218,7 @@ func TestRedirectSendsOutputToTheNewWritersUntilRestored(t *testing.T) {
 func TestRedirectUninitialised(*testing.T) {
 	log.Reset()
 
-	log.Redirect(&bytes.Buffer{}, &bytes.Buffer{})()
+	log.Redirect(func(w io.Writer) io.Writer { return w })()
 }
 
 // A cancelled run logs from other goroutines while the live view puts the
@@ -232,7 +238,7 @@ func TestLogWhileRedirecting(t *testing.T) {
 		}
 	})
 	for range 100 {
-		log.Redirect(io.Discard, io.Discard)()
+		log.Redirect(func(io.Writer) io.Writer { return io.Discard })()
 	}
 	wg.Wait()
 }

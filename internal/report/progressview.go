@@ -22,7 +22,8 @@ import (
 	"time"
 )
 
-const eraseStatus = "\x1b[1A\x1b[2K\x1b[1A\x1b[2K"
+// The trailing \r returns the cursor to column 0, e.g. after a terminal echoes ^C.
+const eraseStatus = "\x1b[1A\x1b[2K\x1b[1A\x1b[2K\r"
 
 // StartPlain writes the uncoloured status line and a newline to w on every
 // tick. The returned stop function ends the writer goroutine and waits for it,
@@ -145,6 +146,11 @@ func (lw *liveWriter) Write(b []byte) (int, error) {
 	}
 	lw.live.erase()
 	n, err := lw.w.Write(b)
+	// A message without a newline would share its row with the status, and the
+	// next erase would wipe it.
+	if len(b) > 0 && b[len(b)-1] != '\n' {
+		_, _ = io.WriteString(lw.w, "\n")
+	}
 	lw.live.draw()
 
 	return n, err

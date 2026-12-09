@@ -124,7 +124,9 @@ type segment struct {
 func (p *Progress) Line(colored bool, width int) string {
 	segments := p.segments()
 	if width > 0 {
-		segments = truncate(segments, width)
+		// Stop one column short: some consoles wrap as soon as the last
+		// column is filled.
+		segments = truncate(segments, width-1)
 	}
 
 	var b strings.Builder

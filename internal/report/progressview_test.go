@@ -27,7 +27,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/report"
 )
 
-const eraseStatus = "\x1b[1A\x1b[2K\x1b[1A\x1b[2K"
+const eraseStatus = "\x1b[1A\x1b[2K\x1b[1A\x1b[2K\r"
 
 type lockedBuffer struct {
 	buf bytes.Buffer
@@ -113,5 +113,41 @@ func TestLiveStopErases(t *testing.T) {
 	}
 	if got := buf.String(); got != after {
 		t.Errorf("a tick after Stop wrote %q", got[len(after):])
+	}
+}
+
+func TestLiveWrapEndsAnUnterminatedWriteWithANewline(t *testing.T) {
+	p := newFixedProgress()
+	buf := &lockedBuffer{}
+	l := report.StartLive(p, buf, func() int { return 80 }, make(chan time.Time))
+	defer l.Stop()
+	buf.Reset()
+
+	if _, err := fmt.Fprint(l.Wrap(buf), "x"); err != nil {
+		t.Fatal(err)
+	}
+
+	want := eraseStatus + "x\n" + p.Bar(1) + "\n" + p.Line(true, 80) + "\n"
+	if got := buf.String(); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestLiveWrapAfterStopWritesUntouched(t *testing.T) {
+	p := newFixedProgress()
+	term, out := &lockedBuffer{}, &lockedBuffer{}
+	l := report.StartLive(p, term, func() int { return 80 }, make(chan time.Time))
+	l.Stop()
+	term.Reset()
+
+	if _, err := fmt.Fprint(l.Wrap(out), "late"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := out.String(); got != "late" {
+		t.Errorf("w got %q, want %q", got, "late")
+	}
+	if got := term.String(); got != "" {
+		t.Errorf("terminal got %q, want nothing", got)
 	}
 }

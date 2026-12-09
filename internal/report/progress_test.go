@@ -136,7 +136,7 @@ func TestProgressLineTruncatesByRunes(t *testing.T) {
 
 	got := p.Line(false, 20)
 
-	if want := string([]rune(full)[:20]); got != want {
+	if want := string([]rune(full)[:19]); got != want {
 		t.Errorf("Line(false, 20) = %q, want %q", got, want)
 	}
 }
@@ -224,6 +224,9 @@ func TestProgressLineTruncatedKeepsEscapeSequencesWhole(t *testing.T) {
 		stripped := escapeSequence.ReplaceAllString(got, "")
 		if want := p.Line(false, width); stripped != want {
 			t.Fatalf("width %d: stripped = %q, want %q", width, stripped, want)
+		}
+		if n := len([]rune(stripped)); n > width-1 {
+			t.Fatalf("width %d: line is %d columns, want it to leave the last one free", width, n)
 		}
 		if strings.Contains(stripped, "\x1b") {
 			t.Fatalf("width %d: split escape sequence in %q", width, got)

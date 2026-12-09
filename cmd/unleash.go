@@ -442,7 +442,7 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 	mut := engine.New(mod, codeData, jDealer, engineOpts...)
 	dryRun := configuration.Get[bool](configuration.UnleashDryRunKey)
 	silent := configuration.Get[bool](configuration.GremlinsSilentKey)
-	stop := startProgress(p, progressModeFor(dryRun, silent, stderrIsTerminal()))
+	stop := startProgress(p, progressModeFor(dryRun, silent, liveViewPossible()))
 	results := mut.Run(ctx)
 	stop()
 	if hits, stores, ok := jDealer.CacheStats(); ok {

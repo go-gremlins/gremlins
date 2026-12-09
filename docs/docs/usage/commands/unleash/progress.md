@@ -9,7 +9,7 @@ On a terminal, a live two-line status stays at the bottom of the screen and redr
 above it, and the status is erased when the run ends:
 
 ```text
-⠼ [██████████░░░░░░░░░░] 46%
+⠼ [█████████░░░░░░░░░░░] 45%
 142/310 · 12m40s · killed 98 · lived 31 · timed out 2 · errored 1 · slowest 1m12s/2m40s engine/engine.go:212
 ```
 
@@ -20,7 +20,7 @@ seconds:
 142/310 · 12m40s · killed 98 · lived 31 · timed out 2 · errored 1 · slowest 1m12s/2m40s engine/engine.go:212
 ```
 
-With [`--silent`](index.md#silent) there is no live view, even on a terminal, but the plain line still prints every 30
+With [`--silent`](../index.md#silent) there is no live view, even on a terminal, but the plain line still prints every 30
 seconds. With `--dry-run` nothing runs, so there is no progress. There is no final progress line; the report that
 follows has the totals.
 

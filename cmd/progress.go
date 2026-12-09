@@ -17,14 +17,13 @@
 package cmd
 
 import (
-	"io"
 	"os"
+	"runtime"
 	"time"
 
 	"github.com/fatih/color"
 	"github.com/mattn/go-isatty"
 
-	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/report"
 )
@@ -44,23 +43,28 @@ const (
 )
 
 // progressModeFor picks the view: none for a dry run, which tests nothing; the
-// live view only on a terminal and without --silent; otherwise a plain line,
-// so that CI logs and --silent runs still show the run is alive.
-func progressModeFor(dryRun, silent, stderrIsTerminal bool) progressMode {
+// live view only where it can be drawn (liveViewPossible) and without
+// --silent; otherwise a plain line, so that CI logs and --silent runs still
+// show the run is alive.
+func progressModeFor(dryRun, silent, liveViewPossible bool) progressMode {
 	switch {
 	case dryRun:
 		return progressNone
-	case silent || !stderrIsTerminal:
+	case silent || !liveViewPossible:
 		return progressPlain
 	default:
 		return progressLive
 	}
 }
 
-func stderrIsTerminal() bool {
+// liveViewPossible is true on a terminal whose width is known and that
+// understands cursor movement.
+func liveViewPossible() bool {
 	fd := os.Stderr.Fd()
+	isTerminal := isatty.IsTerminal(fd) || isatty.IsCygwinTerminal(fd)
 
-	return isatty.IsTerminal(fd) || isatty.IsCygwinTerminal(fd)
+	// The live view hasn't been verified on a Windows console.
+	return isTerminal && termWidth() > 0 && runtime.GOOS != "windows" && os.Getenv("TERM") != "dumb"
 }
 
 // startProgress shows p on stderr in the given mode until the returned
@@ -79,7 +83,7 @@ func startProgress(p *report.Progress, mode progressMode) func() {
 	case progressLive:
 		t := time.NewTicker(liveEvery)
 		live := report.StartLive(p, color.Error, termWidth, t.C)
-		restore := log.Redirect(live.Wrap(infoWriter()), live.Wrap(color.Error))
+		restore := log.Redirect(live.Wrap)
 
 		return func() {
 			t.Stop()
@@ -92,14 +96,4 @@ func startProgress(p *report.Progress, mode progressMode) func() {
 	}
 
 	return func() {}
-}
-
-// infoWriter is where the logger writes information: stderr when the report
-// takes stdout (see log.InfoToErr).
-func infoWriter() io.Writer {
-	if configuration.Get[string](configuration.UnleashOutputKey) == report.Stdout {
-		return color.Error
-	}
-
-	return color.Output
 }

@@ -20,23 +20,23 @@ import "testing"
 
 func TestProgressModeFor(t *testing.T) {
 	testCases := []struct {
-		name     string
-		dryRun   bool
-		silent   bool
-		terminal bool
-		want     progressMode
+		name   string
+		dryRun bool
+		silent bool
+		liveOK bool
+		want   progressMode
 	}{
-		{name: "dry run on a terminal", dryRun: true, terminal: true, want: progressNone},
+		{name: "dry run on a terminal", dryRun: true, liveOK: true, want: progressNone},
 		{name: "dry run, silent, no terminal", dryRun: true, silent: true, want: progressNone},
-		{name: "silent on a terminal", silent: true, terminal: true, want: progressPlain},
+		{name: "silent on a terminal", silent: true, liveOK: true, want: progressPlain},
 		{name: "silent, no terminal", silent: true, want: progressPlain},
-		{name: "terminal", terminal: true, want: progressLive},
-		{name: "no terminal", want: progressPlain},
+		{name: "terminal", liveOK: true, want: progressLive},
+		{name: "live view not possible (no terminal, unknown width, Windows or dumb)", want: progressPlain},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := progressModeFor(tc.dryRun, tc.silent, tc.terminal); got != tc.want {
-				t.Errorf("progressModeFor(%t, %t, %t) = %d, want %d", tc.dryRun, tc.silent, tc.terminal, got, tc.want)
+			if got := progressModeFor(tc.dryRun, tc.silent, tc.liveOK); got != tc.want {
+				t.Errorf("progressModeFor(%t, %t, %t) = %d, want %d", tc.dryRun, tc.silent, tc.liveOK, got, tc.want)
 			}
 		})
 	}

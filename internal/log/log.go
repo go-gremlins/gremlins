@@ -61,17 +61,18 @@ func InfoToErr() {
 	}
 }
 
-// Redirect replaces both writers of the initialised logger and returns a
-// function that puts the previous ones back. It does nothing, and neither does
+// Redirect passes both current writers of the initialised logger (whichever
+// InfoToErr chose) through wrap and returns a function that puts the previous
+// ones back. It does nothing, and neither does
 // the returned function, when the logger isn't initialised.
-func Redirect(out, eOut io.Writer) func() {
+func Redirect(wrap func(io.Writer) io.Writer) func() {
 	mutex.Lock()
 	defer mutex.Unlock()
 	if instance == nil {
 		return func() {}
 	}
 	prevOut, prevEOut := instance.out, instance.eOut
-	instance.out, instance.eOut = out, eOut
+	instance.out, instance.eOut = wrap(prevOut), wrap(prevEOut)
 
 	return func() {
 		mutex.Lock()
