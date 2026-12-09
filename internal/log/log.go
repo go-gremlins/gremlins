@@ -124,24 +124,37 @@ type log struct {
 	eOut io.Writer
 }
 
+// writers reads them under the mutex because Redirect may swap them while
+// other goroutines log; the writes themselves happen outside it.
+func (l *log) writers() (io.Writer, io.Writer) {
+	mutex.Lock()
+	defer mutex.Unlock()
+
+	return l.out, l.eOut
+}
+
 func (l *log) writef(f string, args ...any) {
 	if configuration.Get[bool]("silent") {
 		return
 	}
-	_, _ = fmt.Fprintf(l.out, f, args...)
+	out, _ := l.writers()
+	_, _ = fmt.Fprintf(out, f, args...)
 }
 
 func (l *log) writeln(a any) {
 	if configuration.Get[bool]("silent") {
 		return
 	}
-	_, _ = fmt.Fprintln(l.out, a)
+	out, _ := l.writers()
+	_, _ = fmt.Fprintln(out, a)
 }
 
 func (l *log) eWritef(f string, args ...any) {
-	_, _ = fmt.Fprintf(l.eOut, f, args...)
+	_, eOut := l.writers()
+	_, _ = fmt.Fprintf(eOut, f, args...)
 }
 
 func (l *log) eWriteln(a any) {
-	_, _ = fmt.Fprintln(l.eOut, a)
+	_, eOut := l.writers()
+	_, _ = fmt.Fprintln(eOut, a)
 }

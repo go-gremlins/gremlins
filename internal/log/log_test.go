@@ -19,6 +19,7 @@ package log_test
 import (
 	"bytes"
 	"io"
+	"sync"
 	"testing"
 
 	"github.com/spf13/viper"
@@ -212,4 +213,26 @@ func TestRedirectUninitialised(*testing.T) {
 	log.Reset()
 
 	log.Redirect(&bytes.Buffer{}, &bytes.Buffer{})()
+}
+
+// A cancelled run logs from other goroutines while the live view puts the
+// writers back, so the writes must not race with Redirect and its restore.
+func TestLogWhileRedirecting(t *testing.T) {
+	log.Reset()
+	t.Cleanup(log.Reset)
+	log.Init(io.Discard, io.Discard)
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for range 100 {
+			log.Infof("x")
+			log.Infoln("x")
+			log.Errorf("x")
+			log.Errorln("x")
+		}
+	})
+	for range 100 {
+		log.Redirect(io.Discard, io.Discard)()
+	}
+	wg.Wait()
 }

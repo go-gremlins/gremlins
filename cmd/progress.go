@@ -65,8 +65,7 @@ func stderrIsTerminal() bool {
 
 // startProgress shows p on stderr in the given mode until the returned
 // function is called. In the live view the logger writes through it, so that
-// result lines scroll above the status; the logger must not be written to
-// concurrently with startProgress or stop.
+// result lines scroll above the status.
 func startProgress(p *report.Progress, mode progressMode) func() {
 	switch mode {
 	case progressPlain:
@@ -84,8 +83,10 @@ func startProgress(p *report.Progress, mode progressMode) func() {
 
 		return func() {
 			t.Stop()
-			restore()
+			// Stopped first, the view lets wrapped writes through, so no log
+			// line can land on a status line it would no longer erase.
 			live.Stop()
+			restore()
 		}
 	case progressNone:
 	}
