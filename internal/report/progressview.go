@@ -147,9 +147,10 @@ func (lw *liveWriter) Write(b []byte) (int, error) {
 	lw.live.erase()
 	n, err := lw.w.Write(b)
 	// A message without a newline would share its row with the status, and the
-	// next erase would wipe it.
+	// next erase would wipe it. The newline goes to the terminal: w may be a
+	// stdout redirected to a file, which must get the message unchanged.
 	if len(b) > 0 && b[len(b)-1] != '\n' {
-		_, _ = io.WriteString(lw.w, "\n")
+		_, _ = io.WriteString(lw.live.term, "\n")
 	}
 	lw.live.draw()
 

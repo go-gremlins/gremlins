@@ -443,8 +443,10 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 	dryRun := configuration.Get[bool](configuration.UnleashDryRunKey)
 	silent := configuration.Get[bool](configuration.GremlinsSilentKey)
 	stop := startProgress(p, progressModeFor(dryRun, silent, liveViewPossible()))
+	// Deferred, so that a panic in the run still restores the logger and
+	// clears the status lines.
+	defer stop()
 	results := mut.Run(ctx)
-	stop()
 	if hits, stores, ok := jDealer.CacheStats(); ok {
 		log.Infof("verdict cache: %d verdict(s) reused, %d stored\n", hits, stores)
 	}

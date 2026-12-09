@@ -133,6 +133,29 @@ func TestLiveWrapEndsAnUnterminatedWriteWithANewline(t *testing.T) {
 	}
 }
 
+// The logger's stdout writer is wrapped too, and stdout may be a file or a
+// pipe carrying a report: the newline that keeps the status off a message's
+// row belongs to the terminal, not to the wrapped writer.
+func TestLiveWrapLeavesAnUnterminatedWriteUntouchedInTheWrappedWriter(t *testing.T) {
+	p := newFixedProgress()
+	term, out := &lockedBuffer{}, &lockedBuffer{}
+	l := report.StartLive(p, term, func() int { return 80 }, make(chan time.Time))
+	defer l.Stop()
+	term.Reset()
+
+	if _, err := fmt.Fprint(l.Wrap(out), "x"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := out.String(); got != "x" {
+		t.Errorf("w got %q, want %q", got, "x")
+	}
+	want := eraseStatus + "\n" + p.Bar(1) + "\n" + p.Line(true, 80) + "\n"
+	if got := term.String(); got != want {
+		t.Errorf("term got %q, want %q", got, want)
+	}
+}
+
 func TestLiveWrapAfterStopWritesUntouched(t *testing.T) {
 	p := newFixedProgress()
 	term, out := &lockedBuffer{}, &lockedBuffer{}
