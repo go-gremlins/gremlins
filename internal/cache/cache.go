@@ -126,6 +126,15 @@ type entry struct {
 	Root   string     `json:"root,omitempty"`
 	Inputs []input    `json:"inputs"`
 	Env    []envInput `json:"env"`
+	// KilledBy names the tests that failed against a KILLED mutant.
+	KilledBy []string `json:"killed_by,omitempty"`
+}
+
+// Verdict is a stored verdict: the mutant's status and, for a kill, the tests
+// that failed.
+type Verdict struct {
+	KilledBy []string
+	Status   mutator.Status
 }
 
 // Evidence is what a finished test run tells the cache about its verdict.
@@ -145,6 +154,8 @@ type Evidence struct {
 	// Started is when the test run began; an input modified after it was
 	// read by the run at content the cache can no longer see.
 	Started time.Time
+	// KilledBy names the tests that failed, for a KILLED verdict.
+	KilledBy []string
 }
 
 // Options configures New.
@@ -342,32 +353,32 @@ func (c *Cache) overlayDigest(overlay string) (string, error) {
 
 // Lookup returns the stored verdict for key when its entry validates against
 // the module as it is now and env, the environment the test binary would get.
-func (c *Cache) Lookup(key string, env []string) (mutator.Status, bool) {
+func (c *Cache) Lookup(key string, env []string) (Verdict, bool) {
 	raw, err := os.ReadFile(c.path(key))
 	if err != nil {
-		return 0, false
+		return Verdict{}, false
 	}
 	var e entry
 	if err := json.Unmarshal(raw, &e); err != nil || e.Schema != schema || e.Key != key {
-		return 0, false
+		return Verdict{}, false
 	}
 	status, ok := storedStatus(e.Status)
 	if !ok || (e.Root != "" && e.Root != c.root()) {
-		return 0, false
+		return Verdict{}, false
 	}
 	for _, in := range e.Inputs {
 		if inputDigest(in.Op, c.absPath(in.Path)) != in.Digest {
-			return 0, false
+			return Verdict{}, false
 		}
 	}
 	for _, v := range e.Env {
 		if envDigest(env, v.Name) != v.Digest {
-			return 0, false
+			return Verdict{}, false
 		}
 	}
 	c.hits.Add(1)
 
-	return status, true
+	return Verdict{Status: status, KilledBy: e.KilledBy}, true
 }
 
 // storedStatus maps an entry's status back, accepting only the one Store writes.
@@ -402,7 +413,7 @@ func (c *Cache) Store(key, pkg string, status mutator.Status, ev Evidence) (bool
 	if !ok || c.changedSince(inputs, ev.Started) {
 		return false, nil
 	}
-	e := entry{Schema: schema, Key: key, Status: status.String(), Inputs: inputs, Env: env}
+	e := entry{Schema: schema, Key: key, Status: status.String(), Inputs: inputs, Env: env, KilledBy: ev.KilledBy}
 	if slices.ContainsFunc(inputs, func(in input) bool { return filepath.IsAbs(filepath.FromSlash(in.Path)) }) {
 		e.Root = c.root()
 	}

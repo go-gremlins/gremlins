@@ -160,6 +160,7 @@ func TestMutatorTestExecution(t *testing.T) {
 		name          string
 		mutantStatus  mutator.Status
 		wantMutStatus mutator.Status
+		wantKilledBy  []string
 		// wantLog is what the log must say of a run with no verdict; a run
 		// with one must not log "reached no verdict" at all.
 		wantLog string
@@ -181,6 +182,7 @@ func TestMutatorTestExecution(t *testing.T) {
 			testResult:    fakeExecCommandTestsFailure,
 			mutantStatus:  mutator.Runnable,
 			wantMutStatus: mutator.Killed,
+			wantKilledBy:  []string{"example.com.TestX"},
 		},
 		{
 			name:          "if build fails then mutation is BUILD FAILED",
@@ -260,6 +262,9 @@ func TestMutatorTestExecution(t *testing.T) {
 
 			if got.Status() != tc.wantMutStatus {
 				t.Errorf("expected mutation to be %v, but got: %v", tc.wantMutStatus, got.Status())
+			}
+			if diff := cmp.Diff(tc.wantKilledBy, got.KilledBy()); diff != "" {
+				t.Errorf("KilledBy() mismatch (-want +got):\n%s", diff)
 			}
 			switch {
 			case tc.wantLog != "" && !strings.Contains(logged.String(), tc.wantLog):

@@ -34,6 +34,7 @@
           "original": "\tif a == b {",
           "mutated": "\tif a != b {",
           "tests_run": ["example.com/go/module.TestF"],
+          "killed_by": ["example.com/go/module.TestF"],
           "line": 10,
           "column": 3,
           "end_line": 10,
