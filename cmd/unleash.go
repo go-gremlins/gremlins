@@ -428,6 +428,9 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 	wdDealer := workdir.NewCachedDealer(workDir)
 	defer wdDealer.Clean()
 
+	p := report.NewProgress(time.Now)
+	opts = append(opts, engine.WithTestRunProgress(p))
+	engineOpts = append(engineOpts, engine.WithProgress(p))
 	jDealer := engine.NewExecutorDealer(ctx, mod, wdDealer, cProfile.Elapsed, opts...)
 
 	codeData := engine.CodeData{
@@ -437,6 +440,12 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 	}
 
 	mut := engine.New(mod, codeData, jDealer, engineOpts...)
+	dryRun := configuration.Get[bool](configuration.UnleashDryRunKey)
+	silent := configuration.Get[bool](configuration.GremlinsSilentKey)
+	stop := startProgress(p, progressModeFor(dryRun, silent, liveViewPossible()))
+	// Deferred, so that a panic in the run still restores the logger and
+	// clears the status lines.
+	defer stop()
 	results := mut.Run(ctx)
 	if hits, stores, ok := jDealer.CacheStats(); ok {
 		log.Infof("verdict cache: %d verdict(s) reused, %d stored\n", hits, stores)

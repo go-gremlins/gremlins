@@ -19,6 +19,7 @@ package log_test
 import (
 	"bytes"
 	"io"
+	"sync"
 	"testing"
 
 	"github.com/spf13/viper"
@@ -183,4 +184,61 @@ func TestInfoToErrUninitialised(*testing.T) {
 	log.Reset()
 
 	log.InfoToErr()
+}
+
+func TestRedirectSendsOutputToTheNewWritersUntilRestored(t *testing.T) {
+	a, b, c, d := &bytes.Buffer{}, &bytes.Buffer{}, &bytes.Buffer{}, &bytes.Buffer{}
+	log.Reset()
+	t.Cleanup(log.Reset)
+	log.Init(a, b)
+
+	restore := log.Redirect(func(w io.Writer) io.Writer {
+		if w == io.Writer(a) {
+			return c
+		}
+
+		return d
+	})
+	log.Infof("x")
+	log.Errorln("y")
+
+	if c.String() != "x" || d.String() != "ERROR: y\n" || a.Len() != 0 || b.Len() != 0 {
+		t.Errorf("want output on the new writers only, got %q %q %q %q", a, b, c, d)
+	}
+
+	restore()
+	log.Infof("z")
+
+	if a.String() != "z" || c.String() != "x" {
+		t.Errorf("want output back on the original writer, got %q and %q", a, c)
+	}
+}
+
+// Redirect before Init has no logger to change and must not panic.
+func TestRedirectUninitialised(*testing.T) {
+	log.Reset()
+
+	log.Redirect(func(w io.Writer) io.Writer { return w })()
+}
+
+// A cancelled run logs from other goroutines while the live view puts the
+// writers back, so the writes must not race with Redirect and its restore.
+func TestLogWhileRedirecting(t *testing.T) {
+	log.Reset()
+	t.Cleanup(log.Reset)
+	log.Init(io.Discard, io.Discard)
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for range 100 {
+			log.Infof("x")
+			log.Infoln("x")
+			log.Errorf("x")
+			log.Errorln("x")
+		}
+	})
+	for range 100 {
+		log.Redirect(func(io.Writer) io.Writer { return io.Discard })()
+	}
+	wg.Wait()
 }

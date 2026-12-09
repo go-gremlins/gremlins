@@ -8,6 +8,8 @@ render_macros: false
 Gremlins can be used in [GitHub Actions](https://github.com/features/actions) through the
 official [Run gremlins unleash action](https://github.com/marketplace/actions/run-gremlins-unleash).
 
+Long runs print a [progress line](../commands/unleash/progress.md) every 30 seconds, so you can see how far a job has got.
+
 ## Example usage
 
 ```yaml
