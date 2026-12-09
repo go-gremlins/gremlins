@@ -213,8 +213,8 @@ func TestEveryKeyInputChangesTheKey(t *testing.T) {
 }
 
 // TestADependencysTestFilesStayOutOfTheKey edits what a dependency's tests
-// are, which no test binary of the importer holds, and a package that is a
-// dependency outside the module.
+// are, which no test binary of the importer holds, a package nothing in the
+// closure imports, and a package that is a dependency outside the module.
 func TestADependencysTestFilesStayOutOfTheKey(t *testing.T) {
 	s := newSandbox(t)
 	lib := filepath.Join(s.outside, "lib")
@@ -238,6 +238,10 @@ func TestADependencysTestFilesStayOutOfTheKey(t *testing.T) {
 	writeFile(t, s.mod, "dep/dep_test.go", "package dep\n\n// changed\n")
 	if key(t, s.cache(t, Options{}), s) != base {
 		t.Error("a dependency's test file changes the key")
+	}
+	writeFile(t, s.mod, "other/other.go", "package other\n")
+	if key(t, s.cache(t, Options{}), s) != base {
+		t.Error("a package outside the closure changes the key")
 	}
 	writeFile(t, lib, "lib.go", "package lib\n\nfunc G() int { return 2 }\n")
 	if key(t, s.cache(t, Options{}), s) == base {
