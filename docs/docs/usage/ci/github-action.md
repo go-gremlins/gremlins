@@ -27,6 +27,9 @@ jobs:
         workdir: test/dir
 ```
 
+The action verifies every Gremlins archive it downloads against the
+release's `checksums.txt` and fails the step if the SHA-256 does not match.
+
 ## Customization
 
 | Name          | Type     | Default  | Description                                              |
