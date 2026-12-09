@@ -63,6 +63,7 @@ type Engine struct {
 	mutantIDs []string
 	// viability, when set, drops the mutants the compiler would reject.
 	viability Viability
+	progress  Progress
 }
 
 // CodeData is used to check if the mutant should be executed.
@@ -90,6 +91,7 @@ func New(mod gomodule.GoModule, codeData CodeData, jDealer ExecutorDealer, opts 
 		logger:    report.NewLogger(),
 		build:     buildContext(tags),
 		viability: NewTypeViability(dir, tags),
+		progress:  noProgress{},
 	}
 	for _, opt := range opts {
 		mut = opt(mut)
@@ -121,6 +123,15 @@ func WithMutantIDs(ids ...string) Option {
 func WithViability(v Viability) Option {
 	return func(m Engine) Engine {
 		m.viability = v
+
+		return m
+	}
+}
+
+// WithProgress reports to p the mutants the run will test and each verdict.
+func WithProgress(p Progress) Option {
+	return func(m Engine) Engine {
+		m.progress = p
 
 		return m
 	}
@@ -461,10 +472,15 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 	var mutants []mutator.Mutator
 	outCh := make(chan mutator.Mutator)
 	wg := &sync.WaitGroup{}
+	queue := mu.walkAhead()
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		for mut := range mu.mutantStream {
+		for {
+			mut, more := queue.pop()
+			if !more {
+				break
+			}
 			ok := checkDone(ctx)
 			if !ok {
 				pool.Stop()
@@ -492,6 +508,7 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 
 			continue
 		}
+		mu.progress.Judged(m)
 		mu.logger.Mutant(m)
 		mutants = append(mutants, m)
 	}
@@ -523,8 +540,63 @@ func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator) {
 				m.SetRetried(true)
 			}
 		}
+		mu.progress.Judged(m)
 		mu.logger.Mutant(m)
 	}
+}
+
+// walkAhead drains the walk into a queue as fast as it finds mutants, so the
+// progress total is known early instead of growing as workers free up.
+func (mu *Engine) walkAhead() *mutantQueue {
+	q := &mutantQueue{cond: sync.NewCond(&sync.Mutex{})}
+	go func() {
+		defer q.close()
+		for m := range mu.mutantStream {
+			if m.Status() == mutator.Runnable {
+				mu.progress.Found(m)
+			}
+			q.push(m)
+		}
+	}()
+
+	return q
+}
+
+// mutantQueue is an unbounded FIFO: pushing never blocks.
+type mutantQueue struct {
+	cond    *sync.Cond
+	mutants []mutator.Mutator
+	closed  bool
+}
+
+func (q *mutantQueue) push(m mutator.Mutator) {
+	q.cond.L.Lock()
+	q.mutants = append(q.mutants, m)
+	q.cond.L.Unlock()
+	q.cond.Signal()
+}
+
+func (q *mutantQueue) close() {
+	q.cond.L.Lock()
+	q.closed = true
+	q.cond.L.Unlock()
+	q.cond.Signal()
+}
+
+// pop waits for the next mutant; false means the queue is closed and empty.
+func (q *mutantQueue) pop() (mutator.Mutator, bool) {
+	q.cond.L.Lock()
+	defer q.cond.L.Unlock()
+	for len(q.mutants) == 0 && !q.closed {
+		q.cond.Wait()
+	}
+	if len(q.mutants) == 0 {
+		return nil, false
+	}
+	m := q.mutants[0]
+	q.mutants = q.mutants[1:]
+
+	return m, true
 }
 
 func checkDone(ctx context.Context) bool {
