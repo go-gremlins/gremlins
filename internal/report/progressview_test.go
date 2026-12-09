@@ -156,6 +156,23 @@ func TestLiveWrapLeavesAnUnterminatedWriteUntouchedInTheWrappedWriter(t *testing
 	}
 }
 
+func TestLiveWrapEmptyWriteRedrawsWithoutANewline(t *testing.T) {
+	p := newFixedProgress()
+	term, out := &lockedBuffer{}, &lockedBuffer{}
+	l := report.StartLive(p, term, func() int { return 80 }, make(chan time.Time))
+	defer l.Stop()
+	term.Reset()
+
+	if n, err := l.Wrap(out).Write(nil); n != 0 || err != nil {
+		t.Fatalf("Write(nil) = %d, %v, want 0, nil", n, err)
+	}
+
+	want := eraseStatus + p.Bar(1) + "\n" + p.Line(true, 80) + "\n"
+	if got := term.String(); got != want {
+		t.Errorf("term got %q, want %q", got, want)
+	}
+}
+
 func TestLiveWrapAfterStopWritesUntouched(t *testing.T) {
 	p := newFixedProgress()
 	term, out := &lockedBuffer{}, &lockedBuffer{}

@@ -41,3 +41,35 @@ func TestProgressModeFor(t *testing.T) {
 		})
 	}
 }
+
+func TestLiveViewFits(t *testing.T) {
+	testCases := []struct {
+		name       string
+		isTerminal bool
+		width      int
+		goos       string
+		term       string
+		want       bool
+	}{
+		{name: "terminal with a width", isTerminal: true, width: 80, goos: "linux", term: "xterm", want: true},
+		{name: "one column is a width", isTerminal: true, width: 1, goos: "darwin", term: "", want: true},
+		{name: "not a terminal", width: 80, goos: "linux", term: "xterm"},
+		{name: "unknown width", isTerminal: true, width: 0, goos: "linux", term: "xterm"},
+		{name: "windows console", isTerminal: true, width: 80, goos: "windows", term: "xterm"},
+		{name: "dumb terminal", isTerminal: true, width: 80, goos: "linux", term: "dumb"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			width := func() int {
+				if !tc.isTerminal {
+					t.Error("asked the width of something that isn't a terminal")
+				}
+
+				return tc.width
+			}
+			if got := liveViewFits(tc.isTerminal, width, tc.goos, tc.term); got != tc.want {
+				t.Errorf("liveViewFits(%v, %d, %q, %q) = %v, want %v", tc.isTerminal, tc.width, tc.goos, tc.term, got, tc.want)
+			}
+		})
+	}
+}
