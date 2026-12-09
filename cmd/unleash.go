@@ -135,7 +135,7 @@ func longExplainer() string {
 // what they mean from the binary they run, without the docs.
 func exitCodesHelp() string {
 	return "\nExit codes:\n" +
-		"    0  the run passed, or no mutant was in scope (the report says nothing was tested); with --mutant, every mutant was KILLED\n" +
+		"    0  the run passed, or no mutant was in scope, so nothing was tested and no JSON report was written; with --mutant, every mutant was KILLED\n" +
 		"    1  Gremlins could not run: an invalid flag or configuration, no Go module, a failed coverage run, or a --mutant ID that matches no mutant or several\n" +
 		execution.Explain() +
 		"  130  the run was interrupted by SIGINT or SIGTERM\n"
