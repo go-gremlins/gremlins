@@ -483,6 +483,8 @@
       
         
       
+        
+      
     
     
     
@@ -547,6 +549,34 @@
     
   
     Workers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../commands/unleash/progress/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Progress
   
 
     
@@ -1329,6 +1359,7 @@
 <div class="highlight"><pre><span></span><code>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-v<span class="w"> </span><span class="k">$(</span><span class="nb">pwd</span><span class="k">)</span>:/app<span class="w"> </span>-w<span class="w"> </span>/app<span class="w"> </span>gogremlins/gremlins:X.Y.Z<span class="w"> </span>gremlins<span class="w"> </span>unleash<span class="w"> </span>.
 </code></pre></div>
 <p>The exact way to specify a runner step in the pipeline script depends on the tool of choice.</p>
+<p>Long runs print a <a href="../../commands/unleash/progress/">progress line</a> every 30 seconds, so you can see how far a job has got.</p>
 <h2 id="as-a-stage-in-the-dockerfile">As a stage in the Dockerfile<a class="headerlink" href="#as-a-stage-in-the-dockerfile" title="Permanent link">&para;</a></h2>
 <p>Gremlins can be also run as a stage in the <code>Dockerfile</code>.</p>
 <div class="highlight"><pre><span></span><code><span class="k">FROM</span><span class="w"> </span><span class="s">gogremlins/gremlins:X.Y.Z</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="s">mutation-testing</span>

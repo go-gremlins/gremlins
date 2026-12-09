@@ -485,6 +485,8 @@
       
         
       
+        
+      
     
     
     
@@ -549,6 +551,34 @@
     
   
     Workers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="unleash/progress/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Progress
   
 
     
@@ -1293,9 +1323,11 @@
 <p>Makes Gremlins work in <em>silent mode</em>, which means only errors will be reported on STDOUT. This is useful in CI runs
 when you don't want to clutter the log, but just read the results from a file or check the exit error code in
 combination with a threshold configuration.</p>
+<p>With <code>--silent</code> Gremlins still prints a <a href="unleash/progress/">progress line</a> every 30 seconds.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
-<p>Note that Gremlins will be completely silent if there aren't errors, it doesn't mean it is unresponsive.</p>
+<p>Apart from errors, Gremlins prints only the 30-second progress line on STDERR, so a quiet log doesn't mean it is
+unresponsive.</p>
 </div>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>&lt;command&gt;<span class="w"> </span>--silent
 </code></pre></div>
