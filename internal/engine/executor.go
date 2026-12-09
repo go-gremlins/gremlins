@@ -77,6 +77,7 @@ type MutantExecutorDealer struct {
 	integrationMode   bool
 	testCPU           int
 	confirmKills      int
+	progress          Progress
 }
 
 // ExecutorDealerOption is the defining option for the initialisation of a ExecutorDealer.
@@ -190,6 +191,7 @@ func NewExecutorDealer(ctx context.Context, mod gomodule.GoModule, wdd workdir.D
 		testMemoryLimit:   memoryLimit,
 		confirmKills:      configuration.Get[int](configuration.UnleashConfirmKillsKey),
 		execContext:       exec.CommandContext,
+		progress:          noProgress{},
 	}
 	if !dryRun {
 		jd.cache = newCache(mod, wdd, buildTags, testCPU, integrationMode)
@@ -280,6 +282,7 @@ func (m MutantExecutorDealer) NewExecutor(mut mutator.Mutator, outCh chan<- muta
 		testMemoryLimit:   m.testMemoryLimit,
 		cache:             m.cache,
 		confirmKills:      m.confirmKills,
+		progress:          m.progress,
 	}
 
 	return &mj
@@ -306,6 +309,7 @@ type mutantExecutor struct {
 	integrationMode   bool
 	testCPU           int
 	confirmKills      int
+	progress          Progress
 }
 
 // Start is the implementation of the workerpool.Executor definition and is the
@@ -503,6 +507,8 @@ func (m *mutantExecutor) runTests(dir string, env []string, overlay string, sel 
 	// Set up process group for killing entire process tree
 	setupProcessGroup(cmd)
 
+	m.progress.TestStarted(m.mutant, m.testExecutionTime+m.compileAllowance)
+	defer m.progress.TestFinished(m.mutant)
 	used, err := run(ctx, cmd, m.testMemoryLimit)
 
 	if err != nil && m.runCtx.Err() != nil {
