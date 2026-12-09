@@ -1175,6 +1175,28 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#pull-requests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pull requests
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#failing-the-build" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Failing the build
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1302,6 +1324,28 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#pull-requests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pull requests
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#failing-the-build" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Failing the build
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1334,13 +1378,21 @@ official <a href="https://github.com/marketplace/actions/run-gremlins-unleash">R
 
 <span class="nt">jobs</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">gremlins</span><span class="p">:</span>
-<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/checkout@v3</span>
-<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/setup-go@v3</span>
-<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">go-gremlins/gremlins-action@v1</span>
-<span class="w">      </span><span class="nt">with</span><span class="p">:</span>
-<span class="w">        </span><span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">latest</span>
-<span class="w">        </span><span class="nt">args</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">--tags="tag1,tag2"</span>
-<span class="w">        </span><span class="nt">workdir</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">test/dir</span>
+<span class="w">    </span><span class="nt">runs-on</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ubuntu-latest</span>
+<span class="w">    </span><span class="nt">steps</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/checkout@v7</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/setup-go@v7</span>
+<span class="w">        </span><span class="nt">with</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">go-version</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">stable</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">go-gremlins/gremlins-action@v2</span>
+<span class="w">        </span><span class="nt">with</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">latest</span>
+<span class="w">          </span><span class="nt">args</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">--tags="tag1,tag2"</span>
+<span class="w">          </span><span class="nt">workdir</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">test/dir</span>
+</code></pre></div>
+<p>To pin the action to an exact commit, as some organizations require, use the release's commit SHA and keep the
+version in a comment so Dependabot can update it:</p>
+<div class="highlight"><pre><span></span><code><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">go-gremlins/gremlins-action@9b296c3e06c03adbf216c63ebdcdbb6e78aa94e6</span><span class="w"> </span><span class="c1"># v2.0.1</span>
 </code></pre></div>
 <p>The action verifies every Gremlins archive it downloads against the
 release's <code>checksums.txt</code> and fails the step if the SHA-256 does not match.</p>
@@ -1359,28 +1411,80 @@ release's <code>checksums.txt</code> and fails the step if the SHA-256 does not 
 <td><code>version</code><sup id="fnref:1"><a class="footnote-ref" href="#fn:1">1</a></sup></td>
 <td><code>string</code></td>
 <td><code>latest</code></td>
-<td>Te version of Gremlins to use</td>
+<td>Gremlins version to use</td>
 </tr>
 <tr>
 <td><code>args</code></td>
 <td><code>string</code></td>
 <td></td>
-<td>The command line arguments to pass to <code>gremlins unleash</code></td>
+<td>Flags for <code>gremlins unleash</code></td>
 </tr>
 <tr>
 <td><code>workdir</code></td>
 <td><code>string</code></td>
 <td><code>.</code></td>
-<td>Working directory relative to repository root</td>
+<td>Working dir, relative to root</td>
+</tr>
+<tr>
+<td><code>token</code><sup id="fnref:2"><a class="footnote-ref" href="#fn:2">2</a></sup></td>
+<td><code>string</code></td>
+<td><code>github.token</code></td>
+<td>Token for the GitHub API</td>
 </tr>
 </tbody>
 </table>
+<h2 id="pull-requests">Pull requests<a class="headerlink" href="#pull-requests" title="Permanent link">&para;</a></h2>
+<p>To mutate only the code a pull request changes, pass <a href="../../commands/unleash/#diff"><code>--diff</code></a> the base branch.
+Check out the full history, so the base branch is there to diff against:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">gremlins</span>
+
+<span class="nt">on</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">pull_request</span><span class="p">:</span>
+
+<span class="nt">jobs</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">gremlins</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">runs-on</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ubuntu-latest</span>
+<span class="w">    </span><span class="nt">steps</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/checkout@v7</span>
+<span class="w">        </span><span class="nt">with</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">fetch-depth</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/setup-go@v7</span>
+<span class="w">        </span><span class="nt">with</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">go-version</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">stable</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">go-gremlins/gremlins-action@v2</span>
+<span class="w">        </span><span class="nt">with</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">args</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">--diff "origin/${{ github.base_ref }}"</span>
+</code></pre></div>
+<h2 id="failing-the-build">Failing the build<a class="headerlink" href="#failing-the-build" title="Permanent link">&para;</a></h2>
+<p>The step fails whenever Gremlins exits with a non-zero code. To fail the job when mutation testing results are
+too low, pass Gremlins' thresholds in <code>args</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">go-gremlins/gremlins-action@v2</span>
+<span class="w">        </span><span class="nt">with</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">args</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">--threshold-efficacy 80 --threshold-mcover 70</span>
+</code></pre></div>
+<p>Gremlins exits with an error when test efficacy or mutant coverage (in percent) is below the given value.</p>
+<p>Timed out and errored mutants count toward neither, so a run can pass with mutants the tests never judged. To fail on
+them too, use <a href="../../commands/unleash/#fail-on"><code>--fail-on</code></a> (Gremlins v0.8.0 or later):</p>
+<div class="highlight"><pre><span></span><code><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">go-gremlins/gremlins-action@v2</span>
+<span class="w">        </span><span class="nt">with</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">args</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">--fail-on timed-out,errored</span>
+</code></pre></div>
+<p>The <a href="../../commands/unleash/#exit-codes">exit code reference</a> says what each code means.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>With <code>version: latest</code>, a new Gremlins release can add failure codes (v0.8.0 added 19, when the tests judged no
+mutant, and 20, when <code>--diff</code> matched no file Gremlins walked). Pin a version or a range for stable behavior.</p>
+</div>
 <div class="footnote">
 <hr />
 <ol>
 <li id="fn:1">
-<p>Can be <code>latest</code>, a fixed version like <code>v0.1.2</code> or <code>0.1.2</code>, or a semver range like <code>~0.2</code>. In this case this will
- return <code>v0.2.2</code>.&#160;<a class="footnote-backref" href="#fnref:1" title="Jump back to footnote 1 in the text">&#8617;</a></p>
+<p>Can be <code>latest</code>, a fixed version like <code>v0.1.2</code> or <code>0.1.2</code>, or a semver range like <code>~0.2</code>, which resolves to
+the newest matching release (e.g. <code>v0.2.2</code>).&#160;<a class="footnote-backref" href="#fnref:1" title="Jump back to footnote 1 in the text">&#8617;</a></p>
+</li>
+<li id="fn:2">
+<p>Used to look up Gremlins releases. Authenticated requests avoid the low rate limit GitHub applies to anonymous
+API calls.&#160;<a class="footnote-backref" href="#fnref:2" title="Jump back to footnote 2 in the text">&#8617;</a></p>
 </li>
 </ol>
 </div>
