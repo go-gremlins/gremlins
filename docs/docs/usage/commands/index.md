@@ -46,6 +46,8 @@ Makes Gremlins work in _silent mode_, which means only errors will be reported o
 when you don't want to clutter the log, but just read the results from a file or check the exit error code in
 combination with a threshold configuration.
 
+With `--silent` Gremlins still prints a [progress line](unleash/progress.md) every 30 seconds.
+
 !!! warning
     Note that Gremlins will be completely silent if there aren't errors, it doesn't mean it is unresponsive.
 

@@ -12,6 +12,8 @@ docker run --rm -v $(pwd):/app -w /app gogremlins/gremlins:{{ release.full_versi
 
 The exact way to specify a runner step in the pipeline script depends on the tool of choice.
 
+Long runs print a [progress line](../commands/unleash/progress.md) every 30 seconds, so you can see how far a job has got.
+
 ## As a stage in the Dockerfile
 
 Gremlins can be also run as a stage in the `Dockerfile`.

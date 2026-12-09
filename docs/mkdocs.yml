@@ -48,6 +48,7 @@ nav:
           - Unleash:
             - usage/commands/unleash/index.md
             - usage/commands/unleash/workers.md
+            - usage/commands/unleash/progress.md
       - usage/configuration.md
       - usage/nomutant-directive.md
       - Mutations:
