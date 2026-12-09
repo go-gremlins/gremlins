@@ -16,7 +16,15 @@
 
 package cmd
 
-import "testing"
+import (
+	"bytes"
+	"testing"
+	"time"
+
+	"github.com/fatih/color"
+
+	"github.com/go-gremlins/gremlins/internal/report"
+)
 
 func TestProgressModeFor(t *testing.T) {
 	testCases := []struct {
@@ -39,5 +47,22 @@ func TestProgressModeFor(t *testing.T) {
 				t.Errorf("progressModeFor(%t, %t, %t) = %d, want %d", tc.dryRun, tc.silent, tc.liveOK, got, tc.want)
 			}
 		})
+	}
+}
+
+// Each view starts and stops cleanly; the live view draws its status on the
+// terminal at once.
+func TestStartProgressStartsAndStopsEachView(t *testing.T) {
+	for _, mode := range []progressMode{progressNone, progressPlain, progressLive} {
+		term := &bytes.Buffer{}
+		saved := color.Error
+		color.Error = term
+		stop := startProgress(report.NewProgress(time.Now), mode)
+		stop()
+		color.Error = saved
+
+		if drew := term.Len() > 0; drew != (mode == progressLive) {
+			t.Errorf("mode %d: drew %t on the terminal, want %t", mode, drew, mode == progressLive)
+		}
 	}
 }
