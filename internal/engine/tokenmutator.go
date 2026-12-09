@@ -54,6 +54,7 @@ type TokenMutator struct {
 	origSnippet    []byte
 	mutatedSnippet []byte
 	testsRun       []string
+	killedBy       []string
 	coverageReason string
 	retried        bool
 }
@@ -254,6 +255,16 @@ func (m *TokenMutator) TestsRun() []string {
 // SetTestsRun records the tests run against the TokenMutator.
 func (m *TokenMutator) SetTestsRun(tests []string) {
 	m.testsRun = tests
+}
+
+// KilledBy returns the tests that failed against the TokenMutator.
+func (m *TokenMutator) KilledBy() []string {
+	return m.killedBy
+}
+
+// SetKilledBy records the tests that failed against the TokenMutator.
+func (m *TokenMutator) SetKilledBy(tests []string) {
+	m.killedBy = tests
 }
 
 // Retried reports whether the TokenMutator's status comes from a second run.

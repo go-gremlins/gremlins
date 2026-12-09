@@ -728,8 +728,10 @@ The output file in JSON format and has the following structure:
           "end_column": 10,
           "type": "CONDITIONALS_BOUNDARY",
           "status": "KILLED",
-          "retried": true
+          "killed_by": ["github.com/go-gremlins/gremlins.TestParseArgs"],
           //(12)
+          "retried": true
+          //(13)
         }
       ]
     }
@@ -754,7 +756,10 @@ The output file in JSON format and has the following structure:
     the tests that reached it and still passed. Absent when the package's whole suite ran.
 11. On a NOT COVERED mutant whose line the coverage profile can't show as run, why, and whether a test or a code
     change fixes it; see [Why a mutant is NOT COVERED](#why-a-mutant-is-not-covered). Absent otherwise.
-12. Present only when the status comes from a second run, after the first
+12. On a KILLED mutant, the top-level tests that failed against it, as `<import path>.<test name>`. Tests run with
+    `-failfast`, so usually this is the first test of each package that failed. Absent when the run named none, such
+    as a test binary that crashed before a test failed, or a kill served from a cache entry written before this field.
+13. Present only when the status comes from a second run, after the first
     timed out. See [Retry timed out](#retry-timed-out).
 
 [//]: # (@formatter:off)

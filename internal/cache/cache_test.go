@@ -306,6 +306,7 @@ func TestStoreRules(t *testing.T) {
 	malformed.Testlog = filepath.Join(s.scratch, "missing")
 	confirmed := killed
 	confirmed.Confirmed = true
+	confirmed.KilledBy = []string{testPkg + ".TestF"}
 	confirmedIncomplete := confirmed
 	confirmedIncomplete.LogComplete = false
 	confirmedZero := confirmed
@@ -345,8 +346,11 @@ func TestStoreRules(t *testing.T) {
 				t.Fatalf("stored = %v, %v; want %v", stored, err, tc.stored)
 			}
 			got, hit := c.Lookup(k, nil)
-			if hit != tc.stored || (hit && got != tc.status) {
-				t.Fatalf("lookup = %v, %v; want %v, %v", got, hit, tc.status, tc.stored)
+			if hit != tc.stored || (hit && got.Status != tc.status) {
+				t.Fatalf("lookup = %v, %v; want %v, %v", got.Status, hit, tc.status, tc.stored)
+			}
+			if hit && !slices.Equal(got.KilledBy, tc.ev.KilledBy) {
+				t.Errorf("lookup KilledBy = %v, want %v", got.KilledBy, tc.ev.KilledBy)
 			}
 		})
 	}

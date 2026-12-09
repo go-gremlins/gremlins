@@ -116,6 +116,7 @@ func newReport(results Results) (*reportStatus, bool) {
 			Original:  original,
 			Mutated:   mutated,
 			TestsRun:  m.TestsRun(),
+			KilledBy:  m.KilledBy(),
 			Retried:   m.Retried(),
 
 			CoverageReason: m.CoverageReason(),

@@ -360,7 +360,12 @@ func (m *mutantExecutor) Start(w *workerpool.Worker) {
 		return
 	}
 
-	m.mutant.SetStatus(m.judge(rootDir, overlay))
+	status := m.judge(rootDir, overlay)
+	// A rerun that did not confirm the kill leaves the names of the first run.
+	if status != mutator.Killed {
+		m.mutant.SetKilledBy(nil)
+	}
+	m.mutant.SetStatus(status)
 
 	m.outCh <- m.mutant
 }
@@ -385,8 +390,10 @@ func (m *mutantExecutor) judge(rootDir, overlay string) mutator.Status {
 	}
 	key, err := m.cache.Key(sel.pkgs[0], sel.tests, overlay)
 	if err == nil {
-		if status, ok := m.cache.Lookup(key, env); ok {
-			return status
+		if v, ok := m.cache.Lookup(key, env); ok {
+			m.mutant.SetKilledBy(v.KilledBy)
+
+			return v.Status
 		}
 	}
 	var logs *testLog
@@ -406,6 +413,7 @@ func (m *mutantExecutor) judge(rootDir, overlay string) mutator.Status {
 		Testlog: logs.testlog, Env: env, LogComplete: logs.sealed(), ExitedZero: exitedZero, Started: started,
 		// confirmKill returns KILLED only when every rerun killed it too.
 		Confirmed: m.confirmKills > 0,
+		KilledBy:  m.mutant.KilledBy(),
 	}
 	if _, err := m.cache.Store(key, sel.pkgs[0], status, ev); err != nil {
 		log.Errorf("verdict cache: cannot store %s: %v\n", m.mutant.Position(), err)
@@ -536,6 +544,8 @@ func (m *mutantExecutor) runTests(dir string, env []string, overlay string, sel 
 		buildFailed, failedRun := out.sawBuildFailure(), out.sawFailedTestRun()
 		status := getTestFailedStatus(code, buildFailed, failedRun)
 		switch {
+		case status == mutator.Killed:
+			m.mutant.SetKilledBy(out.failedTests())
 		case status != mutator.Errored:
 		case code != 1:
 			// No verdict is exit 1 or a signal (a negative code). The error
@@ -755,6 +765,13 @@ var goFailedTestRun = regexp.MustCompile(`^FAIL\t\S+\t\d+\.\d+s$`)
 // binary whose -timeout expires prints none for the test it stopped.
 var goFailedTest = regexp.MustCompile(`^\s*--- FAIL: `)
 
+// goFailedTopTest starts the line of a failed top-level test; a subtest's is
+// indented. The test name follows it, up to " (".
+var goFailedTopTest = []byte("--- FAIL: ")
+
+// maxKilledBy caps how many failed tests outputScanner names for one run.
+const maxKilledBy = 100
+
 // goSignalPrefix starts the line go prints right before a test binary's FAIL
 // line when that binary was terminated by a signal, such as an OOM kill.
 var goSignalPrefix = []byte("signal: ")
@@ -777,6 +794,10 @@ type outputScanner struct {
 	signalled   bool
 	runTimedOut bool
 	failedTest  bool
+	// failing holds the top-level tests that failed in the binary whose
+	// output is being read, until go's FAIL line names its package.
+	failing  []string
+	killedBy []string
 }
 
 func (s *outputScanner) Write(p []byte) (int, error) {
@@ -807,14 +828,17 @@ func (s *outputScanner) endLine() {
 		switch {
 		case goFailedTestRun.Match(l) && s.afterSignal:
 			s.signalled = true
+			s.failing = s.failing[:0]
 		case goFailedTestRun.Match(l):
 			s.failedRun = true
+			s.nameFailing(l)
 		case goBuildFailed.Match(l):
 			s.buildFailed = true
 		case bytes.HasPrefix(l, goRunTimedOut):
 			s.runTimedOut = true
 		case goFailedTest.Match(l):
 			s.failedTest = true
+			s.noteFailing(l)
 		}
 	}
 	s.afterSignal = !s.overflow && bytes.HasPrefix(l, goSignalPrefix)
@@ -823,6 +847,35 @@ func (s *outputScanner) endLine() {
 	}
 	s.line = s.line[:0]
 	s.overflow = false
+}
+
+// noteFailing keeps the name of the top-level test that l says failed.
+func (s *outputScanner) noteFailing(l []byte) {
+	name, ok := bytes.CutPrefix(l, goFailedTopTest)
+	if !ok || len(s.failing)+len(s.killedBy) >= maxKilledBy {
+		return
+	}
+	name, _, _ = bytes.Cut(name, []byte(" ("))
+	s.failing = append(s.failing, string(name))
+}
+
+// nameFailing qualifies the failed tests kept so far with the package that
+// go's FAIL line l names.
+func (s *outputScanner) nameFailing(l []byte) {
+	pkg := string(bytes.Split(l, []byte{'\t'})[1])
+	for _, name := range s.failing {
+		s.killedBy = append(s.killedBy, pkg+"."+name)
+	}
+	s.failing = s.failing[:0]
+}
+
+// failedTests names the top-level tests that failed, as "<import path>.<test
+// name>", in the order go reported them.
+func (s *outputScanner) failedTests() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return append([]string(nil), s.killedBy...)
 }
 
 // sawFailedTestRun reports whether go said a test binary it ran failed.
