@@ -414,7 +414,7 @@ gremlins unleash --diff "b62af323"
 gremlins unleash --diff "origin/$GITHUB_BASE_REF"
 ```
 
-Use `actions/checkout@v4` with `fetch-depth: 0` to fetch all history.
+Use `actions/checkout@v7` with `fetch-depth: 0` to fetch all history.
 
 ### Dry run
 
