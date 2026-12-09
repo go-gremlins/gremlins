@@ -1,0 +1,130 @@
+# Using Gremlins with coding agents
+
+A coding agent can run Gremlins on its own change, write a test for each mutant that LIVED, and prove each test by
+rerunning that one mutant. Everything it needs comes from the `gremlins` binary: a JSON report, a rerun by mutant ID,
+and exit codes it can act on. No model or network is involved on Gremlins' side.
+
+The quickest way to set that up is the Gremlins plugin, which teaches the loop below to Claude Code, Codex,
+Antigravity CLI and Cursor. This page covers the plugin first, then the loop itself, for anyone driving Gremlins from
+another agent or a script.
+
+## The plugin
+
+The plugin lives in [go-gremlins/gremlins-agent-plugin](https://github.com/go-gremlins/gremlins-agent-plugin). It
+needs Gremlins 0.9.0 or later on the `PATH`. A build from source (`gremlins --version` prints `dev`) also works, but
+the plugin can't check its version.
+
+[//]: # (@formatter:off)
+=== "Claude Code"
+
+    ```text
+    /plugin marketplace add go-gremlins/gremlins-agent-plugin
+    /plugin install gremlins@gremlins
+    ```
+
+    Ask Claude to check your tests with Gremlins, or run `/gremlins:gremlins`. Third-party marketplaces don't
+    update on their own: run `claude plugin update gremlins@gremlins`, or turn on auto-update for the marketplace
+    in `/plugin`.
+
+=== "Codex"
+
+    ```sh
+    codex plugin marketplace add go-gremlins/gremlins-agent-plugin
+    ```
+
+    Then install Gremlins from the Plugins directory. To update, run `codex plugin marketplace upgrade`.
+
+=== "Antigravity CLI"
+
+    ```sh
+    agy plugin install https://github.com/go-gremlins/gremlins-agent-plugin
+    ```
+
+=== "Cursor"
+
+    In Cursor, open **Customize**, choose **Plugins**, then **From GitHub Repository**, and enter
+    `https://github.com/go-gremlins/gremlins-agent-plugin`.
+[//]: # (@formatter:on)
+
+Then ask the agent whether your tests are good enough, or to run Gremlins on your change. The plugin:
+
+1. checks that Gremlins is installed and recent enough. If it isn't and [mise](https://mise.jdx.dev/) is available,
+   the agent offers to install it with mise, and waits for your answer;
+2. runs Gremlins on what your branch changed, against the trunk or the base you name, in a git repository or a jj
+   repository colocated with git;
+3. writes or strengthens a test for each mutant that LIVED, and reruns that mutant to prove the test kills it;
+4. reruns the whole change, then reports the numbers from the report, the mutants it killed and with which tests, and
+   the ones it left alone and why.
+
+It only changes test files. If a new test fails against your code, it stops and tells you: that's a bug, and fixing it
+is your call. The one exception is a [`//nomutant:`](nomutant-directive.md) directive, which it adds only with a
+reason a reviewer can check, and lists in its report.
+
+## The loop
+
+### 1. Run on the change
+
+```sh
+gremlins unleash --silent --diff origin/main -o report.json
+```
+
+[`--diff`](commands/unleash/index.md#diff) limits the run to the code the branch changed, including uncommitted and
+untracked files. [`--silent`](commands/index.md#silent) drops the line Gremlins prints per mutant and the summary,
+which are all in the report, and keeps errors and the progress line. `-o` writes the
+[JSON report](commands/unleash/index.md#output) to a file. `-o -` writes it to stdout instead, but agents' shells
+often merge stdout and stderr, so a file is safer.
+
+### 2. Read the report
+
+Each entry of `files[]` has a `file_name` and its `mutations[]`. The fields an agent needs for each mutant:
+
+| Field | What it holds |
+|---|---|
+| `id` | A stable ID, for `--mutant`. Editing test files doesn't change it. |
+| `status` | `LIVED`, `KILLED`, `NOT COVERED`, `TIMED OUT`, `RUN TIMED OUT`, `NOT VIABLE`, `ERRORED`, `FLAKY` or `SKIPPED`. |
+| `line`, `column`, `function` | Where the mutant is. |
+| `original`, `mutated` | The line before and after the change. |
+| `tests_run` | The tests that reached the mutant and still passed: the first ones to strengthen. |
+| `coverage_reason` | For a `NOT COVERED` mutant, why no test reaches it, and whether a test or a code change fixes that. |
+
+The top level has the run's totals: `test_efficacy`, `mutations_coverage`, `mutants_total`, `mutants_killed`,
+`mutants_lived` and `mutants_not_covered`. An agent should quote those as they are, not compute or remember them.
+
+### 3. Write the test, then prove it
+
+```sh
+gremlins unleash --silent --mutant <id> -o mutant.json
+```
+
+[`--mutant`](commands/unleash/index.md#mutant) tests only that mutant, and exits 0 only if it is KILLED. Any other
+[exit code](commands/unleash/index.md#exit-codes) names the status it ended in; `gremlins unleash --help` lists them
+all for the version installed. Before keeping a test, it's worth asking what wrong implementation would still pass it.
+
+### 4. Rerun the change
+
+When every mutant is handled, run step 1 again, and report from that last report.
+
+## What not to chase
+
+Not every mutant that isn't KILLED needs a test:
+
+- `NOT COVERED` needs a test that reaches the code, unless its `coverage_reason` says a code change is the only fix.
+  Report those instead of making the change.
+- `TIMED OUT` and `RUN TIMED OUT`: rerun the mutant alone with `--mutant` before believing it. A slow machine or
+  too many workers can cause it.
+- `ERRORED` points to resources (memory, disk, [workers](commands/unleash/workers.md)), not to tests.
+- `FLAKY` is a kill that didn't repeat: the test is flaky, and that's worth reporting.
+- `NOT VIABLE` mutants don't compile, and `SKIPPED` ones are out of scope. Leave both alone.
+- A mutant that behaves like the original for every input is probably equivalent, and no test can kill it. In
+  `if a > b { return a }; return b`, turning `>` into `>=` changes nothing, since `a == b` returns the same value
+  either way. Leave it, or silence it with a `//nomutant:` directive and the reason.
+
+## Long runs
+
+A run can take longer than an agent's command timeout. Agents that can should run Gremlins in the background and
+watch its stderr, where a [progress line](commands/unleash/progress.md) appears every 30 seconds:
+
+- the first count keeps climbing: the run is slow but healthy;
+- `slowest` stays close to its deadline while the count barely moves: timeouts are eating the run;
+- `slowest` goes more than 10 seconds past its deadline: Gremlins is stuck, which is a bug worth reporting with the
+  position it shows.
