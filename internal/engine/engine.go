@@ -285,6 +285,10 @@ func (mu *Engine) runOnFile(fileName string) {
 	}
 
 	evaluated := append(evaluatedCases(set, file, mu.codeData.Cov), funcLitGaps(set, file, mu.codeData.Cov)...)
+	// Package-level declarations run when the package is initialised, before any of its tests.
+	if mu.packageTested(fileName) {
+		evaluated = append(evaluated, outsideFuncs(file)...)
+	}
 	reasons := coverageReasons(set, file, mu.codeData.Cov)
 	directives := buildDirectiveIndex(set, file)
 	ids := newMutantIDs(idPath)
@@ -311,6 +315,25 @@ func (mu *Engine) runOnFile(fileName string) {
 			return true
 		})
 	}
+}
+
+// packageTested reports whether the tests of fileName's package ran: the package has a test file
+// that builds, or the coverage profile shows some of its code ran.
+func (mu *Engine) packageTested(fileName string) bool {
+	dir := pathpkg.Dir(fileName)
+	entries, _ := fs.ReadDir(mu.fs, dir)
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), "_test.go") && mu.builds(pathpkg.Join(dir, e.Name())) {
+			return true
+		}
+	}
+	for f := range mu.codeData.Cov {
+		if pathpkg.Dir(f) == dir {
+			return true
+		}
+	}
+
+	return false
 }
 
 // typeSetExprs returns the expressions under node that denote type sets: the embedded elements of
