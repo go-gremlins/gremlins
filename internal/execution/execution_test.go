@@ -17,6 +17,8 @@
 package execution_test
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/go-gremlins/gremlins/internal/execution"
@@ -117,5 +119,30 @@ func TestExitErr(t *testing.T) {
 				t.Errorf("want %q, got %q", tc.wantExitMsg, exitMessage)
 			}
 		})
+	}
+}
+
+func TestExplainListsEveryCodeInOrder(t *testing.T) {
+	lines := strings.Split(strings.TrimSuffix(execution.Explain(), "\n"), "\n")
+
+	if len(lines) != 12 {
+		t.Fatalf("got %d lines, want 12:\n%s", len(lines), execution.Explain())
+	}
+	if want := "   10  test efficacy is below --threshold-efficacy, or a package's is below its threshold"; lines[0] != want {
+		t.Errorf("first line: got %q, want %q", lines[0], want)
+	}
+	if !strings.HasPrefix(lines[11], "   21  ") {
+		t.Errorf("last line: got %q, want code 21", lines[11])
+	}
+	previous := 0
+	for _, l := range lines {
+		code, err := strconv.Atoi(strings.TrimSpace(l[:5]))
+		if err != nil {
+			t.Fatalf("line %q has no code: %v", l, err)
+		}
+		if code <= previous {
+			t.Errorf("code %d comes after %d, want ascending", code, previous)
+		}
+		previous = code
 	}
 }
