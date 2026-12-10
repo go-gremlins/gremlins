@@ -328,6 +328,12 @@ func resolveCacheDir(modRoot string) error {
 	if rel, err := filepath.Rel(root, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("--%s %s lies inside the module %s; put it outside", paramCacheDir, abs, root)
 	}
+	// Create it before the first snapshot. A cold run otherwise creates the
+	// directory while writing the map, and that change in the parent makes the
+	// coverage run look as if the tests wrote into the module.
+	if err := os.MkdirAll(abs, 0o750); err != nil {
+		return fmt.Errorf("cannot create --%s %s: %w", paramCacheDir, abs, err)
+	}
 	configuration.Set(configuration.UnleashCacheDirKey, abs)
 
 	return nil
