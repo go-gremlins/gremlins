@@ -128,7 +128,17 @@ func longExplainer() string {
 		if those values are not met. Efficacy is the percent of KILLED mutants over
 		the total KILLED and LIVED mutants. Mutant coverage is the percent of total
 		KILLED + LIVED mutants, over the total mutants.
-	`)
+	`) + exitCodesHelp()
+}
+
+// exitCodesHelp lists every exit code in --help, so scripts and agents can read
+// what they mean from the binary they run, without the docs.
+func exitCodesHelp() string {
+	return "\nExit codes:\n" +
+		"    0  the run passed, or no mutant was in scope, so nothing was tested and no JSON report was written; with --mutant, every mutant was KILLED\n" +
+		"    1  Gremlins could not run: an invalid flag or configuration, no Go module, a failed coverage run, or a --mutant ID that matches no mutant or several\n" +
+		execution.Explain() +
+		"  130  the run was interrupted by SIGINT or SIGTERM\n"
 }
 
 func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) error {

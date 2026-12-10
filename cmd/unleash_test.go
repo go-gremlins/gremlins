@@ -38,6 +38,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/coverage"
 	"github.com/go-gremlins/gremlins/internal/engine"
+	"github.com/go-gremlins/gremlins/internal/execution"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -1052,5 +1053,18 @@ func TestModuleSnapshotSkipsACacheDirectoryInsideTheModule(t *testing.T) {
 	got := before.Changed(moduleSnapshot(root, work, cache))
 	if len(got) != 0 {
 		t.Errorf("cache writes inside the module counted as a change: %v", got)
+	}
+}
+
+func TestUnleashHelpListsTheExitCodes(t *testing.T) {
+	c, err := newUnleashCmd(context.Background())
+	if err != nil {
+		t.Fatalf("newUnleashCmd: %v", err)
+	}
+
+	for _, want := range []string{"Exit codes:", "\n    0  ", "\n    1  ", execution.Explain(), "\n  130  "} {
+		if !strings.Contains(c.cmd.Long, want) {
+			t.Errorf("unleash --help lacks %q:\n%s", want, c.cmd.Long)
+		}
 	}
 }
