@@ -271,7 +271,7 @@ func TestOutputScannerBoundsALine(t *testing.T) {
 		sut := &outputScanner{}
 		mustWrite(t, sut, strings.Repeat("x", 10))
 		mustWrite(t, sut, strings.Repeat("y", maxScannedLine)+"\n")
-		if got := len(sut.firstLine()); got != maxScannedLine {
+		if got := len(sut.outputHead()); got != maxScannedLine {
 			t.Errorf("kept %d bytes of the line, want %d", got, maxScannedLine)
 		}
 	})
@@ -305,22 +305,26 @@ func TestOutputScannerBoundsALine(t *testing.T) {
 	})
 }
 
-// TestOutputScannerFirstLine pins what the log says a run with no verdict
+// TestOutputScannerOutputHead pins what the log says a run with no verdict
 // printed.
-func TestOutputScannerFirstLine(t *testing.T) {
+func TestOutputScannerOutputHead(t *testing.T) {
 	t.Parallel()
 
 	for output, want := range map[string]string{
-		"":                                      "(no output)",
-		"\n  \n":                                "(no output)",
-		"\ngo: creating work dir: boom\nmore\n": "go: creating work dir: boom",
-		"go: unfinished":                        "go: unfinished",
-		"first\r\nsecond\r\n":                   "first",
+		"":       "(no output)",
+		"\n  \n": "(no output)",
+		"\ngo: creating work dir: boom\n\nmore\n": "go: creating work dir: boom\n\tmore",
+		"go: unfinished":      "go: unfinished",
+		"first\r\nsecond\r\n": "first\n\tsecond",
+		"# example.com/pkg\nx.go:3:7: undefined: y\nunfinished": "# example.com/pkg\n\tx.go:3:7: undefined: y\n\tunfinished",
+		"1\n2\n3\n4\n5\n6\n":        "1\n\t2\n\t3\n\t4\n\t5",
+		"1\n2\n3\n4\n5\nunfinished": "1\n\t2\n\t3\n\t4\n\t5",
+		"1\n2\n3\n4\nunfinished":    "1\n\t2\n\t3\n\t4\n\tunfinished",
 	} {
 		sut := &outputScanner{}
 		mustWrite(t, sut, output)
-		if got := sut.firstLine(); got != want {
-			t.Errorf("firstLine() after %q = %q, want %q", output, got, want)
+		if got := sut.outputHead(); got != want {
+			t.Errorf("outputHead() after %q = %q, want %q", output, got, want)
 		}
 	}
 }

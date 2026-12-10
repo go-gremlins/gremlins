@@ -102,6 +102,13 @@ func TestProgressLine(t *testing.T) {
 			want: "0/0 · 1h02m40s · killed 0 · lived 0 · timed out 0 · errored 0",
 		},
 		{
+			name: "exactly an hour",
+			setup: func(_ *report.Progress, c *fakeClock) {
+				c.advance(time.Hour)
+			},
+			want: "0/0 · 1h00m00s · killed 0 · lived 0 · timed out 0 · errored 0",
+		},
+		{
 			name: "a finished run is no longer slowest",
 			setup: func(p *report.Progress, _ *fakeClock) {
 				m := progressMutant("a", mutator.Runnable)
@@ -230,6 +237,22 @@ func TestProgressLineTruncatedKeepsEscapeSequencesWhole(t *testing.T) {
 		}
 		if strings.Contains(stripped, "\x1b") {
 			t.Fatalf("width %d: split escape sequence in %q", width, got)
+		}
+	}
+}
+
+// A segment that ends exactly at the width ends the line: the next, painted
+// one must not be kept with no text, which would leave a bare colour pair.
+func TestProgressLineTruncatedPaintsNoEmptySegment(t *testing.T) {
+	withColor(t)
+
+	p := runningProgress(t, 2*time.Minute+8*time.Second)
+	plain := p.Line(false, 0)
+	emptyPaint := regexp.MustCompile(`\x1b\[[0-9;]*m\x1b\[0m`)
+
+	for width := 1; width <= len([]rune(plain)); width++ {
+		if got := p.Line(true, width); emptyPaint.MatchString(got) {
+			t.Fatalf("width %d: %q paints an empty segment", width, got)
 		}
 	}
 }
