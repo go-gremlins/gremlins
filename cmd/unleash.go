@@ -328,12 +328,6 @@ func resolveCacheDir(modRoot string) error {
 	if rel, err := filepath.Rel(root, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("--%s %s lies inside the module %s; put it outside", paramCacheDir, abs, root)
 	}
-	// Create it before the first snapshot. A cold run otherwise creates the
-	// directory while writing the map, and that change in the parent makes the
-	// coverage run look as if the tests wrote into the module.
-	if err := os.MkdirAll(abs, 0o750); err != nil {
-		return fmt.Errorf("cannot create --%s %s: %w", paramCacheDir, abs, err)
-	}
 	configuration.Set(configuration.UnleashCacheDirKey, abs)
 
 	return nil
@@ -424,6 +418,12 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		return report.Results{}, err
 	}
 	if cacheDir != "" {
+		// Create it before the first snapshot. A cold run otherwise creates the
+		// directory while writing the map, and that new directory changes the
+		// module the coverage run is watching.
+		if err := os.MkdirAll(cacheDir, 0o750); err != nil {
+			return report.Results{}, fmt.Errorf("cannot create the test map cache directory %s: %w", cacheDir, err)
+		}
 		covOpts = append(covOpts, coverage.WithTestMapCacheDir(cacheDir))
 	}
 	c := coverage.New(workDir, mod, covOpts...)

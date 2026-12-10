@@ -992,6 +992,45 @@ func TestTestMapCacheDir(t *testing.T) {
 	})
 }
 
+// TestRunCreatesTheTestMapCacheDirBeforeTheTests covers a cold run: the map's
+// cache directory must exist when the tests start, otherwise writing the map
+// creates it later and the run looks as if the tests changed the module.
+func TestRunCreatesTheTestMapCacheDirBeforeTheTests(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go tool")
+	}
+	root := t.TempDir()
+	cache := filepath.Join(root, ".cache", "gremlins")
+	files := map[string]string{
+		"go.mod":  "module example.com/calc\n\ngo 1.21\n",
+		"calc.go": "package calc\n\nfunc Add(a, b int) int { return a + b }\n",
+		// The test fails when the cache directory is not there yet.
+		"calc_test.go": "package calc\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestAdd(t *testing.T) {\n\tif _, err := os.Stat(\".cache/gremlins\"); err != nil {\n\t\tt.Fatalf(\"cache directory missing before the tests ran: %v\", err)\n\t}\n\tif Add(1, 2) != 3 {\n\t\tt.Fatal(\"Add\")\n\t}\n}\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(root)
+	viper.Set(configuration.GremlinsCacheDirKey, cache)
+	viper.Set(configuration.UnleashWorkersKey, 1)
+	viper.Set(configuration.MutantTypeEnabledKey(mutator.ArithmeticBase), true)
+	defer viper.Reset()
+	mod, err := gomodule.Init(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := run(context.Background(), mod, t.TempDir(), mutantSelection{}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(cache)
+	if err != nil || !info.IsDir() {
+		t.Errorf("the test map cache directory was not created: %v", err)
+	}
+}
+
 func TestModuleSnapshotSkipsACacheDirectoryInsideTheModule(t *testing.T) {
 	root := t.TempDir()
 	work := filepath.Join(root, "work")

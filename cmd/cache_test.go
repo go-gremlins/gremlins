@@ -119,20 +119,3 @@ func TestResolveCacheDirWithoutAWorkingDirectory(t *testing.T) {
 		}
 	}
 }
-
-// TestResolveCacheDirCreatesTheDirectoryBeforeTheFirstSnapshot covers a cold
-// run: if the cache directory does not exist yet, writing the test map creates
-// it, which changes its parent and drops the run to one worker.
-func TestResolveCacheDirCreatesTheDirectoryBeforeTheFirstSnapshot(t *testing.T) {
-	defer viper.Reset()
-	parent := t.TempDir()
-	want := filepath.Join(parent, "cold-cache")
-	viper.Set(configuration.UnleashCacheDirKey, want)
-	if err := resolveCacheDir(t.TempDir()); err != nil {
-		t.Fatalf("resolveCacheDir: %v", err)
-	}
-	info, err := os.Stat(want)
-	if err != nil || !info.IsDir() {
-		t.Fatalf("cache directory was not created: %v", err)
-	}
-}
