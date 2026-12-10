@@ -1,5 +1,6 @@
 {
   "schema_version": 1,
+  "verdict": {"pass": true, "tested": 9, "matched_files": 3},
   "go_module": "example.com/go/module",
   "test_efficacy": 57.14285714285714,
   "mutations_coverage": 70,

@@ -160,21 +160,22 @@ func (mu *Engine) Discover() []mutator.Mutator {
 func (mu *Engine) Run(ctx context.Context) report.Results {
 	mu.mutantStream = make(chan mutator.Mutator)
 	type walkResult struct {
-		unmatched []string
-		err       error
+		files map[string]bool
+		err   error
 	}
 	walked := make(chan walkResult, 1)
 	go func() {
 		defer close(mu.mutantStream)
 		files, err := mu.walk()
-		walked <- walkResult{unmatched: mu.diffUnmatched(files), err: err}
+		walked <- walkResult{files: files, err: err}
 	}()
 
 	start := time.Now()
 	res := mu.executeTests(ctx)
 	select {
 	case w := <-walked:
-		res.DiffUnmatched, res.WalkErr = w.unmatched, w.err
+		res.DiffUnmatched, res.WalkErr = mu.diffUnmatched(w.files), w.err
+		res.DiffFiles = mu.diffFiles(w.files)
 	default: // cancelled before the walk finished
 	}
 	res.Elapsed = time.Since(start)
@@ -234,6 +235,20 @@ func (mu *Engine) diffUnmatched(walked map[string]bool) []string {
 	}
 
 	return changed
+}
+
+// diffFiles lists the Go files the diff changed, with their changed lines.
+func (mu *Engine) diffFiles(walked map[string]bool) []report.DiffFile {
+	var files []report.DiffFile
+	for _, name := range mu.codeData.Diff.ChangedGoFiles() {
+		f := report.DiffFile{Name: name, Walked: walked[name]}
+		for _, c := range mu.codeData.Diff[diff.FileName(name)] {
+			f.Changes = append(f.Changes, [2]int{c.StartLine, c.EndLine})
+		}
+		files = append(files, f)
+	}
+
+	return files
 }
 
 // buildContext is go/build's default context (GOOS, GOARCH, cgo) plus the
@@ -376,12 +391,16 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		if len(mu.mutantIDs) > 0 && !slices.Contains(mu.mutantIDs, tm.ID()) {
 			continue
 		}
-		if directives.isSuppressed(pos, mutantType) {
+		if note, ok := directives.suppression(pos, mutantType); ok {
 			tm.SetStatus(mutator.Skipped)
+			tm.SetOutcome(mutator.Outcome{Reason: mutator.ReasonSuppressed, Detail: note})
 		} else {
 			// A selected mutant with no coverage to consult is tested.
 			unknown := mu.mutantIDs != nil && mu.codeData.Cov == nil
 			tm.SetStatus(mu.mutationStatus(pos, unknown || inSpans(evaluated, node.TokPos)))
+			if tm.Status() == mutator.Skipped {
+				tm.SetOutcome(mutator.Outcome{Reason: mutator.ReasonNotInDiff})
+			}
 		}
 		if !mu.viable(tm.Status(), pos, tok, mt) {
 			continue
@@ -529,13 +548,14 @@ func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator) {
 	worker := workerpool.NewWorker(0, poolName)
 	for _, m := range timedOut {
 		if checkDone(ctx) {
-			first := m.Status()
+			first, firstOutcome := m.Status(), m.Outcome()
 			out := make(chan mutator.Mutator, 1)
 			wg := &sync.WaitGroup{}
 			wg.Add(1)
 			mu.jDealer.NewExecutor(m, out, wg).Start(worker)
 			if m.Status() == mutator.Skipped {
 				m.SetStatus(first)
+				m.SetOutcome(firstOutcome)
 			} else {
 				m.SetRetried(true)
 			}

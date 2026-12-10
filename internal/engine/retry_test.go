@@ -18,6 +18,7 @@ package engine_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -79,6 +80,7 @@ func (e *retryExecutor) Start(_ *workerpool.Worker) {
 		d.onFirst()
 	}
 	e.mut.SetStatus(status)
+	e.mut.SetOutcome(mutator.Outcome{Detail: fmt.Sprintf("run %d", run)})
 
 	d.mu.Lock()
 	d.running--
@@ -150,6 +152,14 @@ func TestTimedOutMutantsRunAgainAlone(t *testing.T) {
 				if m.Status() != tc.want || m.Retried() != tc.wantRetried || d.runs[m] != tc.wantRuns {
 					t.Errorf("%s: got %s, retried %t, %d runs; want %s, retried %t, %d runs",
 						m.Position(), m.Status(), m.Retried(), d.runs[m], tc.want, tc.wantRetried, tc.wantRuns)
+				}
+				// The outcome is that of the run whose verdict was kept.
+				from := tc.wantRuns
+				if !tc.wantRetried {
+					from = 1
+				}
+				if want := fmt.Sprintf("run %d", from); m.Outcome().Detail != want {
+					t.Errorf("%s: got the outcome of %q, want that of %q", m.Position(), m.Outcome().Detail, want)
 				}
 			}
 			if d.overlapped {

@@ -36,6 +36,50 @@ type OutputResult struct {
 	ElapsedTime       float64      `json:"elapsed_time"`
 	MutatorStatistics MutatorType  `json:"mutator_statistics"`
 	BaselineVerified  bool         `json:"baseline_verified"`
+
+	Verdict Verdict `json:"verdict"`
+	// Diff is set under --diff, TestMap under --test-selection.
+	Diff    *Diff          `json:"diff,omitempty"`
+	TestMap *TestMap       `json:"test_map,omitempty"`
+	Config  map[string]any `json:"config"`
+	// Timeout is how long, in seconds, each mutant's tests were allowed.
+	Timeout float64 `json:"timeout,omitempty"`
+}
+
+// Verdict is whether the run passes, the exit code it ends with and why.
+type Verdict struct {
+	Reasons      []string `json:"reasons,omitempty"`
+	Pass         bool     `json:"pass"`
+	ExitCode     int      `json:"exit_code,omitempty"`
+	Tested       int      `json:"tested"`
+	MatchedFiles int      `json:"matched_files"`
+}
+
+// Diff is what --diff compared against and the Go files it changed.
+type Diff struct {
+	Base  string     `json:"base"`
+	Files []DiffFile `json:"files"`
+}
+
+// DiffFile is a changed Go file; Walked is false when the run never reached it.
+type DiffFile struct {
+	Filename string      `json:"file_name"`
+	Changes  []LineRange `json:"changes"`
+	Walked   bool        `json:"walked"`
+}
+
+// LineRange is a run of changed lines, both ends included.
+type LineRange struct {
+	StartLine int `json:"start_line"`
+	EndLine   int `json:"end_line"`
+}
+
+// TestMap counts the tests --test-selection mapped, and how many of them
+// came from the cache.
+type TestMap struct {
+	Tests  int `json:"tests"`
+	Mapped int `json:"mapped"`
+	Reused int `json:"reused"`
 }
 
 // OutputFile represents a single file in the OutputResult data structure.
@@ -52,13 +96,19 @@ type Mutation struct {
 	Type     string `json:"type"`
 	Status   string `json:"status"`
 	// Original and Mutated are the lines the mutant rewrites, set once it ran.
-	Original  string   `json:"original,omitempty"`
-	Mutated   string   `json:"mutated,omitempty"`
-	TestsRun  []string `json:"tests_run,omitempty"`
-	Line      int      `json:"line"`
-	Column    int      `json:"column"`
-	EndLine   int      `json:"end_line"`
-	EndColumn int      `json:"end_column"`
+	Original string   `json:"original,omitempty"`
+	Mutated  string   `json:"mutated,omitempty"`
+	TestsRun []string `json:"tests_run,omitempty"`
+	// Reason says why a mutant reached no verdict or was not run.
+	Reason       string `json:"reason,omitempty"`
+	ReasonDetail string `json:"reason_detail,omitempty"`
+	// Elapsed and TimeoutUsed are in seconds, set once its tests ran.
+	Elapsed     float64 `json:"elapsed,omitempty"`
+	TimeoutUsed float64 `json:"timeout_used,omitempty"`
+	Line        int     `json:"line"`
+	Column      int     `json:"column"`
+	EndLine     int     `json:"end_line"`
+	EndColumn   int     `json:"end_column"`
 	// Retried marks a status that comes from a second run, after the first TIMED OUT.
 	Retried bool `json:"retried,omitempty"`
 

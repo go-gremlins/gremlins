@@ -145,6 +145,7 @@ type mutantStub struct {
 	overlay     string
 	applyCalled bool
 	testsRun    []string
+	outcome     mutator.Outcome
 
 	hasApplyError bool
 	retried       bool
@@ -156,6 +157,14 @@ func (*mutantStub) ID() string {
 
 func (*mutantStub) Function() string {
 	return ""
+}
+
+func (m *mutantStub) Outcome() mutator.Outcome {
+	return m.outcome
+}
+
+func (m *mutantStub) SetOutcome(o mutator.Outcome) {
+	m.outcome = o
 }
 
 func (m *mutantStub) Type() mutator.Type {

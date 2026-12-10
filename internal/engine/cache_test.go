@@ -307,6 +307,11 @@ func newFakeCache(t *testing.T, fake *fakeGoTest, s fakeCacheSetup) *fakeCache {
 
 // judge runs one mutant of pkg through an executor and returns its status.
 func (c *fakeCache) judge(pkg string) mutator.Status {
+	return c.judged(pkg).Status()
+}
+
+// judged runs one mutant of pkg through an executor and returns it.
+func (c *fakeCache) judged(pkg string) mutator.Mutator {
 	mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ConditionalsBoundary, pkg: pkg, overlay: c.overlay}
 	outCh := make(chan mutator.Mutator, 1)
 	var wg sync.WaitGroup
@@ -314,7 +319,7 @@ func (c *fakeCache) judge(pkg string) mutator.Status {
 	c.dealer.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
 	wg.Wait()
 
-	return (<-outCh).Status()
+	return <-outCh
 }
 
 // TestTheExecutorStoresWhatItsRunProves follows one mutant through the
@@ -353,8 +358,19 @@ func TestTheExecutorStoresWhatItsRunProves(t *testing.T) {
 			c := newFakeCache(t, fake, fakeCacheSetup{set: map[string]any{configuration.UnleashConfirmKillsKey: tc.confirm}})
 			for i := range 2 {
 				fake.failNext(tc.fails)
-				if got := c.judge(cachePkg); got != tc.want {
+				m := c.judged(cachePkg)
+				if got := m.Status(); got != tc.want {
 					t.Fatalf("run %d: got %s, want %s", i, got, tc.want)
+				}
+				// A verdict served from the cache says so, and has no run to time.
+				want := mutator.Outcome{Timeout: c.dealer.Timeout()}
+				if i == 1 && tc.stored {
+					want = mutator.Outcome{Reason: mutator.ReasonCached}
+				}
+				got := m.Outcome()
+				got.Elapsed = 0
+				if got != want {
+					t.Errorf("run %d: got outcome %+v, want %+v", i, got, want)
 				}
 			}
 			hits, stores, cached := c.dealer.CacheStats()

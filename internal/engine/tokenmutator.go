@@ -56,6 +56,7 @@ type TokenMutator struct {
 	testsRun       []string
 	coverageReason string
 	retried        bool
+	outcome        mutator.Outcome
 }
 
 // NewTokenMutant initialises a TokenMutator.
@@ -274,6 +275,16 @@ func (m *TokenMutator) CoverageReason() string {
 // SetCoverageReason records why the TokenMutator can't be covered.
 func (m *TokenMutator) SetCoverageReason(reason string) {
 	m.coverageReason = reason
+}
+
+// Outcome returns what testing the TokenMutator found besides its status.
+func (m *TokenMutator) Outcome() mutator.Outcome {
+	return m.outcome
+}
+
+// SetOutcome records what testing the TokenMutator found besides its status.
+func (m *TokenMutator) SetOutcome(o mutator.Outcome) {
+	m.outcome = o
 }
 
 // MutatedSnippet returns the mutated code snippet around the mutation point.

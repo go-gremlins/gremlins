@@ -261,6 +261,20 @@ func GetDuration(k string) (time.Duration, error) {
 	}
 }
 
+// Effective returns the value of every setting a run reads, after flags,
+// the config file and defaults have been applied.
+func Effective() map[string]any {
+	mutex.RLock()
+	defer mutex.RUnlock()
+
+	settings := map[string]any{}
+	for _, k := range knownKeys() {
+		settings[k] = viper.Get(k)
+	}
+
+	return settings
+}
+
 // Reset is used mainly for testing purposes, in order to clean up the Viper
 // instance.
 func Reset() {

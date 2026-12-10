@@ -116,8 +116,8 @@ func TestExecutorAppliesTheMutantThroughAnOverlay(t *testing.T) {
 
 		select {
 		case got := <-outCh:
-			if got.Status() != mutator.Errored {
-				t.Errorf("got %s, want %s", got.Status(), mutator.Errored)
+			if got.Status() != mutator.Errored || got.Outcome().Reason != mutator.ReasonApplyFailed {
+				t.Errorf("got %s for %q, want %s for %s", got.Status(), got.Outcome().Reason, mutator.Errored, mutator.ReasonApplyFailed)
 			}
 		default:
 			t.Fatal("the mutant was dropped from the results")
@@ -160,6 +160,7 @@ func TestMutatorTestExecution(t *testing.T) {
 		name          string
 		mutantStatus  mutator.Status
 		wantMutStatus mutator.Status
+		wantReason    mutator.Reason
 		// wantLog is what the log must say of a run with no verdict; a run
 		// with one must not log "reached no verdict" at all.
 		wantLog string
@@ -187,6 +188,7 @@ func TestMutatorTestExecution(t *testing.T) {
 			testResult:    fakeExecCommandBuildFailure,
 			mutantStatus:  mutator.Runnable,
 			wantMutStatus: mutator.NotViable,
+			wantReason:    mutator.ReasonBuildFailed,
 		},
 		{
 			// go test exits 1 for a package that does not compile (#321).
@@ -194,6 +196,7 @@ func TestMutatorTestExecution(t *testing.T) {
 			testResult:    fakeExecCommandGoBuildFailure,
 			mutantStatus:  mutator.Runnable,
 			wantMutStatus: mutator.NotViable,
+			wantReason:    mutator.ReasonBuildFailed,
 		},
 		{
 			// go exits 1 here as it does for a failing test, but no test ran.
@@ -201,6 +204,7 @@ func TestMutatorTestExecution(t *testing.T) {
 			testResult:    fakeExecCommandGoFailure,
 			mutantStatus:  mutator.Runnable,
 			wantMutStatus: mutator.Errored,
+			wantReason:    mutator.ReasonNoFailingTest,
 			wantLog:       "reached no verdict: go test exited 1, but no test binary ran and failed; its output began: go: creating work dir",
 		},
 		{
@@ -209,6 +213,7 @@ func TestMutatorTestExecution(t *testing.T) {
 			testResult:    fakeExecCommandSignalledTestBinary,
 			mutantStatus:  mutator.Runnable,
 			wantMutStatus: mutator.Errored,
+			wantReason:    mutator.ReasonSignal,
 			wantLog:       "reached no verdict: the test binary was terminated by a signal",
 		},
 	}
@@ -260,6 +265,12 @@ func TestMutatorTestExecution(t *testing.T) {
 
 			if got.Status() != tc.wantMutStatus {
 				t.Errorf("expected mutation to be %v, but got: %v", tc.wantMutStatus, got.Status())
+			}
+			if r := got.Outcome().Reason; r != tc.wantReason {
+				t.Errorf("want reason %q, got %q", tc.wantReason, r)
+			}
+			if run := tc.mutantStatus == mutator.Runnable; run != (got.Outcome().Timeout == expectedTimeout*engine.DefaultTimeoutCoefficient) {
+				t.Errorf("want the timeout recorded only for a run, got %s", got.Outcome().Timeout)
 			}
 			switch {
 			case tc.wantLog != "" && !strings.Contains(logged.String(), tc.wantLog):
@@ -873,6 +884,10 @@ func TestRunPastItsTimeoutIsTimedOut(t *testing.T) {
 	if got := mut.Status(); got != mutator.TimedOut {
 		t.Errorf("want %s, got %s", mutator.TimedOut, got)
 	}
+	// The one-second floor, and a run that went on until it.
+	if o := mut.Outcome(); o.Reason != mutator.ReasonTimeout || o.Timeout != time.Second || o.Elapsed < time.Second {
+		t.Errorf("want a timeout after the 1s it was allowed, got %+v", o)
+	}
 }
 
 // go test exits 1 when a test binary's -timeout expires, as for a failing
@@ -1010,8 +1025,9 @@ func TestInterruptedRunSkipsTheMutantsInFlight(t *testing.T) {
 	mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
 	wg.Wait()
 
-	if got := (<-outCh).Status(); got != mutator.Skipped {
-		t.Errorf("want %s, got %s", mutator.Skipped, got)
+	got := <-outCh
+	if got.Status() != mutator.Skipped || got.Outcome().Reason != mutator.ReasonInterrupted {
+		t.Errorf("want %s for %s, got %s for %q", mutator.Skipped, mutator.ReasonInterrupted, got.Status(), got.Outcome().Reason)
 	}
 }
 
@@ -1033,8 +1049,8 @@ func TestInterruptedRunStartsNoMoreMutants(t *testing.T) {
 	mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
 	wg.Wait()
 
-	if status := (<-outCh).Status(); status != mutator.Skipped {
-		t.Errorf("want %s, got %s", mutator.Skipped, status)
+	if m := <-outCh; m.Status() != mutator.Skipped || m.Outcome().Reason != mutator.ReasonInterrupted {
+		t.Errorf("want %s for %s, got %s for %q", mutator.Skipped, mutator.ReasonInterrupted, m.Status(), m.Outcome().Reason)
 	}
 	if got.command != "" {
 		t.Errorf("want no test run, got %q", got.command)
@@ -1077,8 +1093,8 @@ func TestTestRunThatCannotStartIsErrored(t *testing.T) {
 	mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
 	wg.Wait()
 
-	if got := (<-outCh).Status(); got != mutator.Errored {
-		t.Errorf("want %s, got %s", mutator.Errored, got)
+	if got := <-outCh; got.Status() != mutator.Errored || got.Outcome().Reason != mutator.ReasonStartFailed {
+		t.Errorf("want %s for %s, got %s for %q", mutator.Errored, mutator.ReasonStartFailed, got.Status(), got.Outcome().Reason)
 	}
 	if !strings.Contains(out.String(), "could not start") {
 		t.Errorf("want the start failure logged, got %q", out.String())

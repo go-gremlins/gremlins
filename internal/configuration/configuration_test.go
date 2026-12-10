@@ -476,3 +476,20 @@ func TestArePathsNotSet(t *testing.T) {
 		})
 	}
 }
+
+// The report lists every setting a run reads, so a reader need not guess the defaults.
+func TestEffectiveListsEveryKnownKey(t *testing.T) {
+	defer viper.Reset()
+	viper.Set(UnleashWorkersKey, 3)
+
+	got := Effective()
+
+	if got[UnleashWorkersKey] != 3 {
+		t.Errorf("want 3 workers, got %v", got[UnleashWorkersKey])
+	}
+	for _, k := range []string{UnleashDiffRef, MutantTypeEnabledKey(mutator.ArithmeticBase)} {
+		if _, ok := got[k]; !ok {
+			t.Errorf("want %s listed", k)
+		}
+	}
+}

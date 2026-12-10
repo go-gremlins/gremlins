@@ -878,3 +878,52 @@ func F() int {
 		})
 	}
 }
+
+// The report lists a suppressed mutant with the note its directive gives.
+func TestDirectiveSuppressionNote(t *testing.T) {
+	t.Parallel()
+
+	src := `//nomutant:invert-bitwise generated code
+package p
+
+func F(a, b int) int {
+	x := a + b //nomutant:arithmetic-base, invert-negatives sums are checked elsewhere
+	//nomutant:all
+	y := a - b
+	return x ^ y
+}
+`
+	set, file := parseSrc(t, src)
+	idx := buildDirectiveIndex(set, file)
+
+	for _, tc := range []struct {
+		pos  token.Position
+		mt   mutator.Type
+		want string
+	}{
+		{positionOf(t, set, src, "+"), mutator.ArithmeticBase, "sums are checked elsewhere"},
+		{positionOf(t, set, src, "- b"), mutator.ArithmeticBase, ""},
+		{positionOf(t, set, src, "^"), mutator.InvertBitwise, "generated code"},
+	} {
+		note, ok := idx.suppression(tc.pos, tc.mt)
+		if !ok || note != tc.want {
+			t.Errorf("%s at line %d: want suppressed with %q, got %v %q", tc.mt, tc.pos.Line, tc.want, ok, note)
+		}
+	}
+	if _, ok := idx.suppression(positionOf(t, set, src, "+"), mutator.InvertLogical); ok {
+		t.Error("want a type no directive names left alone")
+	}
+}
+
+func TestDirectiveScopeUnionKeepsBothNotes(t *testing.T) {
+	t.Parallel()
+
+	a := directiveScope{all: true, note: "first"}
+	b := directiveScope{types: map[mutator.Type]struct{}{mutator.ArithmeticBase: {}}, note: "second"}
+	if got := a.union(b).note; got != "first; second" {
+		t.Errorf("want both notes, got %q", got)
+	}
+	if got := b.union(directiveScope{types: map[mutator.Type]struct{}{}}).note; got != "second" {
+		t.Errorf("want the one note, got %q", got)
+	}
+}
