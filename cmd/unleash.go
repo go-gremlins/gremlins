@@ -389,17 +389,6 @@ func testMapCacheDir() (string, error) {
 	return filepath.Abs(dir)
 }
 
-// testMapCacheOptions points the test map cache at the configured cache
-// directory, when there is one.
-func testMapCacheOptions() []coverage.Option {
-	dir, err := testMapCacheDir()
-	if dir == "" || err != nil {
-		return nil
-	}
-
-	return []coverage.Option{coverage.WithTestMapCacheDir(dir)}
-}
-
 // moduleSnapshot records the module, leaving out the work directory and a
 // cache directory that lives inside the module, so cache writes are not
 // mistaken for the tests changing the tree.
