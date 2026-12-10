@@ -547,7 +547,7 @@ func (m *mutantExecutor) runTests(dir string, env []string, overlay string, sel 
 				m.mutant.Position())
 		default:
 			log.Errorf("test run for %s reached no verdict: go test exited 1, but no test binary ran and failed;"+
-				" its output began: %s\n", m.mutant.Position(), out.firstLine())
+				" its output began: %s\n", m.mutant.Position(), out.outputHead())
 		}
 
 		return status, false
@@ -762,13 +762,18 @@ var goSignalPrefix = []byte("signal: ")
 // goRunTimedOut starts what a test binary prints when its -timeout expires.
 var goRunTimedOut = []byte("panic: test timed out after ")
 
+// headLines is how many non-blank lines of a run with no verdict the log
+// shows: go's "# pkg" header alone doesn't say what failed.
+const headLines = 5
+
 // goBuildFailed is the line go prints for a package that does not compile.
 var goBuildFailed = regexp.MustCompile(`^FAIL\t\S+ \[build failed\]$`)
 
 // outputScanner is an io.Writer that reads go test's output line by line and
 // keeps only what classifies the run, so its memory use is bounded.
 type outputScanner struct {
-	line, first []byte
+	line        []byte
+	head        [][]byte // the first headLines non-blank lines
 	mu          sync.Mutex
 	overflow    bool
 	afterSignal bool // the previous line was go's "signal: …" line
@@ -818,8 +823,8 @@ func (s *outputScanner) endLine() {
 		}
 	}
 	s.afterSignal = !s.overflow && bytes.HasPrefix(l, goSignalPrefix)
-	if len(s.first) == 0 && len(bytes.TrimSpace(l)) > 0 {
-		s.first = append([]byte(nil), l...)
+	if len(s.head) < headLines && len(bytes.TrimSpace(l)) > 0 {
+		s.head = append(s.head, append([]byte(nil), l...))
 	}
 	s.line = s.line[:0]
 	s.overflow = false
@@ -866,18 +871,20 @@ func (s *outputScanner) sawSignalledTestBinary() bool {
 	return s.signalled
 }
 
-// firstLine is the first non-blank line of the output, or the unfinished
-// line when none has ended, for the log of a run with no verdict.
-func (s *outputScanner) firstLine() string {
+// outputHead is the first headLines non-blank lines of the output, counting an
+// unfinished last line, for the log of a run with no verdict. Lines after the
+// first are indented on lines of their own.
+func (s *outputScanner) outputHead() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	switch {
-	case len(s.first) > 0:
-		return string(s.first)
-	case len(bytes.TrimSpace(s.line)) > 0:
-		return string(s.line)
-	default:
+	lines := s.head
+	if len(lines) < headLines && len(bytes.TrimSpace(s.line)) > 0 {
+		lines = append(lines[:len(lines):len(lines)], s.line)
+	}
+	if len(lines) == 0 {
 		return "(no output)"
 	}
+
+	return string(bytes.Join(lines, []byte("\n\t")))
 }
