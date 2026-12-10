@@ -63,8 +63,14 @@ func liveViewPossible() bool {
 	fd := os.Stderr.Fd()
 	isTerminal := isatty.IsTerminal(fd) || isatty.IsCygwinTerminal(fd)
 
+	return liveViewFits(isTerminal, termWidth, runtime.GOOS, os.Getenv("TERM"))
+}
+
+// liveViewFits is liveViewPossible's decision, apart from the terminal it
+// reads. width is asked only of a terminal.
+func liveViewFits(isTerminal bool, width func() int, goos, term string) bool {
 	// The live view hasn't been verified on a Windows console.
-	return isTerminal && termWidth() > 0 && runtime.GOOS != "windows" && os.Getenv("TERM") != "dumb"
+	return isTerminal && width() > 0 && goos != "windows" && term != "dumb"
 }
 
 // startProgress shows p on stderr in the given mode until the returned
