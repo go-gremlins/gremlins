@@ -476,3 +476,33 @@ func TestArePathsNotSet(t *testing.T) {
 		})
 	}
 }
+
+func TestCacheDirFromEnv(t *testing.T) {
+	t.Cleanup(viper.Reset)
+	dir := filepath.Join(t.TempDir(), "gremlins-cache")
+	t.Setenv("GREMLINS_CACHE_DIR", dir)
+
+	if err := Init([]string{t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := Get[string](GremlinsCacheDirKey); got != dir {
+		t.Errorf("want cache dir %q from GREMLINS_CACHE_DIR, got %q", dir, got)
+	}
+}
+
+func TestCacheDirFromConfigFile(t *testing.T) {
+	t.Cleanup(viper.Reset)
+	cfgDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(cfgDir, ".gremlins.yaml"), []byte("cache-dir: /from/file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Init([]string{cfgDir}); err != nil {
+		t.Fatalf("cache-dir must be a known key: %v", err)
+	}
+
+	if got := Get[string](GremlinsCacheDirKey); got != "/from/file" {
+		t.Errorf("want cache dir from the config file, got %q", got)
+	}
+}
