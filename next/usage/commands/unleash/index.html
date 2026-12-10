@@ -2557,7 +2557,8 @@ survives, the report names the tests that ran against it:</p>
 </code></pre></div>
 <p>Go's coverage profile does not record which test executed a block, so Gremlins builds a map
 first: it compiles each package's test binary once and runs each test on its own with coverage.
-The map is cached under <code>gremlins/testmap</code> in your user cache directory, one file per package
+The map is cached under <code>gremlins/testmap</code> in the user cache directory, or inside <code>cache-dir</code> when it is set
+(with <code>GREMLINS_CACHE_DIR</code>, when you want a fixed place such as in CI), one file per package
 of each module checkout, so a run scoped to one package keeps the rest of the map. A package is
 re-mapped only when its test binary's build ID or a file under its <code>testdata</code> directory changes.
 On an unchanged tree the map costs one <code>go list</code> for the run, then a parse of each package's

@@ -10,6 +10,15 @@
       "type": "boolean",
       "default": false
     },
+    "cache-dir": {
+      "title": "Cache directory",
+      "description": "Where Gremlins keeps its caches, instead of the user cache directory. Can be set with GREMLINS_CACHE_DIR",
+      "type": "string",
+      "default": "",
+      "examples": [
+        "/var/cache/gremlins"
+      ]
+    },
     "unleash": {
       "type": "object",
       "properties": {

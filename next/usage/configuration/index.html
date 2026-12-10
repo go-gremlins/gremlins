@@ -1507,6 +1507,7 @@ defaults. A key that is not in it, such as a misspelled one, is an error:
 Gremlins names every unknown key and, when a known key is close, suggests it.
 A config file that is not valid YAML is an error too.</p>
 <div class="highlight"><pre><span></span><code><span class="nt">silent</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+<span class="nt">cache-dir</span><span class="p">:</span><span class="w"> </span><span class="s">""</span><span class="w"> </span><span class="c1">#(15)</span>
 <span class="nt">unleash</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">integration</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
 <span class="w">  </span><span class="nt">dry-run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
@@ -1591,6 +1592,10 @@ A config file that is not valid YAML is an error too.</p>
     <a href="../commands/unleash/#cache-dir"><code>unleash</code> command</a>.</li>
 <li>By default <code>false</code>. Set to <code>true</code> to run a mutant that times out once
     more, alone, before it is reported.</li>
+<li>By default empty, which means the user cache directory (<code>os.UserCacheDir</code>, such as <code>~/.cache</code>
+    on Linux). Set it, or the <code>GREMLINS_CACHE_DIR</code> environment variable, to keep the test map in one
+    fixed place, for example to save and restore it in CI. This is the test map cache; <code>unleash.cache-dir</code>
+    is the separate mutant verdict cache.</li>
 </ol>
 <p>For further information check the specific command documentation.</p>
 <div class="admonition tip">
