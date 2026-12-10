@@ -219,8 +219,16 @@ func (mu *Engine) walk() (map[string]bool, error) {
 // isSkippedDir reports whether dir holds code that is not the module's own:
 // testdata routinely holds intentionally malformed Go fixtures, and vendor
 // holds third-party code. The go command's ./... skips both as well.
+// A name that starts with a dot or an underscore is skipped too, the way the
+// go command skips it: those are a module cache, an editor folder or an
+// examples directory, not part of the build. The root is never skipped.
 func isSkippedDir(path string, d fs.DirEntry) bool {
-	return path != "." && (d.Name() == "testdata" || d.Name() == "vendor")
+	if path == "." {
+		return false
+	}
+	name := d.Name()
+
+	return name == "testdata" || name == "vendor" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
 }
 
 // diffUnmatched returns the Go files the diff changed when none of them was
