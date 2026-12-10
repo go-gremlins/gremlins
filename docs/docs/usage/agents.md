@@ -65,14 +65,15 @@ reason a reviewer can check, and lists in its report.
 ### 1. Run on the change
 
 ```sh
-gremlins unleash --silent --diff origin/main -o report.json
+dir="$(mktemp -d)"
+gremlins unleash --silent --diff origin/main -o "$dir/report.json"
 ```
 
 [`--diff`](commands/unleash/index.md#diff) limits the run to the code the branch changed, including uncommitted and
 untracked files. [`--silent`](commands/index.md#silent) drops the line Gremlins prints per mutant and the summary,
 which are all in the report, and keeps errors and the progress line. `-o` writes the
-[JSON report](commands/unleash/index.md#output) to a file. `-o -` writes it to stdout instead, but agents' shells
-often merge stdout and stderr, so a file is safer.
+[JSON report](commands/unleash/index.md#output) to a file, here outside the repo so that it doesn't end up in the
+change. `-o -` writes it to stdout instead, but agents' shells often merge stdout and stderr, so a file is safer.
 
 ### 2. Read the report
 
@@ -99,7 +100,7 @@ scope by a missing report or by every status being `SKIPPED`.
 ### 3. Write the test, then prove it
 
 ```sh
-gremlins unleash --silent --mutant <id> -o mutant.json
+gremlins unleash --silent --mutant <id> -o "$dir/mutant.json"
 ```
 
 [`--mutant`](commands/unleash/index.md#mutant) tests only that mutant, and exits 0 only if it is KILLED. Any other

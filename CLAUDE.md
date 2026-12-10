@@ -165,7 +165,7 @@ make clean
 ## Keeping Gremlins, its docs and the agent plugin in sync
 
 The agent skill lives in go-gremlins/gremlins-agent-plugin. It drives
-`gremlins unleash` through `--diff`, `--mutant`, the JSON report (`-o -`)
+`gremlins unleash` through `--diff`, `--mutant`, the JSON report (`-o <file>`)
 and `gremlins unleash --help`, and tells users how to install Gremlins.
 
 If a change here alters any of that (a flag the skill uses, a JSON field
