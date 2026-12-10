@@ -381,6 +381,30 @@ func guardWorkers(changed []string) {
 	configuration.Set(configuration.UnleashWorkersKey, 1)
 }
 
+// testMapCacheDir is the configured cache directory (cache-dir, or
+// GREMLINS_CACHE_DIR), made absolute so it still points at the same place
+// after coverage moves into the module root, or "" when it is unset.
+func testMapCacheDir() (string, error) {
+	dir := configuration.Get[string](configuration.GremlinsCacheDirKey)
+	if dir == "" {
+		return "", nil
+	}
+
+	return filepath.Abs(dir)
+}
+
+// moduleSnapshot records the module, leaving out the work directory and a
+// cache directory that lives inside the module, so cache writes are not
+// mistaken for the tests changing the tree.
+func moduleSnapshot(root, workDir, cacheDir string) gomodule.Snapshot {
+	skip := []string{workDir}
+	if cacheDir != "" {
+		skip = append(skip, cacheDir)
+	}
+
+	return gomodule.TakeSnapshot(root, skip...)
+}
+
 func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantSelection) (report.Results, error) {
 	var fDiff diff.Diff
 	var covOpts []coverage.Option
@@ -399,6 +423,19 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		}
 	}
 
+	cacheDir, err := testMapCacheDir()
+	if err != nil {
+		return report.Results{}, err
+	}
+	if cacheDir != "" {
+		// Create it before the first snapshot. A cold run otherwise creates the
+		// directory while writing the map, and that new directory changes the
+		// module the coverage run is watching.
+		if err := os.MkdirAll(cacheDir, 0o750); err != nil {
+			return report.Results{}, fmt.Errorf("cannot create the test map cache directory %s: %w", cacheDir, err)
+		}
+		covOpts = append(covOpts, coverage.WithTestMapCacheDir(cacheDir))
+	}
 	c := coverage.New(workDir, mod, covOpts...)
 
 	exclude, err := exclusion.New()
@@ -408,7 +445,7 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 
 	// The workers share the module, so a suite that writes into it could
 	// collide with itself.
-	before := gomodule.TakeSnapshot(mod.Root, workDir)
+	before := moduleSnapshot(mod.Root, workDir, cacheDir)
 	cProfile, err := c.Run()
 	if err != nil {
 		return report.Results{}, fmt.Errorf("failed to gather coverage: %w", err)
@@ -433,7 +470,7 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		// mutants' tests reach, so each is tested.
 		covered = nil
 	}
-	guardWorkers(before.Changed(gomodule.TakeSnapshot(mod.Root, workDir)))
+	guardWorkers(before.Changed(moduleSnapshot(mod.Root, workDir, cacheDir)))
 
 	wdDealer := workdir.NewCachedDealer(workDir)
 	defer wdDealer.Clean()
