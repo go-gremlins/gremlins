@@ -49,6 +49,8 @@ Every exit code `unleash` uses. Scripts and agents can rely on them: a code keep
 | 21   | `--mutant`: a mutant is FLAKY                                                                                            |
 | 130  | The run was interrupted by SIGINT or SIGTERM before it finished                                                          |
 
+`gremlins unleash --help` lists the same codes, for the version installed.
+
 Gremlins could not run (1): an invalid flag or configuration, no Go module, a coverage run that failed, or a
 `--mutant` ID that matches no mutant or several.
 
