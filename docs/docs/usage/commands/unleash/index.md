@@ -87,11 +87,13 @@ mutants, and writes it as `coverage_reason` in the [JSON output](#output):
 
 ```
  NOT COVERED ARITHMETIC_BASE at limits.go:3:18 [limits.go:maxSize:ARITHMETIC_BASE#1]
-   outside a function body, where Go's coverage profile has no blocks: move the expression into a function, or ...
+   outside a function body, and no test of its package ran: add a test to the package, or suppress it with ...
 ```
 
-- **Outside a function body**: package-level `const`, `var` and `type` declarations and function signatures. No test
-  can cover them; move the expression into a function, or suppress it with a `//nomutant` directive.
+- **Outside a function body**: package-level `const`, `var` and `type` declarations and function signatures. They
+  have no blocks, but they run whenever a test of their package does, so their mutants are tested, with the whole
+  package's tests, once the package has a test file or the profile shows its code ran. Without either, add a test
+  to the package, or suppress the mutant with a `//nomutant` directive.
 - **A switch case**: a case condition has no block of its own, so it counts as covered only once a test selects its
   clause, a later clause or the default. A test fixes this one: add it, or rewrite the switch as `if`/`else`.
 - **A later expression of a case list**: in `case a, b+1:`, the clause can run because `a` matched, so only a later
@@ -719,7 +721,7 @@ The output file in JSON format and has the following structure:
           "type": "ARITHMETIC_BASE",
           "status": "NOT COVERED",
           "package": "github.com/go-gremlins/gremlins",
-          "coverage_reason": "outside a function body, where Go's coverage profile has no blocks: ..."
+          "coverage_reason": "outside a function body, and no test of its package ran: ..."
           //(11)
         },
         {

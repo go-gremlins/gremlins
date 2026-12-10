@@ -25,7 +25,7 @@ import (
 
 // Reasons a NOT COVERED mutant gives when the coverage profile can't show it ran.
 const (
-	reasonOutsideFunc = "outside a function body, where Go's coverage profile has no blocks: move the expression into a function, or suppress it with //nomutant"
+	reasonOutsideFunc = "outside a function body, and no test of its package ran: add a test to the package, or suppress it with //nomutant"
 	reasonSwitchCase  = "case conditions have no coverage blocks: one counts as covered once a test selects its clause, a later clause or the default; add that test, or rewrite the switch as if/else"
 	reasonLaterExpr   = "a later expression of a case list has no coverage block, and its clause can be selected by an earlier one: it counts as covered once a test reaches a later clause or the default; add that test, or give it a case of its own"
 )
@@ -45,13 +45,7 @@ func coverageReasons(set *token.FileSet, file *ast.File, cov coverage.Profile) [
 			spans = append(spans, reasonSpan{reason: reason, span: sp})
 		}
 	}
-	for _, decl := range file.Decls {
-		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
-			add(reasonOutsideFunc, span{fn.Pos(), fn.Body.Lbrace})
-		} else {
-			add(reasonOutsideFunc, evaluated([]ast.Node{decl})...)
-		}
-	}
+	add(reasonOutsideFunc, outsideFuncs(file)...)
 	ast.Inspect(file, func(node ast.Node) bool {
 		var body *ast.BlockStmt
 		switch n := node.(type) {
@@ -78,6 +72,21 @@ func coverageReasons(set *token.FileSet, file *ast.File, cov coverage.Profile) [
 
 		return true
 	})
+
+	return spans
+}
+
+// outsideFuncs is the source of file outside function bodies: package-level declarations and
+// function signatures. Go's coverage profile has no blocks there.
+func outsideFuncs(file *ast.File) []span {
+	var spans []span
+	for _, decl := range file.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
+			spans = append(spans, span{fn.Pos(), fn.Body.Lbrace})
+		} else {
+			spans = append(spans, evaluated([]ast.Node{decl})...)
+		}
+	}
 
 	return spans
 }
