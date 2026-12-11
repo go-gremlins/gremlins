@@ -52,7 +52,7 @@ reached it without failing. The agent writes a test, then reruns that one mutant
 
 - Tests only the mutants your tests reach, and with `--test-selection` runs only the tests that reach each one
 - Limits a run to the code a change or a pull request touched, with `--diff`
-- Eleven [mutation types](usage/mutations/index.md), five of them on by default
+- Eleven [mutation types](usage/mutations/index.md), nine of them on by default
 - Gives each mutant a stable ID, so a single mutant can be rerun with `--mutant`
 - Writes a JSON report with what's needed to fix a surviving mutant
 - Works as a quality gate in CI, with thresholds and documented exit codes

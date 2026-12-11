@@ -150,7 +150,7 @@ func TestUnleash(t *testing.T) {
 		{
 			name:     "invert-assignments",
 			flagType: "bool",
-			defValue: "false",
+			defValue: "true",
 		},
 		{
 			name:     "invert-bitwise",
@@ -160,13 +160,13 @@ func TestUnleash(t *testing.T) {
 		{
 			name:     "invert-bwassign",
 			flagType: "bool",
-			defValue: "false",
+			defValue: "true",
 		},
 
 		{
 			name:     "invert-logical",
 			flagType: "bool",
-			defValue: "false",
+			defValue: "true",
 		},
 		{
 			name:     "invert-loopctrl",
@@ -192,7 +192,7 @@ func TestUnleash(t *testing.T) {
 		{
 			name:     "remove-self-assignments",
 			flagType: "bool",
-			defValue: "false",
+			defValue: "true",
 		},
 		{
 			name:     "retry-timed-out",
