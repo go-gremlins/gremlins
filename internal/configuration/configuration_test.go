@@ -493,6 +493,9 @@ func TestCacheDirFromEnv(t *testing.T) {
 
 func TestCacheDirFromConfigFile(t *testing.T) {
 	t.Cleanup(viper.Reset)
+	// The environment wins over the file, so one set by whoever runs the tests
+	// would hide the file's value. Viper ignores an empty variable.
+	t.Setenv("GREMLINS_CACHE_DIR", "")
 	cfgDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(cfgDir, ".gremlins.yaml"), []byte("cache-dir: /from/file\n"), 0o600); err != nil {
 		t.Fatal(err)
