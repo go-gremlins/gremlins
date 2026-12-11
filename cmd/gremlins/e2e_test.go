@@ -59,6 +59,7 @@ func TestUnleashEndToEnd(t *testing.T) {
 				"calc.go:19:11 ARITHMETIC_BASE SKIPPED",
 				// Killed only by a test that reads testdata.
 				"greet/greet.go:8:11 CONDITIONALS_NEGATION KILLED",
+				"greet/greet.go:9:5 REMOVE_SELF_ASSIGNMENTS KILLED",
 				// - on strings does not compile, so greet.go:9:26 has no mutant.
 			},
 			wantExit: 11,
@@ -67,7 +68,7 @@ func TestUnleashEndToEnd(t *testing.T) {
 			name:     "one package of the module",
 			fixture:  "basic",
 			pkg:      "./greet",
-			want:     []string{"greet.go:8:11 CONDITIONALS_NEGATION KILLED"},
+			want:     []string{"greet.go:8:11 CONDITIONALS_NEGATION KILLED", "greet.go:9:5 REMOVE_SELF_ASSIGNMENTS KILLED"},
 			wantExit: 0,
 		},
 		{

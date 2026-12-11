@@ -564,7 +564,7 @@ gremlins unleash --integration
 
 ### Invert assignments
 
-:material-flag: `--invert-assignments` · :material-sign-direction: Default: `false`
+:material-flag: `--invert-assignments` · :material-sign-direction: Default: `true`
 
 Enables/disables the [INVERT ASSIGNMENTS](../../mutations/invert_assignments.md) mutant type.
 
@@ -584,7 +584,7 @@ gremlins unleash --invert-bitwise
 
 ### Invert bitwise assignments
 
-:material-flag: `--invert-bwassign` · :material-sign-direction: Default: `false`
+:material-flag: `--invert-bwassign` · :material-sign-direction: Default: `true`
 
 Enables/disables the [INVERT BWASSIGN](../../mutations/invert_bitwise_assignments.md) mutant type.
 
@@ -594,7 +594,7 @@ gremlins unleash --invert-bwassign
 
 ### Invert logical operators
 
-:material-flag: `--invert-logical` · :material-sign-direction: Default: `false`
+:material-flag: `--invert-logical` · :material-sign-direction: Default: `true`
 
 Enables/disables the [INVERT LOGICAL](../../mutations/invert_logical.md) mutant type.
 
@@ -766,7 +766,7 @@ The output file in JSON format and has the following structure:
 
 ### Remove self-assignments
 
-:material-flag: `--remove-self-assignments` · :material-sign-direction: Default: `false`
+:material-flag: `--remove-self-assignments` · :material-sign-direction: Default: `true`
 
 Enables/disables the [REMOVE_SELF ASSIGNMENTS](../../mutations/remove_self_assignments.md) mutant type.
 
