@@ -447,7 +447,7 @@
             "enabled": {
               "title": "The enabled Schema",
               "type": "boolean",
-              "default": false
+              "default": true
             }
           },
           "additionalProperties": false
@@ -477,7 +477,7 @@
             "enabled": {
               "title": "The enabled Schema",
               "type": "boolean",
-              "default": false
+              "default": true
             }
           },
           "additionalProperties": false
@@ -492,7 +492,7 @@
             "enabled": {
               "title": "The enabled Schema",
               "type": "boolean",
-              "default": false
+              "default": true
             }
           },
           "additionalProperties": false
@@ -507,7 +507,7 @@
             "enabled": {
               "title": "The enabled Schema",
               "type": "boolean",
-              "default": false
+              "default": true
             }
           },
           "additionalProperties": false
