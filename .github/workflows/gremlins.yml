@@ -26,4 +26,4 @@ jobs:
       - name: Build Gremlins
         run: go build -o "$RUNNER_TEMP/gremlins" ./cmd/gremlins
       - name: Run Gremlins
-        run: '"$RUNNER_TEMP/gremlins" unleash --test-selection --silent'
+        run: '"$RUNNER_TEMP/gremlins" unleash --silent'
