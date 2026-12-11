@@ -5,3 +5,4 @@ unleash:
   threshold:
     efficacy: 90
     mutant-coverage: 95
+  test-selection: true
