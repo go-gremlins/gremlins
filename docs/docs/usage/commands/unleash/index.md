@@ -212,8 +212,17 @@ mutants-killed=30
 mutants-lived=5
 mutants-not-covered=3
 mutants-not-viable=2
+mutants-timed-out=0
+mutants-run-timed-out=0
+mutants-errored=0
+mutants-flaky=0
+mutants-skipped=0
+mutants-runnable=0
 report=/path/to/report.json
 ```
+
+`mutants-total` counts every mutant, whatever its status, and the other
+`mutants-*` keys, one per status, add up to it.
 
 `report` is written only when [`--output`](#output) is set, and holds the
 absolute path of that file. The lines are written even when a threshold fails
@@ -674,43 +683,50 @@ The output file in JSON format and has the following structure:
 ```json
 {
   "schema_version": 1,
-  //(7)
+  //(1)
   "go_module": "github.com/go-gremlins/gremlins",
   "test_efficacy": 82.00,
-  //(1)
-  "mutations_coverage": 80.00,
   //(2)
-  "mutants_total": 100,
+  "mutations_coverage": 80.00,
+  //(3)
+  "mutants_total": 102,
+  //(4)
   "mutants_killed": 82,
   "mutants_lived": 8,
   "mutants_not_viable": 2,
-  //(3)
+  //(5)
   "mutants_not_covered": 10,
+  "mutants_timed_out": 0,
+  "mutants_run_timed_out": 0,
+  "mutants_errored": 0,
+  "mutants_flaky": 0,
+  "mutants_skipped": 0,
+  "mutants_runnable": 0,
   "elapsed_time": 123.456,
   "baseline_verified": true,
-  //(4)
+  //(6)
   "files": [
     {
       "file_name": "myFile.go",
       "mutations": [
         {
           "id": "myFile.go:parseArgs:CONDITIONALS_NEGATION#1",
-          //(5)
+          //(7)
           "line": 10,
           "column": 8,
-          //(6)
+          //(8)
           "end_line": 10,
           "end_column": 10,
           "type": "CONDITIONALS_NEGATION",
           "status": "LIVED",
           "package": "github.com/go-gremlins/gremlins",
           "function": "parseArgs",
-          //(8)
-          "original": "\tif len(args) == 0 {",
           //(9)
+          "original": "\tif len(args) == 0 {",
+          //(10)
           "mutated": "\tif len(args) != 0 {",
           "tests_run": ["github.com/go-gremlins/gremlins.TestParseArgs"]
-          //(10)
+          //(11)
         },
         {
           "id": "myFile.go:maxSize:ARITHMETIC_BASE#1",
@@ -722,7 +738,7 @@ The output file in JSON format and has the following structure:
           "status": "NOT COVERED",
           "package": "github.com/go-gremlins/gremlins",
           "coverage_reason": "outside a function body, where Go's coverage profile has no blocks: ..."
-          //(11)
+          //(12)
         },
         {
           "id": "myFile.go:parseArgs:CONDITIONALS_BOUNDARY#1",
@@ -733,7 +749,7 @@ The output file in JSON format and has the following structure:
           "type": "CONDITIONALS_BOUNDARY",
           "status": "KILLED",
           "retried": true
-          //(12)
+          //(13)
         }
       ]
     }
@@ -743,22 +759,23 @@ The output file in JSON format and has the following structure:
 
 [//]: # (@formatter:on)
 
-1. This is a percentage expressed as floating point number.
-2. This is a percentage expressed as floating point number.
-3. NOT VIABLE mutants are excluded from all the calculations.
-4. The elapsed time is expressed in seconds, expressed as floating point number.
-5. The mutant's stable ID, also printed after each mutant in the console. See [Mutant IDs](#mutant-ids).
-6. Where the mutated operator ends: `end_column` is the column just past it, so `line`:`column` to `end_line`:`end_column` is the text the mutant rewrites.
-7. The version of this format. Fields may be added within a version; it changes only when a field is removed or
+1. The version of this format. Fields may be added within a version; it changes only when a field is removed or
    changes meaning.
-8. The declaration that holds the mutant, as in its [ID](#mutant-ids).
-9. `original` and `mutated` are the lines the mutant rewrites, before and after. They are set only for mutants that
-   were run, so not for NOT COVERED, SKIPPED or dry-run ones.
-10. The tests run against the mutant when [`--test-selection`](#test-selection) narrowed them; for a LIVED mutant,
+2. This is a percentage expressed as floating point number.
+3. This is a percentage expressed as floating point number.
+4. Every mutant in `files`, whatever its status. The `mutants_*` status counts add up to it.
+5. NOT VIABLE mutants are excluded from test efficacy and mutations coverage.
+6. The elapsed time is expressed in seconds, expressed as floating point number.
+7. The mutant's stable ID, also printed after each mutant in the console. See [Mutant IDs](#mutant-ids).
+8. Where the mutated operator ends: `end_column` is the column just past it, so `line`:`column` to `end_line`:`end_column` is the text the mutant rewrites.
+9. The declaration that holds the mutant, as in its [ID](#mutant-ids).
+10. `original` and `mutated` are the lines the mutant rewrites, before and after. They are set only for mutants that
+    were run, so not for NOT COVERED, SKIPPED or dry-run ones.
+11. The tests run against the mutant when [`--test-selection`](#test-selection) narrowed them; for a LIVED mutant,
     the tests that reached it and still passed. Absent when the package's whole suite ran.
-11. On a NOT COVERED mutant whose line the coverage profile can't show as run, why, and whether a test or a code
+12. On a NOT COVERED mutant whose line the coverage profile can't show as run, why, and whether a test or a code
     change fixes it; see [Why a mutant is NOT COVERED](#why-a-mutant-is-not-covered). Absent otherwise.
-12. Present only when the status comes from a second run, after the first
+13. Present only when the status comes from a second run, after the first
     timed out. See [Retry timed out](#retry-timed-out).
 
 [//]: # (@formatter:off)
