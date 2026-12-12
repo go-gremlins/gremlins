@@ -2124,8 +2124,16 @@ mutants-killed=30
 mutants-lived=5
 mutants-not-covered=3
 mutants-not-viable=2
+mutants-timed-out=0
+mutants-run-timed-out=0
+mutants-errored=0
+mutants-flaky=0
+mutants-skipped=0
+mutants-runnable=0
 report=/path/to/report.json
 </code></pre></div>
+<p><code>mutants-total</code> counts every mutant, whatever its status, and the other
+<code>mutants-*</code> keys, one per status, add up to it.</p>
 <p><code>report</code> is written only when <a href="#output"><code>--output</code></a> is set, and holds the
 absolute path of that file. The lines are written even when a threshold fails
 the run, but not when Gremlins fails before reporting or when no mutant is in
@@ -2407,43 +2415,50 @@ can pipe it without a temporary file:</p>
 <p>The output file in JSON format and has the following structure:</p>
 <div class="highlight"><pre><span></span><code><span class="p">{</span>
 <span class="w">  </span><span class="nt">"schema_version"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
-<span class="w">  </span><span class="c1">//(7)</span>
+<span class="w">  </span><span class="c1">//(1)</span>
 <span class="w">  </span><span class="nt">"go_module"</span><span class="p">:</span><span class="w"> </span><span class="s2">"github.com/go-gremlins/gremlins"</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"test_efficacy"</span><span class="p">:</span><span class="w"> </span><span class="mf">82.00</span><span class="p">,</span>
-<span class="w">  </span><span class="c1">//(1)</span>
-<span class="w">  </span><span class="nt">"mutations_coverage"</span><span class="p">:</span><span class="w"> </span><span class="mf">80.00</span><span class="p">,</span>
 <span class="w">  </span><span class="c1">//(2)</span>
-<span class="w">  </span><span class="nt">"mutants_total"</span><span class="p">:</span><span class="w"> </span><span class="mi">100</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"mutations_coverage"</span><span class="p">:</span><span class="w"> </span><span class="mf">80.00</span><span class="p">,</span>
+<span class="w">  </span><span class="c1">//(3)</span>
+<span class="w">  </span><span class="nt">"mutants_total"</span><span class="p">:</span><span class="w"> </span><span class="mi">102</span><span class="p">,</span>
+<span class="w">  </span><span class="c1">//(4)</span>
 <span class="w">  </span><span class="nt">"mutants_killed"</span><span class="p">:</span><span class="w"> </span><span class="mi">82</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"mutants_lived"</span><span class="p">:</span><span class="w"> </span><span class="mi">8</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"mutants_not_viable"</span><span class="p">:</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span>
-<span class="w">  </span><span class="c1">//(3)</span>
+<span class="w">  </span><span class="c1">//(5)</span>
 <span class="w">  </span><span class="nt">"mutants_not_covered"</span><span class="p">:</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"mutants_timed_out"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"mutants_run_timed_out"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"mutants_errored"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"mutants_flaky"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"mutants_skipped"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"mutants_runnable"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"elapsed_time"</span><span class="p">:</span><span class="w"> </span><span class="mf">123.456</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"baseline_verified"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
-<span class="w">  </span><span class="c1">//(4)</span>
+<span class="w">  </span><span class="c1">//(6)</span>
 <span class="w">  </span><span class="nt">"files"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
 <span class="w">    </span><span class="p">{</span>
 <span class="w">      </span><span class="nt">"file_name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"myFile.go"</span><span class="p">,</span>
 <span class="w">      </span><span class="nt">"mutations"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
 <span class="w">        </span><span class="p">{</span>
 <span class="w">          </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"myFile.go:parseArgs:CONDITIONALS_NEGATION#1"</span><span class="p">,</span>
-<span class="w">          </span><span class="c1">//(5)</span>
+<span class="w">          </span><span class="c1">//(7)</span>
 <span class="w">          </span><span class="nt">"line"</span><span class="p">:</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"column"</span><span class="p">:</span><span class="w"> </span><span class="mi">8</span><span class="p">,</span>
-<span class="w">          </span><span class="c1">//(6)</span>
+<span class="w">          </span><span class="c1">//(8)</span>
 <span class="w">          </span><span class="nt">"end_line"</span><span class="p">:</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"end_column"</span><span class="p">:</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"CONDITIONALS_NEGATION"</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"LIVED"</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"package"</span><span class="p">:</span><span class="w"> </span><span class="s2">"github.com/go-gremlins/gremlins"</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"function"</span><span class="p">:</span><span class="w"> </span><span class="s2">"parseArgs"</span><span class="p">,</span>
-<span class="w">          </span><span class="c1">//(8)</span>
-<span class="w">          </span><span class="nt">"original"</span><span class="p">:</span><span class="w"> </span><span class="s2">"\tif len(args) == 0 {"</span><span class="p">,</span>
 <span class="w">          </span><span class="c1">//(9)</span>
+<span class="w">          </span><span class="nt">"original"</span><span class="p">:</span><span class="w"> </span><span class="s2">"\tif len(args) == 0 {"</span><span class="p">,</span>
+<span class="w">          </span><span class="c1">//(10)</span>
 <span class="w">          </span><span class="nt">"mutated"</span><span class="p">:</span><span class="w"> </span><span class="s2">"\tif len(args) != 0 {"</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"tests_run"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"github.com/go-gremlins/gremlins.TestParseArgs"</span><span class="p">]</span>
-<span class="w">          </span><span class="c1">//(10)</span>
+<span class="w">          </span><span class="c1">//(11)</span>
 <span class="w">        </span><span class="p">},</span>
 <span class="w">        </span><span class="p">{</span>
 <span class="w">          </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"myFile.go:maxSize:ARITHMETIC_BASE#1"</span><span class="p">,</span>
@@ -2455,7 +2470,7 @@ can pipe it without a temporary file:</p>
 <span class="w">          </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"NOT COVERED"</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"package"</span><span class="p">:</span><span class="w"> </span><span class="s2">"github.com/go-gremlins/gremlins"</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"coverage_reason"</span><span class="p">:</span><span class="w"> </span><span class="s2">"outside a function body, where Go's coverage profile has no blocks: ..."</span>
-<span class="w">          </span><span class="c1">//(11)</span>
+<span class="w">          </span><span class="c1">//(12)</span>
 <span class="w">        </span><span class="p">},</span>
 <span class="w">        </span><span class="p">{</span>
 <span class="w">          </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"myFile.go:parseArgs:CONDITIONALS_BOUNDARY#1"</span><span class="p">,</span>
@@ -2466,7 +2481,7 @@ can pipe it without a temporary file:</p>
 <span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"CONDITIONALS_BOUNDARY"</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"KILLED"</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"retried"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span>
-<span class="w">          </span><span class="c1">//(12)</span>
+<span class="w">          </span><span class="c1">//(13)</span>
 <span class="w">        </span><span class="p">}</span>
 <span class="w">      </span><span class="p">]</span>
 <span class="w">    </span><span class="p">}</span>
@@ -2474,17 +2489,18 @@ can pipe it without a temporary file:</p>
 <span class="p">}</span>
 </code></pre></div>
 <ol>
+<li>The version of this format. Fields may be added within a version; it changes only when a field is removed or
+   changes meaning.</li>
 <li>This is a percentage expressed as floating point number.</li>
 <li>This is a percentage expressed as floating point number.</li>
-<li>NOT VIABLE mutants are excluded from all the calculations.</li>
+<li>Every mutant in <code>files</code>, whatever its status. The <code>mutants_*</code> status counts add up to it.</li>
+<li>NOT VIABLE mutants are excluded from test efficacy and mutations coverage.</li>
 <li>The elapsed time is expressed in seconds, expressed as floating point number.</li>
 <li>The mutant's stable ID, also printed after each mutant in the console. See <a href="#mutant-ids">Mutant IDs</a>.</li>
 <li>Where the mutated operator ends: <code>end_column</code> is the column just past it, so <code>line</code>:<code>column</code> to <code>end_line</code>:<code>end_column</code> is the text the mutant rewrites.</li>
-<li>The version of this format. Fields may be added within a version; it changes only when a field is removed or
-   changes meaning.</li>
 <li>The declaration that holds the mutant, as in its <a href="#mutant-ids">ID</a>.</li>
 <li><code>original</code> and <code>mutated</code> are the lines the mutant rewrites, before and after. They are set only for mutants that
-   were run, so not for NOT COVERED, SKIPPED or dry-run ones.</li>
+    were run, so not for NOT COVERED, SKIPPED or dry-run ones.</li>
 <li>The tests run against the mutant when <a href="#test-selection"><code>--test-selection</code></a> narrowed them; for a LIVED mutant,
     the tests that reached it and still passed. Absent when the package's whole suite ran.</li>
 <li>On a NOT COVERED mutant whose line the coverage profile can't show as run, why, and whether a test or a code
