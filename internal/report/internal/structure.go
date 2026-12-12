@@ -23,19 +23,25 @@ const SchemaVersion = 1
 
 // OutputResult is the data structure for the Gremlins file output format.
 type OutputResult struct {
-	SchemaVersion     int          `json:"schema_version"`
-	GoModule          string       `json:"go_module"`
-	Files             []OutputFile `json:"files"`
-	TestEfficacy      float64      `json:"test_efficacy"`
-	MutationsCoverage float64      `json:"mutations_coverage"`
-	MutantsTotal      int          `json:"mutants_total"`
-	MutantsKilled     int          `json:"mutants_killed"`
-	MutantsLived      int          `json:"mutants_lived"`
-	MutantsNotViable  int          `json:"mutants_not_viable"`
-	MutantsNotCovered int          `json:"mutants_not_covered"`
-	ElapsedTime       float64      `json:"elapsed_time"`
-	MutatorStatistics MutatorType  `json:"mutator_statistics"`
-	BaselineVerified  bool         `json:"baseline_verified"`
+	SchemaVersion      int          `json:"schema_version"`
+	GoModule           string       `json:"go_module"`
+	Files              []OutputFile `json:"files"`
+	TestEfficacy       float64      `json:"test_efficacy"`
+	MutationsCoverage  float64      `json:"mutations_coverage"`
+	MutantsTotal       int          `json:"mutants_total"`
+	MutantsKilled      int          `json:"mutants_killed"`
+	MutantsLived       int          `json:"mutants_lived"`
+	MutantsNotViable   int          `json:"mutants_not_viable"`
+	MutantsNotCovered  int          `json:"mutants_not_covered"`
+	MutantsTimedOut    int          `json:"mutants_timed_out"`
+	MutantsRunTimedOut int          `json:"mutants_run_timed_out"`
+	MutantsErrored     int          `json:"mutants_errored"`
+	MutantsFlaky       int          `json:"mutants_flaky"`
+	MutantsSkipped     int          `json:"mutants_skipped"`
+	MutantsRunnable    int          `json:"mutants_runnable"`
+	ElapsedTime        float64      `json:"elapsed_time"`
+	MutatorStatistics  MutatorType  `json:"mutator_statistics"`
+	BaselineVerified   bool         `json:"baseline_verified"`
 }
 
 // OutputFile represents a single file in the OutputResult data structure.
