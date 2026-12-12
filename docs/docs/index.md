@@ -11,6 +11,28 @@ each mutant, and [`--diff`](usage/commands/unleash/index.md#diff) limits a run t
 
 ![](assets/images/gremlins-term.webp)
 
+## Use it with your coding agent
+
+The Gremlins plugin lets Claude Code, Codex, Antigravity CLI and Cursor run Gremlins on a change, write a test for
+each mutant that survived, and prove each test by rerunning that mutant. It needs Gremlins 0.9.0 or later.
+
+```text
+# Claude Code
+/plugin marketplace add go-gremlins/gremlins-agent-plugin
+/plugin install gremlins@gremlins
+
+# Codex: then install Gremlins from the Plugins directory
+codex plugin marketplace add go-gremlins/gremlins-agent-plugin
+
+# Antigravity CLI
+agy plugin install https://github.com/go-gremlins/gremlins-agent-plugin
+```
+
+In Cursor, add `https://github.com/go-gremlins/gremlins-agent-plugin` from **Customize**, **Plugins**,
+**From GitHub Repository**. [Using Gremlins with coding agents](usage/agents.md)
+covers updates and what the plugin does, and the source is in
+[go-gremlins/gremlins-agent-plugin](https://github.com/go-gremlins/gremlins-agent-plugin).
+
 [//]: # (@formatter:off)
 !!! warning
     Gremlins is still in its 0.x.x release, which, as per SemVer, doesn't guarantee backward compatibility. What this 
@@ -47,6 +69,8 @@ reached it without failing. The agent writes a test, then reruns that one mutant
 [`--mutant`](usage/commands/unleash/index.md#mutant) to check it's KILLED now, without running the whole module again.
 [`--diff`](usage/commands/unleash/index.md#diff) keeps a run to what the change touched, and the
 [exit codes](usage/commands/unleash/index.md#exit-codes) tell a pass apart from a run that tested nothing.
+The [Gremlins plugin](https://github.com/go-gremlins/gremlins-agent-plugin) runs this loop for you in Claude Code,
+Codex, Antigravity CLI and Cursor; [Using Gremlins with coding agents](usage/agents.md) explains it step by step.
 
 ## Features
 
@@ -55,5 +79,7 @@ reached it without failing. The agent writes a test, then reruns that one mutant
 - Eleven [mutation types](usage/mutations/index.md), nine of them on by default
 - Gives each mutant a stable ID, so a single mutant can be rerun with `--mutant`
 - Writes a JSON report with what's needed to fix a surviving mutant
+- A plugin for Claude Code, Codex, Antigravity CLI and Cursor that finds the surviving mutants of a change and
+  writes the tests that kill them
 - Works as a quality gate in CI, with thresholds and documented exit codes
 - YAML configuration, with flags to override it
