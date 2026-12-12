@@ -1377,17 +1377,19 @@ follows has the totals.</p>
 <li><code>12m40s</code>: time since Gremlins started running mutants.</li>
 <li><code>killed</code>, <code>lived</code>, <code>timed out</code>, <code>errored</code>: how many mutants have each status so far. <code>timed out</code> includes
   <code>RUN TIMED OUT</code>, and <code>errored</code> includes mutants killed by <code>--test-memory-limit</code>.</li>
-<li><code>slowest</code>: the longest-running <code>go test</code> run at the moment, its elapsed time against its deadline, and the position of
-  the mutant. It is left out when no run is in progress.</li>
+<li><code>slowest</code>: the <code>go test</code> run that has used the largest share of its deadline at the moment, its elapsed time against
+  that deadline, and the position of the mutant. It is left out when no run is in progress.</li>
 </ul>
 <p><code>NOT VIABLE</code>, <code>FLAKY</code> and <code>SKIPPED</code> mutants count in the first number but have no field of their own, so the four
 counts may not add up to it.</p>
 <p>A <code>TIMED OUT</code> mutant held back for <code>--retry-timed-out</code> is not done yet. It counts only when the retry gives its verdict,
 so the bar stays below 100% while the retries run, and <code>slowest</code> names the mutant being retried.</p>
 <h2 id="reading-slowest">Reading slowest<a class="headerlink" href="#reading-slowest" title="Permanent link">&para;</a></h2>
-<p>The deadline is per <code>go test</code> run: the test timeout plus an allowance for compiling. Each <code>--confirm-kills</code> rerun and
-each timed-out retry is a new run, so its clock restarts from zero. A verdict served from the cache never starts a run
-and never shows up here. On a terminal, <code>slowest</code> turns yellow once the run has used 80% of its deadline.</p>
+<p>The deadline is per <code>go test</code> run: the mutant's test timeout plus an allowance for compiling. When the timeout comes
+from several packages' own times, under <code>--cross-package</code>, it is counted once per package with tests; the whole run's
+timeout, as in integration mode, is counted once. Each <code>--confirm-kills</code> rerun and each timed-out retry is a new run, so
+its clock restarts from zero. A verdict served from the cache never starts a run and never shows up here. On a terminal,
+<code>slowest</code> turns yellow once the run has used 80% of its deadline.</p>
 <ul>
 <li><strong>A slow run.</strong> The count keeps climbing and <code>slowest</code> changes from one line to the next. To see whether the job will
   fit its CI time limit, compare the elapsed time and the count with it: 142 of 310 mutants in 12m40s points to about 28

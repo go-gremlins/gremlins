@@ -2190,9 +2190,9 @@ gremlins<span class="w"> </span>unleash<span class="w"> </span>--coverage-profil
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--coverage-profile-out</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
 <p>Saves the coverage profile of a green coverage run at this path, with a
 fingerprint next to it (<code>&lt;path&gt;.gremlins.json</code>) that records the tree, the
-settings and the run's duration. A later run passes the same path to
-<code>--coverage-profile</code> to skip the coverage run with a verified baseline. A run
-whose tests fail saves nothing.</p>
+settings, the run's duration and each package's test time. A later run passes
+the same path to <code>--coverage-profile</code> to skip the coverage run with a verified
+baseline. A run whose tests fail saves nothing.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--coverage-profile-out<span class="w"> </span>coverage.out<span class="w"> </span>./internal/engine
 gremlins<span class="w"> </span>unleash<span class="w"> </span>--coverage-profile<span class="w"> </span>coverage.out<span class="w"> </span>./internal/engine
 </code></pre></div>
@@ -2202,7 +2202,9 @@ gremlins<span class="w"> </span>unleash<span class="w"> </span>--coverage-profil
 <p>Gremlins derives the per-mutant timeout from the duration of the coverage run
 (see <a href="#timeout-coefficient">Timeout coefficient</a>), which it cannot measure when
 it did not perform that run. Supplying a duration far below the real one makes
-mutants that the tests do in fact kill get reported as <code>TIMED OUT</code> instead.</p>
+mutants that the tests do in fact kill get reported as <code>TIMED OUT</code> instead.
+The duration also stands in for the package test times a saved profile
+records, so every mutant gets the timeout it gives.</p>
 <p>The value is any Go duration string.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--coverage-profile<span class="w"> </span>coverage.out<span class="w"> </span>--coverage-elapsed<span class="w"> </span>90s
 </code></pre></div>
@@ -2640,16 +2642,57 @@ Default: <code>0</code> (uses default value of <code>5</code>)</p>
 <p>To understand better the use of these flag, check <a href="workers/">workers</a></p>
 </div>
 <p>Gremlins determines the timeout for each Go test run by multiplying by a
-coefficient the time it took to perform the coverage run. The default
+coefficient the time the tests took in the coverage run. The default
 coefficient is <code>5</code>, which can be overridden with this flag (<code>0</code> means use
 the default).</p>
-<p>To ensure reasonable timeouts even when the coverage run is very fast,
-Gremlins enforces a minimum base timeout of 1 second before applying the
-coefficient. For example:</p>
+<p>The whole run's timeout comes from the time of the whole coverage run. To
+ensure reasonable timeouts even when the tests are very fast, Gremlins
+enforces a minimum base time of 1 second before applying the coefficient. For
+example:</p>
 <ul>
 <li>Coverage run takes 500ms → timeout = max(500ms, 1s) × 5 = 5 seconds</li>
 <li>Coverage run takes 2s → timeout = 2s × 5 = 10 seconds</li>
 </ul>
+<p>Each mutant then gets a timeout from its own package's time instead, as
+<code>go test</code> reports it on the package's <code>ok</code> line, with the same rule. That
+timeout is then raised to at least 60 seconds, since a mutant in a fast suite
+can still wait on a fixed delay, such as a <code>time.After</code>, before a test fails it.
+It is never longer than the whole run's timeout, which can bring it below 60
+seconds. So a package's time only shortens the timeout of a mutant in a package
+much faster than the whole suite. For example, with a coverage run of 10
+minutes, whose timeout is 50 minutes:</p>
+<ul>
+<li>The package's tests take 2s → timeout = max(2s × 5, 60s) = 60 seconds</li>
+<li>The package's tests take 30s → timeout = 30s × 5 = 2.5 minutes</li>
+</ul>
+<p>A mutant whose tests span several packages, under
+<a href="#cross-package"><code>--cross-package</code></a>, gets the longest of their timeouts. A
+package without tests runs none, so it does not change the timeout. The whole
+run's timeout takes the place of the package's in
+<a href="#integration-mode">integration mode</a>, which runs every package's tests, and
+in three cases Gremlins reports before it runs the mutants:</p>
+<ul>
+<li>A mutant that runs the tests of a package outside the coverage run, which
+  <code>--cross-package</code> can add when you name some packages: Gremlins names those
+  packages. Under <a href="#test-selection"><code>--test-selection</code></a>, a mutant runs only the
+  tests the coverage run mapped, so it does not run theirs.</li>
+<li>A package whose <code>ok</code> line in the <code>go test</code> output has no time Gremlins can
+  read: Gremlins names it.</li>
+<li>A <a href="#coverage-profile"><code>--coverage-profile</code></a> that brings no package times,
+  because Gremlins did not save it or because
+  <a href="#coverage-elapsed"><code>--coverage-elapsed</code></a> is set: every mutant uses the
+  whole run's timeout.</li>
+</ul>
+<div class="admonition note">
+<p class="admonition-title">After upgrading</p>
+<p>Per-package timeouts are shorter than the whole run's. If the count of
+<code>RUN TIMED OUT</code> mutants jumps after upgrading, check those mutants first:
+a timed-out mutant does not count toward test efficacy or mutator
+coverage, so the scores can drop and a threshold or
+<a href="#fail-on"><code>--fail-on=timed-out</code></a> can fail a run that passed before.
+<a href="#timeout-min"><code>--timeout-min</code></a> raises the floor for suites that need
+more time.</p>
+</div>
 <p>The timeout bounds the test run, from when the test binary starts, so a slow
 build does not use it up; a mutant whose tests run past it is RUN TIMED OUT,
 unless one of them had already failed, which makes it KILLED.
@@ -2663,15 +2706,23 @@ more, and a mutant still unfinished at that deadline is TIMED OUT.</p>
 <a href="#timeout-coefficient">timeout</a>, to build the tests. The timeout is enforced
 by the test binary, from when it starts; this deadline stops a build that
 never ends. A mutant still running at the deadline is TIMED OUT, since nothing
-says whether its build or its tests used the time.</p>
+says whether its build or its tests used the time. When a mutant's tests span
+several packages, under <a href="#cross-package"><code>--cross-package</code></a>, and its timeout
+comes from their own times, the deadline counts the timeout once per package
+with tests, since <code>go test</code> may run their test binaries one after another. The
+whole run's timeout already covers every package, so it is counted once.</p>
 <p>The value needs a unit, such as <code>5m</code>; <code>0</code> uses the default.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--compile-allowance<span class="o">=</span>5m
 </code></pre></div>
 <h3 id="timeout-min">Timeout min<a class="headerlink" href="#timeout-min" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--timeout-min</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>0s</code></p>
 <p>A floor under each mutant's timeout:
-<code>timeout = max(coverage time × coefficient, timeout-min)</code>. Use it when a fast
-suite gives a bound too tight for mutants that hit slower failure paths.</p>
+<code>timeout = max(test time × coefficient, timeout-min)</code>. Use it when a fast
+suite gives a bound too tight for mutants that hit slower failure paths. A
+timeout from a package's own time is then raised to at least 60 seconds and
+capped at the whole run's timeout (see
+<a href="#timeout-coefficient">Timeout coefficient</a>), so there a <code>--timeout-min</code>
+changes it only above 60 seconds.</p>
 <p>The value needs a unit, such as <code>30s</code> or <code>2m</code>. Gremlins rejects a bare number
 like <code>30</code>, and <code>0</code> (the default) means no floor.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--timeout-min<span class="o">=</span>30s
@@ -2679,7 +2730,10 @@ like <code>30</code>, and <code>0</code> (the default) means no floor.</p>
 <h3 id="timeout-max">Timeout max<a class="headerlink" href="#timeout-max" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--timeout-max</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>0s</code></p>
 <p>A ceiling over each mutant's timeout:
-<code>timeout = min(max(coverage time × coefficient, timeout-min), timeout-max)</code>.
+<code>timeout = min(max(test time × coefficient, timeout-min), timeout-max)</code>.
+The ceiling also caps the whole run's timeout, which caps a timeout from a
+package's own time, so a ceiling below 60 seconds wins over that timeout's
+60-second floor.
 The coefficient gives the longest bound to the slowest suites, and a mutant
 that never ends, such as a loop that appends forever, can use that time to run
 the machine out of memory. Like the timeout it caps, the ceiling bounds the
