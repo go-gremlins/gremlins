@@ -1303,11 +1303,17 @@ func TestReportCIOutputAppendsKeyValueLines(t *testing.T) {
 	want := "existing=1\n" +
 		"test-efficacy=75.00\n" +
 		"mutations-coverage=80.00\n" +
-		"mutants-total=5\n" +
+		"mutants-total=6\n" +
 		"mutants-killed=3\n" +
 		"mutants-lived=1\n" +
 		"mutants-not-covered=1\n" +
-		"mutants-not-viable=1\n"
+		"mutants-not-viable=1\n" +
+		"mutants-timed-out=0\n" +
+		"mutants-run-timed-out=0\n" +
+		"mutants-errored=0\n" +
+		"mutants-flaky=0\n" +
+		"mutants-skipped=0\n" +
+		"mutants-runnable=0\n"
 	if diff := cmp.Diff(want, string(got)); diff != "" {
 		t.Errorf("ci output mismatch (-want +got):\n%s", diff)
 	}
@@ -1479,5 +1485,24 @@ func TestReportJSONCountsEveryStatus(t *testing.T) {
 	}
 	if sum != got.MutantsTotal {
 		t.Errorf("the status counts add up to %d, want mutants_total %d", sum, got.MutantsTotal)
+	}
+}
+
+func TestReportCIOutputTotalCountsNotCovered(t *testing.T) {
+	defer viper.Reset()
+	path := filepath.Join(t.TempDir(), "github_output")
+	viper.Set(configuration.UnleashCIOutputKey, path)
+	stub := stubMutant{status: mutator.NotCovered, mutantType: mutator.ConditionalsNegation, position: fakePosition}
+
+	if _, err := doLogged(t, report.Results{Mutants: []mutator.Mutator{stub, stub, stub}, Elapsed: time.Minute}); err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	got, err := os.ReadFile(path) //nolint:gosec // G304: the test's own temp file
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), "mutants-total=3\n") {
+		t.Errorf("want mutants-total=3, got:\n%s", got)
 	}
 }

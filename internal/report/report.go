@@ -236,11 +236,17 @@ func (r *reportStatus) ciOutputLines() (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "test-efficacy=%.2f\n", r.tEfficacy)
 	fmt.Fprintf(&b, "mutations-coverage=%.2f\n", r.mCovered)
-	fmt.Fprintf(&b, "mutants-total=%d\n", r.lived+r.killed+r.notViable)
+	fmt.Fprintf(&b, "mutants-total=%d\n", r.total)
 	fmt.Fprintf(&b, "mutants-killed=%d\n", r.killed)
 	fmt.Fprintf(&b, "mutants-lived=%d\n", r.lived)
 	fmt.Fprintf(&b, "mutants-not-covered=%d\n", r.notCovered)
 	fmt.Fprintf(&b, "mutants-not-viable=%d\n", r.notViable)
+	fmt.Fprintf(&b, "mutants-timed-out=%d\n", r.timedOut)
+	fmt.Fprintf(&b, "mutants-run-timed-out=%d\n", r.runTimedOut)
+	fmt.Fprintf(&b, "mutants-errored=%d\n", r.errored)
+	fmt.Fprintf(&b, "mutants-flaky=%d\n", r.flaky)
+	fmt.Fprintf(&b, "mutants-skipped=%d\n", r.skipped)
+	fmt.Fprintf(&b, "mutants-runnable=%d\n", r.runnable)
 	if output := configuration.Get[string](configuration.UnleashOutputKey); output != "" && output != Stdout {
 		// Absolute, because the caller may read it from another working directory.
 		abs, err := filepath.Abs(output)
