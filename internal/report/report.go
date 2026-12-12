@@ -79,6 +79,7 @@ type reportStatus struct {
 	notCovered  int
 	skipped     int
 	notViable   int
+	total       int
 	runnable    int
 	errored     int
 	flaky       int
@@ -99,6 +100,7 @@ func newReport(results Results) (*reportStatus, bool) {
 		module:             results.Module,
 		elapsed:            durafmt.Parse(results.Elapsed).LimitFirstN(2),
 		baselineUnverified: results.BaselineUnverified,
+		total:              len(results.Mutants),
 	}
 	rep.files = make(map[string][]internal.Mutation)
 	for _, m := range results.Mutants {
@@ -280,19 +282,25 @@ func (r *reportStatus) fileReport() error {
 		}
 
 		result := internal.OutputResult{
-			SchemaVersion:     internal.SchemaVersion,
-			GoModule:          r.module,
-			TestEfficacy:      r.tEfficacy,
-			MutationsCoverage: r.mCovered,
-			MutantsTotal:      r.lived + r.killed + r.notViable,
-			MutantsKilled:     r.killed,
-			MutantsLived:      r.lived,
-			MutantsNotViable:  r.notViable,
-			MutantsNotCovered: r.notCovered,
-			ElapsedTime:       r.elapsed.Duration().Seconds(),
-			MutatorStatistics: r.mutatorStatistics,
-			BaselineVerified:  !r.baselineUnverified,
-			Files:             files,
+			SchemaVersion:      internal.SchemaVersion,
+			GoModule:           r.module,
+			TestEfficacy:       r.tEfficacy,
+			MutationsCoverage:  r.mCovered,
+			MutantsTotal:       r.total,
+			MutantsKilled:      r.killed,
+			MutantsLived:       r.lived,
+			MutantsNotViable:   r.notViable,
+			MutantsNotCovered:  r.notCovered,
+			MutantsTimedOut:    r.timedOut,
+			MutantsRunTimedOut: r.runTimedOut,
+			MutantsErrored:     r.errored,
+			MutantsFlaky:       r.flaky,
+			MutantsSkipped:     r.skipped,
+			MutantsRunnable:    r.runnable,
+			ElapsedTime:        r.elapsed.Duration().Seconds(),
+			MutatorStatistics:  r.mutatorStatistics,
+			BaselineVerified:   !r.baselineUnverified,
+			Files:              files,
 		}
 
 		jsonResult, _ := json.Marshal(result)
