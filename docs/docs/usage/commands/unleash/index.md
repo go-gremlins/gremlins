@@ -398,8 +398,18 @@ gremlins unleash -E "_(gen|wrap).go$" -E "^(generate|wrap)/" -E "internal/super_
 
 :material-flag: `--diff`/`-D` · :material-sign-direction: Default: empty
 
-Run tests only for mutants inside code changes between current state and git reference (branch or commit).
-The default is each mutant covered by tests.
+Run tests only for mutants inside the changes between the current state and a base. The default is each mutant
+covered by tests.
+
+How the base is read depends on the repository:
+
+- In a git repository, the base is a git reference, such as a branch or a commit. The diff runs from the merge base
+  with it, and files git doesn't track yet count as changed.
+- When the nearest repository above the module has a `.jj` directory, colocated with git or not, Gremlins asks jj
+  and reads the base as a jj revision, such as `trunk()`, `@-` or a change ID. The diff runs from
+  `fork_point(<base> | @)` to the working copy `@`. A remote bookmark is written `main@origin`, not `origin/main`.
+  If `jj` isn't on the `PATH`, a colocated repository falls back to git.
+- Outside any git or jj repository, the run stops with an error.
 
 If the changes touch no mutant, for example a change to docs or tests only, no mutant is tested: the run says so
 and exits with code 0, whatever the thresholds. Mutants of the changes that are not covered still fail
@@ -428,6 +438,13 @@ gremlins unleash --diff "origin/$GITHUB_BASE_REF"
 ```
 
 Use `actions/checkout@v7` with `fetch-depth: 0` to fetch all history.
+
+#### Jujutsu
+
+```shell
+gremlins unleash --diff "trunk()"
+gremlins unleash --diff "main@origin"
+```
 
 ### Dry run
 
