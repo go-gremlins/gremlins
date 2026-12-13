@@ -2,7 +2,8 @@
 name: 'Bug report'
 about: 'Create a report to help us improve'
 title: '[bug] '
-labels: 'c/bug, c/to-triage'
+labels: 't/to-triage'
+type: Bug
 assignees: k3rn31
 
 ---
