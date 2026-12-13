@@ -2,6 +2,7 @@ package diff
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -28,6 +29,7 @@ func jjDiff[T execCmd](cmdContext func(name string, args ...string) T, r repo, t
 	if err != nil {
 		return nil, err
 	}
+	prefix = spelledByJJ(files, r.root, target, prefix)
 
 	return newDiff(underPrefix(files, prefix)), nil
 }
@@ -48,6 +50,27 @@ func modulePrefix(root, target string) (string, error) {
 	}
 
 	return filepath.ToSlash(rel) + "/", nil
+}
+
+// spelledByJJ returns prefix in the letter case jj prints it. A case-insensitive
+// file system lets the module be entered as MOD while jj prints mod; the
+// SameFile check keeps a sibling Mod on a case-sensitive one out.
+func spelledByJJ(files []*gitdiff.File, root, target, prefix string) string {
+	want, err := os.Stat(target)
+	if err != nil {
+		return prefix
+	}
+	for _, f := range files {
+		if len(f.NewName) < len(prefix) || !strings.EqualFold(f.NewName[:len(prefix)], prefix) { //nomutant:conditionals-boundary a path as long as the prefix would end in "/", never a file
+			continue
+		}
+		spelled := f.NewName[:len(prefix)]
+		if got, err := os.Stat(filepath.Join(root, filepath.FromSlash(spelled))); err == nil && os.SameFile(got, want) {
+			return spelled
+		}
+	}
+
+	return prefix
 }
 
 func underPrefix(files []*gitdiff.File, prefix string) []*gitdiff.File {

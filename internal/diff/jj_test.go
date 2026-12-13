@@ -157,3 +157,61 @@ func TestNew_JJRevset(t *testing.T) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
+
+// On a case-insensitive file system the module may be entered with other
+// letter case than jj prints; its files must still be found.
+func TestJJDiff_ModuleEnteredWithOtherCase(t *testing.T) {
+	root := t.TempDir()
+	mkdirs(t, root, "mod")
+	target := filepath.Join(root, "MOD")
+	if _, err := os.Stat(target); err != nil {
+		t.Skip("case-sensitive file system")
+	}
+	m := &mock{output: []byte(addLine("mod/pkg/a.go"))}
+
+	got, err := jjDiff(m.call, repo{root: root, jj: true}, target, "base")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := (Diff{"pkg/a.go": {{StartLine: 4, EndLine: 4}}}); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// On a case-sensitive file system a sibling that differs only in case is
+// another folder, and its files are not the module's.
+func TestJJDiff_SiblingInOtherCase(t *testing.T) {
+	root := t.TempDir()
+	mkdirs(t, root, "mod", "Mod")
+	if entries, _ := os.ReadDir(root); len(entries) != 2 {
+		t.Skip("case-insensitive file system")
+	}
+	m := &mock{output: []byte(addLine("Mod/b.go") + addLine("mod/a.go"))}
+
+	got, err := jjDiff(m.call, repo{root: root, jj: true}, filepath.Join(root, "mod"), "base")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := (Diff{"a.go": {{StartLine: 4, EndLine: 4}}}); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// A path shorter than the module's prefix, such as a file at the repository
+// root, is not the module's and must not stop the search for it.
+func TestJJDiff_ShortPathBeforeModule(t *testing.T) {
+	root := t.TempDir()
+	mkdirs(t, root, "mod/pkg")
+	m := &mock{output: []byte(addLine("go.mod") + addLine("mod/pkg/a.go"))}
+
+	got, err := jjDiff(m.call, repo{root: root, jj: true}, filepath.Join(root, "mod", "pkg"), "base")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := (Diff{"a.go": {{StartLine: 4, EndLine: 4}}}); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
