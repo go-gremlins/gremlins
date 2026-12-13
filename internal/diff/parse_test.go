@@ -187,9 +187,23 @@ type mock struct {
 	outputErr  error
 	lsFiles    []byte
 	lsFilesErr error
+	// byName answers for the named command, unrecorded, ahead of the fields above.
+	byName map[string]result
+}
+
+type result struct {
+	out []byte
+	err error
+}
+
+func (r result) CombinedOutput() ([]byte, error) {
+	return r.out, r.err
 }
 
 func (m *mock) call(name string, args ...string) execCmd {
+	if r, ok := m.byName[name]; ok {
+		return r
+	}
 	if slices.Contains(args, "ls-files") {
 		return lsFilesCmd{m}
 	}

@@ -2,6 +2,7 @@ package diff
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"math"
 	"os/exec"
@@ -38,11 +39,12 @@ func NewWithCmd[T execCmd](cmdContext func(name string, args ...string) T, mod g
 	// Mutant positions are relative to the directory the engine walks, so the
 	// diff has to be too.
 	target := filepath.Join(mod.Root, mod.CallingDir)
-	if _, err := findRepo(target); err != nil {
+	r, err := findRepo(target)
+	if err != nil {
 		return nil, err
 	}
 
-	d, err := gitDiff(cmdContext, target, diffRef)
+	d, err := repoDiff(cmdContext, r, target, diffRef)
 	if err != nil {
 		return nil, err
 	}
@@ -52,6 +54,24 @@ func NewWithCmd[T execCmd](cmdContext func(name string, args ...string) T, mod g
 	}
 
 	return d, nil
+}
+
+// repoDiff asks jj when the repository has .jj, as a jj user reads --diff as a
+// revision; git otherwise, or when jj is missing from a colocated repository.
+func repoDiff[T execCmd](cmdContext func(name string, args ...string) T, r repo, target, diffRef string) (Diff, error) {
+	if !r.jj {
+		return gitDiff(cmdContext, target, diffRef)
+	}
+	d, err := jjDiff(cmdContext, r, target, diffRef)
+	if errors.Is(err, exec.ErrNotFound) {
+		if r.git {
+			return gitDiff(cmdContext, target, diffRef)
+		}
+
+		return nil, fmt.Errorf("%s is a jj repository, but jj is not on the PATH", r.root)
+	}
+
+	return d, err
 }
 
 func gitDiff[T execCmd](cmdContext func(name string, args ...string) T, target, diffRef string) (Diff, error) {
