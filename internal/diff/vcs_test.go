@@ -5,6 +5,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/spf13/viper"
+
+	"github.com/go-gremlins/gremlins/internal/configuration"
+	"github.com/go-gremlins/gremlins/internal/gomodule"
 )
 
 func TestFindRepo(t *testing.T) {
@@ -64,5 +69,20 @@ func mkdirs(t *testing.T, root string, dirs ...string) {
 		if err := os.MkdirAll(filepath.Join(root, d), 0o750); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestNewWithCmd_NoRepository(t *testing.T) {
+	viper.Set(configuration.UnleashDiffRef, "base")
+	defer viper.Reset()
+	m := &mock{}
+
+	_, err := NewWithCmd(m.call, gomodule.GoModule{Root: t.TempDir(), CallingDir: "."})
+
+	if err == nil || !strings.Contains(err.Error(), "there is none above") {
+		t.Errorf("want the no-repository error, got %v", err)
+	}
+	if m.calls != 0 {
+		t.Errorf("want no command outside a repository, got %d", m.calls)
 	}
 }

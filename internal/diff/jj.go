@@ -1,7 +1,6 @@
 package diff
 
 import (
-	"bytes"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -20,9 +19,9 @@ func jjDiff[T execCmd](cmdContext func(name string, args ...string) T, r repo, t
 		return nil, fmt.Errorf("an error occurred while calling jj diff: %w\n\n%s\n--diff is read as a jj revision in a jj repository: write main@origin for origin/main, or a revset such as trunk()", err, out)
 	}
 
-	files, _, err := gitdiff.Parse(bytes.NewReader(out))
+	files, err := parse(out)
 	if err != nil {
-		return nil, fmt.Errorf("an error occurred while parsing jj diff: %w", err)
+		return nil, err
 	}
 
 	prefix, err := modulePrefix(r.root, target)

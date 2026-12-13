@@ -1,8 +1,10 @@
 package diff
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 )
 
@@ -40,4 +42,22 @@ func exists(path string) bool {
 	_, err := os.Stat(path)
 
 	return err == nil
+}
+
+// repoDiff asks jj when the repository has .jj, as a jj user reads --diff as a
+// revision; git otherwise, or when jj is missing from a colocated repository.
+func repoDiff[T execCmd](cmdContext func(name string, args ...string) T, r repo, target, diffRef string) (Diff, error) {
+	if !r.jj {
+		return gitDiff(cmdContext, target, diffRef)
+	}
+	d, err := jjDiff(cmdContext, r, target, diffRef)
+	if errors.Is(err, exec.ErrNotFound) {
+		if r.git {
+			return gitDiff(cmdContext, target, diffRef)
+		}
+
+		return nil, fmt.Errorf("%s is a jj repository, but jj is not on the PATH", r.root)
+	}
+
+	return d, err
 }

@@ -1,4 +1,4 @@
-// Package diff parses git diff output to identify changed lines for incremental mutation testing.
+// Package diff parses git or jj diff output to identify changed lines for incremental mutation testing.
 package diff
 
 import (
