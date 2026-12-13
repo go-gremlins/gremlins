@@ -23,7 +23,7 @@ func TestNewWithCmd(t *testing.T) {
 	t.Run("must return nil on empty flag", func(t *testing.T) {
 		m := &mock{}
 
-		d, err := NewWithCmd(m.call, gomodule.GoModule{Root: ".", CallingDir: "."})
+		d, err := NewWithCmd(m.call, gomodule.GoModule{Root: gitRoot(t), CallingDir: "."})
 
 		if d != nil && err != nil {
 			t.Fatal("incorrect result")
@@ -37,7 +37,8 @@ func TestNewWithCmd(t *testing.T) {
 			outputErr: errors.New("test"),
 		}
 
-		_, err := NewWithCmd(m.call, gomodule.GoModule{Root: "/repo/mod", CallingDir: "internal"})
+		root := gitRoot(t)
+		_, err := NewWithCmd(m.call, gomodule.GoModule{Root: root, CallingDir: "internal"})
 		if err == nil {
 			t.Error("must return error")
 		}
@@ -46,7 +47,7 @@ func TestNewWithCmd(t *testing.T) {
 			t.Fatal("cmd not called")
 		}
 
-		expectedArgs := []string{"-C", filepath.Join("/repo/mod", "internal"), "diff", "--relative", "--merge-base", "test"}
+		expectedArgs := []string{"-C", filepath.Join(root, "internal"), "diff", "--relative", "--merge-base", "test"}
 
 		if m.callName != "git" || !reflect.DeepEqual(m.callArgs, expectedArgs) {
 			t.Log("name", m.callName)
@@ -62,7 +63,7 @@ func TestNewWithCmd(t *testing.T) {
 			output: []byte(testErrDiff),
 		}
 
-		_, err := NewWithCmd(m.call, gomodule.GoModule{Root: ".", CallingDir: "."})
+		_, err := NewWithCmd(m.call, gomodule.GoModule{Root: gitRoot(t), CallingDir: "."})
 		if err == nil {
 			t.Error("must return error")
 		}
@@ -79,7 +80,7 @@ func TestNewWithCmd(t *testing.T) {
 			"test/test": {{StartLine: 44, EndLine: 44}},
 		}
 
-		result, err := NewWithCmd(m.call, gomodule.GoModule{Root: ".", CallingDir: "."})
+		result, err := NewWithCmd(m.call, gomodule.GoModule{Root: gitRoot(t), CallingDir: "."})
 
 		if err != nil || !reflect.DeepEqual(result, expected) {
 			t.Log("err", err)
@@ -276,7 +277,7 @@ func TestNewWithCmd_UntrackedFilesFail(t *testing.T) {
 	defer viper.Reset()
 	m := &mock{lsFilesErr: errors.New("boom")}
 
-	if _, err := NewWithCmd(m.call, gomodule.GoModule{Root: ".", CallingDir: "."}); err == nil || !strings.Contains(err.Error(), "ls-files") {
+	if _, err := NewWithCmd(m.call, gomodule.GoModule{Root: gitRoot(t), CallingDir: "."}); err == nil || !strings.Contains(err.Error(), "ls-files") {
 		t.Errorf("want an ls-files error, got %v", err)
 	}
 }
@@ -309,4 +310,28 @@ func TestNew_NoChangesMutatesNothing(t *testing.T) {
 	if want := "No changes against base"; !strings.Contains(out.String(), want) {
 		t.Errorf("want %q in the output, got %q", want, out.String())
 	}
+}
+
+func TestNewWithCmd_NoRepository(t *testing.T) {
+	viper.Set(configuration.UnleashDiffRef, "base")
+	defer viper.Reset()
+	m := &mock{}
+
+	_, err := NewWithCmd(m.call, gomodule.GoModule{Root: t.TempDir(), CallingDir: "."})
+
+	if err == nil || !strings.Contains(err.Error(), "there is none above") {
+		t.Errorf("want the no-repository error, got %v", err)
+	}
+	if m.calls != 0 {
+		t.Errorf("want no command outside a repository, got %d", m.calls)
+	}
+}
+
+// gitRoot returns a temp dir that findRepo takes for a git repository.
+func gitRoot(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	mkdirs(t, root, ".git")
+
+	return root
 }

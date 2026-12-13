@@ -36,8 +36,26 @@ func NewWithCmd[T execCmd](cmdContext func(name string, args ...string) T, mod g
 	log.Infoln("Gathering files diff...")
 
 	// Mutant positions are relative to the directory the engine walks, so the
-	// diff has to be too: -C runs git there and --relative emits paths from it.
+	// diff has to be too.
 	target := filepath.Join(mod.Root, mod.CallingDir)
+	if _, err := findRepo(target); err != nil {
+		return nil, err
+	}
+
+	d, err := gitDiff(cmdContext, target, diffRef)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(d) == 0 {
+		log.Infof("No changes against %s: no mutant will be tested.\n", diffRef)
+	}
+
+	return d, nil
+}
+
+func gitDiff[T execCmd](cmdContext func(name string, args ...string) T, target, diffRef string) (Diff, error) {
+	// -C runs git in the target and --relative emits paths from it.
 	cmd := cmdContext("git", "-C", target, "diff", "--relative", "--merge-base", diffRef)
 
 	out, err := cmd.CombinedOutput()
@@ -61,10 +79,6 @@ func NewWithCmd[T execCmd](cmdContext func(name string, args ...string) T, mod g
 		if name != "" {
 			d[FileName(name)] = []Change{{StartLine: 1, EndLine: math.MaxInt}}
 		}
-	}
-
-	if len(d) == 0 {
-		log.Infof("No changes against %s: no mutant will be tested.\n", diffRef)
 	}
 
 	return d, nil
