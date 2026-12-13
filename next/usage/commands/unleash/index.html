@@ -1487,6 +1487,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#jujutsu" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Jujutsu
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2247,8 +2258,18 @@ or combine this flag with <a href="#test-selection"><code>--test-selection</code
 </code></pre></div>
 <h3 id="diff">Diff<a class="headerlink" href="#diff" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--diff</code>/<code>-D</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
-<p>Run tests only for mutants inside code changes between current state and git reference (branch or commit).
-The default is each mutant covered by tests.</p>
+<p>Run tests only for mutants inside the changes between the current state and a base. The default is each mutant
+covered by tests.</p>
+<p>How the base is read depends on the repository:</p>
+<ul>
+<li>In a git repository, the base is a git reference, such as a branch or a commit. The diff runs from the merge base
+  with it, and files git doesn't track yet count as changed.</li>
+<li>When the nearest repository above the module has a <code>.jj</code> directory, colocated with git or not, Gremlins asks jj
+  and reads the base as a jj revision, such as <code>trunk()</code>, <code>@-</code> or a change ID. The diff runs from
+  <code>fork_point(&lt;base&gt; | @)</code> to the working copy <code>@</code>. A remote bookmark is written <code>main@origin</code>, not <code>origin/main</code>.
+  If <code>jj</code> isn't on the <code>PATH</code>, a colocated repository falls back to git.</li>
+<li>Outside any git or jj repository, the run stops with an error.</li>
+</ul>
 <p>If the changes touch no mutant, for example a change to docs or tests only, no mutant is tested: the run says so
 and exits with code 0, whatever the thresholds. Mutants of the changes that are not covered still fail
 <code>--threshold-mcover</code>.</p>
@@ -2265,6 +2286,10 @@ time out or error, so Gremlins warns about it.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--diff<span class="w"> </span><span class="s2">"origin/</span><span class="nv">$GITHUB_BASE_REF</span><span class="s2">"</span>
 </code></pre></div>
 <p>Use <code>actions/checkout@v7</code> with <code>fetch-depth: 0</code> to fetch all history.</p>
+<h4 id="jujutsu">Jujutsu<a class="headerlink" href="#jujutsu" title="Permanent link">&para;</a></h4>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--diff<span class="w"> </span><span class="s2">"trunk()"</span>
+gremlins<span class="w"> </span>unleash<span class="w"> </span>--diff<span class="w"> </span><span class="s2">"main@origin"</span>
+</code></pre></div>
 <h3 id="dry-run">Dry run<a class="headerlink" href="#dry-run" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span><code>--dry-run</code>/<code>-d</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: false</p>
 <p>Just performs the analysis but not the mutation testing.</p>
