@@ -3,10 +3,8 @@ package diff
 import (
 	"bytes"
 	"fmt"
-	"math"
 	"os/exec"
 	"path/filepath"
-	"strings"
 
 	"github.com/bluekeyes/go-gitdiff/gitdiff"
 
@@ -15,8 +13,9 @@ import (
 	"github.com/go-gremlins/gremlins/internal/log"
 )
 
-// New creates a new Diff by parsing git diff output using the default
-// command executor.
+// New returns the lines changed since the --diff base, taken from jj when the
+// nearest repository above the module has .jj and from git otherwise. It
+// returns nil when no base is set, and an error outside any repository.
 func New(mod gomodule.GoModule) (Diff, error) {
 	return NewWithCmd(exec.Command, mod)
 }
@@ -25,8 +24,7 @@ type execCmd interface {
 	CombinedOutput() ([]byte, error)
 }
 
-// NewWithCmd creates a new Diff by parsing git diff output using a
-// custom command executor. This is useful for testing.
+// NewWithCmd is New with a custom command executor. This is useful for testing.
 func NewWithCmd[T execCmd](cmdContext func(name string, args ...string) T, mod gomodule.GoModule) (Diff, error) {
 	diffRef := configuration.Get[string](configuration.UnleashDiffRef)
 	if diffRef == "" {
@@ -36,31 +34,16 @@ func NewWithCmd[T execCmd](cmdContext func(name string, args ...string) T, mod g
 	log.Infoln("Gathering files diff...")
 
 	// Mutant positions are relative to the directory the engine walks, so the
-	// diff has to be too: -C runs git there and --relative emits paths from it.
+	// diff has to be too.
 	target := filepath.Join(mod.Root, mod.CallingDir)
-	cmd := cmdContext("git", "-C", target, "diff", "--relative", "--merge-base", diffRef)
-
-	out, err := cmd.CombinedOutput()
+	r, err := findRepo(target)
 	if err != nil {
-		return nil, fmt.Errorf("an error occured while calling git diff: %w\n\n%s", err, out)
+		return nil, err
 	}
 
-	files, _, err := gitdiff.Parse(bytes.NewReader(out))
+	d, err := repoDiff(cmdContext, r, target, diffRef)
 	if err != nil {
-		return nil, fmt.Errorf("an error occured while parsing diff: %w", err)
-	}
-
-	d := newDiff(files)
-
-	// git diff leaves out files git does not track yet; all of such a file is new.
-	untracked, err := cmdContext("git", "-C", target, "ls-files", "-z", "--others", "--exclude-standard").CombinedOutput()
-	if err != nil {
-		return nil, fmt.Errorf("an error occured while calling git ls-files: %w\n\n%s", err, untracked)
-	}
-	for _, name := range strings.Split(string(untracked), "\x00") {
-		if name != "" {
-			d[FileName(name)] = []Change{{StartLine: 1, EndLine: math.MaxInt}}
-		}
+		return nil, err
 	}
 
 	if len(d) == 0 {
@@ -68,4 +51,14 @@ func NewWithCmd[T execCmd](cmdContext func(name string, args ...string) T, mod g
 	}
 
 	return d, nil
+}
+
+// parse reads Git-format diff output, which both git and jj produce.
+func parse(out []byte) ([]*gitdiff.File, error) {
+	files, _, err := gitdiff.Parse(bytes.NewReader(out))
+	if err != nil {
+		return nil, fmt.Errorf("an error occurred while parsing diff: %w", err)
+	}
+
+	return files, nil
 }

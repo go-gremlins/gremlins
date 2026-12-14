@@ -1303,11 +1303,17 @@ func TestReportCIOutputAppendsKeyValueLines(t *testing.T) {
 	want := "existing=1\n" +
 		"test-efficacy=75.00\n" +
 		"mutations-coverage=80.00\n" +
-		"mutants-total=5\n" +
+		"mutants-total=6\n" +
 		"mutants-killed=3\n" +
 		"mutants-lived=1\n" +
 		"mutants-not-covered=1\n" +
-		"mutants-not-viable=1\n"
+		"mutants-not-viable=1\n" +
+		"mutants-timed-out=0\n" +
+		"mutants-run-timed-out=0\n" +
+		"mutants-errored=0\n" +
+		"mutants-flaky=0\n" +
+		"mutants-skipped=0\n" +
+		"mutants-runnable=0\n"
 	if diff := cmp.Diff(want, string(got)); diff != "" {
 		t.Errorf("ci output mismatch (-want +got):\n%s", diff)
 	}
@@ -1397,5 +1403,106 @@ func TestAWalkErrorFailsTheRun(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "Mutation testing completed") {
 		t.Errorf("want no report, got %q", out.String())
+	}
+}
+
+// jsonReport runs report.Do with --output set and returns the report, both
+// decoded and as raw keys, so a test can tell a zero count from a missing one.
+func jsonReport(t *testing.T, mutants ...mutator.Mutator) (internal.OutputResult, map[string]any) {
+	t.Helper()
+	defer viper.Reset()
+	output := filepath.Join(t.TempDir(), "report.json")
+	viper.Set(configuration.UnleashOutputKey, output)
+	if _, err := doLogged(t, report.Results{Mutants: mutants, Elapsed: time.Minute}); err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	data, err := os.ReadFile(output) //nolint:gosec // G304: the test's own temp file
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got internal.OutputResult
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+
+	return got, raw
+}
+
+// New code no test reaches yields only NOT COVERED mutants; a total of 0
+// would read as "nothing in scope".
+func TestReportJSONTotalCountsNotCovered(t *testing.T) {
+	stub := stubMutant{status: mutator.NotCovered, mutantType: mutator.ConditionalsNegation, position: fakePosition}
+
+	got, raw := jsonReport(t, stub, stub, stub)
+
+	if got.MutantsTotal != 3 || got.MutantsNotCovered != 3 {
+		t.Errorf("want mutants_total 3 and mutants_not_covered 3, got %d and %d", got.MutantsTotal, got.MutantsNotCovered)
+	}
+	zero := []string{
+		"mutants_killed", "mutants_lived", "mutants_not_viable", "mutants_timed_out", "mutants_run_timed_out",
+		"mutants_errored", "mutants_flaky", "mutants_skipped", "mutants_runnable",
+	}
+	for _, key := range zero {
+		if v, ok := raw[key]; !ok || v != float64(0) {
+			t.Errorf("want %s present and 0, got %v (present: %t)", key, v, ok)
+		}
+	}
+}
+
+func TestReportJSONCountsEveryStatus(t *testing.T) {
+	mutants := make([]mutator.Mutator, 0, len(mutator.Statuses))
+	for _, s := range mutator.Statuses {
+		mutants = append(mutants, stubMutant{status: s, mutantType: mutator.ConditionalsNegation, position: fakePosition})
+	}
+
+	got, _ := jsonReport(t, mutants...)
+
+	counts := map[string]int{
+		"mutants_killed":        got.MutantsKilled,
+		"mutants_lived":         got.MutantsLived,
+		"mutants_not_viable":    got.MutantsNotViable,
+		"mutants_not_covered":   got.MutantsNotCovered,
+		"mutants_timed_out":     got.MutantsTimedOut,
+		"mutants_run_timed_out": got.MutantsRunTimedOut,
+		"mutants_errored":       got.MutantsErrored,
+		"mutants_flaky":         got.MutantsFlaky,
+		"mutants_skipped":       got.MutantsSkipped,
+		"mutants_runnable":      got.MutantsRunnable,
+	}
+	if got.MutantsTotal != len(mutator.Statuses) {
+		t.Errorf("want mutants_total %d, got %d", len(mutator.Statuses), got.MutantsTotal)
+	}
+	sum := 0
+	for key, n := range counts {
+		if n != 1 {
+			t.Errorf("want %s 1, got %d", key, n)
+		}
+		sum += n
+	}
+	if sum != got.MutantsTotal {
+		t.Errorf("the status counts add up to %d, want mutants_total %d", sum, got.MutantsTotal)
+	}
+}
+
+func TestReportCIOutputTotalCountsNotCovered(t *testing.T) {
+	defer viper.Reset()
+	path := filepath.Join(t.TempDir(), "github_output")
+	viper.Set(configuration.UnleashCIOutputKey, path)
+	stub := stubMutant{status: mutator.NotCovered, mutantType: mutator.ConditionalsNegation, position: fakePosition}
+
+	if _, err := doLogged(t, report.Results{Mutants: []mutator.Mutator{stub, stub, stub}, Elapsed: time.Minute}); err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	got, err := os.ReadFile(path) //nolint:gosec // G304: the test's own temp file
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), "mutants-total=3\n") {
+		t.Errorf("want mutants-total=3, got:\n%s", got)
 	}
 }

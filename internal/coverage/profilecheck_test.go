@@ -17,6 +17,9 @@
 package coverage_test
 
 import (
+	"bytes"
+	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,6 +30,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/coverage"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
+	"github.com/go-gremlins/gremlins/internal/log"
 )
 
 const (
@@ -205,6 +209,93 @@ func TestCoverageSavedProfileIsTiedToItsTree(t *testing.T) {
 	writeFile(t, filepath.Join(root, "p", "clamp.go"), strings.Replace(checkSrc, "x < 0", "x <= 0", 1))
 	if _, err := coverage.New(t.TempDir(), mod).Run(); err == nil || !strings.Contains(err.Error(), "fingerprint") {
 		t.Errorf("want a fingerprint error after the tree changed, got %v", err)
+	}
+}
+
+// Each mutant's timeout comes from its package's own test time, so a saved
+// profile keeps those times, unless --coverage-elapsed stands in for the run.
+func TestCoverageSavedProfileKeepsPackageTimes(t *testing.T) {
+	root := writeModule(t)
+	t.Chdir(root)
+	// The times are read from go test's text output, which this would turn to JSON.
+	t.Setenv("GOFLAGS", "-json")
+	mod := gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."}
+	saved := filepath.Join(t.TempDir(), "coverage.out")
+	viper.Set(configuration.UnleashCoverageProfileOutKey, saved)
+	defer viper.Reset()
+
+	gathered, err := coverage.New(t.TempDir(), mod).Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := gathered.PackageElapsed["example.com/p"]; !ok || len(gathered.PackageElapsed) != 1 {
+		t.Fatalf("want the test time of example.com/p alone, got %v", gathered.PackageElapsed)
+	}
+
+	viper.Reset()
+	viper.Set(configuration.UnleashCoverageProfileKey, saved)
+	reused, err := coverage.New(t.TempDir(), mod).Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(reused.PackageElapsed, gathered.PackageElapsed) {
+		t.Errorf("reused package times %v, want the saved %v", reused.PackageElapsed, gathered.PackageElapsed)
+	}
+
+	viper.Set(configuration.UnleashCoverageElapsedKey, "1m")
+	logged := &bytes.Buffer{}
+	log.Init(logged, logged)
+	defer log.Reset()
+	overridden, err := coverage.New(t.TempDir(), mod).Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if overridden.PackageElapsed != nil {
+		t.Errorf("--coverage-elapsed kept the saved package times %v", overridden.PackageElapsed)
+	}
+	if !strings.Contains(logged.String(), "brings no package test times (--coverage-elapsed stands in for them)") {
+		t.Errorf("--coverage-elapsed dropped the saved package times silently: %q", logged.String())
+	}
+}
+
+// A profile saved before the package times were recorded still loads, and its
+// mutants use the whole run's timeout.
+func TestCoverageProfileSavedWithoutPackageTimes(t *testing.T) {
+	root := writeModule(t)
+	t.Chdir(root)
+	mod := gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."}
+	saved := filepath.Join(t.TempDir(), "coverage.out")
+	viper.Set(configuration.UnleashCoverageProfileOutKey, saved)
+	defer viper.Reset()
+	if _, err := coverage.New(t.TempDir(), mod).Run(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(saved + ".gremlins.json") //nolint:gosec // the test's own temporary file
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fp map[string]any
+	if err := json.Unmarshal(data, &fp); err != nil {
+		t.Fatal(err)
+	}
+	delete(fp, "packages")
+	data, _ = json.Marshal(fp)
+	writeFile(t, saved+".gremlins.json", string(data))
+
+	viper.Reset()
+	viper.Set(configuration.UnleashCoverageProfileKey, saved)
+	logged := &bytes.Buffer{}
+	log.Init(logged, logged)
+	defer log.Reset()
+	reused, err := coverage.New(t.TempDir(), mod).Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reused.PackageElapsed) != 0 {
+		t.Errorf("a profile without package times gave %v", reused.PackageElapsed)
+	}
+	if !strings.Contains(logged.String(), "brings no package test times (it was not saved by this version of Gremlins)") {
+		t.Errorf("the whole run's timeout for every mutant was not reported: %q", logged.String())
 	}
 }
 

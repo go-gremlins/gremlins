@@ -79,6 +79,7 @@ type reportStatus struct {
 	notCovered  int
 	skipped     int
 	notViable   int
+	total       int
 	runnable    int
 	errored     int
 	flaky       int
@@ -99,6 +100,7 @@ func newReport(results Results) (*reportStatus, bool) {
 		module:             results.Module,
 		elapsed:            durafmt.Parse(results.Elapsed).LimitFirstN(2),
 		baselineUnverified: results.BaselineUnverified,
+		total:              len(results.Mutants),
 	}
 	rep.files = make(map[string][]internal.Mutation)
 	for _, m := range results.Mutants {
@@ -234,11 +236,17 @@ func (r *reportStatus) ciOutputLines() (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "test-efficacy=%.2f\n", r.tEfficacy)
 	fmt.Fprintf(&b, "mutations-coverage=%.2f\n", r.mCovered)
-	fmt.Fprintf(&b, "mutants-total=%d\n", r.lived+r.killed+r.notViable)
+	fmt.Fprintf(&b, "mutants-total=%d\n", r.total)
 	fmt.Fprintf(&b, "mutants-killed=%d\n", r.killed)
 	fmt.Fprintf(&b, "mutants-lived=%d\n", r.lived)
 	fmt.Fprintf(&b, "mutants-not-covered=%d\n", r.notCovered)
 	fmt.Fprintf(&b, "mutants-not-viable=%d\n", r.notViable)
+	fmt.Fprintf(&b, "mutants-timed-out=%d\n", r.timedOut)
+	fmt.Fprintf(&b, "mutants-run-timed-out=%d\n", r.runTimedOut)
+	fmt.Fprintf(&b, "mutants-errored=%d\n", r.errored)
+	fmt.Fprintf(&b, "mutants-flaky=%d\n", r.flaky)
+	fmt.Fprintf(&b, "mutants-skipped=%d\n", r.skipped)
+	fmt.Fprintf(&b, "mutants-runnable=%d\n", r.runnable)
 	if output := configuration.Get[string](configuration.UnleashOutputKey); output != "" && output != Stdout {
 		// Absolute, because the caller may read it from another working directory.
 		abs, err := filepath.Abs(output)
@@ -280,19 +288,25 @@ func (r *reportStatus) fileReport() error {
 		}
 
 		result := internal.OutputResult{
-			SchemaVersion:     internal.SchemaVersion,
-			GoModule:          r.module,
-			TestEfficacy:      r.tEfficacy,
-			MutationsCoverage: r.mCovered,
-			MutantsTotal:      r.lived + r.killed + r.notViable,
-			MutantsKilled:     r.killed,
-			MutantsLived:      r.lived,
-			MutantsNotViable:  r.notViable,
-			MutantsNotCovered: r.notCovered,
-			ElapsedTime:       r.elapsed.Duration().Seconds(),
-			MutatorStatistics: r.mutatorStatistics,
-			BaselineVerified:  !r.baselineUnverified,
-			Files:             files,
+			SchemaVersion:      internal.SchemaVersion,
+			GoModule:           r.module,
+			TestEfficacy:       r.tEfficacy,
+			MutationsCoverage:  r.mCovered,
+			MutantsTotal:       r.total,
+			MutantsKilled:      r.killed,
+			MutantsLived:       r.lived,
+			MutantsNotViable:   r.notViable,
+			MutantsNotCovered:  r.notCovered,
+			MutantsTimedOut:    r.timedOut,
+			MutantsRunTimedOut: r.runTimedOut,
+			MutantsErrored:     r.errored,
+			MutantsFlaky:       r.flaky,
+			MutantsSkipped:     r.skipped,
+			MutantsRunnable:    r.runnable,
+			ElapsedTime:        r.elapsed.Duration().Seconds(),
+			MutatorStatistics:  r.mutatorStatistics,
+			BaselineVerified:   !r.baselineUnverified,
+			Files:              files,
 		}
 
 		jsonResult, _ := json.Marshal(result)

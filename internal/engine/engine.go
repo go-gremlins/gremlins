@@ -155,8 +155,10 @@ func (mu *Engine) Discover() []mutator.Mutator {
 // Run executes the mutation testing.
 //
 // It walks the fs.FS provided and checks every .go file which is not a test,
-// except for files in testdata and vendor directories.
-// For each file it will scan for tokenMutations and gather all the mutants found.
+// except for files in testdata and vendor directories, in directories whose
+// names start with "." or "_", and in nested modules (directories with their
+// own go.mod). For each file it will scan for tokenMutations and gather all
+// the mutants found.
 func (mu *Engine) Run(ctx context.Context) report.Results {
 	mu.mutantStream = make(chan mutator.Mutator)
 	type walkResult struct {
@@ -198,7 +200,7 @@ func (mu *Engine) walk() (map[string]bool, error) {
 
 			return nil
 		}
-		if d != nil && d.IsDir() && (isSkippedDir(path, d) || !mu.module.Reaches(path)) {
+		if d != nil && d.IsDir() && (isSkippedDir(mu.fs, path, d) || !mu.module.Reaches(path)) {
 			return fs.SkipDir
 		}
 		isGoCode := filepath.Ext(path) == ".go" && !strings.HasSuffix(path, "_test.go")
@@ -218,9 +220,23 @@ func (mu *Engine) walk() (map[string]bool, error) {
 
 // isSkippedDir reports whether dir holds code that is not the module's own:
 // testdata routinely holds intentionally malformed Go fixtures, and vendor
-// holds third-party code. The go command's ./... skips both as well.
-func isSkippedDir(path string, d fs.DirEntry) bool {
-	return path != "." && (d.Name() == "testdata" || d.Name() == "vendor")
+// holds third-party code. The go command's ./... skips both as well, along
+// with directories whose names start with "." or "_", and nested modules
+// (directories with their own go.mod). The root "." itself is never skipped.
+func isSkippedDir(fsys fs.FS, path string, d fs.DirEntry) bool {
+	if path == "." {
+		return false
+	}
+	name := d.Name()
+	if name == "testdata" || name == "vendor" ||
+		strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+		return true
+	}
+	if info, err := fs.Stat(fsys, pathpkg.Join(path, "go.mod")); err == nil && !info.IsDir() {
+		return true
+	}
+
+	return false
 }
 
 // diffUnmatched returns the Go files the diff changed when none of them was
