@@ -38,6 +38,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/coverage"
 	"github.com/go-gremlins/gremlins/internal/engine"
+	"github.com/go-gremlins/gremlins/internal/execution"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -149,7 +150,7 @@ func TestUnleash(t *testing.T) {
 		{
 			name:     "invert-assignments",
 			flagType: "bool",
-			defValue: "false",
+			defValue: "true",
 		},
 		{
 			name:     "invert-bitwise",
@@ -159,13 +160,13 @@ func TestUnleash(t *testing.T) {
 		{
 			name:     "invert-bwassign",
 			flagType: "bool",
-			defValue: "false",
+			defValue: "true",
 		},
 
 		{
 			name:     "invert-logical",
 			flagType: "bool",
-			defValue: "false",
+			defValue: "true",
 		},
 		{
 			name:     "invert-loopctrl",
@@ -191,7 +192,7 @@ func TestUnleash(t *testing.T) {
 		{
 			name:     "remove-self-assignments",
 			flagType: "bool",
-			defValue: "false",
+			defValue: "true",
 		},
 		{
 			name:     "retry-timed-out",
@@ -952,4 +953,175 @@ func TestRunWithCancel(t *testing.T) {
 			t.Errorf("want no shutdown message after the run, got %q", out.String())
 		}
 	})
+}
+
+func TestTestMapCacheDir(t *testing.T) {
+	t.Run("empty without a configured cache directory", func(t *testing.T) {
+		defer viper.Reset()
+
+		got, err := testMapCacheDir()
+		if err != nil || got != "" {
+			t.Errorf("want no cache directory, got %q (%v)", got, err)
+		}
+	})
+
+	t.Run("the configured cache directory", func(t *testing.T) {
+		dir := t.TempDir()
+		viper.Set(configuration.GremlinsCacheDirKey, dir)
+		defer viper.Reset()
+
+		got, err := testMapCacheDir()
+		if err != nil || got != dir {
+			t.Errorf("want cache directory %q, got %q (%v)", dir, got, err)
+		}
+	})
+
+	t.Run("a relative cache directory is made absolute", func(t *testing.T) {
+		root := t.TempDir()
+		t.Chdir(root)
+		viper.Set(configuration.GremlinsCacheDirKey, "cache")
+		defer viper.Reset()
+
+		got, err := testMapCacheDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := filepath.Join(root, "cache")
+		if got != want {
+			t.Errorf("want absolute cache dir %q, got %q", want, got)
+		}
+	})
+}
+
+// TestRunCreatesTheTestMapCacheDirBeforeTheTests covers a cold run: the map's
+// cache directory must exist when the tests start, otherwise writing the map
+// creates it later and the run looks as if the tests changed the module.
+func TestRunCreatesTheTestMapCacheDirBeforeTheTests(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go tool")
+	}
+	root := t.TempDir()
+	cache := filepath.Join(root, ".cache", "gremlins")
+	files := map[string]string{
+		"go.mod":  "module example.com/calc\n\ngo 1.21\n",
+		"calc.go": "package calc\n\nfunc Add(a, b int) int { return a + b }\n",
+		// The test fails when the cache directory is not there yet.
+		"calc_test.go": "package calc\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestAdd(t *testing.T) {\n\tif _, err := os.Stat(\".cache/gremlins\"); err != nil {\n\t\tt.Fatalf(\"cache directory missing before the tests ran: %v\", err)\n\t}\n\tif Add(1, 2) != 3 {\n\t\tt.Fatal(\"Add\")\n\t}\n}\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(root)
+	viper.Set(configuration.GremlinsCacheDirKey, cache)
+	viper.Set(configuration.UnleashWorkersKey, 1)
+	viper.Set(configuration.MutantTypeEnabledKey(mutator.ArithmeticBase), true)
+	defer viper.Reset()
+	mod, err := gomodule.Init(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := run(context.Background(), mod, t.TempDir(), mutantSelection{}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(cache)
+	if err != nil || !info.IsDir() {
+		t.Errorf("the test map cache directory was not created: %v", err)
+	}
+}
+
+func TestModuleSnapshotSkipsACacheDirectoryInsideTheModule(t *testing.T) {
+	root := t.TempDir()
+	work := filepath.Join(root, "work")
+	cache := filepath.Join(root, "cache")
+	for _, dir := range []string{work, cache} {
+		if err := os.Mkdir(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "a.go"), []byte("package a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	before := moduleSnapshot(root, work, cache)
+	if err := os.WriteFile(filepath.Join(cache, "map.bin"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got := before.Changed(moduleSnapshot(root, work, cache))
+	if len(got) != 0 {
+		t.Errorf("cache writes inside the module counted as a change: %v", got)
+	}
+}
+
+func TestUnleashHelpListsTheExitCodes(t *testing.T) {
+	c, err := newUnleashCmd(context.Background())
+	if err != nil {
+		t.Fatalf("newUnleashCmd: %v", err)
+	}
+
+	for _, want := range []string{"Exit codes:", "\n    0  ", "\n    1  ", execution.Explain(), "\n  130  "} {
+		if !strings.Contains(c.cmd.Long, want) {
+			t.Errorf("unleash --help lacks %q:\n%s", want, c.cmd.Long)
+		}
+	}
+}
+
+// A run that fails before it reports removes the report an earlier run left,
+// so a stale "pass": true cannot outlive it.
+func TestUnleashRemovesAStaleReportBeforeItRuns(t *testing.T) {
+	defer viper.Reset()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile("report.json", []byte(`{"verdict":{"pass":true}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	viper.Set(configuration.UnleashOutputKey, "report.json")
+
+	// No go.mod: the run fails before it reports.
+	if err := runUnleash(context.Background())(nil, []string{dir}); err == nil {
+		t.Fatal("want the run to fail outside a module")
+	}
+
+	if _, err := os.Stat(filepath.Join(dir, "report.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("want the stale report removed, got %v", err)
+	}
+	// The coverage run changes directory, so the path is made absolute first.
+	if got := configuration.Get[string](configuration.UnleashOutputKey); got != filepath.Join(dir, "report.json") {
+		t.Errorf("want --output resolved to %s, got %s", filepath.Join(dir, "report.json"), got)
+	}
+}
+
+// Standard output has no file to remove.
+func TestUnleashLeavesStdoutOutputAlone(t *testing.T) {
+	defer viper.Reset()
+	defer log.Reset()
+	t.Chdir(t.TempDir())
+	viper.Set(configuration.UnleashOutputKey, report.Stdout)
+
+	_ = runUnleash(context.Background())(nil, []string{t.TempDir()})
+
+	if got := configuration.Get[string](configuration.UnleashOutputKey); got != report.Stdout {
+		t.Errorf("want --output left as %q, got %q", report.Stdout, got)
+	}
+}
+
+// A previous report that cannot be removed stops the run, rather than risk
+// leaving it in place.
+func TestUnleashStopsWhenItCannotRemoveTheOldReport(t *testing.T) {
+	defer viper.Reset()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	// A non-empty directory where the report goes cannot be removed.
+	if err := os.MkdirAll(filepath.Join("report.json", "x"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	viper.Set(configuration.UnleashOutputKey, "report.json")
+
+	err := runUnleash(context.Background())(nil, []string{dir})
+	if err == nil || !strings.Contains(err.Error(), "previous --output") {
+		t.Errorf("want an error about the previous --output file, got %v", err)
+	}
 }

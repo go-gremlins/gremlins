@@ -155,26 +155,29 @@ func (mu *Engine) Discover() []mutator.Mutator {
 // Run executes the mutation testing.
 //
 // It walks the fs.FS provided and checks every .go file which is not a test,
-// except for files in testdata and vendor directories.
-// For each file it will scan for tokenMutations and gather all the mutants found.
+// except for files in testdata and vendor directories, in directories whose
+// names start with "." or "_", and in nested modules (directories with their
+// own go.mod). For each file it will scan for tokenMutations and gather all
+// the mutants found.
 func (mu *Engine) Run(ctx context.Context) report.Results {
 	mu.mutantStream = make(chan mutator.Mutator)
 	type walkResult struct {
-		unmatched []string
-		err       error
+		files map[string]bool
+		err   error
 	}
 	walked := make(chan walkResult, 1)
 	go func() {
 		defer close(mu.mutantStream)
 		files, err := mu.walk()
-		walked <- walkResult{unmatched: mu.diffUnmatched(files), err: err}
+		walked <- walkResult{files: files, err: err}
 	}()
 
 	start := time.Now()
 	res := mu.executeTests(ctx)
 	select {
 	case w := <-walked:
-		res.DiffUnmatched, res.WalkErr = w.unmatched, w.err
+		res.DiffUnmatched, res.WalkErr = mu.diffUnmatched(w.files), w.err
+		res.DiffFiles = mu.diffFiles(w.files)
 	default: // cancelled before the walk finished
 	}
 	res.Elapsed = time.Since(start)
@@ -198,7 +201,7 @@ func (mu *Engine) walk() (map[string]bool, error) {
 
 			return nil
 		}
-		if d != nil && d.IsDir() && (isSkippedDir(path, d) || !mu.module.Reaches(path)) {
+		if d != nil && d.IsDir() && (isSkippedDir(mu.fs, path, d) || !mu.module.Reaches(path)) {
 			return fs.SkipDir
 		}
 		isGoCode := filepath.Ext(path) == ".go" && !strings.HasSuffix(path, "_test.go")
@@ -218,9 +221,23 @@ func (mu *Engine) walk() (map[string]bool, error) {
 
 // isSkippedDir reports whether dir holds code that is not the module's own:
 // testdata routinely holds intentionally malformed Go fixtures, and vendor
-// holds third-party code. The go command's ./... skips both as well.
-func isSkippedDir(path string, d fs.DirEntry) bool {
-	return path != "." && (d.Name() == "testdata" || d.Name() == "vendor")
+// holds third-party code. The go command's ./... skips both as well, along
+// with directories whose names start with "." or "_", and nested modules
+// (directories with their own go.mod). The root "." itself is never skipped.
+func isSkippedDir(fsys fs.FS, path string, d fs.DirEntry) bool {
+	if path == "." {
+		return false
+	}
+	name := d.Name()
+	if name == "testdata" || name == "vendor" ||
+		strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+		return true
+	}
+	if info, err := fs.Stat(fsys, pathpkg.Join(path, "go.mod")); err == nil && !info.IsDir() {
+		return true
+	}
+
+	return false
 }
 
 // diffUnmatched returns the Go files the diff changed when none of them was
@@ -234,6 +251,20 @@ func (mu *Engine) diffUnmatched(walked map[string]bool) []string {
 	}
 
 	return changed
+}
+
+// diffFiles lists the Go files the diff changed, with their changed lines.
+func (mu *Engine) diffFiles(walked map[string]bool) []report.DiffFile {
+	var files []report.DiffFile
+	for _, name := range mu.codeData.Diff.ChangedGoFiles() {
+		f := report.DiffFile{Name: name, Walked: walked[name]}
+		for _, c := range mu.codeData.Diff[diff.FileName(name)] {
+			f.Changes = append(f.Changes, [2]int{c.StartLine, c.EndLine})
+		}
+		files = append(files, f)
+	}
+
+	return files
 }
 
 // buildContext is go/build's default context (GOOS, GOARCH, cgo) plus the
@@ -285,6 +316,10 @@ func (mu *Engine) runOnFile(fileName string) {
 	}
 
 	evaluated := append(evaluatedCases(set, file, mu.codeData.Cov), funcLitGaps(set, file, mu.codeData.Cov)...)
+	// Package-level declarations run when the package is initialised, before any of its tests.
+	if mu.packageTested(fileName) {
+		evaluated = append(evaluated, outsideFuncs(file)...)
+	}
 	reasons := coverageReasons(set, file, mu.codeData.Cov)
 	directives := buildDirectiveIndex(set, file)
 	ids := newMutantIDs(idPath)
@@ -311,6 +346,25 @@ func (mu *Engine) runOnFile(fileName string) {
 			return true
 		})
 	}
+}
+
+// packageTested reports whether the tests of fileName's package ran: the package has a test file
+// that builds, or the coverage profile shows some of its code ran.
+func (mu *Engine) packageTested(fileName string) bool {
+	dir := pathpkg.Dir(fileName)
+	entries, _ := fs.ReadDir(mu.fs, dir)
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), "_test.go") && mu.builds(pathpkg.Join(dir, e.Name())) {
+			return true
+		}
+	}
+	for f := range mu.codeData.Cov {
+		if pathpkg.Dir(f) == dir {
+			return true
+		}
+	}
+
+	return false
 }
 
 // typeSetExprs returns the expressions under node that denote type sets: the embedded elements of
@@ -376,12 +430,16 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		if len(mu.mutantIDs) > 0 && !slices.Contains(mu.mutantIDs, tm.ID()) {
 			continue
 		}
-		if directives.isSuppressed(pos, mutantType) {
+		if note, ok := directives.suppression(pos, mutantType); ok {
 			tm.SetStatus(mutator.Skipped)
+			tm.SetOutcome(mutator.Outcome{Reason: mutator.ReasonSuppressed, Detail: note})
 		} else {
 			// A selected mutant with no coverage to consult is tested.
 			unknown := mu.mutantIDs != nil && mu.codeData.Cov == nil
 			tm.SetStatus(mu.mutationStatus(pos, unknown || inSpans(evaluated, node.TokPos)))
+			if tm.Status() == mutator.Skipped {
+				tm.SetOutcome(mutator.Outcome{Reason: mutator.ReasonNotInDiff})
+			}
 		}
 		if !mu.viable(tm.Status(), pos, tok, mt) {
 			continue
@@ -529,13 +587,14 @@ func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator) {
 	worker := workerpool.NewWorker(0, poolName)
 	for _, m := range timedOut {
 		if checkDone(ctx) {
-			first := m.Status()
+			first, firstOutcome := m.Status(), m.Outcome()
 			out := make(chan mutator.Mutator, 1)
 			wg := &sync.WaitGroup{}
 			wg.Add(1)
 			mu.jDealer.NewExecutor(m, out, wg).Start(worker)
 			if m.Status() == mutator.Skipped {
 				m.SetStatus(first)
+				m.SetOutcome(firstOutcome)
 			} else {
 				m.SetRetried(true)
 			}

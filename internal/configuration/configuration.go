@@ -35,8 +35,12 @@ import (
 )
 
 // This is the list of the keys available in config files and as flags.
+// cache-dir is the exception: it is set from the config file or GREMLINS_CACHE_DIR, and has no flag.
 const (
-	GremlinsSilentKey            = "silent"
+	GremlinsSilentKey = "silent"
+	// GremlinsCacheDirKey is where Gremlins keeps its caches, instead of the
+	// user cache directory. Viper reads it from GREMLINS_CACHE_DIR as well.
+	GremlinsCacheDirKey          = "cache-dir"
 	UnleashDryRunKey             = "unleash.dry-run"
 	UnleashOutputStatusesKey     = "unleash.output-statuses"
 	UnleashOutputKey             = "unleash.output"
@@ -259,6 +263,21 @@ func GetDuration(k string) (time.Duration, error) {
 
 		return 0, fmt.Errorf("%s: %v has no unit (use one, such as 30s)", k, v)
 	}
+}
+
+// Effective returns the value of every setting a run reads, after flags,
+// the config file and defaults have been applied.
+func Effective() map[string]any {
+	mutex.RLock()
+	defer mutex.RUnlock()
+
+	settings := map[string]any{}
+	// --mutant is a flag only, so it is not a key a config file may hold.
+	for _, k := range append(knownKeys(), UnleashMutantKey) {
+		settings[k] = viper.Get(k)
+	}
+
+	return settings
 }
 
 // Reset is used mainly for testing purposes, in order to clean up the Viper

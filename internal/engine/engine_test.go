@@ -32,6 +32,8 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/coverage"
 	"github.com/go-gremlins/gremlins/internal/diff"
@@ -39,6 +41,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
+	"github.com/go-gremlins/gremlins/internal/report"
 )
 
 const (
@@ -658,10 +661,16 @@ func TestSkipsTestdataAndVendorDirs(t *testing.T) {
 	file, _ := io.ReadAll(f)
 
 	// Valid Go files that would yield mutants if walked; they must be skipped
-	// because they live under testdata/ and vendor/.
+	// because they live under testdata/ and vendor/, under directories whose
+	// names start with "." or "_", or in a nested module.
 	sys := fstest.MapFS{
 		"testdata/file.go":          {Data: file},
 		"vendor/example.com/lib.go": {Data: file},
+		".cache/file.go":            {Data: file},
+		"_examples/file.go":         {Data: file},
+		"pkg/.hidden/file.go":       {Data: file},
+		"nested/go.mod":             {Data: []byte("module example.com/nested\n\ngo 1.27\n")},
+		"nested/file.go":            {Data: file},
 	}
 	mod := gomodule.GoModule{
 		Name:       "example.com",
@@ -674,7 +683,33 @@ func TestSkipsTestdataAndVendorDirs(t *testing.T) {
 	res := mut.Run(context.Background())
 
 	if got := res.Mutants; len(got) != 0 {
-		t.Errorf("expected files under testdata/ and vendor/ to be skipped, got %d mutants", len(got))
+		t.Errorf("expected files under testdata/, vendor/, dot/underscore dirs and nested modules to be skipped, got %d mutants", len(got))
+	}
+}
+
+// TestWalksNormalDirs is the positive control for TestSkipsTestdataAndVendorDirs:
+// a plain package directory must still be walked, proving the root "." is not
+// skipped by the dot/underscore rule.
+func TestWalksNormalDirs(t *testing.T) {
+	t.Parallel()
+	f, _ := os.Open("testdata/fixtures/geq_go")
+	file, _ := io.ReadAll(f)
+
+	sys := fstest.MapFS{
+		"pkg/file.go": {Data: file},
+	}
+	mod := gomodule.GoModule{
+		Name:       "example.com",
+		Root:       ".",
+		CallingDir: ".",
+	}
+	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
+	defer viperReset()
+	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(sys))
+	res := mut.Run(context.Background())
+
+	if got := res.Mutants; len(got) == 0 {
+		t.Errorf("expected files under a normal directory to be walked, got no mutants")
 	}
 }
 
@@ -792,6 +827,44 @@ func TestReportsADiffThatMatchesNoWalkedFile(t *testing.T) {
 				t.Errorf("DiffUnmatched = %v, want %v", res.DiffUnmatched, tc.want)
 			}
 		})
+	}
+}
+
+// The report lists each changed Go file with its changed lines, and whether the run walked it.
+func TestRunListsTheFilesTheDiffChanged(t *testing.T) {
+	f, _ := os.Open("testdata/fixtures/geq_go")
+	file, _ := io.ReadAll(f)
+	sys := fstest.MapFS{"file.go": {Data: file}}
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	fDiff := diff.Diff{
+		"file.go":      {{StartLine: 2, EndLine: 4}, {StartLine: 7, EndLine: 7}},
+		"gone.go":      {{StartLine: 1, EndLine: 1}},
+		"file_test.go": {{StartLine: 1, EndLine: 1}},
+	}
+	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
+	defer viperReset()
+
+	mut := engine.New(mod, engine.CodeData{Diff: fDiff}, newJobDealerStub(t), engine.WithDirFs(sys))
+	res := mut.Run(context.Background())
+
+	want := []report.DiffFile{
+		{Name: "file.go", Changes: [][2]int{{2, 4}, {7, 7}}, Walked: true},
+		{Name: "gone.go", Changes: [][2]int{{1, 1}}},
+	}
+	if d := cmp.Diff(want, res.DiffFiles); d != "" {
+		t.Error(d)
+	}
+	skipped := 0
+	for _, m := range res.Mutants {
+		if m.Status() == mutator.Skipped {
+			skipped++
+			if m.Outcome().Reason != mutator.ReasonNotInDiff {
+				t.Errorf("%s: want %s, got %q", m.ID(), mutator.ReasonNotInDiff, m.Outcome().Reason)
+			}
+		}
+	}
+	if skipped == 0 {
+		t.Error("want a mutant outside the diff")
 	}
 }
 

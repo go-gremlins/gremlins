@@ -24,6 +24,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/engine"
@@ -120,8 +121,13 @@ func TestConfirmKills(t *testing.T) {
 			mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
 			wg.Wait()
 
-			if got := (<-outCh).Status(); got != tc.want {
-				t.Errorf("want %v, got %v", tc.want, got)
+			got := <-outCh
+			if got.Status() != tc.want {
+				t.Errorf("want %v, got %v", tc.want, got.Status())
+			}
+			// Only a confirmed kill names the test that failed.
+			if killedBy := got.KilledBy(); (len(killedBy) > 0) != (tc.want == mutator.Killed) {
+				t.Errorf("a %v mutant has KilledBy() = %v", tc.want, killedBy)
 			}
 			if got := calls.Load(); got != tc.wantCalls {
 				t.Errorf("want %d test runs, got %d", tc.wantCalls, got)
@@ -133,5 +139,39 @@ func TestConfirmKills(t *testing.T) {
 				t.Errorf("unexpected rerun log:\n%s", logged.String())
 			}
 		})
+	}
+}
+
+// A confirmed kill's elapsed covers its reruns, not only the first run.
+func TestConfirmKillsElapsedCountsTheReruns(t *testing.T) {
+	viperSet(map[string]any{
+		configuration.UnleashDryRunKey:       false,
+		configuration.UnleashConfirmKillsKey: 2,
+	})
+	defer viperReset()
+	const pause = 100 * time.Millisecond
+	slowFail := func(ctx context.Context, command string, args ...string) *exec.Cmd {
+		time.Sleep(pause)
+
+		return fakeExecCommandTestsFailure(ctx, command, args...)
+	}
+
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	mjd := engine.NewExecutorDealer(t.Context(), mod, newWdDealerStub(t), expectedTimeout,
+		engine.WithExecContext(slowFail))
+	mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ConditionalsBoundary, pkg: "example.com"}
+	outCh := make(chan mutator.Mutator, 1)
+	wg := sync.WaitGroup{}
+	wg.Add(1)
+	mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
+	wg.Wait()
+
+	got := <-outCh
+	if got.Status() != mutator.Killed {
+		t.Fatalf("want KILLED, got %v", got.Status())
+	}
+	// The first run and two reruns each paused.
+	if e := got.Outcome().Elapsed; e < 3*pause {
+		t.Errorf("want elapsed to cover all three runs (at least %v), got %v", 3*pause, e)
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -128,7 +129,17 @@ func longExplainer() string {
 		if those values are not met. Efficacy is the percent of KILLED mutants over
 		the total KILLED and LIVED mutants. Mutant coverage is the percent of total
 		KILLED + LIVED mutants, over the total mutants.
-	`)
+	`) + exitCodesHelp()
+}
+
+// exitCodesHelp lists every exit code in --help, so scripts and agents can read
+// what they mean from the binary they run, without the docs.
+func exitCodesHelp() string {
+	return "\nExit codes:\n" +
+		"    0  the run passed, or no mutant was in scope, so nothing was tested; with --mutant, every mutant was KILLED\n" +
+		"    1  Gremlins could not run: an invalid flag or configuration, no Go module, a failed coverage run, or a --mutant ID that matches no mutant or several\n" +
+		execution.Explain() +
+		"  130  the run was interrupted by SIGINT or SIGTERM\n"
 }
 
 func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) error {
@@ -151,6 +162,9 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		}
 		if configuration.Get[string](configuration.UnleashOutputKey) == report.Stdout {
 			log.InfoToErr()
+		}
+		if err := clearOutput(); err != nil {
+			return err
 		}
 		log.Infoln("Starting...")
 		if memoryLimit != 0 && !engine.MemoryLimitEnforced { //nomutant:conditionals-negation only Windows gets here, and its tests kill it
@@ -202,22 +216,31 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if err != nil {
 			return err
 		}
-		err = report.Do(results)
-		if len(sel.ids) == 0 || configuration.Get[bool](configuration.UnleashDryRunKey) {
-			return err
-		}
-		// Only threshold exit codes give way to the mutants' verdict, not a failed report.
-		var exitErr *execution.ExitError
-		if err != nil && !errors.As(err, &exitErr) {
-			return err
-		}
-		statuses := make([]mutator.Status, 0, len(results.Mutants))
-		for _, m := range results.Mutants {
-			statuses = append(statuses, m.Status())
-		}
+		results.MutantRun = len(sel.ids) > 0 && !configuration.Get[bool](configuration.UnleashDryRunKey)
 
-		return mutantVerdict(statuses)
+		return report.Do(results)
 	}
+}
+
+// clearOutput makes --output absolute, since the coverage run changes
+// directory, and removes the report an earlier run left there. A run that
+// fails before it reports then leaves no file, rather than a stale one that
+// may say the run passed.
+func clearOutput() error {
+	output := configuration.Get[string](configuration.UnleashOutputKey)
+	if output == "" || output == report.Stdout {
+		return nil
+	}
+	abs, err := filepath.Abs(output)
+	if err != nil {
+		return fmt.Errorf("cannot resolve --%s: %w", paramOutput, err)
+	}
+	configuration.Set(configuration.UnleashOutputKey, abs)
+	if err := os.Remove(abs); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("cannot remove the previous --%s file: %w", paramOutput, err)
+	}
+
+	return nil
 }
 
 // mutantSelection is what --mutant picked: the IDs, and the packages that hold
@@ -277,37 +300,6 @@ func selectMutants(mod gomodule.GoModule, prefixes []string) (gomodule.GoModule,
 	}
 
 	return mod, sel, nil
-}
-
-// mutantVerdicts are the exit codes of a --mutant run, most urgent first: a
-// run with no verdict comes before a mutant that needs a test.
-var mutantVerdicts = []struct {
-	status mutator.Status
-	exit   execution.ErrorType
-}{
-	{mutator.Errored, execution.MutantErrored},
-	{mutator.Flaky, execution.MutantFlaky},
-	{mutator.TimedOut, execution.MutantTimedOut},
-	{mutator.RunTimedOut, execution.MutantTimedOut},
-	{mutator.NotViable, execution.MutantNotViable},
-	{mutator.Skipped, execution.MutantSkipped},
-	{mutator.NotCovered, execution.MutantNotCovered},
-	{mutator.Lived, execution.MutantLived},
-}
-
-// mutantVerdict passes a --mutant run only when every mutant was killed, and
-// otherwise exits with the code of the most urgent status.
-func mutantVerdict(statuses []mutator.Status) error {
-	if len(statuses) == 0 {
-		return errors.New("no mutant was tested")
-	}
-	for _, v := range mutantVerdicts {
-		if slices.Contains(statuses, v.status) {
-			return execution.NewExitErr(v.exit)
-		}
-	}
-
-	return nil
 }
 
 // resolveCacheDir makes --cache-dir absolute before the coverage run changes
@@ -371,6 +363,30 @@ func guardWorkers(changed []string) {
 	configuration.Set(configuration.UnleashWorkersKey, 1)
 }
 
+// testMapCacheDir is the configured cache directory (cache-dir, or
+// GREMLINS_CACHE_DIR), made absolute so it still points at the same place
+// after coverage moves into the module root, or "" when it is unset.
+func testMapCacheDir() (string, error) {
+	dir := configuration.Get[string](configuration.GremlinsCacheDirKey)
+	if dir == "" {
+		return "", nil
+	}
+
+	return filepath.Abs(dir)
+}
+
+// moduleSnapshot records the module, leaving out the work directory and a
+// cache directory that lives inside the module, so cache writes are not
+// mistaken for the tests changing the tree.
+func moduleSnapshot(root, workDir, cacheDir string) gomodule.Snapshot {
+	skip := []string{workDir}
+	if cacheDir != "" {
+		skip = append(skip, cacheDir)
+	}
+
+	return gomodule.TakeSnapshot(root, skip...)
+}
+
 func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantSelection) (report.Results, error) {
 	var fDiff diff.Diff
 	var covOpts []coverage.Option
@@ -389,6 +405,19 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		}
 	}
 
+	cacheDir, err := testMapCacheDir()
+	if err != nil {
+		return report.Results{}, err
+	}
+	if cacheDir != "" {
+		// Create it before the first snapshot. A cold run otherwise creates the
+		// directory while writing the map, and that new directory changes the
+		// module the coverage run is watching.
+		if err := os.MkdirAll(cacheDir, 0o750); err != nil {
+			return report.Results{}, fmt.Errorf("cannot create the test map cache directory %s: %w", cacheDir, err)
+		}
+		covOpts = append(covOpts, coverage.WithTestMapCacheDir(cacheDir))
+	}
 	c := coverage.New(workDir, mod, covOpts...)
 
 	exclude, err := exclusion.New()
@@ -398,7 +427,7 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 
 	// The workers share the module, so a suite that writes into it could
 	// collide with itself.
-	before := gomodule.TakeSnapshot(mod.Root, workDir)
+	before := moduleSnapshot(mod.Root, workDir, cacheDir)
 	cProfile, err := c.Run()
 	if err != nil {
 		return report.Results{}, fmt.Errorf("failed to gather coverage: %w", err)
@@ -423,13 +452,13 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		// mutants' tests reach, so each is tested.
 		covered = nil
 	}
-	guardWorkers(before.Changed(gomodule.TakeSnapshot(mod.Root, workDir)))
+	guardWorkers(before.Changed(moduleSnapshot(mod.Root, workDir, cacheDir)))
 
 	wdDealer := workdir.NewCachedDealer(workDir)
 	defer wdDealer.Clean()
 
 	p := report.NewProgress(time.Now)
-	opts = append(opts, engine.WithTestRunProgress(p))
+	opts = append(opts, engine.WithTestRunProgress(p), engine.WithPackageElapsed(cProfile.PackageElapsed))
 	engineOpts = append(engineOpts, engine.WithProgress(p))
 	jDealer := engine.NewExecutorDealer(ctx, mod, wdDealer, cProfile.Elapsed, opts...)
 
@@ -451,6 +480,14 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		log.Infof("verdict cache: %d verdict(s) reused, %d stored\n", hits, stores)
 	}
 	results.BaselineUnverified = cProfile.BaselineUnverified
+	results.Timeout = jDealer.Timeout()
+	if fDiff != nil {
+		results.DiffBase = configuration.Get[string](configuration.UnleashDiffRef)
+	}
+	if testMap != nil {
+		tests, reused := testMap.Stats()
+		results.TestMap = &report.TestMapStats{Tests: tests, Mapped: testMap.Len(), Reused: reused}
+	}
 
 	return results, nil
 }
@@ -560,7 +597,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramCoverageProfile, CfgKey: configuration.UnleashCoverageProfileKey, DefaultV: "", Usage: "reuse a pre-computed coverage profile instead of gathering coverage (requires --coverage-elapsed unless Gremlins saved it)"},
 		{Name: paramCoverageElapsed, CfgKey: configuration.UnleashCoverageElapsedKey, DefaultV: "", Usage: "how long the test run that produced --coverage-profile took, e.g. '2m42s'; read from the profile's fingerprint when Gremlins saved it"},
 		{Name: paramCoverageProfileOut, CfgKey: configuration.UnleashCoverageProfileOutKey, DefaultV: "", Usage: "save the coverage profile of a green run here, with a fingerprint of the tree, for a later --coverage-profile"},
-		{Name: paramDiff, CfgKey: configuration.UnleashDiffRef, Shorthand: "D", DefaultV: "", Usage: "diff branch or commit"},
+		{Name: paramDiff, CfgKey: configuration.UnleashDiffRef, Shorthand: "D", DefaultV: "", Usage: "diff base: a git ref, or a jj revision in a jj repository"},
 		{Name: paramOutput, CfgKey: configuration.UnleashOutputKey, Shorthand: "o", DefaultV: "", Usage: "set the output file for machine readable results, - for stdout"},
 		{Name: paramCIOutput, CfgKey: configuration.UnleashCIOutputKey, DefaultV: "", Usage: "append the results as key=value lines to this file; meant for gremlins-action, which passes $GITHUB_OUTPUT"},
 		{Name: paramIntegrationMode, CfgKey: configuration.UnleashIntegrationMode, Shorthand: "i", DefaultV: false, Usage: "makes Gremlins run the complete test suite for each mutation"},
