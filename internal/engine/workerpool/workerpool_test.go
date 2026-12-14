@@ -168,6 +168,12 @@ func (fakeMutant) Function() string {
 	panic("not used in test")
 }
 
+func (fakeMutant) Outcome() mutator.Outcome {
+	panic("not used in test")
+}
+
+func (fakeMutant) SetOutcome(mutator.Outcome) {}
+
 func (fakeMutant) Type() mutator.Type {
 	panic("not used in test")
 }
@@ -225,6 +231,12 @@ func (fakeMutant) TestsRun() []string {
 }
 
 func (fakeMutant) SetTestsRun([]string) {}
+
+func (fakeMutant) KilledBy() []string {
+	return nil
+}
+
+func (fakeMutant) SetKilledBy([]string) {}
 
 func (fakeMutant) Retried() bool {
 	return false

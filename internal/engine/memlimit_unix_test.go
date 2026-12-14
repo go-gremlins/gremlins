@@ -98,6 +98,9 @@ func TestTestMemoryLimit(t *testing.T) {
 			}
 			if tc.want == mutator.Errored {
 				assertMiB(t, out.String())
+				if o := mut.Outcome(); o.Reason != mutator.ReasonMemoryLimit || !strings.Contains(o.Detail, "MiB") {
+					t.Errorf("want the memory limit as the reason, got %+v", o)
+				}
 			}
 			if _, err := os.Stat(started); err != nil {
 				t.Errorf("the test binary never started, so the limit ended the toolchain: %v\n%s", err, out.String())

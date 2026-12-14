@@ -104,6 +104,21 @@ source:
 changelog:
   disable: false
   sort: asc
-  use: github-native
+  use: github
+  # Sections come from the conventional-commit type of each squashed PR, so the
+  # notes need no labels.
+  filters:
+    exclude:
+      - '^(docs|refactor|test|style)(\(.+\))?!?:'
+      - '^chore(\([^d)][^)]*\))?!?:'
+  groups:
+    - title: New Features and Enhancements 🎉
+      regexp: '^feat(\(.+\))?!?:'
+      order: 0
+    - title: Bugs fixes 🐞
+      regexp: '^fix(\(.+\))?!?:'
+      order: 1
+    - title: Other Changes
+      order: 999
 snapshot:
   version_template: "{{ .Tag }}-next"

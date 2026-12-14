@@ -331,6 +331,11 @@ func (m *MutantExecutorDealer) CacheStats() (int64, int64, bool) {
 	return m.cache.Hits(), m.cache.Stores(), true
 }
 
+// Timeout returns how long each mutant's tests are allowed.
+func (m *MutantExecutorDealer) Timeout() time.Duration {
+	return m.testExecutionTime
+}
+
 // NewExecutor returns a new workerpool.Executor for the given mutator.Mutator.
 // It gets an output channel of mutator.Mutator and a sync.WaitGroup. The channel
 // will stream the results of the executor, and the wait group will be done when the
@@ -406,6 +411,7 @@ func (m *mutantExecutor) Start(w *workerpool.Worker) {
 		return
 	}
 	if m.runCtx.Err() != nil {
+		// No report is written for an interrupted run, so it needs no reason.
 		m.mutant.SetStatus(mutator.Skipped)
 		m.outCh <- m.mutant
 
@@ -430,38 +436,48 @@ func (m *mutantExecutor) Start(w *workerpool.Worker) {
 	if err != nil {
 		log.Errorf("failed to apply mutation at %s - %s\n\t%v", m.mutant.Position(), m.mutant.Status(), err)
 		m.mutant.SetStatus(mutator.Errored)
+		m.mutant.SetOutcome(mutator.Outcome{Reason: mutator.ReasonApplyFailed, Detail: err.Error()})
 		m.outCh <- m.mutant
 
 		return
 	}
 
-	m.mutant.SetStatus(m.judge(rootDir, overlay))
+	status, outcome := m.judge(rootDir, overlay)
+	// A rerun that did not confirm the kill leaves the names of the first run.
+	if status != mutator.Killed {
+		m.mutant.SetKilledBy(nil)
+	}
+	m.mutant.SetStatus(status)
+	m.mutant.SetOutcome(outcome)
 
 	m.outCh <- m.mutant
 }
 
-// judge returns the mutant's verdict: from the verdict cache when it holds a
-// valid entry, otherwise from its tests, keeping it when the cache may.
-func (m *mutantExecutor) judge(rootDir, overlay string) mutator.Status {
+// judge returns the mutant's verdict, and what its tests found besides: from
+// the verdict cache when it holds a valid entry, otherwise from its tests,
+// keeping it when the cache may.
+func (m *mutantExecutor) judge(rootDir, overlay string) (mutator.Status, mutator.Outcome) {
 	sel := m.selectTests(m.mutant.Pkg())
 	dir := m.mutant.Workdir()
 	if m.integrationMode {
 		dir = rootDir
 	}
 	env := m.testEnv(dir)
-	rerun := func() mutator.Status {
-		status, _ := m.runTests(dir, env, overlay, sel, nil)
+	rerun := func() (mutator.Status, mutator.Outcome) {
+		status, outcome, _ := m.runTests(dir, env, overlay, sel, nil)
 
-		return status
+		return status, outcome
 	}
 	// A run of several test binaries would write one test log over another.
 	if m.cache == nil || len(sel.pkgs) != 1 {
-		return m.confirmKill(rerun(), rerun)
+		return m.confirmKill(sel, rerun, rerun)
 	}
 	key, err := m.cache.Key(sel.pkgs[0], sel.tests, overlay)
 	if err == nil {
-		if status, ok := m.cache.Lookup(key, env); ok {
-			return status
+		if v, ok := m.cache.Lookup(key, env); ok {
+			m.mutant.SetKilledBy(v.KilledBy)
+
+			return v.Status, mutator.Outcome{Reason: mutator.ReasonCached}
 		}
 	}
 	var logs *testLog
@@ -471,45 +487,65 @@ func (m *mutantExecutor) judge(rootDir, overlay string) mutator.Status {
 	if err != nil {
 		log.Errorf("verdict cache: %s is tested without it: %v\n", m.mutant.Position(), err)
 
-		return m.confirmKill(rerun(), rerun)
+		return m.confirmKill(sel, rerun, rerun)
 	}
 	defer logs.remove()
 	started := time.Now()
-	status, exitedZero := m.runTests(dir, env, overlay, sel, logs)
-	status = m.confirmKill(status, rerun)
+	var exitedZero bool
+	status, outcome := m.confirmKill(sel, func() (mutator.Status, mutator.Outcome) {
+		var (
+			status  mutator.Status
+			outcome mutator.Outcome
+		)
+		status, outcome, exitedZero = m.runTests(dir, env, overlay, sel, logs)
+
+		return status, outcome
+	}, rerun)
 	ev := cache.Evidence{
 		Testlog: logs.testlog, Env: env, LogComplete: logs.sealed(), ExitedZero: exitedZero, Started: started,
 		// confirmKill returns KILLED only when every rerun killed it too.
 		Confirmed: m.confirmKills > 0,
+		KilledBy:  m.mutant.KilledBy(),
 	}
 	if _, err := m.cache.Store(key, sel.pkgs[0], status, ev); err != nil {
 		log.Errorf("verdict cache: cannot store %s: %v\n", m.mutant.Position(), err)
 	}
 
-	return status
+	return status, outcome
 }
 
-// confirmKill runs a KILLED mutant's tests again, up to --confirm-kills
-// times. A rerun that passes makes it FLAKY; one with no verdict keeps its own status.
-func (m *mutantExecutor) confirmKill(status mutator.Status, rerun func() mutator.Status) mutator.Status {
+// confirmKill runs first, the mutant's tests, and when they kill it runs them
+// again with rerun, up to --confirm-kills times. A rerun that passes makes it
+// FLAKY; one with no verdict keeps its own status. The outcome is the run's
+// whose status is returned, timed from the start of the first, with the
+// timeout sel was allowed.
+func (m *mutantExecutor) confirmKill(sel testRun, first, rerun func() (mutator.Status, mutator.Outcome)) (mutator.Status, mutator.Outcome) {
+	start := time.Now()
+	timeout, _ := m.timeout(sel)
+	timed := func(status mutator.Status, outcome mutator.Outcome) (mutator.Status, mutator.Outcome) {
+		outcome.Elapsed, outcome.Timeout = time.Since(start), timeout
+
+		return status, outcome
+	}
+	status, outcome := first()
 	if status != mutator.Killed {
-		return status
+		return timed(status, outcome)
 	}
 	// A range has no counter for a mutant to turn into a loop that never ends.
 	for i := range m.confirmKills {
-		again := rerun()
+		again, againOutcome := rerun()
 		if again == mutator.Killed {
 			continue
 		}
 		log.Errorf("mutant at %s was KILLED, then %s on rerun %d of %d\n", m.mutant.Position(), again, i+1, m.confirmKills)
 		if again == mutator.Lived {
-			return mutator.Flaky
+			return timed(mutator.Flaky, againOutcome)
 		}
 
-		return again
+		return timed(again, againOutcome)
 	}
 
-	return status
+	return timed(status, outcome)
 }
 
 // testEnv is the environment of a mutant's go test, run in dir.
@@ -556,9 +592,10 @@ func (l *testLog) sealed() bool {
 	return err == nil && info.Size() != 0
 }
 
-// runTests runs sel in dir and returns the mutant's status, and whether go
-// test exited 0. Non-nil logs are handed to the test binary.
-func (m *mutantExecutor) runTests(dir string, env []string, overlay string, sel testRun, logs *testLog) (mutator.Status, bool) {
+// runTests runs sel in dir and returns the mutant's status, why when the
+// status does not say it all, and whether go test exited 0. Non-nil logs are
+// handed to the test binary.
+func (m *mutantExecutor) runTests(dir string, env []string, overlay string, sel testRun, logs *testLog) (mutator.Status, mutator.Outcome, bool) {
 	// go test's -timeout bounds the run from when the test binary starts; this
 	// deadline is the backstop for a build that never ends, with room for each
 	// test binary -p may queue.
@@ -591,61 +628,68 @@ func (m *mutantExecutor) runTests(dir string, env []string, overlay string, sel 
 
 	if err != nil && m.runCtx.Err() != nil {
 		// The run was interrupted before the tests reached a verdict.
-		return mutator.Skipped, false
+		return mutator.Skipped, mutator.Outcome{}, false
 	}
 	if used > 0 {
-		log.Errorf("test run for %s ended by --test-memory-limit: it used %d MiB of %d MiB\n",
-			m.mutant.Position(), used>>20, m.testMemoryLimit>>20)
+		detail := fmt.Sprintf("it used %d MiB of %d MiB", used>>20, m.testMemoryLimit>>20)
+		log.Errorf("test run for %s ended by --test-memory-limit: %s\n", m.mutant.Position(), detail)
 
-		return mutator.Errored, false
+		return mutator.Errored, mutator.Outcome{Reason: mutator.ReasonMemoryLimit, Detail: detail}, false
 	}
 	// The test binary's own report that the run overran beats the backstop,
 	// which may expire while that report is still being written. A test that
 	// failed before then is still a kill.
 	if err != nil && out.sawRunTimeout() && !out.sawFailedTest() {
-		return mutator.RunTimedOut, false
+		return mutator.RunTimedOut, mutator.Outcome{Reason: mutator.ReasonTimeout}, false
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return mutator.TimedOut, false
+		return mutator.TimedOut, mutator.Outcome{Reason: mutator.ReasonTimeout}, false
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
 		code := exitErr.ExitCode()
 		buildFailed, failedRun := out.sawBuildFailure(), out.sawFailedTestRun()
 		status := getTestFailedStatus(code, buildFailed, failedRun)
-		if status == mutator.NotViable && out.sawSignalledBuildTool() {
+		var outcome mutator.Outcome
+		switch {
+		case status == mutator.NotViable && out.sawSignalledBuildTool():
 			// An out-of-memory kill of the compiler is no verdict on the mutant.
+			status = mutator.Errored
 			log.Errorf("test run for %s reached no verdict: a build tool was terminated by a signal;"+
 				" its output began: %s\n", m.mutant.Position(), out.outputHead())
-
-			return mutator.Errored, false
-		}
-		switch {
+			outcome = mutator.Outcome{Reason: mutator.ReasonSignal, Detail: out.outputHead()}
+		case status == mutator.NotViable:
+			outcome = mutator.Outcome{Reason: mutator.ReasonBuildFailed}
+		case status == mutator.Killed:
+			m.mutant.SetKilledBy(out.failedTests())
 		case status != mutator.Errored:
 		case code != 1:
 			// No verdict is exit 1 or a signal (a negative code). The error
 			// carries the signal name ("signal: killed"), which tells an OOM
 			// kill apart from a crash.
 			log.Errorf("test run for %s reached no verdict: %v\n", m.mutant.Position(), exitErr)
+			outcome = mutator.Outcome{Reason: mutator.ReasonSignal, Detail: exitErr.Error()}
 		case out.sawSignalledTestBinary():
 			log.Errorf("test run for %s reached no verdict: the test binary was terminated by a signal\n",
 				m.mutant.Position())
+			outcome = mutator.Outcome{Reason: mutator.ReasonSignal, Detail: "the test binary was terminated by a signal"}
 		default:
 			log.Errorf("test run for %s reached no verdict: go test exited 1, but no test binary ran and failed;"+
 				" its output began: %s\n", m.mutant.Position(), out.outputHead())
+			outcome = mutator.Outcome{Reason: mutator.ReasonNoFailingTest, Detail: out.outputHead()}
 		}
 
-		return status, false
+		return status, outcome, false
 	}
 	// A run that passed but left a process holding its output is still a pass.
 	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		log.Errorf("test run for %s reached no verdict: the test command could not start: %v\n",
 			m.mutant.Position(), err)
 
-		return mutator.Errored, false
+		return mutator.Errored, mutator.Outcome{Reason: mutator.ReasonStartFailed, Detail: err.Error()}, false
 	}
 
-	return mutator.Lived, true
+	return mutator.Lived, mutator.Outcome{}, true
 }
 
 // timeout bounds the test run of sel: the longest timeout of its packages,
@@ -868,6 +912,13 @@ var goFailedTestRun = regexp.MustCompile(`^FAIL\t\S+\t\d+\.\d+s$`)
 // binary whose -timeout expires prints none for the test it stopped.
 var goFailedTest = regexp.MustCompile(`^\s*--- FAIL: `)
 
+// goFailedTopTest starts the line of a failed top-level test; a subtest's is
+// indented. The test name follows it, up to " (".
+var goFailedTopTest = []byte("--- FAIL: ")
+
+// maxKilledBy caps how many failed tests outputScanner names for one run.
+const maxKilledBy = 100
+
 // goSignalPrefix starts the line go prints right before a test binary's FAIL
 // line when that binary was terminated by a signal, such as an OOM kill.
 var goSignalPrefix = []byte("signal: ")
@@ -901,6 +952,10 @@ type outputScanner struct {
 	toolKilled  bool
 	runTimedOut bool
 	failedTest  bool
+	// failing holds the top-level tests that failed in the binary whose
+	// output is being read, until go's FAIL line names its package.
+	failing  []string
+	killedBy []string
 }
 
 func (s *outputScanner) Write(p []byte) (int, error) {
@@ -931,14 +986,17 @@ func (s *outputScanner) endLine() {
 		switch {
 		case goFailedTestRun.Match(l) && s.afterSignal:
 			s.signalled = true
+			s.failing = s.failing[:0]
 		case goFailedTestRun.Match(l):
 			s.failedRun = true
+			s.nameFailing(l)
 		case goBuildFailed.Match(l):
 			s.buildFailed = true
 		case bytes.HasPrefix(l, goRunTimedOut):
 			s.runTimedOut = true
 		case goFailedTest.Match(l):
 			s.failedTest = true
+			s.noteFailing(l)
 		case goToolSignalled.Match(l):
 			s.toolKilled = true
 		}
@@ -949,6 +1007,35 @@ func (s *outputScanner) endLine() {
 	}
 	s.line = s.line[:0]
 	s.overflow = false
+}
+
+// noteFailing keeps the name of the top-level test that l says failed.
+func (s *outputScanner) noteFailing(l []byte) {
+	name, ok := bytes.CutPrefix(l, goFailedTopTest)
+	if !ok || len(s.failing)+len(s.killedBy) >= maxKilledBy {
+		return
+	}
+	name, _, _ = bytes.Cut(name, []byte(" ("))
+	s.failing = append(s.failing, string(name))
+}
+
+// nameFailing qualifies the failed tests kept so far with the package that
+// go's FAIL line l names.
+func (s *outputScanner) nameFailing(l []byte) {
+	pkg := string(bytes.Split(l, []byte{'\t'})[1])
+	for _, name := range s.failing {
+		s.killedBy = append(s.killedBy, pkg+"."+name)
+	}
+	s.failing = s.failing[:0]
+}
+
+// failedTests names the top-level tests that failed, as "<import path>.<test
+// name>", in the order go reported them.
+func (s *outputScanner) failedTests() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return append([]string(nil), s.killedBy...)
 }
 
 // sawFailedTestRun reports whether go said a test binary it ran failed.
