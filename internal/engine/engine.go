@@ -641,7 +641,7 @@ func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator) {
 // walkAhead drains the walk into a queue as fast as it finds mutants, so the
 // progress total is known early instead of growing as workers free up.
 func (mu *Engine) walkAhead() *mutantQueue {
-	q := &mutantQueue{cond: sync.NewCond(&sync.Mutex{})}
+	q := &mutantQueue{ready: make(chan struct{}, 1)}
 	go func() {
 		defer q.close()
 		for m := range mu.mutantStream {
@@ -655,41 +655,56 @@ func (mu *Engine) walkAhead() *mutantQueue {
 	return q
 }
 
-// mutantQueue is an unbounded FIFO: pushing never blocks.
+// mutantQueue is an unbounded FIFO with one reader: pushing never blocks.
+// ready holds one wake-up for the reader, so it never misses one, and no
+// condition is left whose inversion could make the reader wait forever.
 type mutantQueue struct {
-	cond    *sync.Cond
+	ready   chan struct{}
 	mutants []mutator.Mutator
+	mu      sync.Mutex
 	closed  bool
 }
 
 func (q *mutantQueue) push(m mutator.Mutator) {
-	q.cond.L.Lock()
+	q.mu.Lock()
 	q.mutants = append(q.mutants, m)
-	q.cond.L.Unlock()
-	q.cond.Signal()
+	q.mu.Unlock()
+	q.wake()
 }
 
 func (q *mutantQueue) close() {
-	q.cond.L.Lock()
+	q.mu.Lock()
 	q.closed = true
-	q.cond.L.Unlock()
-	q.cond.Signal()
+	q.mu.Unlock()
+	q.wake()
+}
+
+func (q *mutantQueue) wake() {
+	select {
+	case q.ready <- struct{}{}:
+	default:
+	}
 }
 
 // pop waits for the next mutant; false means the queue is closed and empty.
 func (q *mutantQueue) pop() (mutator.Mutator, bool) {
-	q.cond.L.Lock()
-	defer q.cond.L.Unlock()
-	for len(q.mutants) == 0 && !q.closed {
-		q.cond.Wait()
-	}
-	if len(q.mutants) == 0 {
-		return nil, false
-	}
-	m := q.mutants[0]
-	q.mutants = q.mutants[1:]
+	for {
+		q.mu.Lock()
+		if len(q.mutants) > 0 {
+			m := q.mutants[0]
+			q.mutants = q.mutants[1:]
+			q.mu.Unlock()
 
-	return m, true
+			return m, true
+		}
+		if q.closed {
+			q.mu.Unlock()
+
+			return nil, false
+		}
+		q.mu.Unlock()
+		<-q.ready
+	}
 }
 
 func checkDone(ctx context.Context) bool {
