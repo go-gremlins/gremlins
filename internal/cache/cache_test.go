@@ -88,7 +88,9 @@ func writeFile(t *testing.T, dir, rel, content string) string {
 	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	//nolint:gosec // a file of the test's own sandbox
+	// gosec's G703 taint analysis flags this write on some runs and not others,
+	// so nolintlint must not call the directive unused when it doesn't.
+	//nolint:gosec,nolintlint // a file of the test's own sandbox
 	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
