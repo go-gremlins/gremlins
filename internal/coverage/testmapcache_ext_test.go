@@ -524,3 +524,45 @@ func TestMapIsBuiltWithoutACacheDirectory(t *testing.T) {
 		t.Errorf("want 3 tests mapped, got %d", tm.Len())
 	}
 }
+
+// A map limited to some packages maps those alone, and leaves the rest
+// unmapped, so their mutants run their whole suites.
+func TestMapIsLimitedToTheMapPackages(t *testing.T) {
+	testCases := map[string]struct {
+		only        []string
+		wantRun     []string
+		wantMapped  []string
+		wantMissing []string
+	}{
+		"one package": {
+			only:        []string{"example.com/vm", "example.com/gone"},
+			wantRun:     []string{"TestSizeAscending"},
+			wantMapped:  []string{"example.com/vm"},
+			wantMissing: []string{"example.com", "example.com/empty"},
+		},
+		"none": {
+			wantMissing: []string{"example.com", "example.com/vm", "example.com/empty"},
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			h := newCacheHarness(t)
+
+			tm := h.buildWith("TestTestMapHelperProcess", "", coverage.WithMapPackages(tc.only...))
+
+			if diff := cmp.Diff(tc.wantRun, h.testsRun()); diff != "" {
+				t.Errorf("tests run (-want +got):\n%s", diff)
+			}
+			for _, pkg := range tc.wantMapped {
+				if !tm.Mapped(pkg) {
+					t.Errorf("want %s mapped", pkg)
+				}
+			}
+			for _, pkg := range tc.wantMissing {
+				if tm.Mapped(pkg) {
+					t.Errorf("want %s left unmapped", pkg)
+				}
+			}
+		})
+	}
+}

@@ -37,6 +37,7 @@ import (
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/coverage"
+	"github.com/go-gremlins/gremlins/internal/diff"
 	"github.com/go-gremlins/gremlins/internal/engine"
 	"github.com/go-gremlins/gremlins/internal/execution"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
@@ -571,6 +572,75 @@ func TestDependents(t *testing.T) {
 			}
 			if diff := cmp.Diff(tc.want, graph.Dependents("example.com/vm")); diff != "" {
 				t.Errorf("Dependents mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestDiffPackages(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod":   "module example.com\n\ngo 1.21\n",
+		"root.go":  "package root\n\nimport _ \"example.com/vm\"\n",
+		"vm/vm.go": "package vm\n",
+	}
+	for name, content := range files {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changed := []diff.Change{{StartLine: 1, EndLine: 1}}
+
+	testCases := map[string]struct {
+		mod   gomodule.GoModule
+		diff  diff.Diff
+		cross bool
+		want  []string
+	}{
+		"each changed production file's package, once": {
+			mod: gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."},
+			diff: diff.Diff{
+				"root.go": changed, "vm/vm.go": changed, "vm/more.go": changed,
+				"vm/vm_test.go": changed, "vm/notes.txt": changed, "vm/removed.go": nil,
+			},
+			want: []string{"example.com", "example.com/vm"},
+		},
+		"paths are relative to the calling directory": {
+			mod:  gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "vm"},
+			diff: diff.Diff{"vm.go": changed, "../root.go": changed},
+			want: []string{"example.com/vm"},
+		},
+		"only under the run's targets": {
+			mod:  gomodule.GoModule{Name: "example.com", Root: root, CallingDir: ".", Targets: []string{"vm"}},
+			diff: diff.Diff{"root.go": changed, "vm/vm.go": changed},
+			want: []string{"example.com/vm"},
+		},
+		"with --cross-package, their dependents too": {
+			mod:   gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."},
+			diff:  diff.Diff{"vm/vm.go": changed},
+			cross: true,
+			want:  []string{"example.com", "example.com/vm"},
+		},
+		"nothing changed maps nothing": {
+			mod:  gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."},
+			diff: diff.Diff{},
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			viper.Set(configuration.UnleashCrossPackageKey, tc.cross)
+			defer viper.Reset()
+			graph, err := dependents(tc.mod)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if diff := cmp.Diff(tc.want, diffPackages(tc.mod, tc.diff, graph)); diff != "" {
+				t.Errorf("diffPackages mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
