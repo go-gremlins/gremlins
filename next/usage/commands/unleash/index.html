@@ -2464,6 +2464,27 @@ can pipe it without a temporary file:</p>
 <span class="w">  </span><span class="nt">"elapsed_time"</span><span class="p">:</span><span class="w"> </span><span class="mf">123.456</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"baseline_verified"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
 <span class="w">  </span><span class="c1">//(6)</span>
+<span class="w">  </span><span class="nt">"verdict"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"pass"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">"exit_code"</span><span class="p">:</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">"reasons"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"below efficacy-threshold"</span><span class="p">],</span>
+<span class="w">    </span><span class="nt">"tested"</span><span class="p">:</span><span class="w"> </span><span class="mi">92</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">"matched_files"</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span>
+<span class="w">  </span><span class="p">},</span>
+<span class="w">  </span><span class="c1">//(14)</span>
+<span class="w">  </span><span class="nt">"timeout"</span><span class="p">:</span><span class="w"> </span><span class="mf">12.5</span><span class="p">,</span>
+<span class="w">  </span><span class="c1">//(15)</span>
+<span class="w">  </span><span class="nt">"diff"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"base"</span><span class="p">:</span><span class="w"> </span><span class="s2">"origin/main"</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">"files"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">      </span><span class="p">{</span><span class="nt">"file_name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"myFile.go"</span><span class="p">,</span><span class="w"> </span><span class="nt">"changes"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"start_line"</span><span class="p">:</span><span class="w"> </span><span class="mi">8</span><span class="p">,</span><span class="w"> </span><span class="nt">"end_line"</span><span class="p">:</span><span class="w"> </span><span class="mi">12</span><span class="p">}],</span><span class="w"> </span><span class="nt">"walked"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">}</span>
+<span class="w">    </span><span class="p">]</span>
+<span class="w">  </span><span class="p">},</span>
+<span class="w">  </span><span class="c1">//(16)</span>
+<span class="w">  </span><span class="nt">"test_map"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"tests"</span><span class="p">:</span><span class="w"> </span><span class="mi">120</span><span class="p">,</span><span class="w"> </span><span class="nt">"mapped"</span><span class="p">:</span><span class="w"> </span><span class="mi">118</span><span class="p">,</span><span class="w"> </span><span class="nt">"reused"</span><span class="p">:</span><span class="w"> </span><span class="mi">96</span><span class="p">},</span>
+<span class="w">  </span><span class="c1">//(17)</span>
+<span class="w">  </span><span class="nt">"config"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"unleash.workers"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"unleash.diff"</span><span class="p">:</span><span class="w"> </span><span class="s2">"origin/main"</span><span class="p">},</span>
+<span class="w">  </span><span class="c1">//(18)</span>
 <span class="w">  </span><span class="nt">"files"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
 <span class="w">    </span><span class="p">{</span>
 <span class="w">      </span><span class="nt">"file_name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"myFile.go"</span><span class="p">,</span>
@@ -2484,8 +2505,25 @@ can pipe it without a temporary file:</p>
 <span class="w">          </span><span class="nt">"original"</span><span class="p">:</span><span class="w"> </span><span class="s2">"\tif len(args) == 0 {"</span><span class="p">,</span>
 <span class="w">          </span><span class="c1">//(10)</span>
 <span class="w">          </span><span class="nt">"mutated"</span><span class="p">:</span><span class="w"> </span><span class="s2">"\tif len(args) != 0 {"</span><span class="p">,</span>
-<span class="w">          </span><span class="nt">"tests_run"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"github.com/go-gremlins/gremlins.TestParseArgs"</span><span class="p">]</span>
+<span class="w">          </span><span class="nt">"tests_run"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"github.com/go-gremlins/gremlins.TestParseArgs"</span><span class="p">],</span>
 <span class="w">          </span><span class="c1">//(11)</span>
+<span class="w">          </span><span class="nt">"elapsed"</span><span class="p">:</span><span class="w"> </span><span class="mf">1.82</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"timeout_used"</span><span class="p">:</span><span class="w"> </span><span class="mf">12.5</span>
+<span class="w">          </span><span class="c1">//(19)</span>
+<span class="w">        </span><span class="p">},</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"myFile.go:parseArgs:ARITHMETIC_BASE#1"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"line"</span><span class="p">:</span><span class="w"> </span><span class="mi">14</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"column"</span><span class="p">:</span><span class="w"> </span><span class="mi">12</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"end_line"</span><span class="p">:</span><span class="w"> </span><span class="mi">14</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"end_column"</span><span class="p">:</span><span class="w"> </span><span class="mi">13</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ARITHMETIC_BASE"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"SKIPPED"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"package"</span><span class="p">:</span><span class="w"> </span><span class="s2">"github.com/go-gremlins/gremlins"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"function"</span><span class="p">:</span><span class="w"> </span><span class="s2">"parseArgs"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"reason"</span><span class="p">:</span><span class="w"> </span><span class="s2">"suppressed"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"reason_detail"</span><span class="p">:</span><span class="w"> </span><span class="s2">"the offset is checked by the caller"</span>
+<span class="w">          </span><span class="c1">//(20)</span>
 <span class="w">        </span><span class="p">},</span>
 <span class="w">        </span><span class="p">{</span>
 <span class="w">          </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"myFile.go:maxSize:ARITHMETIC_BASE#1"</span><span class="p">,</span>
@@ -2539,6 +2577,32 @@ can pipe it without a temporary file:</p>
     as a test binary that crashed before a test failed, or a kill served from a cache entry written before this field.</li>
 <li>Present only when the status comes from a second run, after the first
     timed out. See <a href="#retry-timed-out">Retry timed out</a>.</li>
+<li>Whether the run passes, and if not the exit code it ends with and why. For a <a href="#mutant"><code>--mutant</code></a> run that is the
+    mutants' own verdict, as the process exits. <code>tested</code> counts every mutant that is neither NOT COVERED nor SKIPPED,
+    including one whose status came from the <a href="#cache-dir">verdict cache</a>; <code>matched_files</code> the changed Go files the
+    run walked under <code>--diff</code>, and otherwise the files with a mutant. The report is written for every run that ends
+    with a verdict, including one with no mutants in scope and a <code>--diff</code> that matched no file. A run removes the
+    report an earlier run left at the same path before it starts, so a missing report always means a failure.</li>
+<li>The longest any mutant's tests were allowed, in seconds: the whole run's timeout. A mutant whose packages
+    all have their own time from the coverage run gets a shorter one, in <code>timeout_used</code>. See
+    <a href="#timeout-coefficient">Timeout coefficient</a>.</li>
+<li>Only with <a href="#diff"><code>--diff</code></a>: the base, and each changed Go file with its changed lines. <code>walked</code> is false for a
+    file the run never reached, such as one outside the packages given.</li>
+<li>Only with <a href="#test-selection"><code>--test-selection</code></a>: how many tests the map tried, how many it holds and how many
+    came from its cache.</li>
+<li>Every setting the run read, after flags, the config file and defaults, keyed as in the
+    <a href="../../configuration/">configuration file</a>, plus <code>unleash.mutant</code>. <code>unleash.workers</code> is the number of workers
+    the run used, so a <code>--workers</code> of 0 shows as one for each CPU.</li>
+<li>In seconds, set once the mutant's tests ran: how long they took, reruns for
+    <a href="#confirm-kills"><code>--confirm-kills</code></a> included, and how long each run was allowed.</li>
+<li>Why the mutant has its status, when the status does not say: <code>timeout</code>, <code>memory_limit</code>
+    (<a href="#test-memory-limit"><code>--test-memory-limit</code></a>), <code>signal</code>, <code>no_failing_test</code> (go test failed, but no test did) or
+    <code>start_failed</code> for a TIMED OUT, RUN TIMED OUT or ERRORED mutant; <code>apply_failed</code> for one that could not be written; <code>build_failed</code>
+    for NOT VIABLE; <code>suppressed</code> for one a
+    <a href="../../nomutant-directive/"><code>//nomutant</code></a> directive SKIPPED, with the directive's note in <code>reason_detail</code>;
+    <code>not_in_diff</code> for one SKIPPED because <code>--diff</code> did not change its line; <code>cached</code> for one whose status came from
+    the <a href="#cache-dir">verdict cache</a>, with no run to time.
+    <code>reason_detail</code> otherwise holds the signal, the memory used, the error or the first line of go's output.</li>
 </ol>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
