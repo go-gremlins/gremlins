@@ -56,6 +56,10 @@ const DefaultCompileAllowance = 2 * time.Minute //nomutant:arithmetic-base a con
 // whole run's.
 const MinPackageTimeout = 60 * time.Second //nomutant:arithmetic-base a constant declaration has no coverage block to run
 
+// FirstRunPackageTimeout replaces MinPackageTimeout on a mutant's first run
+// when a TIMED OUT mutant is run again, which gets MinPackageTimeout.
+const FirstRunPackageTimeout = 10 * time.Second //nomutant:arithmetic-base a constant declaration has no coverage block to run
+
 // ExecutorDealer is the initializer for new workerpool.Executor.
 type ExecutorDealer interface {
 	NewExecutor(mut mutator.Mutator, outCh chan<- mutator.Mutator, wg *sync.WaitGroup) workerpool.Executor
@@ -79,6 +83,7 @@ type MutantExecutorDealer struct {
 	mod               gomodule.GoModule
 	pkgElapsed        map[string]time.Duration
 	pkgTimeouts       map[string]time.Duration
+	firstTimeouts     map[string]time.Duration
 	buildTags         string
 	testExecutionTime time.Duration
 	compileAllowance  time.Duration
@@ -86,6 +91,7 @@ type MutantExecutorDealer struct {
 	dryRun            bool
 	integrationMode   bool
 	fixedTimeout      bool
+	shortFirstRuns    bool
 	testCPU           int
 	confirmKills      int
 	progress          Progress
@@ -116,9 +122,10 @@ func WithTimeout(d time.Duration) ExecutorDealerOption {
 
 // WithPackageElapsed derives a mutant's timeout from the test run times, keyed
 // by import path, of the packages whose tests judge it, in place of the whole
-// coverage run's time, at least MinPackageTimeout and at most the whole run's
-// timeout. A mutant judged by a package with no time keeps the whole run's
-// timeout, and so does every mutant in integration mode.
+// coverage run's time, at least MinPackageTimeout, or --timeout-min when set,
+// and at most the whole run's timeout. A mutant judged by a package with no
+// time keeps the whole run's timeout, and so does every mutant in integration
+// mode.
 func WithPackageElapsed(elapsed map[string]time.Duration) ExecutorDealerOption {
 	return func(m MutantExecutorDealer) MutantExecutorDealer {
 		m.pkgElapsed = elapsed
@@ -217,15 +224,13 @@ func NewExecutorDealer(ctx context.Context, mod gomodule.GoModule, wdd workdir.D
 	// Integration mode runs every package's tests, so only the whole run's
 	// time fits it.
 	if !jd.fixedTimeout && !integrationMode {
-		jd.pkgTimeouts = make(map[string]time.Duration, len(jd.pkgElapsed))
-		for pkg, d := range jd.pkgElapsed {
-			// A time of zero is a package with no tests, which runs no test
-			// binary, so it needs no timeout.
-			if d > 0 {
-				d = min(max(rule.timeout(d), MinPackageTimeout), jd.testExecutionTime)
-			}
-			jd.pkgTimeouts[pkg] = d
+		// A --timeout-min replaces the floor, lower or higher.
+		pkgFloor, firstFloor := MinPackageTimeout, FirstRunPackageTimeout
+		if floor > 0 {
+			pkgFloor, firstFloor = floor, floor
 		}
+		jd.pkgTimeouts = packageTimeouts(jd.pkgElapsed, rule, pkgFloor, jd.testExecutionTime)
+		jd.firstTimeouts = packageTimeouts(jd.pkgElapsed, rule, firstFloor, jd.testExecutionTime)
 		if untimed := untimedDependents(jd.dependents, jd.pkgElapsed); len(untimed) > 0 {
 			log.Infof("%d package(s) outside the coverage run depend on packages in it, so a mutant that runs the tests of one uses the whole run's timeout: %s\n",
 				len(untimed), strings.Join(untimed, ", "))
@@ -233,6 +238,29 @@ func NewExecutorDealer(ctx context.Context, mod gomodule.GoModule, wdd workdir.D
 	}
 
 	return &jd
+}
+
+// packageTimeouts turns each package's test time into its mutants' timeout,
+// at least floor and at most the whole run's.
+func packageTimeouts(elapsed map[string]time.Duration, rule timeoutRule, floor, whole time.Duration) map[string]time.Duration {
+	timeouts := make(map[string]time.Duration, len(elapsed))
+	for pkg, d := range elapsed {
+		// A time of zero is a package with no tests, which runs no test
+		// binary, so it needs no timeout.
+		if d > 0 {
+			d = min(max(rule.timeout(d), floor), whole)
+		}
+		timeouts[pkg] = d
+	}
+
+	return timeouts
+}
+
+// ShortenFirstRuns gives a mutant's first run the floor FirstRunPackageTimeout
+// in place of MinPackageTimeout, for a run that tests each TIMED OUT mutant
+// again with the full timeout.
+func (m *MutantExecutorDealer) ShortenFirstRuns() {
+	m.shortFirstRuns = true
 }
 
 // untimedDependents lists, sorted, the packages that depend on a package of the
@@ -336,6 +364,11 @@ func (m *MutantExecutorDealer) CacheStats() (int64, int64, bool) {
 // will stream the results of the executor, and the wait group will be done when the
 // executor is complete.
 func (m MutantExecutorDealer) NewExecutor(mut mutator.Mutator, outCh chan<- mutator.Mutator, wg *sync.WaitGroup) workerpool.Executor {
+	pkgTimeouts := m.pkgTimeouts
+	// A mutant that has already timed out is on its second run.
+	if m.shortFirstRuns && mut.Status() != mutator.TimedOut && mut.Status() != mutator.RunTimedOut {
+		pkgTimeouts = m.firstTimeouts
+	}
 	mj := mutantExecutor{
 		runCtx:            m.runCtx,
 		mutant:            mut,
@@ -351,7 +384,7 @@ func (m MutantExecutorDealer) NewExecutor(mut mutator.Mutator, outCh chan<- muta
 		execContext:       m.execContext,
 		testCPU:           m.testCPU,
 		testExecutionTime: m.testExecutionTime,
-		pkgTimeouts:       m.pkgTimeouts,
+		pkgTimeouts:       pkgTimeouts,
 		compileAllowance:  m.compileAllowance,
 		testMemoryLimit:   m.testMemoryLimit,
 		cache:             m.cache,

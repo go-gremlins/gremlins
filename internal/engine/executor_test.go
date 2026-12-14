@@ -689,6 +689,86 @@ func TestMutantTimeoutFromItsPackages(t *testing.T) {
 	}
 }
 
+func TestFirstRunTimeoutWhenTimedOutMutantsRunAgain(t *testing.T) {
+	const pkg = "example.com/quick"
+	testCases := []struct {
+		name        string
+		first       mutator.Status
+		timeoutMin  time.Duration
+		shorten     bool
+		wantTimeout time.Duration
+	}{
+		{
+			name:        "without a second run, the first keeps the floor",
+			first:       mutator.Runnable,
+			wantTimeout: engine.MinPackageTimeout,
+		},
+		{
+			name:        "a first run gets the shorter floor",
+			first:       mutator.Runnable,
+			shorten:     true,
+			wantTimeout: engine.FirstRunPackageTimeout,
+		},
+		{
+			name:        "the run after a TIMED OUT keeps the floor",
+			first:       mutator.TimedOut,
+			shorten:     true,
+			wantTimeout: engine.MinPackageTimeout,
+		},
+		{
+			name:        "the run after a RUN TIMED OUT keeps the floor",
+			first:       mutator.RunTimedOut,
+			shorten:     true,
+			wantTimeout: engine.MinPackageTimeout,
+		},
+		{
+			name:        "a --timeout-min below the floor replaces it",
+			first:       mutator.TimedOut,
+			timeoutMin:  7 * time.Second,
+			shorten:     true,
+			wantTimeout: 7 * time.Second,
+		},
+		{
+			name:        "a --timeout-min is the floor of a first run too",
+			first:       mutator.Runnable,
+			timeoutMin:  90 * time.Second,
+			shorten:     true,
+			wantTimeout: 90 * time.Second,
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			viperSet(map[string]any{configuration.UnleashTimeoutMinKey: tc.timeoutMin})
+			defer viperReset()
+
+			mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+			holder := &commandHolder{}
+			mjd := engine.NewExecutorDealer(t.Context(), mod, newWdDealerStub(t), time.Hour,
+				engine.WithExecContext(fakeExecCommandSuccessWithHolder(holder)),
+				engine.WithPackageElapsed(map[string]time.Duration{pkg: time.Second}))
+			if tc.shorten {
+				mjd.ShortenFirstRuns()
+			}
+			mut := &mutantStub{status: tc.first, mutType: mutator.ConditionalsBoundary, pkg: pkg}
+			outCh := make(chan mutator.Mutator)
+			wg := sync.WaitGroup{}
+			wg.Add(1)
+			executor := mjd.NewExecutor(mut, outCh, &wg)
+			go func() {
+				<-outCh
+				close(outCh)
+			}()
+			executor.Start(&workerpool.Worker{Name: "test", ID: 1})
+			wg.Wait()
+
+			i := slices.Index(holder.args, "-timeout")
+			if i < 0 || i+1 == len(holder.args) || holder.args[i+1] != tc.wantTimeout.String() {
+				t.Errorf("expected -timeout %s, got: go %s", tc.wantTimeout, strings.Join(holder.args, " "))
+			}
+		})
+	}
+}
+
 func TestCPU(t *testing.T) {
 	testCases := []struct {
 		name        string

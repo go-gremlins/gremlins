@@ -478,12 +478,26 @@ func (mu *Engine) mutationStatus(pos token.Position, evaluated bool) mutator.Sta
 	return status
 }
 
+// firstRunShortener is an ExecutorDealer that can shorten each mutant's first
+// run when a TIMED OUT mutant is run again.
+type firstRunShortener interface {
+	ShortenFirstRuns()
+}
+
 // poolName names the workers that test mutants.
 const poolName = "mutator"
 
 func (mu *Engine) executeTests(ctx context.Context) report.Results {
 	pool := workerpool.Initialize(poolName)
 	pool.Start()
+
+	// A mutant that ran with no other beside it, with one worker or under
+	// --mutant, would only repeat its run.
+	retry := configuration.Get[bool](configuration.UnleashRetryTimedOutKey) &&
+		pool.ActiveWorkers() > 1 && len(mu.mutantIDs) == 0
+	if s, ok := mu.jDealer.(firstRunShortener); ok && retry {
+		s.ShortenFirstRuns()
+	}
 
 	var mutants []mutator.Mutator
 	outCh := make(chan mutator.Mutator)
@@ -513,10 +527,6 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 		close(outCh)
 	}()
 
-	// A mutant that ran with no other beside it, with one worker or under
-	// --mutant, would only repeat its run.
-	retry := configuration.Get[bool](configuration.UnleashRetryTimedOutKey) &&
-		pool.ActiveWorkers() > 1 && len(mu.mutantIDs) == 0
 	var timedOut []mutator.Mutator
 	for m := range outCh {
 		if retry && (m.Status() == mutator.TimedOut || m.Status() == mutator.RunTimedOut) {
