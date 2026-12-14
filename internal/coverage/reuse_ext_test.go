@@ -331,8 +331,13 @@ func TestAnUnchangedPackageIsServedWithoutCompiling(t *testing.T) {
 	if got := h.testsRun(); len(got) != 0 {
 		t.Errorf("want no test run, got %v", got)
 	}
-	if diff := cmp.Diff(first.Union(), second.Union()); diff != "" {
-		t.Errorf("the served map covers different code (-want +got):\n%s", diff)
+	for _, line := range []int{4, 8} {
+		if len(first.TestsFor(calcPos(line))) == 0 {
+			t.Fatalf("line %d: want a test mapped to it", line)
+		}
+		if diff := cmp.Diff(first.TestsFor(calcPos(line)), second.TestsFor(calcPos(line))); diff != "" {
+			t.Errorf("line %d: the served map selects other tests (-want +got):\n%s", line, diff)
+		}
 	}
 	if tests, reused := second.Stats(); tests != 2 || reused != 2 {
 		t.Errorf("want 2 tests, both reused, got %d and %d", tests, reused)
