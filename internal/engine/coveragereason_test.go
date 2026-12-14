@@ -19,6 +19,7 @@ package engine_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -79,15 +80,12 @@ func TestNotCoveredMutantsSayWhyNoTestCanCoverThem(t *testing.T) {
 	ran := stmts(reasonSrc, "switch {", `return "big"`)
 	mutants := reasonMutants(t, reasonSrc, ran)
 
-	tests := []struct {
-		mark   mark
-		status mutator.Status
-		reason string
-	}{
-		{mark{"10 + 5", "+"}, mutator.NotCovered, outsideFunc},
-		{mark{"2 * 2", "*"}, mutator.NotCovered, outsideFunc},
-		{mark{"2 * 3", "*"}, mutator.NotCovered, outsideFunc},
-		{mark{"1 + 1", "+"}, mutator.NotCovered, outsideFunc},
+	tests := []reasonCase{
+		// The package's tests ran, so they ran its package-level declarations too.
+		{mark{"10 + 5", "+"}, mutator.Runnable, noReason},
+		{mark{"2 * 2", "*"}, mutator.Runnable, noReason},
+		{mark{"2 * 3", "*"}, mutator.Runnable, noReason},
+		{mark{"1 + 1", "+"}, mutator.Runnable, noReason},
 		// A function literal's body has blocks of its own: running it covers it.
 		{mark{"a + 1", "+"}, mutator.NotCovered, noReason},
 		{mark{"n > 10", ">"}, mutator.Runnable, noReason},
@@ -95,10 +93,76 @@ func TestNotCoveredMutantsSayWhyNoTestCanCoverThem(t *testing.T) {
 		// A switch that never ran needs a test that runs it.
 		{mark{"n != 0", "!="}, mutator.NotCovered, noReason},
 		{mark{"n - 1", "-"}, mutator.NotCovered, noReason},
-		{mark{"3 - 1", "-"}, mutator.NotCovered, outsideFunc},
+		{mark{"3 - 1", "-"}, mutator.Runnable, noReason},
+	}
+	checkReasons(t, reasonSrc, mutants, tests)
+}
+
+// Package-level declarations have no coverage blocks, but they run whenever a
+// test binary of their package does: their mutants are tested once the package
+// has a test, even one that covers nothing, and are NOT COVERED only without one.
+func TestPackageLevelMutantsAreTestedWhenThePackageHasTests(t *testing.T) {
+	pkgLevel := []mark{{"10 + 5", "+"}, {"2 * 2", "*"}, {"2 * 3", "*"}, {"1 + 1", "+"}, {"3 - 1", "-"}}
+	tests := []struct {
+		files  fstest.MapFS
+		name   string
+		status mutator.Status
+		reason string
+	}{
+		{name: "no test file", status: mutator.NotCovered, reason: outsideFunc},
+		{
+			name:   "a test file",
+			files:  fstest.MapFS{"switch_test.go": {Data: []byte("package example\n")}},
+			status: mutator.Runnable,
+		},
+		{
+			name:   "a test file that doesn't build",
+			files:  fstest.MapFS{"switch_test.go": {Data: []byte("//go:build ignore\n\npackage example\n")}},
+			status: mutator.NotCovered,
+			reason: outsideFunc,
+		},
+		{
+			name:   "a test file of another package",
+			files:  fstest.MapFS{"other/other_test.go": {Data: []byte("package other\n")}},
+			status: mutator.NotCovered,
+			reason: outsideFunc,
+		},
 	}
 	for _, tc := range tests {
-		line, col := position(reasonSrc, tc.mark.expr, tc.mark.op)
+		t.Run(tc.name, func(t *testing.T) {
+			mutants := reasonMutantsIn(t, reasonSrc, nil, tc.files)
+			cases := make([]reasonCase, 0, len(pkgLevel))
+			for _, m := range pkgLevel {
+				cases = append(cases, reasonCase{m, tc.status, tc.reason})
+			}
+			checkReasons(t, reasonSrc, mutants, cases)
+		})
+	}
+}
+
+// A package whose code a test ran (one in another package, under -coverpkg,
+// say) was initialised, so its package-level mutants are tested too.
+func TestPackageLevelMutantsAreTestedWhenThePackageRan(t *testing.T) {
+	ran := stmts(reasonSrc, "return n - 1")
+	mutants := reasonMutantsIn(t, reasonSrc, map[string][]coverage.Block{"other.go": ran}, nil)
+
+	checkReasons(t, reasonSrc, mutants, []reasonCase{
+		{mark{"10 + 5", "+"}, mutator.Runnable, noReason},
+		{mark{"3 - 1", "-"}, mutator.Runnable, noReason},
+		{mark{"n - 1", "-"}, mutator.NotCovered, noReason},
+	})
+}
+
+type reasonCase struct {
+	mark   mark
+	status mutator.Status
+	reason string
+}
+
+func checkReasons(t *testing.T, src string, mutants map[string][]mutator.Mutator, tests []reasonCase) {
+	t.Helper()
+	for _, tc := range tests {
+		line, col := position(src, tc.mark.expr, tc.mark.op)
 		got, ok := mutants[fmt.Sprintf("%d:%d", line, col)]
 		if !ok {
 			t.Fatalf("no mutant at %d:%d (%q in %q)", line, col, tc.mark.op, tc.mark.expr)
@@ -117,6 +181,13 @@ func TestNotCoveredMutantsSayWhyNoTestCanCoverThem(t *testing.T) {
 // by its "line:column".
 func reasonMutants(t *testing.T, src string, ran []coverage.Block) map[string][]mutator.Mutator {
 	t.Helper()
+
+	return reasonMutantsIn(t, src, map[string][]coverage.Block{switchFile: ran}, nil)
+}
+
+// reasonMutantsIn is reasonMutants with the coverage of each file given, and more files beside src.
+func reasonMutantsIn(t *testing.T, src string, cov coverage.Profile, files fstest.MapFS) map[string][]mutator.Mutator {
+	t.Helper()
 	enabled := map[string]any{configuration.UnleashDryRunKey: true}
 	for _, mt := range mutator.Types {
 		enabled[configuration.MutantTypeEnabledKey(mt)] = true
@@ -125,8 +196,8 @@ func reasonMutants(t *testing.T, src string, ran []coverage.Block) map[string][]
 	defer viperReset()
 
 	mapFS := fstest.MapFS{switchFile: {Data: []byte(src)}}
+	maps.Copy(mapFS, files)
 	mod := gomodule.GoModule{Name: expectedModule, Root: ".", CallingDir: "."}
-	cov := coverage.Profile{switchFile: ran}
 	mut := engine.New(mod, engine.CodeData{Cov: cov}, newJobDealerStub(t), engine.WithDirFs(mapFS))
 
 	mutants := map[string][]mutator.Mutator{}
