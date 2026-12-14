@@ -205,6 +205,15 @@ func TestMutatorTestExecution(t *testing.T) {
 			wantLog:       "reached no verdict: go test exited 1, but no test binary ran and failed; its output began: go: creating work dir",
 		},
 		{
+			// The build failed because the compiler was killed, say for memory,
+			// not because the mutant does not compile.
+			name:          "if a build tool was signalled then mutation is ERRORED",
+			testResult:    fakeExecCommandSignalledBuildTool,
+			mutantStatus:  mutator.Runnable,
+			wantMutStatus: mutator.Errored,
+			wantLog:       "reached no verdict: a build tool was terminated by a signal; its output began: example.com: /go/pkg/tool/compile: signal: killed",
+		},
+		{
 			// go exits 1 here as it does for a failing test, but the binary was killed.
 			name:          "if the test binary was signalled then mutation is ERRORED",
 			testResult:    fakeExecCommandSignalledTestBinary,
@@ -832,6 +841,17 @@ func TestProcessSignalledTestBinary(_ *testing.T) {
 	os.Exit(1) // skipcq: RVV-A0003
 }
 
+// TestProcessSignalledBuildTool is go test whose compiler was killed before it
+// printed anything, as an out-of-memory kill does.
+func TestProcessSignalledBuildTool(_ *testing.T) {
+	if os.Getenv("GO_TEST_PROCESS") != "1" {
+		return
+	}
+	fmt.Fprint(os.Stderr, "example.com: /go/pkg/tool/compile: signal: killed\n")
+	fmt.Fprint(os.Stdout, "FAIL\texample.com [build failed]\nFAIL\n")
+	os.Exit(1) // skipcq: RVV-A0003
+}
+
 func TestProcessBuildFailure(_ *testing.T) {
 	if os.Getenv("GO_TEST_PROCESS") != "1" {
 		return
@@ -995,6 +1015,13 @@ func fakeExecCommandGoBuildFailure(ctx context.Context, command string, args ...
 
 func fakeExecCommandSignalledTestBinary(ctx context.Context, command string, args ...string) *exec.Cmd {
 	cs := []string{"-test.run=TestProcessSignalledTestBinary", "--", command}
+	cs = append(cs, args...)
+
+	return getCmd(ctx, cs)
+}
+
+func fakeExecCommandSignalledBuildTool(ctx context.Context, command string, args ...string) *exec.Cmd {
+	cs := []string{"-test.run=TestProcessSignalledBuildTool", "--", command}
 	cs = append(cs, args...)
 
 	return getCmd(ctx, cs)

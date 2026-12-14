@@ -160,6 +160,7 @@ func TestOutputScanner(t *testing.T) {
 		failedRun   bool
 		buildFailed bool
 		signalled   bool
+		toolKilled  bool
 	}{
 		"a failing test": {
 			output:    "--- FAIL: TestX (0.00s)\n    x_test.go:9: boom\nFAIL\nFAIL\texample.com/pkg\t0.005s\nFAIL\n",
@@ -211,6 +212,23 @@ func TestOutputScanner(t *testing.T) {
 				"FAIL\texample.com/pkg [build failed]\nFAIL\n",
 			buildFailed: true,
 		},
+		"a compiler killed by a signal": {
+			output: "example.com/pkg: /usr/local/go/pkg/tool/linux_amd64/compile: signal: killed\n" +
+				"FAIL\texample.com/pkg [build failed]\nFAIL\n",
+			buildFailed: true,
+			toolKilled:  true,
+		},
+		"a linker that dumped core": {
+			output: "example.com/pkg.test: /usr/local/go/pkg/tool/linux_amd64/link: signal: segmentation fault (core dumped)\n" +
+				"FAIL\texample.com/pkg [build failed]\nFAIL\n",
+			buildFailed: true,
+			toolKilled:  true,
+		},
+		"a compile error that mentions a signal": {
+			output: "# example.com/pkg\n./x.go:5:2: undefined: signal\n./x.go:6:2: signal declared and not used\n" +
+				"FAIL\texample.com/pkg [build failed]\nFAIL\n",
+			buildFailed: true,
+		},
 		"a missing GOTMPDIR": {
 			output: "go: creating work dir: stat /nonexistent: no such file or directory\n",
 		},
@@ -242,6 +260,9 @@ func TestOutputScanner(t *testing.T) {
 				}
 				if got := sut.sawSignalledTestBinary(); got != tc.signalled {
 					t.Fatalf("split at %d: sawSignalledTestBinary() = %v, want %v", i, got, tc.signalled)
+				}
+				if got := sut.sawSignalledBuildTool(); got != tc.toolKilled {
+					t.Fatalf("split at %d: sawSignalledBuildTool() = %v, want %v", i, got, tc.toolKilled)
 				}
 			}
 		})

@@ -613,6 +613,13 @@ func (m *mutantExecutor) runTests(dir string, env []string, overlay string, sel 
 		code := exitErr.ExitCode()
 		buildFailed, failedRun := out.sawBuildFailure(), out.sawFailedTestRun()
 		status := getTestFailedStatus(code, buildFailed, failedRun)
+		if status == mutator.NotViable && out.sawSignalledBuildTool() {
+			// An out-of-memory kill of the compiler is no verdict on the mutant.
+			log.Errorf("test run for %s reached no verdict: a build tool was terminated by a signal;"+
+				" its output began: %s\n", m.mutant.Position(), out.outputHead())
+
+			return mutator.Errored, false
+		}
 		switch {
 		case status != mutator.Errored:
 		case code != 1:
@@ -865,6 +872,11 @@ var goFailedTest = regexp.MustCompile(`^\s*--- FAIL: `)
 // line when that binary was terminated by a signal, such as an OOM kill.
 var goSignalPrefix = []byte("signal: ")
 
+// goToolSignalled ends the line go prints for a build tool, such as the
+// compiler or the linker, that was terminated by a signal before it wrote
+// anything: "pkg: /path/to/compile: signal: killed".
+var goToolSignalled = regexp.MustCompile(`: signal: [a-z][a-z ()]*$`)
+
 // goRunTimedOut starts what a test binary prints when its -timeout expires.
 var goRunTimedOut = []byte("panic: test timed out after ")
 
@@ -886,6 +898,7 @@ type outputScanner struct {
 	failedRun   bool
 	buildFailed bool
 	signalled   bool
+	toolKilled  bool
 	runTimedOut bool
 	failedTest  bool
 }
@@ -926,6 +939,8 @@ func (s *outputScanner) endLine() {
 			s.runTimedOut = true
 		case goFailedTest.Match(l):
 			s.failedTest = true
+		case goToolSignalled.Match(l):
+			s.toolKilled = true
 		}
 	}
 	s.afterSignal = !s.overflow && bytes.HasPrefix(l, goSignalPrefix)
@@ -966,6 +981,15 @@ func (s *outputScanner) sawBuildFailure() bool {
 	defer s.mu.Unlock()
 
 	return s.buildFailed
+}
+
+// sawSignalledBuildTool reports whether go said a build tool was terminated by
+// a signal. The build then fails for the machine, not for the mutant.
+func (s *outputScanner) sawSignalledBuildTool() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.toolKilled
 }
 
 // sawSignalledTestBinary reports whether go said a test binary it ran was
