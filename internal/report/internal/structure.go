@@ -105,6 +105,7 @@ type Mutation struct {
 	Original string   `json:"original,omitempty"`
 	Mutated  string   `json:"mutated,omitempty"`
 	TestsRun []string `json:"tests_run,omitempty"`
+	KilledBy []string `json:"killed_by,omitempty"`
 	// Reason says why a mutant has its status when the status alone does not:
 	// why it reached no verdict or was not run, or that its KILLED or LIVED
 	// came from the verdict cache.

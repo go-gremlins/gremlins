@@ -863,7 +863,7 @@ func TestReportToFile(t *testing.T) {
 			id: "file1.go:f:CONDITIONALS_NEGATION#1", pkg: "example.com/go/module", function: "f",
 			status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: newPosition("file1.go", 3, 10),
 			originSnippet: []byte("func f(a, b int) {\n\tif a == b {\n\t\treturn\n"), mutatedSnippet: []byte("func f(a, b int) {\n\tif a != b {\n\t\treturn\n"),
-			testsRun: []string{"example.com/go/module.TestF"}, retried: true,
+			testsRun: []string{"example.com/go/module.TestF"}, killedBy: []string{"example.com/go/module.TestF"}, retried: true,
 		},
 		stubMutant{status: mutator.Lived, mutantType: mutator.ArithmeticBase, position: newPosition("file1.go", 8, 20)},
 		stubMutant{status: mutator.NotCovered, mutantType: mutator.IncrementDecrement, position: newPosition("file1.go", 7, 40), coverageReason: "outside a function body"},
@@ -1035,6 +1035,7 @@ type stubMutant struct {
 	originSnippet  []byte
 	mutatedSnippet []byte
 	testsRun       []string
+	killedBy       []string
 	retried        bool
 	coverageReason string
 	outcome        mutator.Outcome
@@ -1114,6 +1115,12 @@ func (s stubMutant) TestsRun() []string {
 }
 
 func (stubMutant) SetTestsRun([]string) {}
+
+func (s stubMutant) KilledBy() []string {
+	return s.killedBy
+}
+
+func (stubMutant) SetKilledBy([]string) {}
 
 func (s stubMutant) Retried() bool {
 	return s.retried

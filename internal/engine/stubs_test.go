@@ -146,6 +146,7 @@ type mutantStub struct {
 	applyCalled bool
 	testsRun    []string
 	outcome     mutator.Outcome
+	killedBy    []string
 
 	hasApplyError bool
 	retried       bool
@@ -230,6 +231,14 @@ func (m *mutantStub) TestsRun() []string {
 
 func (m *mutantStub) SetTestsRun(tests []string) {
 	m.testsRun = tests
+}
+
+func (m *mutantStub) KilledBy() []string {
+	return m.killedBy
+}
+
+func (m *mutantStub) SetKilledBy(tests []string) {
+	m.killedBy = tests
 }
 
 func (m *mutantStub) Retried() bool {

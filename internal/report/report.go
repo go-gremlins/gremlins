@@ -146,6 +146,7 @@ func newReport(results Results) *reportStatus {
 			Original:  original,
 			Mutated:   mutated,
 			TestsRun:  m.TestsRun(),
+			KilledBy:  m.KilledBy(),
 			Retried:   m.Retried(),
 
 			Reason:         string(m.Outcome().Reason),

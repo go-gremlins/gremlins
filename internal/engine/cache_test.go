@@ -362,6 +362,10 @@ func TestTheExecutorStoresWhatItsRunProves(t *testing.T) {
 				if got := m.Status(); got != tc.want {
 					t.Fatalf("run %d: got %s, want %s", i, got, tc.want)
 				}
+				// A kill the cache serves names its tests as the run did.
+				if tc.want == mutator.Killed && !slices.Equal(m.KilledBy(), []string{"example.com.TestX"}) {
+					t.Errorf("run %d: KilledBy() = %v", i, m.KilledBy())
+				}
 				// A verdict served from the cache says so, and has no run to time.
 				want := mutator.Outcome{Timeout: c.dealer.Timeout()}
 				if i == 1 && tc.stored {
