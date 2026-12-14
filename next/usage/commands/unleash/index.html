@@ -2507,8 +2507,10 @@ can pipe it without a temporary file:</p>
 <span class="w">          </span><span class="nt">"end_column"</span><span class="p">:</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"CONDITIONALS_BOUNDARY"</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"KILLED"</span><span class="p">,</span>
-<span class="w">          </span><span class="nt">"retried"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span>
+<span class="w">          </span><span class="nt">"killed_by"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"github.com/go-gremlins/gremlins.TestParseArgs"</span><span class="p">],</span>
 <span class="w">          </span><span class="c1">//(13)</span>
+<span class="w">          </span><span class="nt">"retried"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span>
+<span class="w">          </span><span class="c1">//(14)</span>
 <span class="w">        </span><span class="p">}</span>
 <span class="w">      </span><span class="p">]</span>
 <span class="w">    </span><span class="p">}</span>
@@ -2532,6 +2534,9 @@ can pipe it without a temporary file:</p>
     the tests that reached it and still passed. Absent when the package's whole suite ran.</li>
 <li>On a NOT COVERED mutant whose line the coverage profile can't show as run, why, and whether a test or a code
     change fixes it; see <a href="#why-a-mutant-is-not-covered">Why a mutant is NOT COVERED</a>. Absent otherwise.</li>
+<li>On a KILLED mutant, the top-level tests that failed against it, as <code>&lt;import path&gt;.&lt;test name&gt;</code>. Tests run with
+    <code>-failfast</code>, so usually this is the first test of each package that failed. Absent when the run named none, such
+    as a test binary that crashed before a test failed, or a kill served from a cache entry written before this field.</li>
 <li>Present only when the status comes from a second run, after the first
     timed out. See <a href="#retry-timed-out">Retry timed out</a>.</li>
 </ol>
