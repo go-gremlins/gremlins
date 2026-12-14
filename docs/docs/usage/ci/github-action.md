@@ -82,7 +82,7 @@ that matches no file in the run.
 | `mutants-runnable`      | Runnable mutants (dry run)                  | 0.9.0    |
 | `report`                | Absolute path of the `--output` JSON report | 0.8.0    |
 
-[^3]: From 0.9.0 the per-status outputs add up to `mutants-total`. On 0.8.0 it leaves out not covered mutants.
+[^3]: From 0.9.0 the per-status outputs add up to `mutants-total`. On 0.8.0 it counts only killed, lived and not viable mutants.
 
 `report` is set only when you pass [`--output`](../commands/unleash/index.md#output). A later step reads the outputs
 through the step's `id`:
