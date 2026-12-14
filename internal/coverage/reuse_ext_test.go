@@ -344,6 +344,55 @@ func TestAnUnchangedPackageIsServedWithoutCompiling(t *testing.T) {
 	}
 }
 
+// A change to a file the binary is not built from leaves its build ID alone: the
+// entry is served after one compile, and records the new print so the next run
+// needs none.
+func TestAnEntryServedByBuildIDIsServedWithoutCompilingNextRun(t *testing.T) {
+	h := newCacheHarness(t)
+
+	h.buildCalc("TestTestMapHelperProcess", "")
+	h.edit("calc/notes.txt", "a\n")
+	h.buildCalc("TestTestMapHelperProcess", "")
+	if got := h.compiled(); len(got) != 1 {
+		t.Errorf("want calc compiled once to read its build ID, got %v", got)
+	}
+	if got := h.testsRun(); len(got) != 0 {
+		t.Errorf("want no test run, got %v", got)
+	}
+
+	h.buildCalc("TestTestMapHelperProcess", "")
+	if got := h.compiled(); len(got) != 0 {
+		t.Errorf("want nothing compiled once the print is stored, got %v", got)
+	}
+}
+
+// A print that cannot be stored costs the next run a compile, never this run.
+func TestAnEntryServedByBuildIDIsServedWhenItsPrintCannotBeStored(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs POSIX permissions, which root ignores")
+	}
+	h := newCacheHarness(t)
+
+	first := h.buildCalc("TestTestMapHelperProcess", "")
+	dir := filepath.Dir(h.cacheFile("example.com/calc"))
+	if err := os.Chmod(dir, 0o500); err != nil { //nolint:gosec // G302: a read-only directory, so the write fails
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o750) }) //nolint:gosec // G302: restores a directory for cleanup
+	h.edit("calc/notes.txt", "a\n")
+	second := h.buildCalc("TestTestMapHelperProcess", "")
+
+	if got := h.testsRun(); len(got) != 0 {
+		t.Errorf("want no test run, got %v", got)
+	}
+	if first.Len() != second.Len() {
+		t.Errorf("want %d tests from the cache, got %d", first.Len(), second.Len())
+	}
+	if want := "cannot write the test map cache for example.com/calc"; !strings.Contains(h.out.String(), want) {
+		t.Errorf("want %q in the log, got:\n%s", want, h.out)
+	}
+}
+
 // When what the build is made of cannot be read, nothing can be narrowed.
 func TestAPackageWhoseInputsCannotBeReadIsReMappedWhole(t *testing.T) {
 	for _, helper := range []string{"TestTestMapHelperProcessNoDeps", "TestTestMapHelperProcessNoGoEnv"} {
