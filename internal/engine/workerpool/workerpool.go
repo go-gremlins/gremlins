@@ -75,11 +75,8 @@ type Pool struct {
 // Initialize creates a new Pool with a name and the number of parallel
 // workers it will use.
 func Initialize(name string) *Pool {
-	wNum := configuration.Get[int](configuration.UnleashWorkersKey)
-	intMode := configuration.Get[bool](configuration.UnleashIntegrationMode)
-
 	p := &Pool{
-		size: size(wNum, intMode),
+		size: Size(),
 		name: name,
 	}
 	p.workers = []*Worker{}
@@ -91,6 +88,12 @@ func Initialize(name string) *Pool {
 	p.queue = make(chan Executor, 1)
 
 	return p
+}
+
+// Size is how many workers a Pool uses: --workers, or one for each CPU when it
+// is 0, halved in integration mode.
+func Size() int {
+	return size(configuration.Get[int](configuration.UnleashWorkersKey), configuration.Get[bool](configuration.UnleashIntegrationMode))
 }
 
 func size(wNum int, intMode bool) int {

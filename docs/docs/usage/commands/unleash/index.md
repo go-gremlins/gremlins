@@ -87,11 +87,13 @@ mutants, and writes it as `coverage_reason` in the [JSON output](#output):
 
 ```
  NOT COVERED ARITHMETIC_BASE at limits.go:3:18 [limits.go:maxSize:ARITHMETIC_BASE#1]
-   outside a function body, where Go's coverage profile has no blocks: move the expression into a function, or ...
+   outside a function body, and no test of its package ran: add a test to the package, or suppress it with ...
 ```
 
-- **Outside a function body**: package-level `const`, `var` and `type` declarations and function signatures. No test
-  can cover them; move the expression into a function, or suppress it with a `//nomutant` directive.
+- **Outside a function body**: package-level `const`, `var` and `type` declarations and function signatures. They
+  have no blocks, but they run whenever a test of their package does, so their mutants are tested, with the whole
+  package's tests, once the package has a test file or the profile shows its code ran. Without either, add a test
+  to the package, or suppress the mutant with a `//nomutant` directive.
 - **A switch case**: a case condition has no block of its own, so it counts as covered only once a test selects its
   clause, a later clause or the default. A test fixes this one: add it, or rewrite the switch as `if`/`else`.
 - **A later expression of a case list**: in `case a, b+1:`, the clause can run because `a` matched, so only a later
@@ -722,6 +724,27 @@ The output file in JSON format and has the following structure:
   "elapsed_time": 123.456,
   "baseline_verified": true,
   //(6)
+  "verdict": {
+    "pass": false,
+    "exit_code": 10,
+    "reasons": ["below efficacy-threshold"],
+    "tested": 92,
+    "matched_files": 3
+  },
+  //(14)
+  "timeout": 12.5,
+  //(15)
+  "diff": {
+    "base": "origin/main",
+    "files": [
+      {"file_name": "myFile.go", "changes": [{"start_line": 8, "end_line": 12}], "walked": true}
+    ]
+  },
+  //(16)
+  "test_map": {"tests": 120, "mapped": 118, "reused": 96},
+  //(17)
+  "config": {"unleash.workers": 0, "unleash.diff": "origin/main"},
+  //(18)
   "files": [
     {
       "file_name": "myFile.go",
@@ -742,8 +765,25 @@ The output file in JSON format and has the following structure:
           "original": "\tif len(args) == 0 {",
           //(10)
           "mutated": "\tif len(args) != 0 {",
-          "tests_run": ["github.com/go-gremlins/gremlins.TestParseArgs"]
+          "tests_run": ["github.com/go-gremlins/gremlins.TestParseArgs"],
           //(11)
+          "elapsed": 1.82,
+          "timeout_used": 12.5
+          //(19)
+        },
+        {
+          "id": "myFile.go:parseArgs:ARITHMETIC_BASE#1",
+          "line": 14,
+          "column": 12,
+          "end_line": 14,
+          "end_column": 13,
+          "type": "ARITHMETIC_BASE",
+          "status": "SKIPPED",
+          "package": "github.com/go-gremlins/gremlins",
+          "function": "parseArgs",
+          "reason": "suppressed",
+          "reason_detail": "the offset is checked by the caller"
+          //(20)
         },
         {
           "id": "myFile.go:maxSize:ARITHMETIC_BASE#1",
@@ -754,7 +794,7 @@ The output file in JSON format and has the following structure:
           "type": "ARITHMETIC_BASE",
           "status": "NOT COVERED",
           "package": "github.com/go-gremlins/gremlins",
-          "coverage_reason": "outside a function body, where Go's coverage profile has no blocks: ..."
+          "coverage_reason": "outside a function body, and no test of its package ran: ..."
           //(12)
         },
         {
@@ -765,8 +805,10 @@ The output file in JSON format and has the following structure:
           "end_column": 10,
           "type": "CONDITIONALS_BOUNDARY",
           "status": "KILLED",
-          "retried": true
+          "killed_by": ["github.com/go-gremlins/gremlins.TestParseArgs"],
           //(13)
+          "retried": true
+          //(14)
         }
       ]
     }
@@ -792,8 +834,37 @@ The output file in JSON format and has the following structure:
     the tests that reached it and still passed. Absent when the package's whole suite ran.
 12. On a NOT COVERED mutant whose line the coverage profile can't show as run, why, and whether a test or a code
     change fixes it; see [Why a mutant is NOT COVERED](#why-a-mutant-is-not-covered). Absent otherwise.
-13. Present only when the status comes from a second run, after the first
+13. On a KILLED mutant, the top-level tests that failed against it, as `<import path>.<test name>`. Tests run with
+    `-failfast`, so usually this is the first test of each package that failed. Absent when the run named none, such
+    as a test binary that crashed before a test failed, or a kill served from a cache entry written before this field.
+14. Present only when the status comes from a second run, after the first
     timed out. See [Retry timed out](#retry-timed-out).
+14. Whether the run passes, and if not the exit code it ends with and why. For a [`--mutant`](#mutant) run that is the
+    mutants' own verdict, as the process exits. `tested` counts every mutant that is neither NOT COVERED nor SKIPPED,
+    including one whose status came from the [verdict cache](#cache-dir); `matched_files` the changed Go files the
+    run walked under `--diff`, and otherwise the files with a mutant. The report is written for every run that ends
+    with a verdict, including one with no mutants in scope and a `--diff` that matched no file. A run removes the
+    report an earlier run left at the same path before it starts, so a missing report always means a failure.
+15. The longest any mutant's tests were allowed, in seconds: the whole run's timeout. A mutant whose packages
+    all have their own time from the coverage run gets a shorter one, in `timeout_used`. See
+    [Timeout coefficient](#timeout-coefficient).
+16. Only with [`--diff`](#diff): the base, and each changed Go file with its changed lines. `walked` is false for a
+    file the run never reached, such as one outside the packages given.
+17. Only with [`--test-selection`](#test-selection): how many tests the map tried, how many it holds and how many
+    came from its cache.
+18. Every setting the run read, after flags, the config file and defaults, keyed as in the
+    [configuration file](../../configuration.md), plus `unleash.mutant`. `unleash.workers` is the number of workers
+    the run used, so a `--workers` of 0 shows as one for each CPU.
+19. In seconds, set once the mutant's tests ran: how long they took, reruns for
+    [`--confirm-kills`](#confirm-kills) included, and how long each run was allowed.
+20. Why the mutant has its status, when the status does not say: `timeout`, `memory_limit`
+    ([`--test-memory-limit`](#test-memory-limit)), `signal`, `no_failing_test` (go test failed, but no test did) or
+    `start_failed` for a TIMED OUT, RUN TIMED OUT or ERRORED mutant; `apply_failed` for one that could not be written; `build_failed`
+    for NOT VIABLE; `suppressed` for one a
+    [`//nomutant`](../../nomutant-directive.md) directive SKIPPED, with the directive's note in `reason_detail`;
+    `not_in_diff` for one SKIPPED because `--diff` did not change its line; `cached` for one whose status came from
+    the [verdict cache](#cache-dir), with no run to time.
+    `reason_detail` otherwise holds the signal, the memory used, the error or the first line of go's output.
 
 [//]: # (@formatter:off)
 !!! warning
