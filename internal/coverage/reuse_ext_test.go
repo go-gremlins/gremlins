@@ -301,15 +301,41 @@ func TestAChangeUnderneathAChangedPackageReMapsAllOfIt(t *testing.T) {
 	}
 }
 
-// A moved build ID over unchanged source was changed from outside.
+// A change to a package the tests link, and nothing else, re-maps the whole
+// package: its lines are in no profile here, so nothing can be narrowed.
 func TestAChangeOutsideThePackageReMapsAllOfIt(t *testing.T) {
 	h := newCacheHarness(t)
 
 	h.buildCalc("TestTestMapHelperProcess", "")
+	h.edit("vm/vm.go", vmSource+"\nfunc Extra() {}\n")
 	h.buildCalc("TestTestMapHelperProcess", changedCalc)
 
 	if diff := cmp.Diff(bothCalcTests(), h.testsRun()); diff != "" {
 		t.Errorf("want the whole package re-mapped (-want +got):\n%s", diff)
+	}
+}
+
+// With nothing changed under a package, its binary would only be rebuilt to
+// learn what the cache already says, so it is not compiled at all: not even a
+// moved build ID, which only a toolchain edited in place could still move, is
+// asked for.
+func TestAnUnchangedPackageIsServedWithoutCompiling(t *testing.T) {
+	h := newCacheHarness(t)
+
+	first := h.buildCalc("TestTestMapHelperProcess", "")
+	second := h.buildCalc("TestTestMapHelperProcess", changedCalc)
+
+	if got := h.compiled(); len(got) != 0 {
+		t.Errorf("want nothing compiled, got %v", got)
+	}
+	if got := h.testsRun(); len(got) != 0 {
+		t.Errorf("want no test run, got %v", got)
+	}
+	if diff := cmp.Diff(first.Union(), second.Union()); diff != "" {
+		t.Errorf("the served map covers different code (-want +got):\n%s", diff)
+	}
+	if tests, reused := second.Stats(); tests != 2 || reused != 2 {
+		t.Errorf("want 2 tests, both reused, got %d and %d", tests, reused)
 	}
 }
 
