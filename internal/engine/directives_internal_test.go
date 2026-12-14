@@ -878,3 +878,73 @@ func F() int {
 		})
 	}
 }
+
+// The report lists a suppressed mutant with the note its directive gives.
+func TestDirectiveSuppressionNote(t *testing.T) {
+	t.Parallel()
+
+	src := `//nomutant:invert-bitwise generated code
+package p
+
+func F(a, b int) int {
+	x := a + b //nomutant:arithmetic-base, invert-negatives sums are checked elsewhere
+	//nomutant:all
+	y := a - b
+	return x ^ y
+}
+`
+	set, file := parseSrc(t, src)
+	idx := buildDirectiveIndex(set, file)
+
+	for _, tc := range []struct {
+		pos  token.Position
+		mt   mutator.Type
+		want string
+	}{
+		{positionOf(t, set, src, "+"), mutator.ArithmeticBase, "sums are checked elsewhere"},
+		{positionOf(t, set, src, "- b"), mutator.ArithmeticBase, ""},
+		{positionOf(t, set, src, "^"), mutator.InvertBitwise, "generated code"},
+	} {
+		note, ok := idx.suppression(tc.pos, tc.mt)
+		if !ok || note != tc.want {
+			t.Errorf("%s at line %d: want suppressed with %q, got %v %q", tc.mt, tc.pos.Line, tc.want, ok, note)
+		}
+	}
+	if _, ok := idx.suppression(positionOf(t, set, src, "+"), mutator.InvertLogical); ok {
+		t.Error("want a type no directive names left alone")
+	}
+}
+
+// Each file-level directive keeps its own note, so a mutant gets the note of
+// the directive that names its type, with the note's own punctuation intact.
+func TestFileDirectivesKeepTheirOwnNotes(t *testing.T) {
+	t.Parallel()
+
+	src := `//nomutant:invert-bitwise generated;
+//nomutant:arithmetic-base other
+package p
+
+func F(a, b int) int {
+	return (a + b) ^ b
+}
+`
+	set, file := parseSrc(t, src)
+	idx := buildDirectiveIndex(set, file)
+
+	for _, tc := range []struct {
+		needle string
+		mt     mutator.Type
+		want   string
+	}{
+		{"+", mutator.ArithmeticBase, "other"},
+		{"^", mutator.InvertBitwise, "generated;"},
+	} {
+		note, ok := idx.suppression(positionOf(t, set, src, tc.needle), tc.mt)
+		if !ok || note != tc.want {
+			t.Errorf("%s: want suppressed with %q, got %v %q", tc.mt, tc.want, ok, note)
+		}
+	}
+	if _, ok := idx.suppression(positionOf(t, set, src, "+"), mutator.InvertLogical); ok {
+		t.Error("want a type no file directive names left alone")
+	}
+}

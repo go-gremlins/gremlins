@@ -358,13 +358,23 @@ func TestTheExecutorStoresWhatItsRunProves(t *testing.T) {
 			c := newFakeCache(t, fake, fakeCacheSetup{set: map[string]any{configuration.UnleashConfirmKillsKey: tc.confirm}})
 			for i := range 2 {
 				fake.failNext(tc.fails)
-				got := c.judged(cachePkg)
-				if got.Status() != tc.want {
-					t.Fatalf("run %d: got %s, want %s", i, got.Status(), tc.want)
+				m := c.judged(cachePkg)
+				if got := m.Status(); got != tc.want {
+					t.Fatalf("run %d: got %s, want %s", i, got, tc.want)
 				}
 				// A kill the cache serves names its tests as the run did.
-				if tc.want == mutator.Killed && !slices.Equal(got.KilledBy(), []string{"example.com.TestX"}) {
-					t.Errorf("run %d: KilledBy() = %v", i, got.KilledBy())
+				if tc.want == mutator.Killed && !slices.Equal(m.KilledBy(), []string{"example.com.TestX"}) {
+					t.Errorf("run %d: KilledBy() = %v", i, m.KilledBy())
+				}
+				// A verdict served from the cache says so, and has no run to time.
+				want := mutator.Outcome{Timeout: c.dealer.Timeout()}
+				if i == 1 && tc.stored {
+					want = mutator.Outcome{Reason: mutator.ReasonCached}
+				}
+				got := m.Outcome()
+				got.Elapsed = 0
+				if got != want {
+					t.Errorf("run %d: got outcome %+v, want %+v", i, got, want)
 				}
 			}
 			hits, stores, cached := c.dealer.CacheStats()

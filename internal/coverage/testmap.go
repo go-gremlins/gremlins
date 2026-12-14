@@ -50,11 +50,19 @@ func (t TestID) String() string {
 type TestMap struct {
 	profiles map[TestID]Profile
 	mapped   map[string]struct{}
+	// tests is how many tests mapping tried, reused how many came from the cache.
+	tests, reused int
 }
 
 // Len returns the number of tests in the map.
 func (t *TestMap) Len() int {
 	return len(t.profiles)
+}
+
+// Stats returns how many tests mapping tried, and how many of them came
+// from the cache.
+func (t *TestMap) Stats() (int, int) {
+	return t.tests, t.reused
 }
 
 // Mapped reports whether all the tests of a package were mapped. Callers run
@@ -152,6 +160,7 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 		}
 	}
 	log.Infof("Mapped %d of %d tests in %s (%d reused from the cache)\n", tm.Len(), done, time.Since(start), reused)
+	tm.tests, tm.reused = done, reused
 
 	return tm, nil
 }

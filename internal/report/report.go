@@ -32,6 +32,7 @@ import (
 	"github.com/hako/durafmt"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
+	"github.com/go-gremlins/gremlins/internal/engine/workerpool"
 	"github.com/go-gremlins/gremlins/internal/execution"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -61,13 +62,42 @@ type Results struct {
 	// was looked at.
 	WalkErr error
 	Elapsed time.Duration
+	// DiffBase is what --diff compared against, empty when the run had no diff.
+	DiffBase string
+	// DiffFiles are the Go files --diff changed, and whether the run walked each.
+	DiffFiles []DiffFile
+	// TestMap counts the tests --test-selection mapped; nil without it.
+	TestMap *TestMapStats
+	// Timeout is how long each mutant's tests were allowed.
+	Timeout time.Duration
 	// BaselineUnverified is set when nothing showed the unmutated suite
 	// passing on this tree: a reused coverage profile with no fingerprint.
 	BaselineUnverified bool
+	// MutantRun is set when --mutant picked the mutants: the run's verdict is
+	// then theirs, and a threshold's gives way to it.
+	MutantRun bool
+}
+
+// DiffFile is a Go file --diff changed, with the line ranges it changed.
+type DiffFile struct {
+	Name    string
+	Changes [][2]int
+	Walked  bool
+}
+
+// TestMapStats counts the tests a test map covers: Mapped of Tests made it
+// in, and Reused of them came from the cache rather than a fresh run.
+type TestMapStats struct {
+	Tests  int
+	Mapped int
+	Reused int
 }
 
 type reportStatus struct {
 	files map[string][]internal.Mutation
+
+	results Results
+	verdict internal.Verdict
 
 	elapsed *durafmt.Durafmt
 	module  string
@@ -92,11 +122,9 @@ type reportStatus struct {
 	baselineUnverified bool
 }
 
-func newReport(results Results) (*reportStatus, bool) {
-	if len(results.Mutants) == 0 {
-		return nil, false
-	}
+func newReport(results Results) *reportStatus {
 	rep := &reportStatus{
+		results:            results,
 		module:             results.Module,
 		elapsed:            durafmt.Parse(results.Elapsed).LimitFirstN(2),
 		baselineUnverified: results.BaselineUnverified,
@@ -121,6 +149,10 @@ func newReport(results Results) (*reportStatus, bool) {
 			KilledBy:  m.KilledBy(),
 			Retried:   m.Retried(),
 
+			Reason:         string(m.Outcome().Reason),
+			ReasonDetail:   m.Outcome().Detail,
+			Elapsed:        m.Outcome().Elapsed.Seconds(),
+			TimeoutUsed:    m.Outcome().Timeout.Seconds(),
 			CoverageReason: m.CoverageReason(),
 		})
 
@@ -138,7 +170,7 @@ func newReport(results Results) (*reportStatus, bool) {
 		rep.mCovered = float64(rep.runnable) / float64(rep.runnable+rep.notCovered) * 100
 	}
 
-	return rep, true
+	return rep
 }
 
 func reportMutationStatus(m mutator.Mutator, rep *reportStatus) {
@@ -197,7 +229,7 @@ func (*reportStatus) isDryRun() bool {
 	return configuration.Get[bool](configuration.UnleashDryRunKey)
 }
 
-func (r *reportStatus) reportFindings() error {
+func (r *reportStatus) reportFindings() {
 	if r.isDryRun() {
 		r.dryRunReport()
 	} else {
@@ -206,12 +238,59 @@ func (r *reportStatus) reportFindings() error {
 	if r.baselineUnverified {
 		log.Infoln("Baseline: not verified, the reused coverage profile has no Gremlins fingerprint")
 	}
+}
 
-	if err := r.fileReport(); err != nil {
-		return err
+// tested counts every mutant that is neither NOT COVERED nor SKIPPED, a cached
+// verdict and a mutant that could not be written included.
+func (r *reportStatus) tested() int {
+	return r.killed + r.lived + r.timedOut + r.runTimedOut + r.errored + r.flaky + r.notViable
+}
+
+// matchedFiles counts the changed Go files the run walked under --diff, and
+// otherwise the files holding a mutant.
+func (r *reportStatus) matchedFiles() int {
+	if r.results.DiffBase == "" {
+		return len(r.files)
+	}
+	n := 0
+	for _, f := range r.results.DiffFiles {
+		if f.Walked {
+			n++
+		}
 	}
 
-	return r.writeCIOutput()
+	return n
+}
+
+// judge logs the findings and returns the run's verdict: nil when it passes.
+func (r *reportStatus) judge() error {
+	if r.results.WalkErr != nil {
+		return fmt.Errorf("could not read the module, so nothing was tested: %w", r.results.WalkErr)
+	}
+	if len(r.results.DiffUnmatched) > 0 {
+		log.Errorf("\nThe diff changed Go files, but none of them is in the run: %s\n", strings.Join(r.results.DiffUnmatched, ", "))
+
+		return execution.NewExitErr(execution.DiffMatchedNoFile)
+	}
+	if len(r.results.Mutants) == 0 {
+		log.Infoln("\nNo mutants in scope: nothing was tested.")
+
+		return nil
+	}
+	r.reportFindings()
+	if !r.isDryRun() && r.tested() == 0 {
+		log.Infoln("No mutant was tested.")
+	}
+
+	return r.assess(r.results)
+}
+
+func (r *reportStatus) setVerdict(exitErr *execution.ExitError) {
+	r.verdict = internal.Verdict{Pass: exitErr == nil, Tested: r.tested(), MatchedFiles: r.matchedFiles()}
+	if exitErr != nil {
+		r.verdict.ExitCode = exitErr.ExitCode()
+		r.verdict.Reasons = []string{exitErr.Error()}
+	}
 }
 
 // writeCIOutput appends the results as key=value lines, the format of GitHub's
@@ -273,6 +352,31 @@ func appendFile(path, content string) error {
 	return errors.Join(err, f.Close())
 }
 
+func (r *reportStatus) outputDiff() *internal.Diff {
+	if r.results.DiffBase == "" {
+		return nil
+	}
+	d := &internal.Diff{Base: r.results.DiffBase, Files: []internal.DiffFile{}}
+	for _, f := range r.results.DiffFiles {
+		changes := make([]internal.LineRange, 0, len(f.Changes))
+		for _, c := range f.Changes {
+			changes = append(changes, internal.LineRange{StartLine: c[0], EndLine: c[1]})
+		}
+		d.Files = append(d.Files, internal.DiffFile{Filename: f.Name, Changes: changes, Walked: f.Walked})
+	}
+
+	return d
+}
+
+func (r *reportStatus) outputTestMap() *internal.TestMap {
+	tm := r.results.TestMap
+	if tm == nil {
+		return nil
+	}
+
+	return &internal.TestMap{Tests: tm.Tests, Mapped: tm.Mapped, Reused: tm.Reused}
+}
+
 // Stdout is the --output value that writes the JSON report to standard output.
 const Stdout = "-"
 
@@ -290,6 +394,11 @@ func (r *reportStatus) fileReport() error {
 
 		result := internal.OutputResult{
 			SchemaVersion:      internal.SchemaVersion,
+			Verdict:            r.verdict,
+			Diff:               r.outputDiff(),
+			TestMap:            r.outputTestMap(),
+			Config:             effectiveConfig(),
+			Timeout:            r.results.Timeout.Seconds(),
 			GoModule:           r.module,
 			TestEfficacy:       r.tEfficacy,
 			MutationsCoverage:  r.mCovered,
@@ -326,6 +435,15 @@ func (r *reportStatus) fileReport() error {
 	}
 
 	return nil
+}
+
+// effectiveConfig is every setting the run read, with the number of workers
+// it used in place of the 0 that means one for each CPU.
+func effectiveConfig() map[string]any {
+	cfg := configuration.Effective()
+	cfg[configuration.UnleashWorkersKey] = workerpool.Size()
+
+	return cfg
 }
 
 func (r *reportStatus) dryRunReport() {
@@ -450,28 +568,69 @@ func (r *reportStatus) count(st mutator.Status) int {
 // chosen io.Writer, so it is necessary to call log.Init before
 // the report generation.
 func Do(results Results) error {
-	if results.WalkErr != nil {
-		return fmt.Errorf("could not read the module, so nothing was tested: %w", results.WalkErr)
+	rep := newReport(results)
+	verdict := rep.judge()
+	var exitErr *execution.ExitError
+	if verdict != nil && !errors.As(verdict, &exitErr) {
+		return verdict
 	}
-	if len(results.DiffUnmatched) > 0 {
-		log.Errorf("\nThe diff changed Go files, but none of them is in the run: %s\n", strings.Join(results.DiffUnmatched, ", "))
-
-		return execution.NewExitErr(execution.DiffMatchedNoFile)
+	if results.MutantRun {
+		statuses := make([]mutator.Status, 0, len(results.Mutants))
+		for _, m := range results.Mutants {
+			statuses = append(statuses, m.Status())
+		}
+		verdict = mutantVerdict(statuses)
+		exitErr = nil
+		if verdict != nil && !errors.As(verdict, &exitErr) {
+			return verdict
+		}
 	}
-	rep, ok := newReport(results)
-	if !ok {
-		log.Infoln("\nNo mutants in scope: nothing was tested.")
-
-		return nil
+	rep.setVerdict(exitErr)
+	// The CI output goes first: a run whose CI output can't be written exits
+	// 1, and its report must not say it passed.
+	if len(results.Mutants) > 0 && len(results.DiffUnmatched) == 0 {
+		if err := rep.writeCIOutput(); err != nil {
+			return err
+		}
 	}
-	if err := rep.reportFindings(); err != nil {
+	// The JSON report is written for every run that reaches a verdict, so a
+	// script can tell an empty or failed one apart from a missing report.
+	if err := rep.fileReport(); err != nil {
 		return err
 	}
-	if !rep.isDryRun() && rep.killed+rep.lived+rep.timedOut+rep.runTimedOut+rep.errored+rep.flaky+rep.notViable == 0 {
-		log.Infoln("No mutant was tested.")
+
+	return verdict
+}
+
+// mutantVerdicts are the exit codes of a --mutant run, most urgent first: a
+// run with no verdict comes before a mutant that needs a test.
+var mutantVerdicts = []struct {
+	status mutator.Status
+	exit   execution.ErrorType
+}{
+	{mutator.Errored, execution.MutantErrored},
+	{mutator.Flaky, execution.MutantFlaky},
+	{mutator.TimedOut, execution.MutantTimedOut},
+	{mutator.RunTimedOut, execution.MutantTimedOut},
+	{mutator.NotViable, execution.MutantNotViable},
+	{mutator.Skipped, execution.MutantSkipped},
+	{mutator.NotCovered, execution.MutantNotCovered},
+	{mutator.Lived, execution.MutantLived},
+}
+
+// mutantVerdict passes a --mutant run only when every mutant was killed, and
+// otherwise exits with the code of the most urgent status.
+func mutantVerdict(statuses []mutator.Status) error {
+	if len(statuses) == 0 {
+		return errors.New("no mutant was tested")
+	}
+	for _, v := range mutantVerdicts {
+		if slices.Contains(statuses, v.status) {
+			return execution.NewExitErr(v.exit)
+		}
 	}
 
-	return rep.assess(results)
+	return nil
 }
 
 // Mutant logs a mutator.Mutator.
