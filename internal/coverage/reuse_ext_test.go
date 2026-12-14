@@ -366,6 +366,21 @@ func TestAnEntryServedByBuildIDIsServedWithoutCompilingNextRun(t *testing.T) {
 	}
 }
 
+// A print that could not be read does not replace the stored one, which later
+// runs still narrow on.
+func TestAnUnreadablePrintIsNotStored(t *testing.T) {
+	h := newCacheHarness(t)
+
+	h.buildCalc("TestTestMapHelperProcess", "")
+	h.buildCalc("TestTestMapHelperProcessNoGoEnv", "")
+	h.edit("calc/calc.go", calcSourceDoubleGrown)
+	h.buildCalc("TestTestMapHelperProcess", changedCalc)
+
+	if diff := cmp.Diff([]string{"TestDouble"}, h.testsRun()); diff != "" {
+		t.Errorf("want only the changed function's test re-mapped (-want +got):\n%s", diff)
+	}
+}
+
 // A print that cannot be stored costs the next run a compile, never this run.
 func TestAnEntryServedByBuildIDIsServedWhenItsPrintCannotBeStored(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {

@@ -214,10 +214,10 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 	}
 	hit = hit && id != ""
 	if hit && cached.BuildID == id {
-		// The same binary under a changed print (a file it is not built from)
-		// means the print is out of date: store this one, so the next run
-		// needs no compile.
-		if source.Shell != "" && !unchanged(cached, source) {
+		// The same binary under another print (a file it is not built from)
+		// means the stored print is out of date: store this one, so the next
+		// run needs no compile. A print that could not be read is not stored.
+		if source.Shell != "" {
 			cached.Source = source
 			if err := cached.save(cacheDir); err != nil {
 				log.Errorf("cannot write the test map cache for %s: %v\n", pkg.importPath, err)
