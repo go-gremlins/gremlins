@@ -808,7 +808,7 @@ The output file in JSON format and has the following structure:
           "killed_by": ["github.com/go-gremlins/gremlins.TestParseArgs"],
           //(13)
           "retried": true
-          //(14)
+          //(21)
         }
       ]
     }
@@ -837,8 +837,6 @@ The output file in JSON format and has the following structure:
 13. On a KILLED mutant, the top-level tests that failed against it, as `<import path>.<test name>`. Tests run with
     `-failfast`, so usually this is the first test of each package that failed. Absent when the run named none, such
     as a test binary that crashed before a test failed, or a kill served from a cache entry written before this field.
-14. Present only when the status comes from a second run, after the first
-    timed out. See [Retry timed out](#retry-timed-out).
 14. Whether the run passes, and if not the exit code it ends with and why. For a [`--mutant`](#mutant) run that is the
     mutants' own verdict, as the process exits. `tested` counts every mutant that is neither NOT COVERED nor SKIPPED,
     including one whose status came from the [verdict cache](#cache-dir); `matched_files` the changed Go files the
@@ -865,6 +863,8 @@ The output file in JSON format and has the following structure:
     `not_in_diff` for one SKIPPED because `--diff` did not change its line; `cached` for one whose status came from
     the [verdict cache](#cache-dir), with no run to time.
     `reason_detail` otherwise holds the signal, the memory used, the error or the first line of go's output.
+21. Present only when the status comes from a second run, after the first
+    timed out. See [Retry timed out](#retry-timed-out).
 
 [//]: # (@formatter:off)
 !!! warning
