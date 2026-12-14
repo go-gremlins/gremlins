@@ -364,6 +364,8 @@
       
         
       
+        
+      
     
     
     
@@ -672,6 +674,34 @@
   
   
   
+    <li class="md-nav__item">
+      <a href="../../agents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coding agents
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
     
     
       
@@ -709,7 +739,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_5" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -731,14 +761,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_4_4" id="__nav_4_4_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_5" id="__nav_4_5_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_4_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_4_4">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_5">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1087,10 +1117,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_5" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_6" >
         
           
-          <label class="md-nav__link" for="__nav_4_5" id="__nav_4_5_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_4_6" id="__nav_4_6_label" tabindex="0">
             
   
   
@@ -1108,8 +1138,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_5_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_4_5">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_6">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2548,7 +2578,7 @@ can pipe it without a temporary file:</p>
 <span class="w">          </span><span class="nt">"killed_by"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"github.com/go-gremlins/gremlins.TestParseArgs"</span><span class="p">],</span>
 <span class="w">          </span><span class="c1">//(13)</span>
 <span class="w">          </span><span class="nt">"retried"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span>
-<span class="w">          </span><span class="c1">//(14)</span>
+<span class="w">          </span><span class="c1">//(21)</span>
 <span class="w">        </span><span class="p">}</span>
 <span class="w">      </span><span class="p">]</span>
 <span class="w">    </span><span class="p">}</span>
@@ -2575,8 +2605,6 @@ can pipe it without a temporary file:</p>
 <li>On a KILLED mutant, the top-level tests that failed against it, as <code>&lt;import path&gt;.&lt;test name&gt;</code>. Tests run with
     <code>-failfast</code>, so usually this is the first test of each package that failed. Absent when the run named none, such
     as a test binary that crashed before a test failed, or a kill served from a cache entry written before this field.</li>
-<li>Present only when the status comes from a second run, after the first
-    timed out. See <a href="#retry-timed-out">Retry timed out</a>.</li>
 <li>Whether the run passes, and if not the exit code it ends with and why. For a <a href="#mutant"><code>--mutant</code></a> run that is the
     mutants' own verdict, as the process exits. <code>tested</code> counts every mutant that is neither NOT COVERED nor SKIPPED,
     including one whose status came from the <a href="#cache-dir">verdict cache</a>; <code>matched_files</code> the changed Go files the
@@ -2603,6 +2631,8 @@ can pipe it without a temporary file:</p>
     <code>not_in_diff</code> for one SKIPPED because <code>--diff</code> did not change its line; <code>cached</code> for one whose status came from
     the <a href="#cache-dir">verdict cache</a>, with no run to time.
     <code>reason_detail</code> otherwise holds the signal, the memory used, the error or the first line of go's output.</li>
+<li>Present only when the status comes from a second run, after the first
+    timed out. See <a href="#retry-timed-out">Retry timed out</a>.</li>
 </ol>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
