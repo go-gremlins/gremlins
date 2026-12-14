@@ -85,17 +85,20 @@ Each entry of `files[]` has a `file_name` and its `mutations[]`. The fields an a
 | `status` | `LIVED`, `KILLED`, `NOT COVERED`, `TIMED OUT`, `RUN TIMED OUT`, `NOT VIABLE`, `ERRORED`, `FLAKY` or `SKIPPED`. |
 | `line`, `column`, `function` | Where the mutant is. |
 | `original`, `mutated` | The line before and after the change. |
-| `tests_run` | The tests that reached the mutant and still passed: the first ones to strengthen. |
+| `tests_run` | With `--test-selection`, the tests that reached the mutant and still passed: the first ones to strengthen. |
 | `coverage_reason` | For a `NOT COVERED` mutant, why no test reaches it, and whether a test or a code change fixes that. |
+| `killed_by` | For a `KILLED` mutant, the tests that failed against it. After `--mutant`, it shows whether the new test is the one that killed it. |
+| `reason`, `reason_detail` | Why the mutant has its status when the status alone doesn't say: `timeout`, `memory_limit`, `build_failed`, `not_in_diff`, `suppressed` and so on, with the specifics. |
 
 The top level has the run's totals: `test_efficacy`, `mutations_coverage`, `mutants_total`, `mutants_killed`,
 `mutants_lived` and `mutants_not_covered`. An agent should quote those as they are, not compute or remember them.
 
-Two traps, both tracked to be fixed: `mutants_total` counts only `LIVED`, `KILLED` and `NOT VIABLE` mutants
-([#490](https://github.com/go-gremlins/gremlins/issues/490)), so a change that adds code no test reaches has a total
-of 0 and still needs tests. And when no mutant is in scope, Gremlins writes no report at all
-([#491](https://github.com/go-gremlins/gremlins/issues/491)). Delete the report before each run, and judge an empty
-scope by a missing report or by every status being `SKIPPED`.
+`mutants_total` counts every mutant, whatever its status, and the `mutants_*` counts for each status add up to it.
+
+`verdict` says how the run was judged: `pass`, and `exit_code` and `reasons` when it didn't. Gremlins writes a report for
+every run that reaches a verdict, including one with no mutant in scope, and removes the old one when a run starts, so a
+missing report means Gremlins failed. A passing run whose mutants are all `SKIPPED` tested nothing: say so rather than
+call it a pass.
 
 ### 3. Write the test, then prove it
 
