@@ -25,6 +25,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // cacheVersion is the shape of a cache file; another version is discarded.
@@ -46,6 +47,9 @@ type cachedPackage struct {
 	Tests      map[string]Profile `json:"tests"`
 	// TestData hashes the package's testdata, which the build ID does not cover.
 	TestData string `json:"test_data,omitempty"`
+	// Times is how long each test's mapping run took. An entry written before
+	// it existed has none, and its tests' mutants keep their package's timeout.
+	Times map[string]time.Duration `json:"times,omitempty"`
 }
 
 // cacheKey covers what changes every entry at once: what the mappings were

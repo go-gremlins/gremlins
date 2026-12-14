@@ -1002,6 +1002,16 @@ function named like a builtin, to `TestMain`, to a dependency, an embedded file,
 file (fuzz corpora included) or the build settings, and any change under `--cross-package` or
 `--coverpkg`. A package that does not load leaves the others' narrowing alone.
 
+The map also records how long each test's run took, and a mutant's timeout
+comes from the time of the tests it runs, added up, instead of its whole
+package's, with the same rule and floor (see
+[Timeout coefficient](#timeout-coefficient)), and never longer than the
+package's. A mutant that only a fast test reaches no longer waits as long as
+one under the package's slowest test. The time includes starting the test
+binary and recording coverage, so it errs long. A mutant whose tests the map
+has no time for, such as one from a cache written by an older Gremlins, keeps
+its package's timeout.
+
 ```shell
 gremlins unleash --test-selection
 ```

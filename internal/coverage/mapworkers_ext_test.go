@@ -207,10 +207,18 @@ func cacheFiles(t *testing.T, opts ...coverage.Option) map[string]map[string]any
 }
 
 // Any number of workers gives the same map: no test is credited with
-// another's profile.
+// another's profile. Only the tests' times, measured anew each run, differ.
 func TestMapWorkersWriteTheSameCache(t *testing.T) {
 	serial := cacheFiles(t)
 	parallel := cacheFiles(t, coverage.WithMapWorkers(4))
+	for _, files := range []map[string]map[string]any{serial, parallel} {
+		for _, entry := range files {
+			times, _ := entry["times"].(map[string]any)
+			for name := range times {
+				times[name] = "measured"
+			}
+		}
+	}
 	if diff := cmp.Diff(serial, parallel); diff != "" {
 		t.Errorf("cache differs (-serial +parallel):\n%s", diff)
 	}

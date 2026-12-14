@@ -84,6 +84,9 @@ type MutantExecutorDealer struct {
 	pkgElapsed        map[string]time.Duration
 	pkgTimeouts       map[string]time.Duration
 	firstTimeouts     map[string]time.Duration
+	rule              timeoutRule
+	pkgFloor          time.Duration
+	firstFloor        time.Duration
 	buildTags         string
 	testExecutionTime time.Duration
 	compileAllowance  time.Duration
@@ -155,6 +158,8 @@ func WithDependents(d DependentFinder) ExecutorDealerOption {
 type TestSelector interface {
 	Mapped(pkg string) bool
 	TestsFor(pos token.Position) []coverage.TestID
+	// RunTime is how long the named tests of pkg took, added up, if known.
+	RunTime(pkg string, names []string) (time.Duration, bool)
 }
 
 // WithTestSelection makes each mutant run only the tests the selector says
@@ -225,12 +230,12 @@ func NewExecutorDealer(ctx context.Context, mod gomodule.GoModule, wdd workdir.D
 	// time fits it.
 	if !jd.fixedTimeout && !integrationMode {
 		// A --timeout-min replaces the floor, lower or higher.
-		pkgFloor, firstFloor := MinPackageTimeout, FirstRunPackageTimeout
+		jd.rule, jd.pkgFloor, jd.firstFloor = rule, MinPackageTimeout, FirstRunPackageTimeout
 		if floor > 0 {
-			pkgFloor, firstFloor = floor, floor
+			jd.pkgFloor, jd.firstFloor = floor, floor
 		}
-		jd.pkgTimeouts = packageTimeouts(jd.pkgElapsed, rule, pkgFloor, jd.testExecutionTime)
-		jd.firstTimeouts = packageTimeouts(jd.pkgElapsed, rule, firstFloor, jd.testExecutionTime)
+		jd.pkgTimeouts = packageTimeouts(jd.pkgElapsed, rule, jd.pkgFloor, jd.testExecutionTime)
+		jd.firstTimeouts = packageTimeouts(jd.pkgElapsed, rule, jd.firstFloor, jd.testExecutionTime)
 		if untimed := untimedDependents(jd.dependents, jd.pkgElapsed); len(untimed) > 0 {
 			log.Infof("%d package(s) outside the coverage run depend on packages in it, so a mutant that runs the tests of one uses the whole run's timeout: %s\n",
 				len(untimed), strings.Join(untimed, ", "))
@@ -369,10 +374,10 @@ func (m *MutantExecutorDealer) Timeout() time.Duration {
 // will stream the results of the executor, and the wait group will be done when the
 // executor is complete.
 func (m MutantExecutorDealer) NewExecutor(mut mutator.Mutator, outCh chan<- mutator.Mutator, wg *sync.WaitGroup) workerpool.Executor {
-	pkgTimeouts := m.pkgTimeouts
+	pkgTimeouts, floor := m.pkgTimeouts, m.pkgFloor
 	// A mutant that has already timed out is on its second run.
 	if m.shortFirstRuns && mut.Status() != mutator.TimedOut && mut.Status() != mutator.RunTimedOut {
-		pkgTimeouts = m.firstTimeouts
+		pkgTimeouts, floor = m.firstTimeouts, m.firstFloor
 	}
 	mj := mutantExecutor{
 		runCtx:            m.runCtx,
@@ -390,6 +395,8 @@ func (m MutantExecutorDealer) NewExecutor(mut mutator.Mutator, outCh chan<- muta
 		testCPU:           m.testCPU,
 		testExecutionTime: m.testExecutionTime,
 		pkgTimeouts:       pkgTimeouts,
+		rule:              m.rule,
+		floor:             floor,
 		compileAllowance:  m.compileAllowance,
 		testMemoryLimit:   m.testMemoryLimit,
 		cache:             m.cache,
@@ -414,6 +421,8 @@ type mutantExecutor struct {
 	testMap           TestSelector
 	module            gomodule.GoModule
 	pkgTimeouts       map[string]time.Duration
+	rule              timeoutRule
+	floor             time.Duration
 	buildTags         string
 	testExecutionTime time.Duration
 	compileAllowance  time.Duration
@@ -740,7 +749,7 @@ func (m *mutantExecutor) timeout(sel testRun) (time.Duration, int) {
 			return m.testExecutionTime, 1
 		}
 		if d > 0 {
-			timeout = max(timeout, d)
+			timeout = max(timeout, m.selectedTimeout(pkg, sel.tests, d))
 			binaries++
 		}
 	}
@@ -750,6 +759,20 @@ func (m *mutantExecutor) timeout(sel testRun) (time.Duration, int) {
 	}
 
 	return timeout, binaries
+}
+
+// selectedTimeout narrows pkg's timeout d to the time the tests selected from
+// it took in the map, with the same rule and floor, when the map knows it.
+func (m *mutantExecutor) selectedTimeout(pkg string, tests []string, d time.Duration) time.Duration {
+	if len(tests) == 0 || m.testMap == nil {
+		return d
+	}
+	t, ok := m.testMap.RunTime(pkg, tests)
+	if !ok {
+		return d
+	}
+
+	return min(max(m.rule.timeout(t), m.floor), d)
 }
 
 // packages returns the packages whose tests judge a mutant in pkg: pkg itself
