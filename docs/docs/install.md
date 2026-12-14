@@ -165,3 +165,8 @@ make
 ```
 
 At this point, you can move the generated binary executable to a location of your choice.
+
+## Coding agents
+
+To let Claude Code, Codex, Antigravity CLI or Cursor run Gremlins and write the tests it asks for, install the
+Gremlins plugin as well: see [Using Gremlins with coding agents](usage/agents.md).

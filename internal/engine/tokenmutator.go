@@ -57,8 +57,10 @@ type TokenMutator struct {
 	origSnippet    []byte
 	mutatedSnippet []byte
 	testsRun       []string
+	killedBy       []string
 	coverageReason string
 	retried        bool
+	outcome        mutator.Outcome
 }
 
 // NewTokenMutant initialises a TokenMutator.
@@ -279,6 +281,16 @@ func (m *TokenMutator) SetTestsRun(tests []string) {
 	m.testsRun = tests
 }
 
+// KilledBy returns the tests that failed against the TokenMutator.
+func (m *TokenMutator) KilledBy() []string {
+	return m.killedBy
+}
+
+// SetKilledBy records the tests that failed against the TokenMutator.
+func (m *TokenMutator) SetKilledBy(tests []string) {
+	m.killedBy = tests
+}
+
 // Retried reports whether the TokenMutator's status comes from a second run.
 func (m *TokenMutator) Retried() bool {
 	return m.retried
@@ -297,6 +309,16 @@ func (m *TokenMutator) CoverageReason() string {
 // SetCoverageReason records why the TokenMutator can't be covered.
 func (m *TokenMutator) SetCoverageReason(reason string) {
 	m.coverageReason = reason
+}
+
+// Outcome returns what testing the TokenMutator found besides its status.
+func (m *TokenMutator) Outcome() mutator.Outcome {
+	return m.outcome
+}
+
+// SetOutcome records what testing the TokenMutator found besides its status.
+func (m *TokenMutator) SetOutcome(o mutator.Outcome) {
+	m.outcome = o
 }
 
 // MutatedSnippet returns the mutated code snippet around the mutation point.

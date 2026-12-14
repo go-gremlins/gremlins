@@ -1,5 +1,6 @@
 {
   "schema_version": 1,
+  "verdict": {"pass": true, "tested": 9, "matched_files": 3},
   "go_module": "example.com/go/module",
   "test_efficacy": 57.14285714285714,
   "mutations_coverage": 70,
@@ -40,6 +41,7 @@
           "original": "\tif a == b {",
           "mutated": "\tif a != b {",
           "tests_run": ["example.com/go/module.TestF"],
+          "killed_by": ["example.com/go/module.TestF"],
           "line": 10,
           "column": 3,
           "end_line": 10,
