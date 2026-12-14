@@ -31,8 +31,8 @@ follows has the totals.
 - `12m40s`: time since Gremlins started running mutants.
 - `killed`, `lived`, `timed out`, `errored`: how many mutants have each status so far. `timed out` includes
   `RUN TIMED OUT`, and `errored` includes mutants killed by `--test-memory-limit`.
-- `slowest`: the longest-running `go test` run at the moment, its elapsed time against its deadline, and the position of
-  the mutant. It is left out when no run is in progress.
+- `slowest`: the `go test` run that has used the largest share of its deadline at the moment, its elapsed time against
+  that deadline, and the position of the mutant. It is left out when no run is in progress.
 
 `NOT VIABLE`, `FLAKY` and `SKIPPED` mutants count in the first number but have no field of their own, so the four
 counts may not add up to it.
@@ -42,9 +42,11 @@ so the bar stays below 100% while the retries run, and `slowest` names the mutan
 
 ## Reading slowest
 
-The deadline is per `go test` run: the test timeout plus an allowance for compiling. Each `--confirm-kills` rerun and
-each timed-out retry is a new run, so its clock restarts from zero. A verdict served from the cache never starts a run
-and never shows up here. On a terminal, `slowest` turns yellow once the run has used 80% of its deadline.
+The deadline is per `go test` run: the mutant's test timeout plus an allowance for compiling. When the timeout comes
+from several packages' own times, under `--cross-package`, it is counted once per package with tests; the whole run's
+timeout, as in integration mode, is counted once. Each `--confirm-kills` rerun and each timed-out retry is a new run, so
+its clock restarts from zero. A verdict served from the cache never starts a run and never shows up here. On a terminal,
+`slowest` turns yellow once the run has used 80% of its deadline.
 
 - **A slow run.** The count keeps climbing and `slowest` changes from one line to the next. To see whether the job will
   fit its CI time limit, compare the elapsed time and the count with it: 142 of 310 mutants in 12m40s points to about 28

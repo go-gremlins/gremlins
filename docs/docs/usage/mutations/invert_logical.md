@@ -2,7 +2,7 @@
 title: Invert logical
 ---
 
-# Invert logical operators
+# Invert logical operators <small>:material-sign-direction: default</small>
 
 _Invert logical operators_ will perform inversions on logical operators.
 

@@ -52,11 +52,11 @@ func TestMutantDefaultStatus(t *testing.T) {
 		},
 		{
 			mutantType: mutator.InvertBitwiseAssignments,
-			expected:   false,
+			expected:   true,
 		},
 		{
 			mutantType: mutator.InvertLogical,
-			expected:   false,
+			expected:   true,
 		},
 		{
 			mutantType: mutator.InvertNegatives,
@@ -68,11 +68,11 @@ func TestMutantDefaultStatus(t *testing.T) {
 		},
 		{
 			mutantType: mutator.InvertAssignments,
-			expected:   false,
+			expected:   true,
 		},
 		{
 			mutantType: mutator.RemoveSelfAssignments,
-			expected:   false,
+			expected:   true,
 		},
 	}
 

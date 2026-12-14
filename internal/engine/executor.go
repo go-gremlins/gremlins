@@ -22,10 +22,12 @@ import (
 	"errors"
 	"fmt"
 	"go/token"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -48,6 +50,12 @@ const DefaultTimeoutCoefficient = 5
 // the bound on its test run, to build the tests.
 const DefaultCompileAllowance = 2 * time.Minute //nomutant:arithmetic-base a constant declaration has no coverage block to run
 
+// MinPackageTimeout is the floor under a timeout derived from one package's
+// test time: a mutant in a fast suite can still wait on a fixed delay, such as
+// a time.After, before a test fails it. It never raises a timeout above the
+// whole run's.
+const MinPackageTimeout = 60 * time.Second //nomutant:arithmetic-base a constant declaration has no coverage block to run
+
 // ExecutorDealer is the initializer for new workerpool.Executor.
 type ExecutorDealer interface {
 	NewExecutor(mut mutator.Mutator, outCh chan<- mutator.Mutator, wg *sync.WaitGroup) workerpool.Executor
@@ -69,12 +77,15 @@ type MutantExecutorDealer struct {
 	dependents        DependentFinder
 	testMap           TestSelector
 	mod               gomodule.GoModule
+	pkgElapsed        map[string]time.Duration
+	pkgTimeouts       map[string]time.Duration
 	buildTags         string
 	testExecutionTime time.Duration
 	compileAllowance  time.Duration
 	testMemoryLimit   uint64
 	dryRun            bool
 	integrationMode   bool
+	fixedTimeout      bool
 	testCPU           int
 	confirmKills      int
 	progress          Progress
@@ -92,11 +103,25 @@ func WithExecContext(c execContext) ExecutorDealerOption {
 	}
 }
 
-// WithTimeout sets each mutant's timeout, in place of the one derived from
+// WithTimeout sets each mutant's timeout, in place of the ones derived from
 // the coverage run.
 func WithTimeout(d time.Duration) ExecutorDealerOption {
 	return func(m MutantExecutorDealer) MutantExecutorDealer {
 		m.testExecutionTime = d
+		m.fixedTimeout = true
+
+		return m
+	}
+}
+
+// WithPackageElapsed derives a mutant's timeout from the test run times, keyed
+// by import path, of the packages whose tests judge it, in place of the whole
+// coverage run's time, at least MinPackageTimeout and at most the whole run's
+// timeout. A mutant judged by a package with no time keeps the whole run's
+// timeout, and so does every mutant in integration mode.
+func WithPackageElapsed(elapsed map[string]time.Duration) ExecutorDealerOption {
+	return func(m MutantExecutorDealer) MutantExecutorDealer {
+		m.pkgElapsed = elapsed
 
 		return m
 	}
@@ -153,21 +178,10 @@ func NewExecutorDealer(ctx context.Context, mod gomodule.GoModule, wdd workdir.D
 		testCPU /= testCPU
 	}
 
-	// Use a minimum of 1 second for timeout calculation to prevent
-	// unreasonably short timeouts when coverage runs very quickly
-	baseTime := max(elapsed, time.Second)
-
-	// A floor under the product, since mutants often hit fixed waits the
-	// baseline never pays. Zero leaves the timeout as it was.
-	timeout := baseTime * time.Duration(coefficient)
 	// runUnleash has already rejected a value it cannot read.
 	floor, _ := configuration.GetDuration(configuration.UnleashTimeoutMinKey)
-	timeout = max(timeout, floor)
-	// A ceiling over it all, so a runaway mutant is stopped however slow the
-	// suite is. Zero means none.
-	if ceiling, _ := configuration.GetDuration(configuration.UnleashTimeoutMaxKey); ceiling > 0 {
-		timeout = min(timeout, ceiling)
-	}
+	ceiling, _ := configuration.GetDuration(configuration.UnleashTimeoutMaxKey)
+	rule := timeoutRule{coefficient: coefficient, floor: floor, ceiling: ceiling}
 
 	// runUnleash has already rejected a value it cannot read.
 	allowance, _ := configuration.GetDuration(configuration.UnleashCompileAllowanceKey)
@@ -186,7 +200,7 @@ func NewExecutorDealer(ctx context.Context, mod gomodule.GoModule, wdd workdir.D
 		dryRun:            dryRun,
 		integrationMode:   integrationMode,
 		testCPU:           testCPU,
-		testExecutionTime: timeout,
+		testExecutionTime: rule.timeout(elapsed),
 		compileAllowance:  allowance,
 		testMemoryLimit:   memoryLimit,
 		confirmKills:      configuration.Get[int](configuration.UnleashConfirmKillsKey),
@@ -200,8 +214,67 @@ func NewExecutorDealer(ctx context.Context, mod gomodule.GoModule, wdd workdir.D
 	for _, opt := range opts {
 		jd = opt(jd)
 	}
+	// Integration mode runs every package's tests, so only the whole run's
+	// time fits it.
+	if !jd.fixedTimeout && !integrationMode {
+		jd.pkgTimeouts = make(map[string]time.Duration, len(jd.pkgElapsed))
+		for pkg, d := range jd.pkgElapsed {
+			// A time of zero is a package with no tests, which runs no test
+			// binary, so it needs no timeout.
+			if d > 0 {
+				d = min(max(rule.timeout(d), MinPackageTimeout), jd.testExecutionTime)
+			}
+			jd.pkgTimeouts[pkg] = d
+		}
+		if untimed := untimedDependents(jd.dependents, jd.pkgElapsed); len(untimed) > 0 {
+			log.Infof("%d package(s) outside the coverage run depend on packages in it, so a mutant that runs the tests of one uses the whole run's timeout: %s\n",
+				len(untimed), strings.Join(untimed, ", "))
+		}
+	}
 
 	return &jd
+}
+
+// untimedDependents lists, sorted, the packages that depend on a package of the
+// coverage run but were not in it, so have no test time of their own.
+func untimedDependents(d DependentFinder, elapsed map[string]time.Duration) []string {
+	if d == nil {
+		return nil
+	}
+	untimed := make(map[string]struct{})
+	for pkg := range elapsed {
+		for _, dep := range d.Dependents(pkg) {
+			if _, ok := elapsed[dep]; !ok {
+				untimed[dep] = struct{}{}
+			}
+		}
+	}
+
+	return slices.Sorted(maps.Keys(untimed))
+}
+
+// timeoutRule turns the time a test run took in the coverage run into the
+// timeout of a mutant's.
+type timeoutRule struct {
+	coefficient int
+	floor       time.Duration
+	ceiling     time.Duration
+}
+
+func (r timeoutRule) timeout(elapsed time.Duration) time.Duration {
+	// Use a minimum of 1 second for timeout calculation to prevent
+	// unreasonably short timeouts when coverage runs very quickly
+	timeout := max(elapsed, time.Second) * time.Duration(r.coefficient)
+	// A floor under the product, since mutants often hit fixed waits the
+	// baseline never pays. Zero leaves the timeout as it was.
+	timeout = max(timeout, r.floor)
+	// A ceiling over it all, so a runaway mutant is stopped however slow the
+	// suite is. Zero means none.
+	if r.ceiling > 0 {
+		timeout = min(timeout, r.ceiling)
+	}
+
+	return timeout
 }
 
 // newCache opens the verdict cache when --cache-dir is set. One that cannot
@@ -283,6 +356,7 @@ func (m MutantExecutorDealer) NewExecutor(mut mutator.Mutator, outCh chan<- muta
 		execContext:       m.execContext,
 		testCPU:           m.testCPU,
 		testExecutionTime: m.testExecutionTime,
+		pkgTimeouts:       m.pkgTimeouts,
 		compileAllowance:  m.compileAllowance,
 		testMemoryLimit:   m.testMemoryLimit,
 		cache:             m.cache,
@@ -306,6 +380,7 @@ type mutantExecutor struct {
 	dependents        DependentFinder
 	testMap           TestSelector
 	module            gomodule.GoModule
+	pkgTimeouts       map[string]time.Duration
 	buildTags         string
 	testExecutionTime time.Duration
 	compileAllowance  time.Duration
@@ -391,7 +466,7 @@ func (m *mutantExecutor) judge(rootDir, overlay string) (mutator.Status, mutator
 	}
 	// A run of several test binaries would write one test log over another.
 	if m.cache == nil || len(sel.pkgs) != 1 {
-		return m.confirmKill(rerun, rerun)
+		return m.confirmKill(sel, rerun, rerun)
 	}
 	key, err := m.cache.Key(sel.pkgs[0], sel.tests, overlay)
 	if err == nil {
@@ -406,12 +481,12 @@ func (m *mutantExecutor) judge(rootDir, overlay string) (mutator.Status, mutator
 	if err != nil {
 		log.Errorf("verdict cache: %s is tested without it: %v\n", m.mutant.Position(), err)
 
-		return m.confirmKill(rerun, rerun)
+		return m.confirmKill(sel, rerun, rerun)
 	}
 	defer logs.remove()
 	started := time.Now()
 	var exitedZero bool
-	status, outcome := m.confirmKill(func() (mutator.Status, mutator.Outcome) {
+	status, outcome := m.confirmKill(sel, func() (mutator.Status, mutator.Outcome) {
 		var (
 			status  mutator.Status
 			outcome mutator.Outcome
@@ -435,11 +510,13 @@ func (m *mutantExecutor) judge(rootDir, overlay string) (mutator.Status, mutator
 // confirmKill runs first, the mutant's tests, and when they kill it runs them
 // again with rerun, up to --confirm-kills times. A rerun that passes makes it
 // FLAKY; one with no verdict keeps its own status. The outcome is the run's
-// whose status is returned, timed from the start of the first.
-func (m *mutantExecutor) confirmKill(first, rerun func() (mutator.Status, mutator.Outcome)) (mutator.Status, mutator.Outcome) {
+// whose status is returned, timed from the start of the first, with the
+// timeout sel was allowed.
+func (m *mutantExecutor) confirmKill(sel testRun, first, rerun func() (mutator.Status, mutator.Outcome)) (mutator.Status, mutator.Outcome) {
 	start := time.Now()
+	timeout, _ := m.timeout(sel)
 	timed := func(status mutator.Status, outcome mutator.Outcome) (mutator.Status, mutator.Outcome) {
-		outcome.Elapsed, outcome.Timeout = time.Since(start), m.testExecutionTime
+		outcome.Elapsed, outcome.Timeout = time.Since(start), timeout
 
 		return status, outcome
 	}
@@ -513,8 +590,11 @@ func (l *testLog) sealed() bool {
 // handed to the test binary.
 func (m *mutantExecutor) runTests(dir string, env []string, overlay string, sel testRun, logs *testLog) (mutator.Status, mutator.Outcome, bool) {
 	// go test's -timeout bounds the run from when the test binary starts; this
-	// deadline is the backstop for a build that never ends.
-	ctx, cancel := context.WithTimeout(m.runCtx, m.testExecutionTime+m.compileAllowance)
+	// deadline is the backstop for a build that never ends, with room for each
+	// test binary -p may queue.
+	timeout, binaries := m.timeout(sel)
+	deadline := timeout*time.Duration(binaries) + m.compileAllowance
+	ctx, cancel := context.WithTimeout(m.runCtx, deadline)
 	defer cancel()
 
 	args := m.getTestArgs(overlay, sel)
@@ -535,7 +615,7 @@ func (m *mutantExecutor) runTests(dir string, env []string, overlay string, sel 
 	// Set up process group for killing entire process tree
 	setupProcessGroup(cmd)
 
-	m.progress.TestStarted(m.mutant, m.testExecutionTime+m.compileAllowance)
+	m.progress.TestStarted(m.mutant, deadline)
 	defer m.progress.TestFinished(m.mutant)
 	used, err := run(ctx, cmd, m.testMemoryLimit)
 
@@ -580,8 +660,8 @@ func (m *mutantExecutor) runTests(dir string, env []string, overlay string, sel 
 			outcome = mutator.Outcome{Reason: mutator.ReasonSignal, Detail: "the test binary was terminated by a signal"}
 		default:
 			log.Errorf("test run for %s reached no verdict: go test exited 1, but no test binary ran and failed;"+
-				" its output began: %s\n", m.mutant.Position(), out.firstLine())
-			outcome = mutator.Outcome{Reason: mutator.ReasonNoFailingTest, Detail: out.firstLine()}
+				" its output began: %s\n", m.mutant.Position(), out.outputHead())
+			outcome = mutator.Outcome{Reason: mutator.ReasonNoFailingTest, Detail: out.outputHead()}
 		}
 
 		return status, outcome, false
@@ -595,6 +675,33 @@ func (m *mutantExecutor) runTests(dir string, env []string, overlay string, sel 
 	}
 
 	return mutator.Lived, mutator.Outcome{}, true
+}
+
+// timeout bounds the test run of sel: the longest timeout of its packages,
+// since go test applies one -timeout to each package's test binary, or the
+// whole run's when any of them has none. It also says how many of those
+// binaries a deadline must leave room for, since -p can queue them: one for
+// the whole run's timeout, which already covers every package, and otherwise
+// one per package with tests.
+func (m *mutantExecutor) timeout(sel testRun) (time.Duration, int) {
+	var timeout time.Duration
+	binaries := 0
+	for _, pkg := range sel.pkgs {
+		d, ok := m.pkgTimeouts[pkg]
+		if !ok {
+			return m.testExecutionTime, 1
+		}
+		if d > 0 {
+			timeout = max(timeout, d)
+			binaries++
+		}
+	}
+	if binaries == 0 {
+		// Only packages without tests: nothing runs, so any bound will do.
+		return m.testExecutionTime, 1
+	}
+
+	return timeout, binaries
 }
 
 // packages returns the packages whose tests judge a mutant in pkg: pkg itself
@@ -686,7 +793,8 @@ func (m *mutantExecutor) getTestArgs(overlay string, sel testRun) []string {
 	if m.buildTags != "" {
 		args = append(args, "-tags", m.buildTags)
 	}
-	args = append(args, "-timeout", m.testExecutionTime.String())
+	timeout, _ := m.timeout(sel)
+	args = append(args, "-timeout", timeout.String())
 	args = append(args, "-failfast")
 
 	if m.testCPU != 0 {
@@ -796,13 +904,18 @@ var goSignalPrefix = []byte("signal: ")
 // goRunTimedOut starts what a test binary prints when its -timeout expires.
 var goRunTimedOut = []byte("panic: test timed out after ")
 
+// headLines is how many non-blank lines of a run with no verdict the log
+// shows: go's "# pkg" header alone doesn't say what failed.
+const headLines = 5
+
 // goBuildFailed is the line go prints for a package that does not compile.
 var goBuildFailed = regexp.MustCompile(`^FAIL\t\S+ \[build failed\]$`)
 
 // outputScanner is an io.Writer that reads go test's output line by line and
 // keeps only what classifies the run, so its memory use is bounded.
 type outputScanner struct {
-	line, first []byte
+	line        []byte
+	head        [][]byte // the first headLines non-blank lines
 	mu          sync.Mutex
 	overflow    bool
 	afterSignal bool // the previous line was go's "signal: …" line
@@ -852,8 +965,8 @@ func (s *outputScanner) endLine() {
 		}
 	}
 	s.afterSignal = !s.overflow && bytes.HasPrefix(l, goSignalPrefix)
-	if len(s.first) == 0 && len(bytes.TrimSpace(l)) > 0 {
-		s.first = append([]byte(nil), l...)
+	if len(s.head) < headLines && len(bytes.TrimSpace(l)) > 0 {
+		s.head = append(s.head, append([]byte(nil), l...))
 	}
 	s.line = s.line[:0]
 	s.overflow = false
@@ -900,18 +1013,20 @@ func (s *outputScanner) sawSignalledTestBinary() bool {
 	return s.signalled
 }
 
-// firstLine is the first non-blank line of the output, or the unfinished
-// line when none has ended, for the log of a run with no verdict.
-func (s *outputScanner) firstLine() string {
+// outputHead is the first headLines non-blank lines of the output, counting an
+// unfinished last line, for the log of a run with no verdict. Lines after the
+// first are indented on lines of their own.
+func (s *outputScanner) outputHead() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	switch {
-	case len(s.first) > 0:
-		return string(s.first)
-	case len(bytes.TrimSpace(s.line)) > 0:
-		return string(s.line)
-	default:
+	lines := s.head
+	if len(lines) < headLines && len(bytes.TrimSpace(s.line)) > 0 {
+		lines = append(lines[:len(lines):len(lines)], s.line)
+	}
+	if len(lines) == 0 {
 		return "(no output)"
 	}
+
+	return string(bytes.Join(lines, []byte("\n\t")))
 }

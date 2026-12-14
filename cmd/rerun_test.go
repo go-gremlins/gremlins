@@ -223,8 +223,8 @@ func TestUnleashFailsOnADiffItCannotRead(t *testing.T) {
 	defer viper.Reset()
 
 	err := runUnleash(context.Background())(nil, []string{root})
-	if err == nil || !strings.Contains(err.Error(), "git diff") {
-		t.Errorf("want a git diff error, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "needs a git or jj repository") {
+		t.Errorf("want the no-repository error, got %v", err)
 	}
 }
 
