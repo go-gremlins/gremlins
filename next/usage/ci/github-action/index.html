@@ -1236,6 +1236,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#outputs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Outputs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#pull-requests" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1385,6 +1396,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#outputs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Outputs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#pull-requests" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1494,6 +1516,100 @@ release's <code>checksums.txt</code> and fails the step if the SHA-256 does not 
 </tr>
 </tbody>
 </table>
+<h2 id="outputs">Outputs<a class="headerlink" href="#outputs" title="Permanent link">&para;</a></h2>
+<p>With Gremlins 0.8.0 or newer, the action passes <a href="../../commands/unleash/#ci-output"><code>--ci-output</code></a> to expose the
+results of the run as step outputs. They are set even when a threshold fails the step, and left unset when Gremlins
+fails before reporting (a build error, a failing test baseline), finds no mutants in scope, or is given a <code>--diff</code>
+that matches no file in the run.</p>
+<table>
+<thead>
+<tr>
+<th>Output</th>
+<th>Description</th>
+<th>Gremlins</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>test-efficacy</code></td>
+<td>Test efficacy, in percent</td>
+<td>0.8.0</td>
+</tr>
+<tr>
+<td><code>mutations-coverage</code></td>
+<td>Mutations coverage, in percent</td>
+<td>0.8.0</td>
+</tr>
+<tr>
+<td><code>mutants-total</code><sup id="fnref:3"><a class="footnote-ref" href="#fn:3">3</a></sup></td>
+<td>Every mutant, whatever its status</td>
+<td>0.8.0</td>
+</tr>
+<tr>
+<td><code>mutants-killed</code></td>
+<td>Killed mutants</td>
+<td>0.8.0</td>
+</tr>
+<tr>
+<td><code>mutants-lived</code></td>
+<td>Lived mutants</td>
+<td>0.8.0</td>
+</tr>
+<tr>
+<td><code>mutants-not-covered</code></td>
+<td>Not covered mutants</td>
+<td>0.8.0</td>
+</tr>
+<tr>
+<td><code>mutants-not-viable</code></td>
+<td>Not viable mutants</td>
+<td>0.8.0</td>
+</tr>
+<tr>
+<td><code>mutants-timed-out</code></td>
+<td>Timed out mutants</td>
+<td>0.9.0</td>
+</tr>
+<tr>
+<td><code>mutants-run-timed-out</code></td>
+<td>Run timed out mutants</td>
+<td>0.9.0</td>
+</tr>
+<tr>
+<td><code>mutants-errored</code></td>
+<td>Errored mutants</td>
+<td>0.9.0</td>
+</tr>
+<tr>
+<td><code>mutants-flaky</code></td>
+<td>Flaky mutants</td>
+<td>0.9.0</td>
+</tr>
+<tr>
+<td><code>mutants-skipped</code></td>
+<td>Skipped mutants</td>
+<td>0.9.0</td>
+</tr>
+<tr>
+<td><code>mutants-runnable</code></td>
+<td>Runnable mutants (dry run)</td>
+<td>0.9.0</td>
+</tr>
+<tr>
+<td><code>report</code></td>
+<td>Absolute path of the <code>--output</code> JSON report</td>
+<td>0.8.0</td>
+</tr>
+</tbody>
+</table>
+<p><code>report</code> is set only when you pass <a href="../../commands/unleash/#output"><code>--output</code></a>. A later step reads the outputs
+through the step's <code>id</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">gremlins</span>
+<span class="w">      </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">go-gremlins/gremlins-action@v2</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">env</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">EFFICACY</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${{ steps.gremlins.outputs.test-efficacy }}</span>
+<span class="w">      </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">echo "Test efficacy</span><span class="p p-Indicator">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">$EFFICACY%"</span>
+</code></pre></div>
 <h2 id="pull-requests">Pull requests<a class="headerlink" href="#pull-requests" title="Permanent link">&para;</a></h2>
 <p>To mutate only the code a pull request changes, pass <a href="../../commands/unleash/#diff"><code>--diff</code></a> the base branch.
 Check out the full history, so the base branch is there to diff against:</p>
@@ -1546,6 +1662,9 @@ the newest matching release (e.g. <code>v0.2.2</code>).&#160;<a class="footnote-
 <li id="fn:2">
 <p>Used to look up Gremlins releases. Authenticated requests avoid the low rate limit GitHub applies to anonymous
 API calls.&#160;<a class="footnote-backref" href="#fnref:2" title="Jump back to footnote 2 in the text">&#8617;</a></p>
+</li>
+<li id="fn:3">
+<p>From 0.9.0 the per-status outputs add up to <code>mutants-total</code>. On 0.8.0 it counts only killed, lived and not viable mutants.&#160;<a class="footnote-backref" href="#fnref:3" title="Jump back to footnote 3 in the text">&#8617;</a></p>
 </li>
 </ol>
 </div>
