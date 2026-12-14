@@ -488,3 +488,25 @@ func TestUnreadableTestDataReMapsThePackage(t *testing.T) {
 		t.Errorf("want the reason logged, got:\n%s", h.out)
 	}
 }
+
+// Testdata that turns unreadable after a package was mapped without any is a
+// change too: it reads as empty, as the absent one did.
+func TestTestDataTurnedUnreadableReMapsThePackage(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs POSIX permissions, which root ignores")
+	}
+	h := newCacheHarness(t)
+	h.buildCalc("TestTestMapHelperProcess", "")
+
+	h.edit("calc/testdata/locked/a.txt", "1\n")
+	locked := filepath.Join(h.pkgRoot, "calc", "testdata", "locked")
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o750) }) //nolint:gosec // G302: restores a directory for cleanup
+	h.buildCalc("TestTestMapHelperProcess", "")
+
+	if diff := cmp.Diff(bothCalcTests(), h.testsRun()); diff != "" {
+		t.Errorf("want the whole package re-mapped (-want +got):\n%s", diff)
+	}
+}
