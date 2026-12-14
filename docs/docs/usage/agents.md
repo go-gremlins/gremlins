@@ -51,7 +51,9 @@ Then ask the agent whether your tests are good enough, or to run Gremlins on you
 1. checks that Gremlins is installed and recent enough. If it isn't and [mise](https://mise.jdx.dev/) is available,
    the agent offers to install it with mise, and waits for your answer;
 2. runs Gremlins on what your branch changed, against the trunk or the base you name, in a git repository or a jj
-   repository colocated with git;
+   repository colocated with git. Ask for the whole module, or name packages, and it runs on those instead: it tells
+   you how many mutants that is and asks before starting, then reports the results by package and asks where to
+   begin. If your change has nothing to test, it asks whether to run on the whole module;
 3. writes or strengthens a test for each mutant that LIVED, and reruns that mutant to prove the test kills it;
 4. reruns the whole change, then reports the numbers from the report, the mutants it killed and with which tests, and
    the ones it left alone and why.
@@ -74,6 +76,10 @@ untracked files. [`--silent`](commands/index.md#silent) drops the line Gremlins 
 which are all in the report, and keeps errors and the progress line. `-o` writes the
 [JSON report](commands/unleash/index.md#output) to a file, here outside the repo so that it doesn't end up in the
 change. `-o -` writes it to stdout instead, but agents' shells often merge stdout and stderr, so a file is safer.
+
+To test the whole module, or some packages, pass their paths instead of `--diff`; they must all be in the same
+module. Such a run can take far longer than a change: add [`--dry-run`](commands/unleash/index.md#dry-run) first,
+whose report counts the mutants (`mutants_runnable`, `mutants_not_covered`) without running any test.
 
 ### 2. Read the report
 
