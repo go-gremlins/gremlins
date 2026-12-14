@@ -784,6 +784,10 @@ func TestFirstRunTimeoutWhenTimedOutMutantsRunAgain(t *testing.T) {
 			if i < 0 || i+1 == len(holder.args) || holder.args[i+1] != tc.wantTimeout.String() {
 				t.Errorf("expected -timeout %s, got: go %s", tc.wantTimeout, strings.Join(holder.args, " "))
 			}
+			// The report's timeout_used is the run's own, first or second.
+			if got := mut.Outcome().Timeout; got != tc.wantTimeout {
+				t.Errorf("outcome timeout = %s, want %s", got, tc.wantTimeout)
+			}
 		})
 	}
 }
