@@ -61,6 +61,7 @@ type Mutation struct {
 	Original  string   `json:"original,omitempty"`
 	Mutated   string   `json:"mutated,omitempty"`
 	TestsRun  []string `json:"tests_run,omitempty"`
+	KilledBy  []string `json:"killed_by,omitempty"`
 	Line      int      `json:"line"`
 	Column    int      `json:"column"`
 	EndLine   int      `json:"end_line"`

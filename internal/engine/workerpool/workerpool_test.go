@@ -226,6 +226,12 @@ func (fakeMutant) TestsRun() []string {
 
 func (fakeMutant) SetTestsRun([]string) {}
 
+func (fakeMutant) KilledBy() []string {
+	return nil
+}
+
+func (fakeMutant) SetKilledBy([]string) {}
+
 func (fakeMutant) Retried() bool {
 	return false
 }

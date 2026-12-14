@@ -225,6 +225,13 @@ type Mutator interface {
 	// SetTestsRun records the tests that were run against the Mutator.
 	SetTestsRun(tests []string)
 
+	// KilledBy returns the tests that failed against a KILLED Mutator, as
+	// "<import path>.<test name>", empty when no run named one.
+	KilledBy() []string
+
+	// SetKilledBy records the tests that failed against the Mutator.
+	SetKilledBy(tests []string)
+
 	// Retried reports whether the Mutator's status comes from a second run,
 	// after its first run TIMED OUT.
 	Retried() bool

@@ -120,8 +120,13 @@ func TestConfirmKills(t *testing.T) {
 			mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
 			wg.Wait()
 
-			if got := (<-outCh).Status(); got != tc.want {
-				t.Errorf("want %v, got %v", tc.want, got)
+			got := <-outCh
+			if got.Status() != tc.want {
+				t.Errorf("want %v, got %v", tc.want, got.Status())
+			}
+			// Only a confirmed kill names the test that failed.
+			if killedBy := got.KilledBy(); (len(killedBy) > 0) != (tc.want == mutator.Killed) {
+				t.Errorf("a %v mutant has KilledBy() = %v", tc.want, killedBy)
 			}
 			if got := calls.Load(); got != tc.wantCalls {
 				t.Errorf("want %d test runs, got %d", tc.wantCalls, got)
