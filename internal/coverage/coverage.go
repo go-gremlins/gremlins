@@ -23,6 +23,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,7 +41,11 @@ import (
 // it took to generate the coverage report.
 type Result struct {
 	Profile Profile
-	Elapsed time.Duration
+	// PackageElapsed is each tested package's own test run time, keyed by
+	// import path: the test binary's run, which holds what go test's -timeout
+	// bounds and leaves out the build.
+	PackageElapsed map[string]time.Duration
+	Elapsed        time.Duration
 	// BaselineUnverified is set when the profile was reused without a
 	// fingerprint, so nothing shows the suite passed on this tree.
 	BaselineUnverified bool
@@ -204,7 +210,7 @@ func (c *Coverage) Run() (Result, error) {
 		return Result{}, nil
 	}
 	log.Infof("Gathering coverage... ")
-	elapsed, err := c.executeCoverage()
+	elapsed, out, err := c.executeCoverage()
 	if err != nil {
 		return Result{}, fmt.Errorf("impossible to executeCoverage coverage: %w", err)
 	}
@@ -213,13 +219,60 @@ func (c *Coverage) Run() (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("an error occurred while generating coverage profile: %w", err)
 	}
+	pkgElapsed, unread := packageElapsed(out)
+	if len(unread) > 0 {
+		log.Infof("%d package(s) ran tests, but their test time could not be read, so their mutants use the whole run's timeout: %s\n",
+			len(unread), strings.Join(unread, ", "))
+	}
 	if c.profileOut != "" {
-		if err := c.saveProfile(elapsed); err != nil {
+		if err := c.saveProfile(elapsed, pkgElapsed); err != nil {
 			return Result{}, fmt.Errorf("impossible to save the coverage profile: %w", err)
 		}
 	}
 
-	return Result{Profile: profile, Elapsed: elapsed}, nil
+	return Result{Profile: profile, PackageElapsed: pkgElapsed, Elapsed: elapsed}, nil
+}
+
+// okLine is go test's line for a package whose tests passed, and its run
+// time. go test can print a package with no tests without ending its line
+// (golang/go#84000), so the next package's line need not start one.
+var okLine = regexp.MustCompile("ok  \t([^\t\n]+)\t([^\t\n]*)")
+
+// noTestsLine is go test's line for a package with no tests: "[no test files]",
+// or under -cover the package's coverage, or nothing at all. Like okLine, it
+// may follow an unended line.
+var noTestsLine = regexp.MustCompile("\\?   \t([^\t\n]+)\t\\[no test files\\]|\t([^\t\n]+)\t\t")
+
+// coverageSuffix is the coverage go test copies onto a package's line from the
+// test binary's output, which a passing test can write to.
+var coverageSuffix = regexp.MustCompile("coverage:[^\n]*")
+
+// packageElapsed reads each package's test run time from go test's output, and
+// lists, sorted, the packages whose tests passed but whose time it could not
+// read. A package with no tests runs no test binary, so its time is zero.
+func packageElapsed(out []byte) (map[string]time.Duration, []string) {
+	out = coverageSuffix.ReplaceAll(out, nil)
+	elapsed := make(map[string]time.Duration)
+	for _, m := range noTestsLine.FindAllSubmatch(out, -1) {
+		elapsed[string(m[1])+string(m[2])] = 0
+	}
+	var unread []string
+	for _, m := range okLine.FindAllSubmatch(out, -1) {
+		pkg := string(m[1])
+		d, err := time.ParseDuration(string(m[2]))
+		if err != nil {
+			delete(elapsed, pkg)
+			unread = append(unread, pkg)
+
+			continue
+		}
+		// go test prints milliseconds, so 0.000s is a run under one: it ran
+		// a test binary, which a time of zero would deny.
+		elapsed[pkg] = max(d, time.Millisecond)
+	}
+	slices.Sort(unread)
+
+	return elapsed, unread
 }
 
 // runFromProfile parses a pre-computed coverage profile instead of gathering
@@ -258,6 +311,23 @@ func (c *Coverage) runFromProfile() (Result, error) {
 		return Result{}, err
 	}
 
+	// The package times belong to the run the fingerprint records, so a
+	// --coverage-elapsed that stands in for its duration stands in for them too.
+	var pkgElapsed map[string]time.Duration
+	if c.profileElapsed == "" {
+		if pkgElapsed, err = saved.packageElapsed(); err != nil {
+			return Result{}, fmt.Errorf("coverage profile %q: %w", c.profilePath, err)
+		}
+	}
+	if len(pkgElapsed) == 0 {
+		why := "it was not saved by this version of Gremlins"
+		if c.profileElapsed != "" {
+			why = "--coverage-elapsed stands in for them"
+		}
+		log.Infof("Coverage profile %s brings no package test times (%s): every mutant uses the whole run's timeout\n",
+			c.profilePath, why)
+	}
+
 	log.Infof("Reusing coverage profile %s (test run took %s)\n", c.profilePath, elapsed)
 	_ = os.Chdir(c.mod.Root)
 	// Still needed: the profile spares us the coverage run, not the mutant
@@ -271,7 +341,7 @@ func (c *Coverage) runFromProfile() (Result, error) {
 		return Result{}, fmt.Errorf("an error occurred while reading coverage profile %q: %w", c.profilePath, err)
 	}
 
-	return Result{Profile: profile, Elapsed: elapsed, BaselineUnverified: !found}, nil
+	return Result{Profile: profile, PackageElapsed: pkgElapsed, Elapsed: elapsed, BaselineUnverified: !found}, nil
 }
 
 // verifyProfile refuses a profile saved from another tree or other settings.
@@ -332,13 +402,15 @@ func (c *Coverage) downloadModules() error {
 	return cmd.Run()
 }
 
-func (c *Coverage) executeCoverage() (time.Duration, error) {
+func (c *Coverage) executeCoverage() (time.Duration, []byte, error) {
 	// This run is timed, and its duration is what every mutant's timeout is derived
 	// from. Go's test cache is a result cache: it keeps the pass/fail answer and
 	// discards the duration, so without -count=1 every run after the first measures a
 	// cache replay instead of the suite. -count=1 is the same single pass as the
-	// default; naming it makes the run ineligible for the cache.
-	args := []string{"test", "-count=1"}
+	// default; naming it makes the run ineligible for the cache. -json=false and
+	// -v=false keep, over a GOFLAGS that sets them, the text output in which
+	// go test drops a passing test's own lines.
+	args := []string{"test", "-count=1", "-json=false", "-v=false"}
 	if c.buildTags != "" {
 		args = append(args, "-tags", c.buildTags)
 	}
@@ -351,13 +423,14 @@ func (c *Coverage) executeCoverage() (time.Duration, error) {
 	cmd := c.cmdContext("go", args...)
 
 	start := time.Now()
-	if out, err := cmd.CombinedOutput(); err != nil {
+	out, err := cmd.CombinedOutput()
+	if err != nil {
 		log.Infof("\n%s\n", string(out))
 
-		return 0, err
+		return 0, nil, err
 	}
 
-	return time.Since(start), nil
+	return time.Since(start), out, nil
 }
 
 func (c *Coverage) scanPath() []string {

@@ -35,8 +35,12 @@ import (
 )
 
 // This is the list of the keys available in config files and as flags.
+// cache-dir is the exception: it is set from the config file or GREMLINS_CACHE_DIR, and has no flag.
 const (
-	GremlinsSilentKey            = "silent"
+	GremlinsSilentKey = "silent"
+	// GremlinsCacheDirKey is where Gremlins keeps its caches, instead of the
+	// user cache directory. Viper reads it from GREMLINS_CACHE_DIR as well.
+	GremlinsCacheDirKey          = "cache-dir"
 	UnleashDryRunKey             = "unleash.dry-run"
 	UnleashOutputStatusesKey     = "unleash.output-statuses"
 	UnleashOutputKey             = "unleash.output"

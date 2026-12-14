@@ -2,7 +2,7 @@
 title: Remove self-assignments
 ---
 
-# Remove self-assignments
+# Remove self-assignments <small>:material-sign-direction: default</small>
 
 _Remove self-assignments_ will perform a trivial assignment, instead of assigning the result of the two left
 and right operands to the left operand.

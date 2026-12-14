@@ -19,12 +19,12 @@ Each _mutant type_ can be enabled or disabled, and only a subset of mutations is
 | [CONDITIONALS NEGATION](conditionals_negation.md)      |   YES   |
 | [INCREMENT DECREMENT](increment_decrement.md)          |   YES   |
 | [INVERT NEGATIVES ](invert_negatives.md)               |   YES   |
-| [INVERT LOGICAL ](invert_logical.md)                   |  FALSE  |
+| [INVERT LOGICAL ](invert_logical.md)                   |   YES   |
 | [INVERT LOOP CTRL ](invert_loop.md)                    |  FALSE  |
-| [INVERT ASSIGNMENTS ](invert_assignments.md)           |  FALSE  |
+| [INVERT ASSIGNMENTS ](invert_assignments.md)           |   YES   |
 | [INVERT BITWISE ](invert_bitwise.md)                   |  FALSE  |
-| [INVERT BWASSIGN ](invert_bitwise_assignments.md)      |  FALSE  |
-| [REMOVE_SELF_ASSIGNMENTS ](remove_self_assignments.md) |  FALSE  |
+| [INVERT BWASSIGN ](invert_bitwise_assignments.md)      |   YES   |
+| [REMOVE_SELF_ASSIGNMENTS ](remove_self_assignments.md) |   YES   |
 
 ## Mutants Gremlins does not generate
 

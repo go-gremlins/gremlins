@@ -44,13 +44,13 @@ mutant.
 
 ## Timeout coefficient
 
-Another setting you may want to tweak is the _timeout coefficient_. This is the multiplier used to increase the
-estimated time it takes to do a run of the tests. The default value should be ok, but if you see too much tests timing
-out, then you may try to play a little with this value. Don't increase it too much though, or the run might become
-excessively slow. At the moment, it defaults to 3.
+Another setting you may want to tweak is the _timeout coefficient_. This is the multiplier applied to the time a
+mutant's package took to run its tests in the coverage run, to get the timeout of the mutant's tests (see
+[Timeout coefficient](index.md#timeout-coefficient)). The default value should be ok, but if you see too much tests
+timing out, then you may try to play a little with this value. Don't increase it too much though, or the run might
+become excessively slow. It defaults to 5.
 
-If your test suite takes a lot of time to run, you may want to tweak this setting to _decrease_ the coefficient. We are
-thinking of a dynamic way to set this, but it is not clear yet the correct algorithm to use.
+If your test suite takes a lot of time to run, you may want to tweak this setting to _decrease_ the coefficient.
 
 ## Integration mode
 
