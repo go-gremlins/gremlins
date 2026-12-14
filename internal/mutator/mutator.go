@@ -110,7 +110,6 @@ const (
 	ReasonNoFailingTest Reason = "no_failing_test"
 	ReasonStartFailed   Reason = "start_failed"
 	ReasonApplyFailed   Reason = "apply_failed"
-	ReasonInterrupted   Reason = "interrupted"
 	ReasonSuppressed    Reason = "suppressed"
 	ReasonNotInDiff     Reason = "not_in_diff"
 	ReasonCached        Reason = "cached"

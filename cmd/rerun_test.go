@@ -267,57 +267,6 @@ func TestUnleashFindsTheMutantOutsideThePackagesGiven(t *testing.T) {
 	}
 }
 
-func TestMutantVerdict(t *testing.T) {
-	testCases := map[string]struct {
-		statuses []mutator.Status
-		want     int
-	}{
-		"every mutant killed":  {statuses: []mutator.Status{mutator.Killed, mutator.Killed}},
-		"lived":                {statuses: []mutator.Status{mutator.Lived}, want: 13},
-		"not covered":          {statuses: []mutator.Status{mutator.NotCovered}, want: 14},
-		"timed out":            {statuses: []mutator.Status{mutator.TimedOut}, want: 15},
-		"run timed out":        {statuses: []mutator.Status{mutator.RunTimedOut}, want: 15},
-		"not viable":           {statuses: []mutator.Status{mutator.NotViable}, want: 16},
-		"errored":              {statuses: []mutator.Status{mutator.Errored}, want: 17},
-		"skipped":              {statuses: []mutator.Status{mutator.Skipped}, want: 18},
-		"errored before lived": {statuses: []mutator.Status{mutator.Lived, mutator.Errored, mutator.Killed}, want: 17},
-		"flaky":                {statuses: []mutator.Status{mutator.Flaky}, want: 21},
-		"errored before flaky": {statuses: []mutator.Status{mutator.Flaky, mutator.Errored}, want: 17},
-		"flaky before timed out": {
-			statuses: []mutator.Status{mutator.TimedOut, mutator.Flaky},
-			want:     21,
-		},
-		"timed out before not viable": {
-			statuses: []mutator.Status{mutator.NotViable, mutator.TimedOut},
-			want:     15,
-		},
-		"not viable before skipped":  {statuses: []mutator.Status{mutator.Skipped, mutator.NotViable}, want: 16},
-		"skipped before not covered": {statuses: []mutator.Status{mutator.NotCovered, mutator.Skipped}, want: 18},
-		"not covered before lived":   {statuses: []mutator.Status{mutator.Lived, mutator.NotCovered}, want: 14},
-	}
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			err := mutantVerdict(tc.statuses)
-			code := 0
-			var exitErr *execution.ExitError
-			if errors.As(err, &exitErr) {
-				code = exitErr.ExitCode()
-			} else if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if code != tc.want {
-				t.Errorf("want exit code %d, got %d (%v)", tc.want, code, err)
-			}
-		})
-	}
-}
-
-func TestMutantVerdictWithNothingTestedFails(t *testing.T) {
-	if err := mutantVerdict(nil); err == nil {
-		t.Error("a run that tested nothing must not pass")
-	}
-}
-
 func TestUnleashWithoutMutantStillUsesCoverage(t *testing.T) {
 	root := t.TempDir()
 	files := map[string]string{

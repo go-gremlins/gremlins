@@ -411,8 +411,8 @@ func (m *mutantExecutor) Start(w *workerpool.Worker) {
 		return
 	}
 	if m.runCtx.Err() != nil {
+		// No report is written for an interrupted run, so it needs no reason.
 		m.mutant.SetStatus(mutator.Skipped)
-		m.mutant.SetOutcome(mutator.Outcome{Reason: mutator.ReasonInterrupted})
 		m.outCh <- m.mutant
 
 		return
@@ -621,7 +621,7 @@ func (m *mutantExecutor) runTests(dir string, env []string, overlay string, sel 
 
 	if err != nil && m.runCtx.Err() != nil {
 		// The run was interrupted before the tests reached a verdict.
-		return mutator.Skipped, mutator.Outcome{Reason: mutator.ReasonInterrupted}, false
+		return mutator.Skipped, mutator.Outcome{}, false
 	}
 	if used > 0 {
 		detail := fmt.Sprintf("it used %d MiB of %d MiB", used>>20, m.testMemoryLimit>>20)

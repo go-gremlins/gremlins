@@ -105,7 +105,9 @@ type Mutation struct {
 	Original string   `json:"original,omitempty"`
 	Mutated  string   `json:"mutated,omitempty"`
 	TestsRun []string `json:"tests_run,omitempty"`
-	// Reason says why a mutant reached no verdict or was not run.
+	// Reason says why a mutant has its status when the status alone does not:
+	// why it reached no verdict or was not run, or that its KILLED or LIVED
+	// came from the verdict cache.
 	Reason       string `json:"reason,omitempty"`
 	ReasonDetail string `json:"reason_detail,omitempty"`
 	// Elapsed and TimeoutUsed are in seconds, set once its tests ran.

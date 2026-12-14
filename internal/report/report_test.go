@@ -1390,11 +1390,17 @@ func TestReportCIOutputNotWrittenWithoutMutants(t *testing.T) {
 func TestReportCIOutputUnwritable(t *testing.T) {
 	defer viper.Reset()
 	viper.Set(configuration.UnleashCIOutputKey, filepath.Join(t.TempDir(), "missing", "github_output"))
+	output := filepath.Join(t.TempDir(), "report.json")
+	viper.Set(configuration.UnleashOutputKey, output)
 
 	_, err := doLogged(t, ciOutputResults())
 
 	if err == nil || !strings.Contains(err.Error(), "--ci-output") {
 		t.Errorf("want an error naming --ci-output, got %v", err)
+	}
+	// The run exits 1, so no report may say it passed.
+	if _, serr := os.Stat(output); !errors.Is(serr, os.ErrNotExist) {
+		t.Errorf("want no report after a failed --ci-output write, got %v", serr)
 	}
 }
 
@@ -1485,6 +1491,23 @@ func TestReportVerdict(t *testing.T) {
 			results: report.Results{DiffUnmatched: []string{"a.go"}},
 			want:    internal.Verdict{Reasons: []string{"the diff matched no file"}, ExitCode: 20},
 		},
+		// The report and the process agree on a --mutant run's verdict.
+		"a --mutant run takes its mutants' verdict": {
+			results:    mutantRunResults(mutator.Lived),
+			want:       internal.Verdict{Reasons: []string{"a mutant lived"}, ExitCode: 13, Tested: 1, MatchedFiles: 1},
+			wantCIFile: true,
+		},
+		"a --mutant run's verdict wins over a threshold's": {
+			results:    mutantRunResults(mutator.Lived),
+			efficacy:   50,
+			want:       internal.Verdict{Reasons: []string{"a mutant lived"}, ExitCode: 13, Tested: 1, MatchedFiles: 1},
+			wantCIFile: true,
+		},
+		"a --mutant run whose mutants were killed passes": {
+			results:    mutantRunResults(mutator.Killed, mutator.Killed),
+			want:       internal.Verdict{Pass: true, Tested: 2, MatchedFiles: 1},
+			wantCIFile: true,
+		},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
@@ -1512,6 +1535,33 @@ func TestReportVerdict(t *testing.T) {
 				t.Errorf("want the ci output written: %v, got %v", tc.wantCIFile, err)
 			}
 		})
+	}
+}
+
+// mutantRunResults are the results of a --mutant run whose mutants ended in statuses.
+func mutantRunResults(statuses ...mutator.Status) report.Results {
+	results := report.Results{MutantRun: true, Elapsed: time.Minute}
+	for _, st := range statuses {
+		results.Mutants = append(results.Mutants, stubMutant{status: st, mutantType: mutator.ConditionalsNegation, position: fakePosition})
+	}
+
+	return results
+}
+
+// A --mutant run that tested nothing fails with no report, as before.
+func TestReportMutantRunThatTestedNothing(t *testing.T) {
+	defer viper.Reset()
+	output := filepath.Join(t.TempDir(), "report.json")
+	viper.Set(configuration.UnleashOutputKey, output)
+
+	_, err := doLogged(t, report.Results{MutantRun: true})
+
+	var exitErr *execution.ExitError
+	if err == nil || errors.As(err, &exitErr) {
+		t.Errorf("want a plain error, got %v", err)
+	}
+	if _, serr := os.Stat(output); !errors.Is(serr, os.ErrNotExist) {
+		t.Errorf("want no report, got %v", serr)
 	}
 }
 
@@ -1548,6 +1598,42 @@ func TestReportCarriesTheRunsInputs(t *testing.T) {
 	// JSON numbers decode as float64.
 	if w := got.Config[configuration.UnleashWorkersKey]; w != float64(3) {
 		t.Errorf("want the config to say 3 workers, got %v", w)
+	}
+	if _, ok := got.Config[configuration.UnleashMutantKey]; !ok {
+		t.Errorf("want the config to list %s", configuration.UnleashMutantKey)
+	}
+}
+
+// --workers 0 means one for each CPU, so the report says how many that was.
+func TestReportSaysHowManyWorkersTheRunUsed(t *testing.T) {
+	defer viper.Reset()
+	viper.Set(configuration.UnleashWorkersKey, 0)
+
+	got, err := reportJSON(t, ciOutputResults())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if w := got.Config[configuration.UnleashWorkersKey]; w != float64(runtime.NumCPU()) {
+		t.Errorf("want the config to say %d workers, got %v", runtime.NumCPU(), w)
+	}
+}
+
+// A run with nothing in scope still writes a whole report: no files, and every
+// count present and zero.
+func TestReportWithNothingInScopeIsComplete(t *testing.T) {
+	got, raw := jsonReport(t)
+
+	if files, ok := raw["files"].([]any); !ok || len(files) != 0 {
+		t.Errorf("want files: [], got %#v", raw["files"])
+	}
+	for _, k := range []string{"mutants_total", "mutants_killed", "mutants_lived", "mutants_not_covered", "mutants_not_viable"} {
+		if v, ok := raw[k]; !ok || v != float64(0) {
+			t.Errorf("want %s: 0, got %#v", k, v)
+		}
+	}
+	if !got.Verdict.Pass || got.Verdict.Tested != 0 {
+		t.Errorf("want a passing verdict that tested nothing, got %+v", got.Verdict)
 	}
 }
 

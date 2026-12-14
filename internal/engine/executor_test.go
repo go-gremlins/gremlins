@@ -1201,8 +1201,8 @@ func TestInterruptedRunSkipsTheMutantsInFlight(t *testing.T) {
 	wg.Wait()
 
 	got := <-outCh
-	if got.Status() != mutator.Skipped || got.Outcome().Reason != mutator.ReasonInterrupted {
-		t.Errorf("want %s for %s, got %s for %q", mutator.Skipped, mutator.ReasonInterrupted, got.Status(), got.Outcome().Reason)
+	if got.Status() != mutator.Skipped || got.Outcome().Reason != "" {
+		t.Errorf("want %s with no reason, got %s for %q", mutator.Skipped, got.Status(), got.Outcome().Reason)
 	}
 }
 
@@ -1224,8 +1224,8 @@ func TestInterruptedRunStartsNoMoreMutants(t *testing.T) {
 	mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
 	wg.Wait()
 
-	if m := <-outCh; m.Status() != mutator.Skipped || m.Outcome().Reason != mutator.ReasonInterrupted {
-		t.Errorf("want %s for %s, got %s for %q", mutator.Skipped, mutator.ReasonInterrupted, m.Status(), m.Outcome().Reason)
+	if m := <-outCh; m.Status() != mutator.Skipped || m.Outcome().Reason != "" {
+		t.Errorf("want %s with no reason, got %s for %q", mutator.Skipped, m.Status(), m.Outcome().Reason)
 	}
 	if got.command != "" {
 		t.Errorf("want no test run, got %q", got.command)

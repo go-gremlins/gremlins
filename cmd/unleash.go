@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -135,7 +136,7 @@ func longExplainer() string {
 // what they mean from the binary they run, without the docs.
 func exitCodesHelp() string {
 	return "\nExit codes:\n" +
-		"    0  the run passed, or no mutant was in scope, so nothing was tested and no JSON report was written; with --mutant, every mutant was KILLED\n" +
+		"    0  the run passed, or no mutant was in scope, so nothing was tested; with --mutant, every mutant was KILLED\n" +
 		"    1  Gremlins could not run: an invalid flag or configuration, no Go module, a failed coverage run, or a --mutant ID that matches no mutant or several\n" +
 		execution.Explain() +
 		"  130  the run was interrupted by SIGINT or SIGTERM\n"
@@ -161,6 +162,9 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		}
 		if configuration.Get[string](configuration.UnleashOutputKey) == report.Stdout {
 			log.InfoToErr()
+		}
+		if err := clearOutput(); err != nil {
+			return err
 		}
 		log.Infoln("Starting...")
 		if memoryLimit != 0 && !engine.MemoryLimitEnforced { //nomutant:conditionals-negation only Windows gets here, and its tests kill it
@@ -212,22 +216,31 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if err != nil {
 			return err
 		}
-		err = report.Do(results)
-		if len(sel.ids) == 0 || configuration.Get[bool](configuration.UnleashDryRunKey) {
-			return err
-		}
-		// Only threshold exit codes give way to the mutants' verdict, not a failed report.
-		var exitErr *execution.ExitError
-		if err != nil && !errors.As(err, &exitErr) {
-			return err
-		}
-		statuses := make([]mutator.Status, 0, len(results.Mutants))
-		for _, m := range results.Mutants {
-			statuses = append(statuses, m.Status())
-		}
+		results.MutantRun = len(sel.ids) > 0 && !configuration.Get[bool](configuration.UnleashDryRunKey)
 
-		return mutantVerdict(statuses)
+		return report.Do(results)
 	}
+}
+
+// clearOutput makes --output absolute, since the coverage run changes
+// directory, and removes the report an earlier run left there. A run that
+// fails before it reports then leaves no file, rather than a stale one that
+// may say the run passed.
+func clearOutput() error {
+	output := configuration.Get[string](configuration.UnleashOutputKey)
+	if output == "" || output == report.Stdout {
+		return nil
+	}
+	abs, err := filepath.Abs(output)
+	if err != nil {
+		return fmt.Errorf("cannot resolve --%s: %w", paramOutput, err)
+	}
+	configuration.Set(configuration.UnleashOutputKey, abs)
+	if err := os.Remove(abs); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("cannot remove the previous --%s file: %w", paramOutput, err)
+	}
+
+	return nil
 }
 
 // mutantSelection is what --mutant picked: the IDs, and the packages that hold
@@ -287,37 +300,6 @@ func selectMutants(mod gomodule.GoModule, prefixes []string) (gomodule.GoModule,
 	}
 
 	return mod, sel, nil
-}
-
-// mutantVerdicts are the exit codes of a --mutant run, most urgent first: a
-// run with no verdict comes before a mutant that needs a test.
-var mutantVerdicts = []struct {
-	status mutator.Status
-	exit   execution.ErrorType
-}{
-	{mutator.Errored, execution.MutantErrored},
-	{mutator.Flaky, execution.MutantFlaky},
-	{mutator.TimedOut, execution.MutantTimedOut},
-	{mutator.RunTimedOut, execution.MutantTimedOut},
-	{mutator.NotViable, execution.MutantNotViable},
-	{mutator.Skipped, execution.MutantSkipped},
-	{mutator.NotCovered, execution.MutantNotCovered},
-	{mutator.Lived, execution.MutantLived},
-}
-
-// mutantVerdict passes a --mutant run only when every mutant was killed, and
-// otherwise exits with the code of the most urgent status.
-func mutantVerdict(statuses []mutator.Status) error {
-	if len(statuses) == 0 {
-		return errors.New("no mutant was tested")
-	}
-	for _, v := range mutantVerdicts {
-		if slices.Contains(statuses, v.status) {
-			return execution.NewExitErr(v.exit)
-		}
-	}
-
-	return nil
 }
 
 // resolveCacheDir makes --cache-dir absolute before the coverage run changes

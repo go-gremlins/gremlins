@@ -834,11 +834,12 @@ The output file in JSON format and has the following structure:
     change fixes it; see [Why a mutant is NOT COVERED](#why-a-mutant-is-not-covered). Absent otherwise.
 13. Present only when the status comes from a second run, after the first
     timed out. See [Retry timed out](#retry-timed-out).
-14. Whether the run passes, and if not the exit code it ends with and why. `tested` counts the mutants whose tests
-    ran; `matched_files` the changed Go files the run walked under `--diff`, and otherwise the files with a mutant.
-    The report is written for every run, including one with no mutants in scope and a `--diff` that matched no file,
-    so a missing report always means a failure. A `--mutant` run's exit code also depends on the mutants' statuses,
-    which the verdict does not cover.
+14. Whether the run passes, and if not the exit code it ends with and why. For a [`--mutant`](#mutant) run that is the
+    mutants' own verdict, as the process exits. `tested` counts every mutant that is neither NOT COVERED nor SKIPPED,
+    including one whose status came from the [verdict cache](#cache-dir); `matched_files` the changed Go files the
+    run walked under `--diff`, and otherwise the files with a mutant. The report is written for every run that ends
+    with a verdict, including one with no mutants in scope and a `--diff` that matched no file. A run removes the
+    report an earlier run left at the same path before it starts, so a missing report always means a failure.
 15. The longest any mutant's tests were allowed, in seconds: the whole run's timeout. A mutant whose packages
     all have their own time from the coverage run gets a shorter one, in `timeout_used`. See
     [Timeout coefficient](#timeout-coefficient).
@@ -847,13 +848,14 @@ The output file in JSON format and has the following structure:
 17. Only with [`--test-selection`](#test-selection): how many tests the map tried, how many it holds and how many
     came from its cache.
 18. Every setting the run read, after flags, the config file and defaults, keyed as in the
-    [configuration file](../../configuration.md).
+    [configuration file](../../configuration.md), plus `unleash.mutant`. `unleash.workers` is the number of workers
+    the run used, so a `--workers` of 0 shows as one for each CPU.
 19. In seconds, set once the mutant's tests ran: how long they took, reruns for
     [`--confirm-kills`](#confirm-kills) included, and how long each run was allowed.
 20. Why the mutant has its status, when the status does not say: `timeout`, `memory_limit`
     ([`--test-memory-limit`](#test-memory-limit)), `signal`, `no_failing_test` (go test failed, but no test did) or
     `start_failed` for a TIMED OUT, RUN TIMED OUT or ERRORED mutant; `apply_failed` for one that could not be written; `build_failed`
-    for NOT VIABLE; `interrupted` for one SKIPPED because the run was stopped, and `suppressed` for one a
+    for NOT VIABLE; `suppressed` for one a
     [`//nomutant`](../../nomutant-directive.md) directive SKIPPED, with the directive's note in `reason_detail`;
     `not_in_diff` for one SKIPPED because `--diff` did not change its line; `cached` for one whose status came from
     the [verdict cache](#cache-dir), with no run to time.

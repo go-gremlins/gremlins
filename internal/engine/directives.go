@@ -49,23 +49,6 @@ func (s directiveScope) matches(mt mutator.Type) bool {
 	return ok
 }
 
-// union returns a scope suppressing every type either s or o suppresses.
-func (s directiveScope) union(o directiveScope) directiveScope {
-	note := strings.Trim(s.note+"; "+o.note, "; ")
-	if s.all || o.all {
-		return directiveScope{all: true, note: note}
-	}
-	types := map[mutator.Type]struct{}{}
-	for mt := range s.types {
-		types[mt] = struct{}{}
-	}
-	for mt := range o.types {
-		types[mt] = struct{}{}
-	}
-
-	return directiveScope{types: types, note: note}
-}
-
 // blockDirective binds a directiveScope to the byte-offset range
 // [startOffset, endOffset), as Go's own node positions are.
 type blockDirective struct {
@@ -77,9 +60,11 @@ type blockDirective struct {
 // directiveIndex answers whether a (position, mutator type) pair is
 // suppressed by a //nomutant directive. It is built once per file.
 type directiveIndex struct {
-	fileScope *directiveScope
-	byLine    map[int]directiveScope
-	blocks    []blockDirective
+	// fileScopes are kept apart, so a mutant gets the note of the directive
+	// that names its type, not every file-level note.
+	fileScopes []directiveScope
+	byLine     map[int]directiveScope
+	blocks     []blockDirective
 }
 
 func (idx *directiveIndex) isSuppressed(pos token.Position, mt mutator.Type) bool {
@@ -93,8 +78,10 @@ func (idx *directiveIndex) suppression(pos token.Position, mt mutator.Type) (str
 	if idx == nil {
 		return "", false
 	}
-	if idx.fileScope != nil && idx.fileScope.matches(mt) {
-		return idx.fileScope.note, true
+	for _, s := range idx.fileScopes {
+		if s.matches(mt) {
+			return s.note, true
+		}
 	}
 	// Scopes add up: any enclosing directive that names the type wins.
 	for _, b := range idx.blocks {
@@ -138,11 +125,7 @@ func buildDirectiveIndex(set *token.FileSet, file *ast.File) *directiveIndex {
 
 			switch {
 			case line <= packageLine:
-				fs := scope
-				if idx.fileScope != nil {
-					fs = idx.fileScope.union(scope)
-				}
-				idx.fileScope = &fs
+				idx.fileScopes = append(idx.fileScopes, scope)
 			case tokenLines[line]:
 				// End-of-line: the line, plus the statement it ends.
 				idx.byLine[line] = scope

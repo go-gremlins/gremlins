@@ -24,6 +24,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/engine"
@@ -133,5 +134,39 @@ func TestConfirmKills(t *testing.T) {
 				t.Errorf("unexpected rerun log:\n%s", logged.String())
 			}
 		})
+	}
+}
+
+// A confirmed kill's elapsed covers its reruns, not only the first run.
+func TestConfirmKillsElapsedCountsTheReruns(t *testing.T) {
+	viperSet(map[string]any{
+		configuration.UnleashDryRunKey:       false,
+		configuration.UnleashConfirmKillsKey: 2,
+	})
+	defer viperReset()
+	const pause = 100 * time.Millisecond
+	slowFail := func(ctx context.Context, command string, args ...string) *exec.Cmd {
+		time.Sleep(pause)
+
+		return fakeExecCommandTestsFailure(ctx, command, args...)
+	}
+
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	mjd := engine.NewExecutorDealer(t.Context(), mod, newWdDealerStub(t), expectedTimeout,
+		engine.WithExecContext(slowFail))
+	mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ConditionalsBoundary, pkg: "example.com"}
+	outCh := make(chan mutator.Mutator, 1)
+	wg := sync.WaitGroup{}
+	wg.Add(1)
+	mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
+	wg.Wait()
+
+	got := <-outCh
+	if got.Status() != mutator.Killed {
+		t.Fatalf("want KILLED, got %v", got.Status())
+	}
+	// The first run and two reruns each paused.
+	if e := got.Outcome().Elapsed; e < 3*pause {
+		t.Errorf("want elapsed to cover all three runs (at least %v), got %v", 3*pause, e)
 	}
 }

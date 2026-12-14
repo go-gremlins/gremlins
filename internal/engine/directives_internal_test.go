@@ -915,15 +915,36 @@ func F(a, b int) int {
 	}
 }
 
-func TestDirectiveScopeUnionKeepsBothNotes(t *testing.T) {
+// Each file-level directive keeps its own note, so a mutant gets the note of
+// the directive that names its type, with the note's own punctuation intact.
+func TestFileDirectivesKeepTheirOwnNotes(t *testing.T) {
 	t.Parallel()
 
-	a := directiveScope{all: true, note: "first"}
-	b := directiveScope{types: map[mutator.Type]struct{}{mutator.ArithmeticBase: {}}, note: "second"}
-	if got := a.union(b).note; got != "first; second" {
-		t.Errorf("want both notes, got %q", got)
+	src := `//nomutant:invert-bitwise generated;
+//nomutant:arithmetic-base other
+package p
+
+func F(a, b int) int {
+	return (a + b) ^ b
+}
+`
+	set, file := parseSrc(t, src)
+	idx := buildDirectiveIndex(set, file)
+
+	for _, tc := range []struct {
+		needle string
+		mt     mutator.Type
+		want   string
+	}{
+		{"+", mutator.ArithmeticBase, "other"},
+		{"^", mutator.InvertBitwise, "generated;"},
+	} {
+		note, ok := idx.suppression(positionOf(t, set, src, tc.needle), tc.mt)
+		if !ok || note != tc.want {
+			t.Errorf("%s: want suppressed with %q, got %v %q", tc.mt, tc.want, ok, note)
+		}
 	}
-	if got := b.union(directiveScope{types: map[mutator.Type]struct{}{}}).note; got != "second" {
-		t.Errorf("want the one note, got %q", got)
+	if _, ok := idx.suppression(positionOf(t, set, src, "+"), mutator.InvertLogical); ok {
+		t.Error("want a type no file directive names left alone")
 	}
 }

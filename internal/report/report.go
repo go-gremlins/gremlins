@@ -32,6 +32,7 @@ import (
 	"github.com/hako/durafmt"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
+	"github.com/go-gremlins/gremlins/internal/engine/workerpool"
 	"github.com/go-gremlins/gremlins/internal/execution"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -72,6 +73,9 @@ type Results struct {
 	// BaselineUnverified is set when nothing showed the unmutated suite
 	// passing on this tree: a reused coverage profile with no fingerprint.
 	BaselineUnverified bool
+	// MutantRun is set when --mutant picked the mutants: the run's verdict is
+	// then theirs, and a threshold's gives way to it.
+	MutantRun bool
 }
 
 // DiffFile is a Go file --diff changed, with the line ranges it changed.
@@ -235,7 +239,8 @@ func (r *reportStatus) reportFindings() {
 	}
 }
 
-// tested counts the mutants whose tests ran.
+// tested counts every mutant that is neither NOT COVERED nor SKIPPED, a cached
+// verdict and a mutant that could not be written included.
 func (r *reportStatus) tested() int {
 	return r.killed + r.lived + r.timedOut + r.runTimedOut + r.errored + r.flaky + r.notViable
 }
@@ -391,7 +396,7 @@ func (r *reportStatus) fileReport() error {
 			Verdict:            r.verdict,
 			Diff:               r.outputDiff(),
 			TestMap:            r.outputTestMap(),
-			Config:             configuration.Effective(),
+			Config:             effectiveConfig(),
 			Timeout:            r.results.Timeout.Seconds(),
 			GoModule:           r.module,
 			TestEfficacy:       r.tEfficacy,
@@ -429,6 +434,15 @@ func (r *reportStatus) fileReport() error {
 	}
 
 	return nil
+}
+
+// effectiveConfig is every setting the run read, with the number of workers
+// it used in place of the 0 that means one for each CPU.
+func effectiveConfig() map[string]any {
+	cfg := configuration.Effective()
+	cfg[configuration.UnleashWorkersKey] = workerpool.Size()
+
+	return cfg
 }
 
 func (r *reportStatus) dryRunReport() {
@@ -559,19 +573,63 @@ func Do(results Results) error {
 	if verdict != nil && !errors.As(verdict, &exitErr) {
 		return verdict
 	}
-	rep.setVerdict(exitErr)
-	// The JSON report is written for every run, so a script can tell an empty
-	// or failed one apart from a missing report.
-	if err := rep.fileReport(); err != nil {
-		return err
+	if results.MutantRun {
+		statuses := make([]mutator.Status, 0, len(results.Mutants))
+		for _, m := range results.Mutants {
+			statuses = append(statuses, m.Status())
+		}
+		verdict = mutantVerdict(statuses)
+		exitErr = nil
+		if verdict != nil && !errors.As(verdict, &exitErr) {
+			return verdict
+		}
 	}
+	rep.setVerdict(exitErr)
+	// The CI output goes first: a run whose CI output can't be written exits
+	// 1, and its report must not say it passed.
 	if len(results.Mutants) > 0 && len(results.DiffUnmatched) == 0 {
 		if err := rep.writeCIOutput(); err != nil {
 			return err
 		}
 	}
+	// The JSON report is written for every run that reaches a verdict, so a
+	// script can tell an empty or failed one apart from a missing report.
+	if err := rep.fileReport(); err != nil {
+		return err
+	}
 
 	return verdict
+}
+
+// mutantVerdicts are the exit codes of a --mutant run, most urgent first: a
+// run with no verdict comes before a mutant that needs a test.
+var mutantVerdicts = []struct {
+	status mutator.Status
+	exit   execution.ErrorType
+}{
+	{mutator.Errored, execution.MutantErrored},
+	{mutator.Flaky, execution.MutantFlaky},
+	{mutator.TimedOut, execution.MutantTimedOut},
+	{mutator.RunTimedOut, execution.MutantTimedOut},
+	{mutator.NotViable, execution.MutantNotViable},
+	{mutator.Skipped, execution.MutantSkipped},
+	{mutator.NotCovered, execution.MutantNotCovered},
+	{mutator.Lived, execution.MutantLived},
+}
+
+// mutantVerdict passes a --mutant run only when every mutant was killed, and
+// otherwise exits with the code of the most urgent status.
+func mutantVerdict(statuses []mutator.Status) error {
+	if len(statuses) == 0 {
+		return errors.New("no mutant was tested")
+	}
+	for _, v := range mutantVerdicts {
+		if slices.Contains(statuses, v.status) {
+			return execution.NewExitErr(v.exit)
+		}
+	}
+
+	return nil
 }
 
 // Mutant logs a mutator.Mutator.

@@ -272,7 +272,8 @@ func Effective() map[string]any {
 	defer mutex.RUnlock()
 
 	settings := map[string]any{}
-	for _, k := range knownKeys() {
+	// --mutant is a flag only, so it is not a key a config file may hold.
+	for _, k := range append(knownKeys(), UnleashMutantKey) {
 		settings[k] = viper.Get(k)
 	}
 

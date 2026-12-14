@@ -1068,3 +1068,60 @@ func TestUnleashHelpListsTheExitCodes(t *testing.T) {
 		}
 	}
 }
+
+// A run that fails before it reports removes the report an earlier run left,
+// so a stale "pass": true cannot outlive it.
+func TestUnleashRemovesAStaleReportBeforeItRuns(t *testing.T) {
+	defer viper.Reset()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile("report.json", []byte(`{"verdict":{"pass":true}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	viper.Set(configuration.UnleashOutputKey, "report.json")
+
+	// No go.mod: the run fails before it reports.
+	if err := runUnleash(context.Background())(nil, []string{dir}); err == nil {
+		t.Fatal("want the run to fail outside a module")
+	}
+
+	if _, err := os.Stat(filepath.Join(dir, "report.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("want the stale report removed, got %v", err)
+	}
+	// The coverage run changes directory, so the path is made absolute first.
+	if got := configuration.Get[string](configuration.UnleashOutputKey); got != filepath.Join(dir, "report.json") {
+		t.Errorf("want --output resolved to %s, got %s", filepath.Join(dir, "report.json"), got)
+	}
+}
+
+// Standard output has no file to remove.
+func TestUnleashLeavesStdoutOutputAlone(t *testing.T) {
+	defer viper.Reset()
+	defer log.Reset()
+	t.Chdir(t.TempDir())
+	viper.Set(configuration.UnleashOutputKey, report.Stdout)
+
+	_ = runUnleash(context.Background())(nil, []string{t.TempDir()})
+
+	if got := configuration.Get[string](configuration.UnleashOutputKey); got != report.Stdout {
+		t.Errorf("want --output left as %q, got %q", report.Stdout, got)
+	}
+}
+
+// A previous report that cannot be removed stops the run, rather than risk
+// leaving it in place.
+func TestUnleashStopsWhenItCannotRemoveTheOldReport(t *testing.T) {
+	defer viper.Reset()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	// A non-empty directory where the report goes cannot be removed.
+	if err := os.MkdirAll(filepath.Join("report.json", "x"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	viper.Set(configuration.UnleashOutputKey, "report.json")
+
+	err := runUnleash(context.Background())(nil, []string{dir})
+	if err == nil || !strings.Contains(err.Error(), "previous --output") {
+		t.Errorf("want an error about the previous --output file, got %v", err)
+	}
+}
