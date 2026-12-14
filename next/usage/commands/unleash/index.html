@@ -2045,11 +2045,13 @@ earlier in the same function.</p>
 profile has no block, so even code the tests run can't show as covered. Gremlins prints the reason under those
 mutants, and writes it as <code>coverage_reason</code> in the <a href="#output">JSON output</a>:</p>
 <div class="highlight"><pre><span></span><code> NOT COVERED ARITHMETIC_BASE at limits.go:3:18 [limits.go:maxSize:ARITHMETIC_BASE#1]
-   outside a function body, where Go's coverage profile has no blocks: move the expression into a function, or ...
+   outside a function body, and no test of its package ran: add a test to the package, or suppress it with ...
 </code></pre></div>
 <ul>
-<li><strong>Outside a function body</strong>: package-level <code>const</code>, <code>var</code> and <code>type</code> declarations and function signatures. No test
-  can cover them; move the expression into a function, or suppress it with a <code>//nomutant</code> directive.</li>
+<li><strong>Outside a function body</strong>: package-level <code>const</code>, <code>var</code> and <code>type</code> declarations and function signatures. They
+  have no blocks, but they run whenever a test of their package does, so their mutants are tested, with the whole
+  package's tests, once the package has a test file or the profile shows its code ran. Without either, add a test
+  to the package, or suppress the mutant with a <code>//nomutant</code> directive.</li>
 <li><strong>A switch case</strong>: a case condition has no block of its own, so it counts as covered only once a test selects its
   clause, a later clause or the default. A test fixes this one: add it, or rewrite the switch as <code>if</code>/<code>else</code>.</li>
 <li><strong>A later expression of a case list</strong>: in <code>case a, b+1:</code>, the clause can run because <code>a</code> matched, so only a later
@@ -2494,7 +2496,7 @@ can pipe it without a temporary file:</p>
 <span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ARITHMETIC_BASE"</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"NOT COVERED"</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"package"</span><span class="p">:</span><span class="w"> </span><span class="s2">"github.com/go-gremlins/gremlins"</span><span class="p">,</span>
-<span class="w">          </span><span class="nt">"coverage_reason"</span><span class="p">:</span><span class="w"> </span><span class="s2">"outside a function body, where Go's coverage profile has no blocks: ..."</span>
+<span class="w">          </span><span class="nt">"coverage_reason"</span><span class="p">:</span><span class="w"> </span><span class="s2">"outside a function body, and no test of its package ran: ..."</span>
 <span class="w">          </span><span class="c1">//(12)</span>
 <span class="w">        </span><span class="p">},</span>
 <span class="w">        </span><span class="p">{</span>
