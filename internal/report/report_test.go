@@ -948,6 +948,41 @@ func TestReportToFile(t *testing.T) {
 	})
 }
 
+// Every mutator type has its own count in the report, so a type added without
+// one shows up here.
+func TestReportCountsEachMutatorType(t *testing.T) {
+	output := filepath.Join(t.TempDir(), "findings.json")
+	viper.Set(configuration.UnleashOutputKey, output)
+	defer viper.Reset()
+	mutants := make([]mutator.Mutator, 0, len(mutator.Types))
+	for i, mt := range mutator.Types {
+		mutants = append(mutants, stubMutant{status: mutator.Killed, mutantType: mt, position: newPosition("file.go", i+1, 1)})
+	}
+
+	if err := report.Do(report.Results{Module: "example.com/go/module", Mutants: mutants}); err != nil {
+		t.Fatal(err)
+	}
+	//nolint:gosec // the test's own output file
+	file, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Stats map[string]int `json:"mutator_statistics"`
+	}
+	if err := json.Unmarshal(file, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Stats) != len(mutator.Types) {
+		t.Errorf("%d types counted, want %d: %v", len(got.Stats), len(mutator.Types), got.Stats)
+	}
+	for name, n := range got.Stats {
+		if n != 1 {
+			t.Errorf("%s counted %d times, want 1", name, n)
+		}
+	}
+}
+
 // An agent pipes the report, so "-" writes it to standard output and nowhere else.
 func TestReportToStdout(t *testing.T) {
 	defer viper.Reset()

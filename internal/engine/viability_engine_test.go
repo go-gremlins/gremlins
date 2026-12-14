@@ -47,6 +47,10 @@ func (r *recordingViability) Viable(pos token.Position, _ token.Token) bool {
 	return false
 }
 
+func (r *recordingViability) ViableEdit(pos, _ token.Position, _ string) bool {
+	return r.Viable(pos, token.ILLEGAL)
+}
+
 // viabilityRun runs the engine over two copies of the add fixture with a
 // recordingViability, and returns the mutants and the files it was asked about.
 func viabilityRun(t *testing.T, codeData engine.CodeData, opts ...engine.Option) ([]mutator.Mutator, map[string]bool) {

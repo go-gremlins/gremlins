@@ -318,6 +318,9 @@ func (mu *Engine) runOnFile(fileName string) {
 			for _, b := range tailBranches(node) {
 				skip[b] = true
 			}
+			for _, span := range spanMutations(node) {
+				mu.findSpanMutation(fileName, set, file, span, evaluated, reasons, directives, ids)
+			}
 			n, ok := NewTokenNode(node)
 			if !ok {
 				return true
@@ -384,30 +387,60 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		if !configuration.Get[bool](configuration.MutantTypeEnabledKey(mt)) || !node.fits(mt) {
 			continue
 		}
-		mutantType := mt
 		tm := NewTokenMutant(pkg, set, file, node)
-		tm.SetType(mutantType)
-		tm.SetID(ids.next(mutantType))
-		tm.SetFunction(ids.decl)
-		if len(mu.mutantIDs) > 0 && !slices.Contains(mu.mutantIDs, tm.ID()) {
-			continue
-		}
-		if directives.isSuppressed(pos, mutantType) {
-			tm.SetStatus(mutator.Skipped)
-		} else {
-			// A selected mutant with no coverage to consult is tested.
-			unknown := mu.mutantIDs != nil && mu.codeData.Cov == nil
-			tm.SetStatus(mu.mutationStatus(pos, unknown || inSpans(evaluated, node.TokPos)))
-		}
-		if !mu.viable(tm.Status(), pos, tok, mt) {
-			continue
-		}
-		if tm.Status() == mutator.NotCovered {
-			tm.SetCoverageReason(coverageReason(reasons, node.TokPos))
-		}
-
-		mu.mutantStream <- tm
+		tm.SetType(mt)
+		mu.emit(tm, evaluated, reasons, directives, ids, func(status mutator.Status) bool {
+			return mu.viable(status, pos, tok, mt)
+		})
 	}
+}
+
+// findSpanMutation sends the span mutant, when its type is enabled and the
+// edit compiles.
+func (mu *Engine) findSpanMutation(fileName string, set *token.FileSet, file *ast.File, span spanMutation, evaluated []span, reasons []reasonSpan, directives *directiveIndex, ids *mutantIDs) {
+	if !configuration.Get[bool](configuration.MutantTypeEnabledKey(span.mt)) {
+		return
+	}
+	tm := newSpanMutant(mu.pkgName(fileName), set, file, span)
+	mu.emit(tm, evaluated, reasons, directives, ids, func(status mutator.Status) bool {
+		return mu.viableEdit(status, tm.Position(), tm.EndPosition(), span.text)
+	})
+}
+
+// viableEdit reports whether the span edit yields legal Go, asking only as
+// viable does for a token.
+func (mu *Engine) viableEdit(status mutator.Status, pos, end token.Position, text string) bool {
+	if mu.viability == nil || status == mutator.Skipped || len(mu.mutantIDs) > 0 {
+		return true
+	}
+
+	return mu.viability.ViableEdit(pos, end, text)
+}
+
+// emit gives tm its ID and status and sends it, unless the run selected other
+// IDs or viable rejects it.
+func (mu *Engine) emit(tm *TokenMutator, evaluated []span, reasons []reasonSpan, directives *directiveIndex, ids *mutantIDs, viable func(mutator.Status) bool) {
+	tm.SetID(ids.next(tm.Type()))
+	tm.SetFunction(ids.decl)
+	if len(mu.mutantIDs) > 0 && !slices.Contains(mu.mutantIDs, tm.ID()) {
+		return
+	}
+	pos := tm.Position()
+	if directives.isSuppressed(pos, tm.Type()) {
+		tm.SetStatus(mutator.Skipped)
+	} else {
+		// A selected mutant with no coverage to consult is tested.
+		unknown := mu.mutantIDs != nil && mu.codeData.Cov == nil
+		tm.SetStatus(mu.mutationStatus(pos, unknown || inSpans(evaluated, tm.Pos())))
+	}
+	if !viable(tm.Status()) {
+		return
+	}
+	if tm.Status() == mutator.NotCovered {
+		tm.SetCoverageReason(coverageReason(reasons, tm.Pos()))
+	}
+
+	mu.mutantStream <- tm
 }
 
 // viable reports whether applying mt to tok at pos yields legal Go. A skipped
@@ -436,7 +469,8 @@ func mayNotCompile(mt mutator.Type, tok token.Token) bool {
 	case mutator.RemoveSelfAssignments:
 		return tok == token.SHL_ASSIGN || tok == token.SHR_ASSIGN
 	case mutator.ConditionalsBoundary, mutator.ConditionalsNegation, mutator.IncrementDecrement,
-		mutator.InvertBitwiseAssignments, mutator.InvertLogical, mutator.InvertNegatives:
+		mutator.InvertBitwiseAssignments, mutator.InvertLogical, mutator.InvertNegatives,
+		mutator.ReturnBool:
 		return false
 	}
 

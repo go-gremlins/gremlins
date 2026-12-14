@@ -89,7 +89,8 @@ make clean
 - Types: `ArithmeticBase`, `ConditionalsBoundary`,
   `ConditionalsNegation`, `IncrementDecrement`, `InvertAssignments`,
   `InvertBitwise`, `InvertBitwiseAssignments`, `InvertLogical`,
-  `InvertLoopCtrl`, `InvertNegatives`, `RemoveSelfAssignments`
+  `InvertLoopCtrl`, `InvertNegatives`, `RemoveSelfAssignments`,
+  `ReturnBool`
 - Status values: `NotCovered`, `Runnable`, `Skipped`, `Lived`,
   `Killed`, `NotViable`, `TimedOut`
 - Each mutator implements: `Apply(dir)` (writes the mutated file and a
@@ -129,7 +130,8 @@ make clean
 2. Coverage analysis determines testable code
 3. `Engine.Run()` walks file tree, parses Go AST
 4. For each token, check `TokenMutantType` mapping for applicable
-   mutations
+   mutations; `spanMutations` finds the mutants that replace a
+   stretch of source instead (`internal/engine/spanmutants.go`)
 5. Create mutators with status (`Runnable`, `NotCovered`, `Skipped`)
 6. Worker pool processes runnable mutants:
    - Apply mutation via `Mutator.Apply()` into the worker's directory
