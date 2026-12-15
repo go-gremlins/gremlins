@@ -2648,11 +2648,17 @@ can pipe it without a temporary file:</p>
 <p>A mutant can time out only because the machine was busy, for instance with
 the other workers' tests. With this flag, once every other mutant is done,
 Gremlins runs each <code>TIMED OUT</code> or <code>RUN TIMED OUT</code> mutant once more, one at a
-time, with the same timeout, and reports the verdict of that run. In the
+time, and reports the verdict of that run. In the
 <a href="#output">JSON output</a> such a mutant has <code>"retried": true</code>.</p>
+<p>Since a timed-out mutant gets a second run, the first run of each mutant
+lowers the 60-second floor under a timeout from its package's own time to 10
+seconds (see <a href="#timeout-coefficient">Timeout coefficient</a>). The second run keeps
+the 60 seconds, so a mutant that timed out only because the floor was short
+still gets its verdict.</p>
 <p>A mutant that ran with nothing beside it, with one worker or under
-<a href="#mutant"><code>--mutant</code></a>, is not run again: a second run would only repeat it. A
-mutant that really hangs times out twice, so each one costs a second timeout.</p>
+<a href="#mutant"><code>--mutant</code></a>, is not run again: a second run would only repeat it,
+so its one run keeps the 60-second floor. A mutant that really hangs times out
+twice, so each one costs a second timeout.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--retry-timed-out
 </code></pre></div>
 <h3 id="tags">Tags<a class="headerlink" href="#tags" title="Permanent link">&para;</a></h3>
@@ -2812,6 +2818,10 @@ minutes, whose timeout is 50 minutes:</p>
 <li>The package's tests take 2s → timeout = max(2s × 5, 60s) = 60 seconds</li>
 <li>The package's tests take 30s → timeout = 30s × 5 = 2.5 minutes</li>
 </ul>
+<p><a href="#timeout-min"><code>--timeout-min</code></a> replaces the 60-second floor. Under
+<a href="#retry-timed-out"><code>--retry-timed-out</code></a>, a mutant's first run gets a floor of
+10 seconds instead, and only a mutant that times out pays the 60 seconds, on
+its second run.</p>
 <p>A mutant whose tests span several packages, under
 <a href="#cross-package"><code>--cross-package</code></a>, gets the longest of their timeouts. A
 package without tests runs none, so it does not change the timeout. The whole
@@ -2865,11 +2875,10 @@ whole run's timeout already covers every package, so it is counted once.</p>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--timeout-min</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>0s</code></p>
 <p>A floor under each mutant's timeout:
 <code>timeout = max(test time × coefficient, timeout-min)</code>. Use it when a fast
-suite gives a bound too tight for mutants that hit slower failure paths. A
-timeout from a package's own time is then raised to at least 60 seconds and
-capped at the whole run's timeout (see
-<a href="#timeout-coefficient">Timeout coefficient</a>), so there a <code>--timeout-min</code>
-changes it only above 60 seconds.</p>
+suite gives a bound too tight for mutants that hit slower failure paths. It
+also replaces the 60-second floor under a timeout from a package's own time
+(see <a href="#timeout-coefficient">Timeout coefficient</a>), lower or higher, on the
+first run of a mutant as on its second.</p>
 <p>The value needs a unit, such as <code>30s</code> or <code>2m</code>. Gremlins rejects a bare number
 like <code>30</code>, and <code>0</code> (the default) means no floor.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--timeout-min<span class="o">=</span>30s
