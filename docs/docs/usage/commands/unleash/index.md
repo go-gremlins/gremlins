@@ -888,12 +888,19 @@ gremlins unleash --remove-self-assignments
 A mutant can time out only because the machine was busy, for instance with
 the other workers' tests. With this flag, once every other mutant is done,
 Gremlins runs each `TIMED OUT` or `RUN TIMED OUT` mutant once more, one at a
-time, with the same timeout, and reports the verdict of that run. In the
+time, and reports the verdict of that run. In the
 [JSON output](#output) such a mutant has `"retried": true`.
 
+Since a timed-out mutant gets a second run, the first run of each mutant
+lowers the 60-second floor under a timeout from its package's own time to 10
+seconds (see [Timeout coefficient](#timeout-coefficient)). The second run keeps
+the 60 seconds, so a mutant that timed out only because the floor was short
+still gets its verdict.
+
 A mutant that ran with nothing beside it, with one worker or under
-[`--mutant`](#mutant), is not run again: a second run would only repeat it. A
-mutant that really hangs times out twice, so each one costs a second timeout.
+[`--mutant`](#mutant), is not run again: a second run would only repeat it,
+so its one run keeps the 60-second floor. A mutant that really hangs times out
+twice, so each one costs a second timeout.
 
 ```shell
 gremlins unleash --retry-timed-out
@@ -973,9 +980,14 @@ first: it compiles each package's test binary once and runs each test on its own
 The map is cached under `gremlins/testmap` in the user cache directory, or inside `cache-dir` when it is set
 (with `GREMLINS_CACHE_DIR`, when you want a fixed place such as in CI), one file per package
 of each module checkout, so a run scoped to one package keeps the rest of the map. A package is
-re-mapped only when its test binary's build ID or a file under its `testdata` directory changes.
-On an unchanged tree the map costs one `go list` for the run, then a parse of each package's
-files, a hash of its `testdata` and one compile per package, and no test runs. When a package's
+re-mapped only when what its test binary is built from or a file under its `testdata` directory
+changes. On an unchanged tree the map costs one `go env` and two `go list` for the run, then a
+parse of each package's files and a hash of its in-module dependencies, embedded files and
+`testdata`, with no compile and no test runs. Under `--cross-package` or `--coverpkg` each
+package is still compiled, and reused only when its test binary's build ID is unchanged. Three
+edits made in place are not seen: to the Go toolchain under the same version, to a dependency in
+the module cache (made writable with `-modcacherw`), and to the files an `-overlay` in `GOFLAGS`
+points at, since only the flag's text is hashed. Clear the map after one. When a package's
 own functions change, only the tests that executed a changed function, and the changed tests
 themselves, are re-mapped. Any other change re-maps the whole package: to a constant, variable,
 type, import or test helper, to a method's or init's presence, receiver or signature, to a new
@@ -1080,6 +1092,11 @@ minutes, whose timeout is 50 minutes:
 - The package's tests take 2s → timeout = max(2s × 5, 60s) = 60 seconds
 - The package's tests take 30s → timeout = 30s × 5 = 2.5 minutes
 
+[`--timeout-min`](#timeout-min) replaces the 60-second floor. Under
+[`--retry-timed-out`](#retry-timed-out), a mutant's first run gets a floor of
+10 seconds instead, and only a mutant that times out pays the 60 seconds, on
+its second run.
+
 A mutant whose tests span several packages, under
 [`--cross-package`](#cross-package), gets the longest of their timeouts. A
 package without tests runs none, so it does not change the timeout. The whole
@@ -1145,11 +1162,10 @@ gremlins unleash --compile-allowance=5m
 
 A floor under each mutant's timeout:
 `timeout = max(test time × coefficient, timeout-min)`. Use it when a fast
-suite gives a bound too tight for mutants that hit slower failure paths. A
-timeout from a package's own time is then raised to at least 60 seconds and
-capped at the whole run's timeout (see
-[Timeout coefficient](#timeout-coefficient)), so there a `--timeout-min`
-changes it only above 60 seconds.
+suite gives a bound too tight for mutants that hit slower failure paths. It
+also replaces the 60-second floor under a timeout from a package's own time
+(see [Timeout coefficient](#timeout-coefficient)), lower or higher, on the
+first run of a mutant as on its second.
 
 The value needs a unit, such as `30s` or `2m`. Gremlins rejects a bare number
 like `30`, and `0` (the default) means no floor.
