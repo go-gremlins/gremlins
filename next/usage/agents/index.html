@@ -1565,7 +1565,9 @@ in <code>/plugin</code>.</p>
 <li>checks that Gremlins is installed and recent enough. If it isn't and <a href="https://mise.jdx.dev/">mise</a> is available,
    the agent offers to install it with mise, and waits for your answer;</li>
 <li>runs Gremlins on what your branch changed, against the trunk or the base you name, in a git repository or a jj
-   repository colocated with git;</li>
+   repository colocated with git. Ask for the whole module, or name packages, and it runs on those instead: it tells
+   you how many mutants that is and asks before starting, then reports the results by package and asks where to
+   begin. If your change has nothing to test, it asks whether to run on the whole module;</li>
 <li>writes or strengthens a test for each mutant that LIVED, and reruns that mutant to prove the test kills it;</li>
 <li>reruns the whole change, then reports the numbers from the report, the mutants it killed and with which tests, and
    the ones it left alone and why.</li>
@@ -1583,6 +1585,9 @@ untracked files. <a href="../commands/#silent"><code>--silent</code></a> drops t
 which are all in the report, and keeps errors and the progress line. <code>-o</code> writes the
 <a href="../commands/unleash/#output">JSON report</a> to a file, here outside the repo so that it doesn't end up in the
 change. <code>-o -</code> writes it to stdout instead, but agents' shells often merge stdout and stderr, so a file is safer.</p>
+<p>To test the whole module, or some packages, pass their paths instead of <code>--diff</code>; they must all be in the same
+module. Such a run can take far longer than a change: add <a href="../commands/unleash/#dry-run"><code>--dry-run</code></a> first,
+whose report counts the mutants (<code>mutants_runnable</code>, <code>mutants_not_covered</code>) without running any test.</p>
 <h3 id="2-read-the-report">2. Read the report<a class="headerlink" href="#2-read-the-report" title="Permanent link">&para;</a></h3>
 <p>Each entry of <code>files[]</code> has a <code>file_name</code> and its <code>mutations[]</code>. The fields an agent needs for each mutant:</p>
 <table>
