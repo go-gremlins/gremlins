@@ -652,6 +652,12 @@ func (m *mutantExecutor) runTests(dir string, env []string, overlay string, sel 
 		status := getTestFailedStatus(code, buildFailed, failedRun)
 		var outcome mutator.Outcome
 		switch {
+		case status == mutator.NotViable && out.sawSignalledBuildTool():
+			// An out-of-memory kill of the compiler is no verdict on the mutant.
+			status = mutator.Errored
+			log.Errorf("test run for %s reached no verdict: a build tool was terminated by a signal;"+
+				" its output began: %s\n", m.mutant.Position(), out.outputHead())
+			outcome = mutator.Outcome{Reason: mutator.ReasonSignal, Detail: out.outputHead()}
 		case status == mutator.NotViable:
 			outcome = mutator.Outcome{Reason: mutator.ReasonBuildFailed}
 		case status == mutator.Killed:
@@ -917,6 +923,11 @@ const maxKilledBy = 100
 // line when that binary was terminated by a signal, such as an OOM kill.
 var goSignalPrefix = []byte("signal: ")
 
+// goToolSignalled ends the line go prints for a build tool, such as the
+// compiler or the linker, that was terminated by a signal before it wrote
+// anything: "pkg: /path/to/compile: signal: killed".
+var goToolSignalled = regexp.MustCompile(`: signal: [a-z][a-z ()]*$`)
+
 // goRunTimedOut starts what a test binary prints when its -timeout expires.
 var goRunTimedOut = []byte("panic: test timed out after ")
 
@@ -938,6 +949,7 @@ type outputScanner struct {
 	failedRun   bool
 	buildFailed bool
 	signalled   bool
+	toolKilled  bool
 	runTimedOut bool
 	failedTest  bool
 	// failing holds the top-level tests that failed in the binary whose
@@ -985,6 +997,8 @@ func (s *outputScanner) endLine() {
 		case goFailedTest.Match(l):
 			s.failedTest = true
 			s.noteFailing(l)
+		case goToolSignalled.Match(l):
+			s.toolKilled = true
 		}
 	}
 	s.afterSignal = !s.overflow && bytes.HasPrefix(l, goSignalPrefix)
@@ -1054,6 +1068,15 @@ func (s *outputScanner) sawBuildFailure() bool {
 	defer s.mu.Unlock()
 
 	return s.buildFailed
+}
+
+// sawSignalledBuildTool reports whether go said a build tool was terminated by
+// a signal. The build then fails for the machine, not for the mutant.
+func (s *outputScanner) sawSignalledBuildTool() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.toolKilled
 }
 
 // sawSignalledTestBinary reports whether go said a test binary it ran was
