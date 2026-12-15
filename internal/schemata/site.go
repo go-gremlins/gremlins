@@ -15,7 +15,9 @@
  */
 
 // Package schemata rewrites Go source so that every mutant is compiled into
-// one binary behind a runtime switch (mutant schemata).
+// one binary behind a runtime switch (mutant schemata), the technique of
+// R. H. Untch, A. J. Offutt and M. J. Harrold, "Mutation Analysis Using Mutant
+// Schemata", ISSTA 1993, pp. 139-148, https://doi.org/10.1145/154183.154265.
 package schemata
 
 import (
