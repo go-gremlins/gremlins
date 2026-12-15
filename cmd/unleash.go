@@ -225,7 +225,8 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 // clearOutput makes --output absolute, since the coverage run changes
 // directory, and removes the report an earlier run left there. A run that
 // fails before it reports then leaves no file, rather than a stale one that
-// may say the run passed.
+// may say the run passed. A directory is refused before the run, since the
+// report could not be written there.
 func clearOutput() error {
 	output := configuration.Get[string](configuration.UnleashOutputKey)
 	if output == "" || output == report.Stdout {
@@ -236,7 +237,22 @@ func clearOutput() error {
 		return fmt.Errorf("cannot resolve --%s: %w", paramOutput, err)
 	}
 	configuration.Set(configuration.UnleashOutputKey, abs)
-	if err := os.Remove(abs); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	info, err := os.Lstat(abs)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("cannot read --%s: %w", paramOutput, err)
+	}
+	if info.IsDir() {
+		return fmt.Errorf("--%s %s is a directory: name the report file", paramOutput, abs)
+	}
+	// Only a report is removed: a link or a device such as /dev/stdout is
+	// written through, as before.
+	if !info.Mode().IsRegular() {
+		return nil
+	}
+	if err := os.Remove(abs); err != nil {
 		return fmt.Errorf("cannot remove the previous --%s file: %w", paramOutput, err)
 	}
 

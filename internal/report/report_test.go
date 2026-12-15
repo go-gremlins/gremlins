@@ -1611,18 +1611,21 @@ func TestReportCarriesTheRunsInputs(t *testing.T) {
 	}
 }
 
-// --workers 0 means one for each CPU, so the report says how many that was.
+// --workers 0 means one for each CPU, so the report says how many workers the
+// run used.
 func TestReportSaysHowManyWorkersTheRunUsed(t *testing.T) {
 	defer viper.Reset()
 	viper.Set(configuration.UnleashWorkersKey, 0)
+	results := ciOutputResults()
+	results.Workers = 5
 
-	got, err := reportJSON(t, ciOutputResults())
+	got, err := reportJSON(t, results)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if w := got.Config[configuration.UnleashWorkersKey]; w != float64(runtime.NumCPU()) {
-		t.Errorf("want the config to say %d workers, got %v", runtime.NumCPU(), w)
+	if w := got.Config[configuration.UnleashWorkersKey]; w != float64(5) {
+		t.Errorf("want the config to say 5 workers, got %v", w)
 	}
 }
 
