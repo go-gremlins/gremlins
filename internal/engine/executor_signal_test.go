@@ -22,6 +22,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -78,6 +79,9 @@ func TestSignalTerminatedRunIsErrored(t *testing.T) {
 	if got.Status() != mutator.Errored {
 		t.Errorf("want %s, got %s", mutator.Errored, got.Status())
 	}
+	if o := got.Outcome(); o.Reason != mutator.ReasonSignal || !strings.Contains(o.Detail, "signal") {
+		t.Errorf("want the signal as the reason, got %+v", o)
+	}
 }
 
 func fakeExecCommandSignalKilled(ctx context.Context, command string, args ...string) *exec.Cmd {
@@ -108,11 +112,17 @@ func TestRunThatLeavesAProcessHoldingItsOutputLived(t *testing.T) {
 	outCh := make(chan mutator.Mutator, 1)
 	wg := sync.WaitGroup{}
 	wg.Add(1)
+	start := time.Now()
 	mjd.NewExecutor(mut, outCh, &wg).Start(&workerpool.Worker{Name: "test", ID: 1})
 	wg.Wait()
 
 	if got := mut.Status(); got != mutator.Lived {
 		t.Errorf("want %s, got %s", mutator.Lived, got)
+	}
+	// The sleeper holds the output for ten seconds; the executor stops
+	// draining it two seconds after the test exits.
+	if took := time.Since(start); took > 8*time.Second {
+		t.Errorf("took %s: the executor waited for the process holding its output", took)
 	}
 }
 
@@ -129,11 +139,21 @@ func TestProcessLeavesAChild(_ *testing.T) {
 		return
 	}
 	// #nosec G204 G702 - We are in tests, we don't care
-	child := exec.Command(os.Args[0], "-test.run=TestProcessSleeps")
+	child := exec.Command(os.Args[0], "-test.run=TestProcessHoldsItsOutput")
 	child.Env = os.Environ()
 	child.Stdout = os.Stdout
 	if err := child.Start(); err != nil {
 		os.Exit(2) // skipcq: RVV-A0003
 	}
 	os.Exit(0) // skipcq: RVV-A0003
+}
+
+// TestProcessHoldsItsOutput is the sleeper: long enough that waiting for it
+// shows, short enough that a run which waits still ends as a failed test
+// rather than a timeout.
+func TestProcessHoldsItsOutput(_ *testing.T) {
+	if os.Getenv("GO_TEST_PROCESS") != "1" {
+		return
+	}
+	time.Sleep(10 * time.Second)
 }

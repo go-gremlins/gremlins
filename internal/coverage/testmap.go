@@ -50,11 +50,19 @@ func (t TestID) String() string {
 type TestMap struct {
 	profiles map[TestID]Profile
 	mapped   map[string]struct{}
+	// tests is how many tests mapping tried, reused how many came from the cache.
+	tests, reused int
 }
 
 // Len returns the number of tests in the map.
 func (t *TestMap) Len() int {
 	return len(t.profiles)
+}
+
+// Stats returns how many tests mapping tried, and how many of them came
+// from the cache.
+func (t *TestMap) Stats() (int, int) {
+	return t.tests, t.reused
 }
 
 // Mapped reports whether all the tests of a package were mapped. Callers run
@@ -152,6 +160,7 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 		}
 	}
 	log.Infof("Mapped %d of %d tests in %s (%d reused from the cache)\n", tm.Len(), done, time.Since(start), reused)
+	tm.tests, tm.reused = done, reused
 
 	return tm, nil
 }
@@ -169,6 +178,10 @@ type mapResult struct {
 func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) mapResult {
 	// Read before compiling, so an edit made meanwhile reads as a change next run.
 	source := c.sourceOf(pkg)
+	testData, testDataOK := testDataOf(pkg.dir)
+	if !testDataOK {
+		log.Errorf("cannot read the testdata of %s, so all its tests will be re-mapped\n", pkg.importPath)
+	}
 	binary, err := c.compileTests(pkg.importPath)
 	if err != nil {
 		log.Errorf("cannot compile the tests of %s, so it will run its whole suite: %v\n", pkg.importPath, err)
@@ -191,6 +204,8 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 	if id != "" && cacheDir != "" {
 		cached, hit = loadCachedPackage(cacheDir, pkg.importPath)
 	}
+	// A test can read its testdata as it runs, so a change there can reach any test.
+	hit = hit && testDataOK && cached.TestData == testData
 	if hit && cached.BuildID == id {
 		for name, profile := range c.fromCache(cached.Tests) {
 			tm.profiles[TestID{Pkg: pkg.importPath, Name: name}] = profile
@@ -249,10 +264,10 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 	for name, profile := range mapped {
 		tm.profiles[TestID{Pkg: pkg.importPath, Name: name}] = profile
 	}
-	if id != "" && cacheDir != "" {
+	if id != "" && cacheDir != "" && testDataOK {
 		entry := cachedPackage{
 			Version: cacheVersion, ImportPath: pkg.importPath, BuildID: id,
-			Source: source, Tests: c.toCache(mapped),
+			Source: source, Tests: c.toCache(mapped), TestData: testData,
 		}
 		if err := entry.save(cacheDir); err != nil {
 			log.Errorf("cannot write the test map cache for %s: %v\n", pkg.importPath, err)

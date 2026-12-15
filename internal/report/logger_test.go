@@ -17,7 +17,7 @@ import (
 
 // The error names every letter ParseFilter accepts.
 func TestErrInvalidFilterNamesEveryLetter(t *testing.T) {
-	letters := "lctkvsre"
+	letters := "lctkvsref"
 	if _, err := report.ParseFilter(letters); err != nil {
 		t.Fatalf("ParseFilter(%q) = %v", letters, err)
 	}
@@ -59,6 +59,12 @@ func Test_parseFilter(t *testing.T) {
 			filter: "e",
 			want: report.Filter{
 				mutator.Errored: struct{}{},
+			},
+		},
+		{
+			filter: "f",
+			want: report.Filter{
+				mutator.Flaky: struct{}{},
 			},
 		},
 		{

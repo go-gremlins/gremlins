@@ -79,7 +79,13 @@ func TestDocsReferenceListsEveryKnownKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	assertSameKeys(t, "docs reference", v.AllKeys())
+	keys := v.AllKeys()
+	// An empty map has no leaf to list.
+	if v.Get(UnleashThresholdPackagesKey) != nil {
+		keys = append(keys, UnleashThresholdPackagesKey)
+	}
+
+	assertSameKeys(t, "docs reference", keys)
 }
 
 func assertSameKeys(t *testing.T, what string, got []string) {

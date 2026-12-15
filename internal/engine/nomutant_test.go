@@ -336,8 +336,8 @@ func TestNomutantDirective_WithDiffMode(t *testing.T) {
 	// false for every position in this file, so mutationStatus would
 	// already assign Skipped. The directive on line 4 also says Skipped.
 	// Both code paths agree; the test pins down that they coexist.
-	// (An empty diff.Diff{} means "diff-mode off" — IsChanged returns
-	// true for everything in that case, which would defeat the test.)
+	// (A nil Diff means no diff was requested, so IsChanged would return
+	// true everywhere and defeat the test; an empty one changes nothing.)
 	codeData := engine.CodeData{
 		Cov:  fullyCovered("testdata/fixtures/nomutant_eol_go").Profile,
 		Diff: diff.Diff{"unrelated.go": nil},

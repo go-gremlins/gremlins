@@ -79,4 +79,21 @@ outer:
 	}
 	for range words {
 	}
+	for i := 0; i < len(words); i++ {
+		switch {
+		case i == 0:
+			continue
+		case i == 1:
+			fallthrough
+		default:
+			break
+		}
+	}
+	for i := 0; i < len(words); i++ {
+		switch {
+		case i == 0:
+			continue
+		}
+		println(i)
+	}
 }

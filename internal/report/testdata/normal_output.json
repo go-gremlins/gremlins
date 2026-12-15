@@ -1,12 +1,20 @@
 {
+  "schema_version": 1,
+  "verdict": {"pass": true, "tested": 9, "matched_files": 3},
   "go_module": "example.com/go/module",
   "test_efficacy": 57.14285714285714,
   "mutations_coverage": 70,
-  "mutants_total": 9,
+  "mutants_total": 12,
   "mutants_killed": 4,
   "mutants_lived": 3,
   "mutants_not_viable": 2,
   "mutants_not_covered": 3,
+  "mutants_timed_out": 0,
+  "mutants_run_timed_out": 0,
+  "mutants_errored": 0,
+  "mutants_flaky": 0,
+  "mutants_skipped": 0,
+  "mutants_runnable": 0,
   "elapsed_time": 142.123,
   "baseline_verified": true,
   "mutator_statistics": {
@@ -28,12 +36,19 @@
       "mutations": [
         {
           "id": "file1.go:f:CONDITIONALS_NEGATION#1",
+          "package": "example.com/go/module",
+          "function": "f",
+          "original": "\tif a == b {",
+          "mutated": "\tif a != b {",
+          "tests_run": ["example.com/go/module.TestF"],
+          "killed_by": ["example.com/go/module.TestF"],
           "line": 10,
           "column": 3,
           "end_line": 10,
           "end_column": 4,
           "type": "CONDITIONALS_NEGATION",
-          "status": "KILLED"
+          "status": "KILLED",
+          "retried": true
         },
         {
           "line": 20,
@@ -49,7 +64,8 @@
           "end_line": 40,
           "end_column": 8,
           "type": "INCREMENT_DECREMENT",
-          "status": "NOT COVERED"
+          "status": "NOT COVERED",
+          "coverage_reason": "outside a function body"
         },
         {
           "line": 10,

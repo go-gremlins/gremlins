@@ -18,6 +18,7 @@ package engine
 
 import (
 	"go/ast"
+	"go/token"
 )
 
 // tailBranches returns the unlabelled `continue` and `break` statements that end a switch or
@@ -42,7 +43,7 @@ func tailBranches(node ast.Node) []ast.Node {
 func tails(stmt ast.Stmt, inCase bool) []ast.Node {
 	switch s := stmt.(type) {
 	case *ast.BranchStmt:
-		if inCase && s.Label == nil {
+		if inCase && s.Label == nil && (s.Tok == token.BREAK || s.Tok == token.CONTINUE) {
 			return []ast.Node{s}
 		}
 	case *ast.BlockStmt:

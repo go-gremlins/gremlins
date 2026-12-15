@@ -10,6 +10,15 @@
       "type": "boolean",
       "default": false
     },
+    "cache-dir": {
+      "title": "Cache directory",
+      "description": "Where Gremlins keeps its caches, instead of the user cache directory. Can be set with GREMLINS_CACHE_DIR",
+      "type": "string",
+      "default": "",
+      "examples": [
+        "/var/cache/gremlins"
+      ]
+    },
     "unleash": {
       "type": "object",
       "properties": {
@@ -73,6 +82,30 @@
             "output.json"
           ]
         },
+        "cache-dir": {
+          "title": "Cache dir",
+          "description": "A directory outside the module in which each mutant's verdict is kept and reused while nothing it depends on changes; empty means no cache",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "/home/user/.cache/gremlins"
+          ]
+        },
+        "cache-salt": {
+          "title": "Cache salt",
+          "description": "A string entered into every verdict cache key, for anything outside Gremlins' view that can change a verdict",
+          "type": "string",
+          "default": ""
+        },
+        "cache-env-ignore": {
+          "title": "Cache env ignore",
+          "description": "A comma-separated list of environment variables, by name or by a prefix ending in '*', left out of every verdict cache key",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "GITHUB_RUN_*,CI_JOB_ID"
+          ]
+        },
         "ci-output": {
           "title": "CI output",
           "description": "Append the results as key=value lines to this file, for CI step outputs. Environment variables are not expanded here: pass $GITHUB_OUTPUT through the --ci-output flag",
@@ -118,6 +151,60 @@
               "examples": [
                 81.2,
                 10
+              ]
+            },
+            "min-mutants": {
+              "title": "Minimum mutants",
+              "description": "How many mutants a package in the packages map needs before its thresholds hold",
+              "type": "integer",
+              "default": 0,
+              "minimum": 0,
+              "examples": [
+                0,
+                5
+              ]
+            },
+            "packages": {
+              "title": "Package thresholds",
+              "description": "Thresholds for single packages, keyed by import path; a key ending in /... matches the package and every package below it, the most specific key wins, and a threshold left out is the run-wide one",
+              "type": "object",
+              "default": {},
+              "additionalProperties": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "efficacy": {
+                    "title": "Test efficacy",
+                    "description": "Test efficacy threshold for the package",
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "examples": [
+                      100
+                    ]
+                  },
+                  "mutant-coverage": {
+                    "title": "Mutant-coverage",
+                    "description": "Mutant coverage threshold for the package",
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "examples": [
+                      100
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "examples": [
+                {
+                  "github.com/acme/app/internal/billing/...": {
+                    "efficacy": 100,
+                    "mutant-coverage": 100
+                  }
+                }
               ]
             }
           },
@@ -201,6 +288,12 @@
             "5m"
           ]
         },
+        "retry-timed-out": {
+          "title": "Retry timed out",
+          "description": "Runs each TIMED OUT or RUN TIMED OUT mutant once more, alone, once the others are done, and reports that run's verdict; a mutant that already ran alone is not run again",
+          "type": "boolean",
+          "default": false
+        },
         "test-memory-limit": {
           "title": "Test memory limit",
           "description": "The cap on each mutant's test memory, in bytes with an optional M or G suffix",
@@ -212,12 +305,19 @@
         },
         "fail-on": {
           "title": "Fail on",
-          "description": "A comma-separated list of statuses that fail the run, from 'timed-out' and 'errored'",
+          "description": "A comma-separated list of statuses that fail the run, from 'timed-out', 'errored' and 'flaky'",
           "type": "string",
           "default": "",
           "examples": [
             "timed-out,errored"
           ]
+        },
+        "confirm-kills": {
+          "title": "Confirm kills",
+          "description": "How many more times a KILLED mutant's tests run; a mutant a rerun passes is FLAKY, and one a rerun reaches no verdict on keeps that status",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0
         },
         "cross-package": {
           "title": "Cross package",
@@ -347,7 +447,7 @@
             "enabled": {
               "title": "The enabled Schema",
               "type": "boolean",
-              "default": false
+              "default": true
             }
           },
           "additionalProperties": false
@@ -377,7 +477,7 @@
             "enabled": {
               "title": "The enabled Schema",
               "type": "boolean",
-              "default": false
+              "default": true
             }
           },
           "additionalProperties": false
@@ -392,7 +492,7 @@
             "enabled": {
               "title": "The enabled Schema",
               "type": "boolean",
-              "default": false
+              "default": true
             }
           },
           "additionalProperties": false
@@ -407,7 +507,7 @@
             "enabled": {
               "title": "The enabled Schema",
               "type": "boolean",
-              "default": false
+              "default": true
             }
           },
           "additionalProperties": false

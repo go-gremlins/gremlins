@@ -2,7 +2,7 @@
 title: Invert assignments
 ---
 
-# Invert assignments
+# Invert assignments <small>:material-sign-direction: default</small>
 
 _Invert assignments_ will perform inversions on basic arithmetic operations, and it assigns the result of the two left
 and right operands to the left operand.
@@ -32,3 +32,11 @@ and right operands to the left operand.
     a := 1
     a /= 2
     ```
+
+[//]: # (@formatter:off)
+!!! note "Only where the operands allow it"
+    `s += suffix` on a string has no `-=` counterpart: Go defines `+` on strings and nothing else.
+    Gremlins type-checks a candidate mutant before emitting it, so that mutation is not generated.
+    `REMOVE_SELF_ASSIGNMENTS` still applies at the same site. See
+    [about mutations](index.md#mutants-gremlins-does-not-generate).
+[//]: # (@formatter:on)

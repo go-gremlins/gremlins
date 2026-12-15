@@ -88,6 +88,47 @@ func TestMutantIDFormat(t *testing.T) {
 	}
 }
 
+// The report carries the function and package on their own, so an agent need not parse the ID.
+func TestMutantFunctionAndPackage(t *testing.T) {
+	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
+	defer viperReset()
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	fsys := fstest.MapFS{"calc/calc.go": {Data: []byte(idSource)}}
+	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(fsys))
+	res := mut.Run(context.Background())
+	if len(res.Mutants) == 0 {
+		t.Fatal("want mutants")
+	}
+	for _, m := range res.Mutants {
+		if want := strings.Split(m.ID(), ":")[1]; m.Function() != want {
+			t.Errorf("%s: want function %q, got %q", m.ID(), want, m.Function())
+		}
+		if m.Pkg() != "example.com/calc" {
+			t.Errorf("%s: want package example.com/calc, got %q", m.ID(), m.Pkg())
+		}
+	}
+}
+
+// A mutant a directive suppresses carries the directive's note.
+func TestSuppressedMutantCarriesTheDirectiveNote(t *testing.T) {
+	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
+	defer viperReset()
+	src := "package calc\n\nfunc Max(a, b int) bool {\n\treturn a > b //nomutant:all checked by the caller\n}\n"
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	fsys := fstest.MapFS{"calc/calc.go": {Data: []byte(src)}}
+	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(fsys))
+	res := mut.Run(context.Background())
+	if len(res.Mutants) == 0 {
+		t.Fatal("want mutants")
+	}
+	for _, m := range res.Mutants {
+		want := mutator.Outcome{Reason: mutator.ReasonSuppressed, Detail: "checked by the caller"}
+		if m.Status() != mutator.Skipped || m.Outcome() != want {
+			t.Errorf("%s: want SKIPPED with %+v, got %s with %+v", m.ID(), want, m.Status(), m.Outcome())
+		}
+	}
+}
+
 func TestMutantIDStableAcrossRuns(t *testing.T) {
 	first := mutantIDs(t, ".", "calc/calc.go", idSource)
 	second := mutantIDs(t, ".", "calc/calc.go", idSource)

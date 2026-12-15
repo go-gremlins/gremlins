@@ -30,10 +30,13 @@ import (
 // one and still be offered as the likely intended key.
 const maxSuggestionDistance = 3
 
-// knownKeys returns every key a config file may set, leaves only.
+// knownKeys returns every key a config file or environment variable may set.
+// Only cache-dir has no unleash flag behind it: it is the test map cache root,
+// set by the cache-dir key or GREMLINS_CACHE_DIR.
 func knownKeys() []string {
 	keys := []string{
 		GremlinsSilentKey,
+		GremlinsCacheDirKey,
 		UnleashDryRunKey,
 		UnleashOutputStatusesKey,
 		UnleashOutputKey,
@@ -50,16 +53,23 @@ func knownKeys() []string {
 		UnleashTimeoutMinKey,
 		UnleashTimeoutMaxKey,
 		UnleashCompileAllowanceKey,
+		UnleashRetryTimedOutKey,
 		UnleashIntegrationMode,
 		UnleashCrossPackageKey,
 		UnleashTestSelectionKey,
 		UnleashMapWorkersKey,
 		UnleashFailOnKey,
+		UnleashConfirmKillsKey,
 		UnleashExcludeFiles,
 		UnleashDiffRef,
 		UnleashThresholdEfficacyKey,
 		UnleashThresholdMCoverageKey,
+		UnleashThresholdMinMutantsKey,
+		UnleashThresholdPackagesKey,
 		UnleashOutputDiffStatusesKey,
+		UnleashCacheDirKey,
+		UnleashCacheSaltKey,
+		UnleashCacheEnvIgnoreKey,
 	}
 	for _, mt := range mutator.Types {
 		keys = append(keys, MutantTypeEnabledKey(mt))
@@ -78,6 +88,10 @@ func unknownKeysError(keys []string) error {
 
 	var unknown []string
 	for _, k := range keys {
+		// Import paths hold dots, so the packages map is checked where it is read.
+		if strings.HasPrefix(k, UnleashThresholdPackagesKey+".") {
+			continue
+		}
 		if _, ok := accepted[k]; !ok {
 			unknown = append(unknown, describeUnknown(k, known))
 		}

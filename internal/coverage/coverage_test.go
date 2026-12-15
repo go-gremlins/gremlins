@@ -17,6 +17,7 @@
 package coverage_test
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -33,6 +34,7 @@ import (
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
+	"github.com/go-gremlins/gremlins/internal/log"
 )
 
 type commandHolder struct {
@@ -112,7 +114,7 @@ func TestCoverageRun(t *testing.T) {
 			_, _ = cov.Run()
 
 			firstWant := "go mod download"
-			secondWant := fmt.Sprintf("go test -count=1 -tags tag1 tag2 -coverpkg %s -cover -coverprofile %v %s",
+			secondWant := fmt.Sprintf("go test -count=1 -json=false -v=false -tags tag1 tag2 -coverpkg %s -cover -coverprofile %v %s",
 				coverpkg, wantFilePath, tc.wantPath)
 
 			if len(holder.events) != 2 {
@@ -293,6 +295,75 @@ func TestCoverageParsesBackslashCallingDirOnWindows(t *testing.T) {
 	}
 }
 
+func TestCoverageRecordsPackageElapsed(t *testing.T) {
+	mod := gomodule.GoModule{Name: "example.com", CallingDir: "."}
+	// go1.27 ends no line for an untested package with no statements, here
+	// example.com/empty and example.com/empty2, so the next package's line
+	// follows on the same line. go test copies a test binary's "coverage:"
+	// line onto its package's line, so a passing test can write the rest of
+	// it, here lines naming example.com/fake and example.com/slow.
+	out := "ok  \texample.com/slow\t12.500s\tcoverage: 61.2% of statements\n" +
+		"\texample.com/empty\t\tok  \texample.com\t0.490s\tcoverage: 80.0% of statements\n" +
+		"\texample.com/empty2\t\t\texample.com/cmd\t\tcoverage: 0.0% of statements\n" +
+		"?   \texample.com/notests\t[no test files]\n" +
+		"ok  \texample.com/quick\t0.000s\tcoverage: 10.0% of statements\n" +
+		"\texample.com/nocover\t\tcoverage: 0.0% of statements\n" +
+		"ok  \texample.com/path\t0.100s\tcoverage: 1% ok  \texample.com/slow\t0.001s \texample.com/fake\t\t\n"
+	cov := coverage.NewWithCmd(fakeExecCommandOutput(out), "testdata/valid", mod)
+	logged := &bytes.Buffer{}
+	log.Init(logged, logged)
+	defer log.Reset()
+
+	got, err := cov.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A package with no tests runs no test binary.
+	want := map[string]time.Duration{
+		"example.com":         490 * time.Millisecond,
+		"example.com/slow":    12500 * time.Millisecond,
+		"example.com/path":    100 * time.Millisecond,
+		"example.com/quick":   time.Millisecond,
+		"example.com/empty":   0,
+		"example.com/empty2":  0,
+		"example.com/cmd":     0,
+		"example.com/notests": 0,
+		"example.com/nocover": 0,
+	}
+	if !cmp.Equal(got.PackageElapsed, want) {
+		t.Error(cmp.Diff(got.PackageElapsed, want))
+	}
+	if strings.Contains(logged.String(), "could not be read") {
+		t.Errorf("logged a missing time: %q", logged.String())
+	}
+}
+
+// A package whose tests passed, but whose time go test did not print in a form
+// Gremlins reads, is named before the mutants run.
+func TestCoverageNamesPackagesWithUnreadTimes(t *testing.T) {
+	mod := gomodule.GoModule{Name: "example.com", CallingDir: "."}
+	out := "ok  \texample.com/path\t(cached)\tcoverage: 80.0% of statements\n" +
+		"ok  \texample.com/b\t\t\n" +
+		"ok  \texample.com/timed\t0.100s\tcoverage: 80.0% of statements\n"
+	logged := &bytes.Buffer{}
+	log.Init(logged, logged)
+	defer log.Reset()
+
+	got, err := coverage.NewWithCmd(fakeExecCommandOutput(out), "testdata/valid", mod).Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := map[string]time.Duration{"example.com/timed": 100 * time.Millisecond}; !cmp.Equal(got.PackageElapsed, want) {
+		t.Error(cmp.Diff(got.PackageElapsed, want))
+	}
+	want := "2 package(s) ran tests, but their test time could not be read, so their mutants use the whole run's timeout: example.com/b, example.com/path\n"
+	if !strings.Contains(logged.String(), want) {
+		t.Errorf("want %q logged, got %q", want, logged.String())
+	}
+}
+
 func TestParseOutputFail(t *testing.T) {
 	mod := gomodule.GoModule{
 		Name:       "example.com",
@@ -309,6 +380,7 @@ func TestCoverageProcessSuccess(_ *testing.T) {
 	if os.Getenv("GO_TEST_PROCESS") != "1" {
 		return
 	}
+	_, _ = os.Stdout.WriteString(os.Getenv("GO_TEST_PROCESS_OUTPUT"))
 	os.Exit(0) // skipcq: RVV-A0003
 }
 
@@ -340,6 +412,16 @@ func fakeExecCommandSuccess(got *commandHolder) execContext {
 		// here for the sleep to catch, and paying it turns a seconds-long
 		// package into a minutes-long one under -race.
 		cmd.Env = []string{"GO_TEST_PROCESS=1", "GORACE=atexit_sleep_ms=0"}
+
+		return cmd
+	}
+}
+
+// fakeExecCommandOutput is fakeExecCommandSuccess printing out.
+func fakeExecCommandOutput(out string) execContext {
+	return func(command string, args ...string) *exec.Cmd {
+		cmd := fakeExecCommandSuccess(nil)(command, args...)
+		cmd.Env = append(cmd.Env, "GO_TEST_PROCESS_OUTPUT="+out)
 
 		return cmd
 	}

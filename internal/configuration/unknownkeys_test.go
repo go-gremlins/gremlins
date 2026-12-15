@@ -68,6 +68,28 @@ func TestUnknownKeysError(t *testing.T) {
 			wantContains: []string{`did you mean "mutants.arithmetic-base.enabled"`},
 		},
 		{
+			name: "per-package thresholds, an import path holding dots",
+			keys: []string{
+				"unleash.threshold.min-mutants",
+				"unleash.threshold.packages.github.com/acme/app/internal/billing/....efficacy",
+				"unleash.threshold.packages.github.com/acme/app.mutant-coverage",
+			},
+		},
+		{
+			name: "a package listed with no override",
+			keys: []string{"unleash.threshold.packages", "unleash.threshold.packages.github.com/acme/app"},
+		},
+		{
+			name: "the packages map is checked where it is read, its keys holding dots",
+			keys: []string{"unleash.threshold.packages.github.com/acme/app.efficasy"},
+		},
+		{
+			name:         "typo in the packages section",
+			keys:         []string{"unleash.threshold.package.github.com/acme/app.efficacy"},
+			wantErr:      true,
+			wantContains: []string{`"unleash.threshold.package.github.com/acme/app.efficacy"`},
+		},
+		{
 			name:            "no close known key",
 			keys:            []string{"totally-unrelated"},
 			wantErr:         true,

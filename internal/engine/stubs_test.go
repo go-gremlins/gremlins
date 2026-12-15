@@ -145,12 +145,27 @@ type mutantStub struct {
 	overlay     string
 	applyCalled bool
 	testsRun    []string
+	outcome     mutator.Outcome
+	killedBy    []string
 
 	hasApplyError bool
+	retried       bool
 }
 
 func (*mutantStub) ID() string {
 	return ""
+}
+
+func (*mutantStub) Function() string {
+	return ""
+}
+
+func (m *mutantStub) Outcome() mutator.Outcome {
+	return m.outcome
+}
+
+func (m *mutantStub) SetOutcome(o mutator.Outcome) {
+	m.outcome = o
 }
 
 func (m *mutantStub) Type() mutator.Type {
@@ -216,4 +231,24 @@ func (m *mutantStub) TestsRun() []string {
 
 func (m *mutantStub) SetTestsRun(tests []string) {
 	m.testsRun = tests
+}
+
+func (m *mutantStub) KilledBy() []string {
+	return m.killedBy
+}
+
+func (m *mutantStub) SetKilledBy(tests []string) {
+	m.killedBy = tests
+}
+
+func (m *mutantStub) Retried() bool {
+	return m.retried
+}
+
+func (m *mutantStub) SetRetried(retried bool) {
+	m.retried = retried
+}
+
+func (*mutantStub) CoverageReason() string {
+	return ""
 }

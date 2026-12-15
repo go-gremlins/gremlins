@@ -59,8 +59,8 @@ func TestUnleashEndToEnd(t *testing.T) {
 				"calc.go:19:11 ARITHMETIC_BASE SKIPPED",
 				// Killed only by a test that reads testdata.
 				"greet/greet.go:8:11 CONDITIONALS_NEGATION KILLED",
-				// - on strings does not compile.
-				"greet/greet.go:9:26 ARITHMETIC_BASE NOT VIABLE",
+				"greet/greet.go:9:5 REMOVE_SELF_ASSIGNMENTS KILLED",
+				// - on strings does not compile, so greet.go:9:26 has no mutant.
 			},
 			wantExit: 11,
 		},
@@ -68,8 +68,16 @@ func TestUnleashEndToEnd(t *testing.T) {
 			name:     "one package of the module",
 			fixture:  "basic",
 			pkg:      "./greet",
-			want:     []string{"greet.go:8:11 CONDITIONALS_NEGATION KILLED", "greet.go:9:26 ARITHMETIC_BASE NOT VIABLE"},
+			want:     []string{"greet.go:8:11 CONDITIONALS_NEGATION KILLED", "greet.go:9:5 REMOVE_SELF_ASSIGNMENTS KILLED"},
 			wantExit: 0,
+		},
+		{
+			name:    "a mutant selected by ID is built even if it does not compile",
+			fixture: "basic",
+			args:    []string{"--mutant", "greet/greet.go:Greet:ARITHMETIC_BASE#1"},
+			// - on strings does not compile.
+			want:     []string{"greet/greet.go:9:26 ARITHMETIC_BASE NOT VIABLE"},
+			wantExit: 16,
 		},
 		{
 			name:     "integration mode runs every package's tests",
@@ -104,6 +112,19 @@ func TestUnleashEndToEnd(t *testing.T) {
 			// exit code comes before the one --fail-on asks for.
 			wantExit: 19,
 		},
+		{
+			name:     "a kill that does not repeat is booked without confirm-kills",
+			fixture:  "flaky",
+			want:     []string{"flaky.go:4:35 ARITHMETIC_BASE KILLED", "flaky.go:7:35 ARITHMETIC_BASE KILLED"},
+			wantExit: 0,
+		},
+		{
+			name:     "confirm-kills reports a kill that does not repeat as flaky",
+			fixture:  "flaky",
+			args:     []string{"--confirm-kills", "2", "--fail-on", "flaky"},
+			want:     []string{"flaky.go:4:35 ARITHMETIC_BASE FLAKY", "flaky.go:7:35 ARITHMETIC_BASE KILLED"},
+			wantExit: 12,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -119,6 +140,8 @@ func TestUnleashEndToEnd(t *testing.T) {
 			}
 			cmd := exec.Command(gremlinsBin, append(args, pkg)...) //nolint:gosec // the binary this test built
 			cmd.Dir = mod
+			// The flaky fixture's test fails only until this file exists.
+			cmd.Env = append(os.Environ(), "FLAKY_MARKER="+filepath.Join(t.TempDir(), "failed-once"))
 			var log bytes.Buffer
 			cmd.Stdout = &log
 			cmd.Stderr = &log

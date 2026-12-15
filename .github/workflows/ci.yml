@@ -46,6 +46,19 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
+      # Lets the --diff test against a real jj repository run instead of skipping.
+      - name: Install jj
+        if: runner.os == 'Linux'
+        env:
+          JJ_VERSION: v0.48.0
+          JJ_SHA256: 8b9f6a597d9c06a6e12cc4462438ce0b19c8bf493344423f8d66a099601ffd2e
+        run: |
+          archive="jj-${JJ_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$archive" "https://github.com/jj-vcs/jj/releases/download/${JJ_VERSION}/${archive}"
+          echo "${JJ_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/jj"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/jj" ./jj
+          echo "$RUNNER_TEMP/jj" >> "$GITHUB_PATH"
       - name: Run tests with coverage
         run: make cover
       - name: Report coverage to CodeCov
