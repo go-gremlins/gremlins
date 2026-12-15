@@ -602,6 +602,7 @@ func respondAsGo(t *testing.T, f fault) {
 			os.Exit(1) // skipcq: RVV-A0003
 		}
 		editOnCompile(root)
+		recordInvocation("compile " + flagValue(os.Args, "-coverpkg"))
 		writeOrDie(out, "#!/bin/false\n")
 		os.Exit(0) // skipcq: RVV-A0003
 	}
