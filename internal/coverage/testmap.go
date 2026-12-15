@@ -294,8 +294,9 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 // package's tests: its source print, positions included, and its build inputs
 // equal the ones it was mapped under. The binary would then differ from the one
 // the entry was mapped from only in what neither print sees: a toolchain edited
-// in place under the same GOVERSION, or the flags compileTests passes, which
-// change only with cacheVersion. A print that could not be read (see sourceOf)
+// in place under the same GOVERSION, a module cache dependency edited in place
+// (-modcacherw), the files a GOFLAGS -overlay names (only its text is hashed),
+// or the flags compileTests passes, which change only with cacheVersion. A print that could not be read (see sourceOf)
 // is a change.
 func unchanged(cached cachedPackage, now sourcePrint) bool {
 	was := cached.Source
