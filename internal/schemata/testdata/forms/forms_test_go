@@ -29,6 +29,8 @@ func TestPrint(t *testing.T) {
 	show("GMax", func() any { return []any{GMax(1, 2), GMax(2, 2), GMax(2.5, 1.5), GMax("a", "b"), GMax(nan, 1)} })
 	show("GSum", func() any { return []any{GSum([]int{1, 2, 3}), GSum([]float64{0.5, 0.25})} })
 	show("Add", func() any { return Add(3, 4) })
+	show("Complex", func() any { return Complex(3+4i, 1-2i) })
+	show("Complex64", func() any { return Complex64(3+4i, 1-2i, 1) })
 	show("Sub", func() any { return []float64{Sub(3, 4), Sub(nan, 1)} })
 	show("Mul", func() any { return Mul(12, 3) })
 	show("Quo", func() any { return Quo(12, 3) })

@@ -181,8 +181,11 @@ func TestRender(t *testing.T) {
 				t.Fatalf("got %d SiteErrors %v, want %d", len(errs), errs, len(tc.wantErr))
 			}
 			for i, se := range errs {
-				if !errors.Is(se.Err, tc.wantErr[i]) {
+				if !errors.Is(se, tc.wantErr[i]) {
 					t.Errorf("SiteError %d: got %v, want %v", i, se.Err, tc.wantErr[i])
+				}
+				if want := "site " + se.Site.Tok.String() + ": " + se.Err.Error(); se.Error() != want {
+					t.Errorf("SiteError %d reads %q, want %q", i, se.Error(), want)
 				}
 				if se.Site.Tok != tc.errTok {
 					t.Errorf("SiteError %d names site %v, want %v", i, se.Site.Tok, tc.errTok)
@@ -385,8 +388,11 @@ func TestRenderRejectsSitesFromAnotherFile(t *testing.T) {
 				t.Fatalf("got SiteErrors %v, want %v", errs, tc.wantErr)
 			}
 			for i, se := range errs {
-				if !errors.Is(se.Err, tc.wantErr[i]) {
+				if !errors.Is(se, tc.wantErr[i]) {
 					t.Errorf("SiteError %d: got %v, want %v", i, se.Err, tc.wantErr[i])
+				}
+				if want := "site " + se.Site.Tok.String() + ": " + se.Err.Error(); se.Error() != want {
+					t.Errorf("SiteError %d reads %q, want %q", i, se.Error(), want)
 				}
 				// A foreign-file error must name b.go's site, never a.go's.
 				if got := fset.File(se.Site.Node.Pos()).Name(); errors.Is(se.Err, errForeignFile) && got != "b.go" {

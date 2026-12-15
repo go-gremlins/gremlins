@@ -21,7 +21,6 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"strings"
 )
 
 // spell returns the named type t as the source at pos can name it: by a name
@@ -124,7 +123,7 @@ func namedBool(info *types.Info, e ast.Expr, ctx ast.Node, spell spellFunc) (str
 	}
 	s, err := spell(t)
 	if err != nil {
-		return "", fmt.Errorf("%w: comparison of type %v: %s", ErrUnsupported, t, strings.TrimPrefix(err.Error(), ErrUnsupported.Error()+": "))
+		return "", fmt.Errorf("comparison of type %v: %w", t, err)
 	}
 
 	return s, nil

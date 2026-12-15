@@ -31,7 +31,8 @@ import (
 // ErrUnsupported reports a mutation site the schemata rewrite cannot handle.
 var ErrUnsupported = errors.New("schemata: unsupported site")
 
-// Mutant is one mutation at a Site, identified by a binary-wide ID.
+// Mutant is one mutation at a Site, identified by a binary-wide ID. IDs start
+// at 1: the helpers read 0 as "no mutant", so a site with ID 0 is refused.
 type Mutant struct {
 	ID   int
 	Type mutator.Type

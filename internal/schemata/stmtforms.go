@@ -26,8 +26,9 @@ import (
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
-// assignMutations mirrors the engine's table for the op= statements; the tests
-// hold it to engine.TokenMutation.
+// assignMutations mirrors the engine's table for the op= statements, since
+// the engine imports this package to run schemata and so cannot be imported
+// here; the tests hold it to engine.TokenMutation.
 var assignMutations = map[mutator.Type]map[token.Token]token.Token{
 	mutator.InvertAssignments: {
 		token.ADD_ASSIGN: token.SUB_ASSIGN, token.SUB_ASSIGN: token.ADD_ASSIGN,

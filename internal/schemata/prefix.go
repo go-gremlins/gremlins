@@ -26,6 +26,8 @@ const prefixBase = "_gremlins"
 
 // ChoosePrefix returns a prefix no identifier in files starts with, so generated
 // names cannot collide with user ones: "_gremlins", "_gremlins2", and so on.
+// files must be every file compiled into the package, its in-package
+// _test.go files included, since the helpers are declared in that scope.
 func ChoosePrefix(files []*ast.File) string {
 	// taken holds the n of every candidate some identifier starts with; the
 	// base is candidate 1. One pass over the identifiers, none kept.

@@ -19,6 +19,7 @@ package schemata
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/token"
 	"slices"
@@ -50,6 +51,12 @@ type SiteError struct {
 	Err  error
 }
 
+func (e SiteError) Error() string {
+	return fmt.Sprintf("site %s: %v", e.Site.Tok, e.Err)
+}
+
+func (e SiteError) Unwrap() error { return e.Err }
+
 // siteNode is a site in the containment forest.
 type siteNode struct {
 	site       Site
@@ -60,6 +67,9 @@ type siteNode struct {
 
 // Render returns src, the bytes of file, with each site replaced by its rewrite.
 // No line outside a site moves; a site whose rewrite fails keeps its text and is reported.
+// Each node is one site: the engine yields one mutant per type at a node
+// (-x gives ARITHMETIC_BASE and INVERT_NEGATIVES), so the caller merges them
+// into one Site's Muts, and a second Site on the same node is reported.
 func Render(fset *token.FileSet, file *token.File, src []byte, sites []Site, rw Rewriter) ([]byte, []SiteError) {
 	if file == nil || file.Size() != len(src) {
 		errs := make([]SiteError, 0, len(sites))

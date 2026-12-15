@@ -24,6 +24,8 @@ package schemata_test
 import (
 	"bytes"
 	"fmt"
+	"go/ast"
+	"go/parser"
 	"go/token"
 	"os"
 	"os/exec"
@@ -282,10 +284,11 @@ func goCmd(t *testing.T, dir string, env []string, args ...string) ([]byte, erro
 }
 
 // TestHelpersMatchTokenMutations runs every helper with its mutant inactive,
-// absent (id 0, with GREMLINS_MUTANT unset, "0" and unparseable) and active,
+// absent (id 0, with GREMLINS_MUTANT unset, empty and "0") and active,
 // and requires the result to equal the original operator, or -- for exactly
 // the active id -- the operator engine.TokenMutation rewrites it to.
 func TestHelpersMatchTokenMutations(t *testing.T) {
+	skipBuilds(t)
 	t.Parallel()
 	sites := helperSites()
 	for i, s := range sites {
@@ -318,16 +321,19 @@ func TestHelpersMatchTokenMutations(t *testing.T) {
 			maxID = max(maxID, id)
 		}
 	}
-	runs := map[string]string{"unset": "", "zero": "0", "garbage": "x1"}
+	runs := map[string]string{"unset": "", "empty": "=", "zero": "=0"}
 	for id := 1; id <= maxID; id++ {
-		runs["id"+strconv.Itoa(id)] = strconv.Itoa(id)
+		runs["id"+strconv.Itoa(id)] = "=" + strconv.Itoa(id)
 	}
 	for name, env := range runs {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			active, _ := strconv.Atoi(env)
+			active, _ := strconv.Atoi(strings.TrimPrefix(env, "="))
 			cmd := exec.Command(bin)
-			cmd.Env = append(os.Environ(), "GREMLINS_MUTANT="+env)
+			cmd.Env = withoutMutant()
+			if env != "" {
+				cmd.Env = append(cmd.Env, "GREMLINS_MUTANT"+env)
+			}
 			out, err := cmd.Output()
 			if err != nil {
 				t.Fatalf("run: %v", err)
@@ -335,6 +341,35 @@ func TestHelpersMatchTokenMutations(t *testing.T) {
 			checkLines(t, sites, ids, active, out)
 		})
 	}
+}
+
+// TestActivePanicsOnAValueThatIsNoMutantID runs a helper with GREMLINS_MUTANT
+// set to what no mutant ID parses from: running the original code instead
+// would make every mutant look LIVED.
+func TestActivePanicsOnAValueThatIsNoMutantID(t *testing.T) {
+	skipBuilds(t)
+	t.Parallel()
+	h := &schemata.HelperSet{}
+	h.Use("Xor")
+	main := "package main\n\nfunc main() { println(" + testPrefix + "Xor(1, true)) }\n"
+	dir := writeModule(t, map[string][]byte{"main.go": []byte(main), "helpers.go": helperFile(t, h, "main", testPrefix)})
+	bin := filepath.Join(dir, "fixture"+exeSuffix())
+	if out, err := goCmd(t, dir, nil, "build", "-o", bin, "."); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	for _, v := range []string{"x1", "7\n", "-1"} {
+		cmd := exec.Command(bin) //nolint:gosec // G204: the binary this test just built
+		cmd.Env = append(withoutMutant(), "GREMLINS_MUTANT="+v)
+		out, err := cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "is not a mutant ID") {
+			t.Errorf("GREMLINS_MUTANT=%q: got %v\n%s\nwant a panic naming the value", v, err, out)
+		}
+	}
+}
+
+// withoutMutant is the environment with any GREMLINS_MUTANT left out.
+func withoutMutant() []string {
+	return slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GREMLINS_MUTANT=") })
 }
 
 func checkLines(t *testing.T, sites []site, ids [][]int, active int, out []byte) {
@@ -370,6 +405,7 @@ func checkLines(t *testing.T, sites []site, ids [][]int, active int, out []byte)
 // TestHelperFileCompilesWithOnlyUsedHelpers checks that File emits only what
 // Use asked for, imports only what that needs, and vets clean either way.
 func TestHelperFileCompilesWithOnlyUsedHelpers(t *testing.T) {
+	skipBuilds(t)
 	t.Parallel()
 	cases := map[string]struct {
 		use     []string
@@ -536,6 +572,7 @@ func assignCall(h, name, ids string) string {
 // in the fixture's calls of them: a helper runs on every evaluation of a
 // mutated operator, and an allocation there is a cost on user hot paths.
 func TestHelpersDoNotEscape(t *testing.T) {
+	skipBuilds(t)
 	t.Parallel()
 	for set, names := range escapeSets {
 		t.Run(set, func(t *testing.T) {
@@ -544,9 +581,10 @@ func TestHelpersDoNotEscape(t *testing.T) {
 			for _, n := range names {
 				h.Use(n)
 			}
+			helpers := helperFile(t, h, "main", testPrefix)
 			dir := writeModule(t, map[string][]byte{
 				"main.go":    []byte(escapeFixture(set)),
-				"helpers.go": helperFile(t, h, "main", testPrefix),
+				"helpers.go": helpers,
 			})
 			out, err := goCmd(t, dir, nil, "build", "-gcflags=-m=1", "-o", filepath.Join(dir, "fixture"), ".")
 			if err != nil {
@@ -555,17 +593,46 @@ func TestHelpersDoNotEscape(t *testing.T) {
 			if !bytes.Contains(out, []byte("helpers.go:")) {
 				t.Fatalf("no diagnostic mentions helpers.go: the test proves nothing:\n%s", out)
 			}
-			if got := allocations(string(out), "helpers.go", "main.go"); len(got) > 0 {
+			// Active runs once, at init: its panic on a bad value may allocate.
+			first, last := declLines(t, helpers, testPrefix+"Active")
+			got := slices.DeleteFunc(allocations(string(out), "helpers.go", "main.go"), func(line string) bool {
+				_, rest, ok := strings.Cut(line, "helpers.go:")
+				n, err := strconv.Atoi(strings.SplitN(rest, ":", 2)[0])
+
+				return ok && err == nil && first <= n && n <= last
+			})
+			if len(got) > 0 {
 				t.Errorf("helper allocations:\n%s", strings.Join(got, "\n"))
 			}
 		})
 	}
 }
 
+// declLines returns the first and last line of the declaration of name in src.
+func declLines(t *testing.T, src []byte, name string) (int, int) {
+	t.Helper()
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "helpers.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range f.Decls {
+		if g, ok := d.(*ast.GenDecl); ok && len(g.Specs) == 1 {
+			if v, ok := g.Specs[0].(*ast.ValueSpec); ok && v.Names[0].Name == name {
+				return fset.Position(g.Pos()).Line, fset.Position(g.End()).Line
+			}
+		}
+	}
+	t.Fatalf("no declaration of %s", name)
+
+	return 0, 0
+}
+
 // TestEscapeCheckSeesAnAllocation builds a helper file with a helper that
 // does allocate, and requires the escape test's check to report
 // it: a check that cannot fail would let a real regression through.
 func TestEscapeCheckSeesAnAllocation(t *testing.T) {
+	skipBuilds(t)
 	t.Parallel()
 	helpers := "package main\n\nfunc " + testPrefix + "Leak(x int) *int { return &x }\n"
 	main := "package main\n\nimport \"os\"\n\nvar sink *int\n\nfunc main() { sink = " + testPrefix + "Leak(len(os.Args)) }\n"
@@ -586,6 +653,7 @@ func TestEscapeCheckSeesAnAllocation(t *testing.T) {
 // variable moves to the heap, which the compiler reports at the call, and in
 // the helper only as "leaking param". Both must be flagged.
 func TestEscapeCheckSeesALeakedPointer(t *testing.T) {
+	skipBuilds(t)
 	t.Parallel()
 	helpers := "package main\n\nvar " + testPrefix + "Sink *int\n\nfunc " + testPrefix + "LeakPtr(id int, p *int) { " + testPrefix + "Sink = p }\n"
 	main := "package main\n\nimport \"os\"\n\nfunc main() {\n\tn := len(os.Args)\n\t" + testPrefix + "LeakPtr(0, &n)\n}\n"

@@ -24,9 +24,9 @@ package schemata_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"go/ast"
-	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -137,20 +137,27 @@ func discoverFor(f *ast.File, info *types.Info, mts []mutator.Type) ([]schemata.
 	return sites, plain
 }
 
-// runFixture runs the fixture test binary bin and returns its output.
+// runFixture runs the fixture test binary bin and returns its output ending
+// in its exit code, which gremlins judges a mutant by: a mutant that panics
+// or exits must do so in the schema as in the plain mutant.
 func runFixture(t *testing.T, bin string, env ...string) []byte {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "-test.run=^TestPrint$", "-test.timeout=50s")
-	cmd.Env = append(os.Environ(), "GREMLINS_MUTANT=")
-	cmd.Env = append(cmd.Env, env...)
+	cmd.Env = append(withoutMutant(), env...)
 	out, err := cmd.CombinedOutput()
-	if err != nil {
+	var exit *exec.ExitError
+	if err != nil && (ctx.Err() != nil || !errors.As(err, &exit)) {
 		t.Fatalf("run %s: %v\n%s", bin, err, out)
 	}
 
-	return out
+	// A panic's stack differs between two builds; its message does not.
+	if i := bytes.Index(out, []byte("\ngoroutine ")); i >= 0 {
+		out = out[:i+1]
+	}
+
+	return fmt.Appendf(out, "exit code %d\n", cmd.ProcessState.ExitCode())
 }
 
 // buildFixture writes files as a module and compiles its test binary.
@@ -170,6 +177,7 @@ func buildFixture(t *testing.T, files map[string][]byte) string {
 // (and with none), to print exactly what the plain token mutant -- the source
 // with that one operator rewritten, as the engine does -- prints.
 func TestFormsBehave(t *testing.T) {
+	skipBuilds(t)
 	t.Parallel()
 	src, err := os.ReadFile("testdata/forms/forms_go")
 	if err != nil {
@@ -229,12 +237,7 @@ func TestFormsBehave(t *testing.T) {
 		name := fmt.Sprintf("id%d_%s_%s_line%d", p.id, p.mt, p.tok, fset.Position(p.pos).Line)
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			to, ok := engine.TokenMutation(p.mt, p.tok)
-			if !ok {
-				t.Fatalf("engine has no %s mutation for %s", p.mt, p.tok)
-			}
-			off := fset.Position(p.pos).Offset
-			mutated := slices.Concat(src[:off:off], []byte(to.String()), src[off+len(p.tok.String()):])
+			mutated := plainSource(t, src, fset, p)
 			want := runFixture(t, buildFixture(t, map[string][]byte{"forms.go": mutated, "forms_test.go": driver}))
 			got := runFixture(t, schemaBin, "GREMLINS_MUTANT="+strconv.Itoa(p.id))
 			if !bytes.Equal(got, want) {
@@ -260,21 +263,23 @@ func plainSource(t *testing.T, src []byte, fset *token.FileSet, p plainMutant) [
 	return slices.Concat(src[:off:off], []byte(to.String()), src[off+len(p.tok.String()):])
 }
 
-// viable drops the mutants whose plain source does not type-check, as the
-// engine's TypeViability does before generating them, and returns the
-// dropped ones.
-func viable(t *testing.T, src []byte, fset *token.FileSet, sites []schemata.Site, plain []plainMutant) ([]schemata.Site, []plainMutant, []plainMutant) {
+// viable drops the mutants the engine's TypeViability rejects, as the
+// engine does before generating them, and returns the dropped ones. The
+// fixture's source is written as name.go in a module of its own for it.
+func viable(t *testing.T, name string, gomod, src []byte, fset *token.FileSet, sites []schemata.Site, plain []plainMutant) ([]schemata.Site, []plainMutant, []plainMutant) {
 	t.Helper()
+	dir := writeModule(t, map[string][]byte{"go.mod": gomod, name + ".go": src})
+	v := engine.NewTypeViability(dir, "")
 	dropped := map[int]bool{}
 	var kept, gone []plainMutant
 	for _, p := range plain {
-		mfset := token.NewFileSet()
-		f, err := parser.ParseFile(mfset, "stmt.go", plainSource(t, src, fset, p), 0)
-		if err == nil {
-			conf := types.Config{Importer: importer.Default()}
-			_, err = conf.Check("fixture", mfset, []*ast.File{f}, nil)
+		to, ok := engine.TokenMutation(p.mt, p.tok)
+		if !ok {
+			t.Fatalf("engine has no %s mutation for %s", p.mt, p.tok)
 		}
-		if err != nil {
+		pos := fset.Position(p.pos)
+		pos.Filename = name + ".go"
+		if !v.Viable(pos, to) {
 			dropped[p.id] = true
 			gone = append(gone, p)
 
@@ -302,6 +307,7 @@ type stmtFixture struct {
 	fset      *token.FileSet
 	plain     []plainMutant
 	gone      []plainMutant // mutants dropped as not viable
+	refused   []schemata.SiteError
 	schemaBin string
 	origBin   string
 	gomod     []byte
@@ -309,8 +315,9 @@ type stmtFixture struct {
 
 // renderFixture renders every site of the mutators mts in testdata/<name>
 // -- name.go, driven by name_test.go -- and builds the schema and the
-// original binary.
-func renderFixture(t *testing.T, name string, mts []mutator.Type) *stmtFixture {
+// original binary. A site may be refused only when allowRefused is set; its
+// mutants are then left out of fx.plain, as the engine runs them alone.
+func renderFixture(t *testing.T, name string, mts []mutator.Type, allowRefused bool) *stmtFixture {
 	t.Helper()
 	dir := filepath.Join("testdata", name)
 	src, err := os.ReadFile(filepath.Join(dir, name+"_go")) //nolint:gosec // G304: the path is a testdata fixture named by this test
@@ -332,13 +339,19 @@ func renderFixture(t *testing.T, name string, mts []mutator.Type) *stmtFixture {
 		t.Fatal(err)
 	}
 	sites, plain := discoverFor(f, info, mts)
-	sites, fx.plain, fx.gone = viable(t, src, fx.fset, sites, plain)
+	sites, fx.plain, fx.gone = viable(t, name, gomod, src, fx.fset, sites, plain)
 
 	prefix := schemata.ChoosePrefix([]*ast.File{f, df})
 	h := &schemata.HelperSet{}
 	out, errs := schemata.Render(fx.fset, fx.fset.File(f.Pos()), src, sites, schemata.NewRewriter(info, []*ast.File{f}, prefix, h))
 	for _, e := range errs {
-		t.Errorf("site at %s not rewritten: %v", fx.fset.Position(e.Site.Node.Pos()), e.Err)
+		if !allowRefused || !errors.Is(e.Err, schemata.ErrUnsupported) {
+			t.Errorf("site at %s not rewritten: %v", fx.fset.Position(e.Site.Node.Pos()), e.Err)
+		}
+		fx.refused = append(fx.refused, e)
+		fx.plain = slices.DeleteFunc(fx.plain, func(p plainMutant) bool {
+			return slices.ContainsFunc(e.Site.Muts, func(m schemata.Mutant) bool { return m.ID == p.id })
+		})
 	}
 	if t.Failed() {
 		t.FailNow()
@@ -392,8 +405,9 @@ func (fx *stmtFixture) runBehave(t *testing.T, mustPrint []string) {
 // schema binary that must print, under each mutant id, exactly what the plain
 // token mutant prints.
 func TestStmtFormsBehave(t *testing.T) {
+	skipBuilds(t)
 	t.Parallel()
-	fx := renderFixture(t, "stmt", stmtMutators)
+	fx := renderFixture(t, "stmt", stmtMutators, false)
 	covered := map[mutator.Type]bool{}
 	for _, p := range fx.plain {
 		covered[p.mt] = true
@@ -450,8 +464,9 @@ func TestStmtFormsBehave(t *testing.T) {
 // TestLoopCtrlFormsBehave is TestStmtFormsBehave for the break and continue
 // form, over testdata/loopctrl.
 func TestLoopCtrlFormsBehave(t *testing.T) {
+	skipBuilds(t)
 	t.Parallel()
-	fx := renderFixture(t, "loopctrl", []mutator.Type{mutator.InvertLoopCtrl})
+	fx := renderFixture(t, "loopctrl", []mutator.Type{mutator.InvertLoopCtrl}, false)
 	var breaks, continues, gone int
 	for _, p := range fx.plain {
 		if p.tok == token.BREAK {
@@ -471,4 +486,33 @@ func TestLoopCtrlFormsBehave(t *testing.T) {
 		"BreakInSelectInLoop: [0 0 10 2 20]\n", "LabelledBreak: [0]\n", "LabelledContinueOuter: [0 10 20]\n",
 		"RangeOverFuncBreak: [0 1 2]\n", "RangeOverFuncContinue: [1 3]\n",
 	})
+}
+
+// TestUntypedOperandsBehave renders testdata/untyped, whose sites take an
+// untyped operand's type from their context or sit in a constant expression,
+// with the default mutators. Those sites must be refused, not rewritten into
+// a schema that fails to build or computes in int, and the rest must behave.
+func TestUntypedOperandsBehave(t *testing.T) {
+	skipBuilds(t)
+	t.Parallel()
+	fx := renderFixture(t, "untyped", []mutator.Type{mutator.ArithmeticBase, mutator.InvertNegatives}, true)
+	var refused []string
+	for _, e := range fx.refused {
+		refused = append(refused, fmt.Sprintf("%s line %d", e.Site.Tok, fx.fset.Position(e.Site.Node.Pos()).Line))
+	}
+	want := []string{"- line 6", "/ line 12", "- line 17", "+ line 28"}
+	if !slices.Equal(refused, want) {
+		t.Errorf("refused %v, want %v", refused, want)
+	}
+	fx.runBehave(t, []string{
+		"Mask: [7 18446744073709551615]\n", "Third: [1 0]\n", "Neg: -32\n", "Typed: 13\n", "Len: 5\n",
+	})
+}
+
+// skipBuilds skips a test that builds and runs Go programs under -short.
+func skipBuilds(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("builds and runs Go programs")
+	}
 }

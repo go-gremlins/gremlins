@@ -21,6 +21,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -53,6 +54,9 @@ func constraint(kinds ...types.BasicKind) *types.Interface {
 	return it
 }
 
+// floatKinds are the kinds whose arithmetic the compiler may fuse.
+var floatKinds = []types.BasicKind{types.Float32, types.Float64, types.Complex64, types.Complex128}
+
 // orderedHelpers names the comparison helper of each ordered operator.
 var orderedHelpers = map[token.Token]string{
 	token.LSS: "LSS", token.LEQ: "LEQ", token.GTR: "GTR", token.GEQ: "GEQ",
@@ -80,6 +84,8 @@ func (s srcRange) End() token.Pos { return s.end }
 // NewRewriter returns the Rewriter turning each site into a helper call, or a
 // switch on the active mutant, that evaluates the operands as the original did.
 // info must hold the package's Types, Uses and Scopes; constant sites are refused.
+// The Rewriter is not safe for concurrent use: it records helpers in h and
+// builds a parent map of files on its first call.
 func NewRewriter(info *types.Info, files []*ast.File, prefix string, h *HelperSet) Rewriter {
 	r := &rewriter{info: info, files: files, prefix: prefix, h: h}
 
@@ -100,6 +106,9 @@ type rewriter struct {
 func (r *rewriter) rewrite(s Site, inner func(ast.Node) string) (string, error) {
 	if len(s.Muts) == 0 {
 		return "", fmt.Errorf("%w: site has no mutants", ErrUnsupported)
+	}
+	if r.inConstant(s.Node) {
+		return "", fmt.Errorf("%w: %s inside a constant expression", ErrUnsupported, s.Tok)
 	}
 	switch n := s.Node.(type) {
 	case *ast.BinaryExpr:
@@ -157,7 +166,8 @@ func checkTok(s Site, op token.Token) error {
 }
 
 // ids returns the site's mutant ids in the order of types, 0 for a type
-// that is absent. Any mutant of another type, or a repeated type, is refused.
+// that is absent. Any mutant of another type, a repeated type, or an ID
+// below 1 (0 is how a helper hears "absent") is refused.
 func ids(s Site, mts ...mutator.Type) ([]int, error) {
 	out := make([]int, len(mts))
 	for _, m := range s.Muts {
@@ -168,6 +178,8 @@ func ids(s Site, mts ...mutator.Type) ([]int, error) {
 			}
 		}
 		switch {
+		case m.ID < 1:
+			return nil, fmt.Errorf("%w: mutant ID %d, but IDs start at 1", ErrUnsupported, m.ID)
 		case i < 0:
 			return nil, fmt.Errorf("%w: no form for %s at %s", ErrUnsupported, m.Type, s.Tok)
 		case out[i] != 0:
@@ -241,6 +253,9 @@ func (r *rewriter) binary(s Site, e *ast.BinaryExpr, inner func(ast.Node) string
 		if err := r.operands(e, numberConstraint); err != nil {
 			return "", err
 		}
+		if err := r.fused(e); err != nil {
+			return "", err
+		}
 
 		return r.call("SUB", id, operandText(e, inner)...), nil
 	case token.ADD, token.MUL, token.QUO, token.REM:
@@ -253,6 +268,9 @@ func (r *rewriter) binary(s Site, e *ast.BinaryExpr, inner func(ast.Node) string
 			c = integerConstraint
 		}
 		if err := r.operands(e, c); err != nil {
+			return "", err
+		}
+		if err := r.fused(e); err != nil {
 			return "", err
 		}
 
@@ -318,10 +336,18 @@ func (r *rewriter) shift(e *ast.BinaryExpr, id []int, inner func(ast.Node) strin
 
 		return r.call(name, id, operandText(e, inner)...), nil
 	}
-	// The context of a constant shift is an integer type, or it would not compile.
-	t, ok := r.info.Types[e].Type.(*types.Basic)
+	// The context of a constant shift is an integer type, or it would not
+	// compile; an alias of one is spelled by the type it stands for.
+	t, ok := types.Unalias(r.info.Types[e].Type).(*types.Basic)
 	if !ok || t.Info()&types.IsUntyped != 0 {
 		return "", fmt.Errorf("%w: shift of an untyped constant in a %s context", ErrUnsupported, r.info.Types[e].Type)
+	}
+	scope, err := r.scopeAt(e.Pos())
+	if err != nil {
+		return "", err
+	}
+	if _, obj := scope.LookupParent(t.Name(), e.Pos()); obj != types.Universe.Lookup(t.Name()) {
+		return "", fmt.Errorf("%w: %s is shadowed at the shift", ErrUnsupported, t.Name())
 	}
 	out := r.call(name, id, operandText(e, inner)...)
 
@@ -419,6 +445,12 @@ func (r *rewriter) operands(e *ast.BinaryExpr, c *types.Interface) error {
 	if l == nil || rt == nil {
 		return fmt.Errorf("%w: operand without type information", ErrUnsupported)
 	}
+	// The checker records an untyped operand with the type the context gave
+	// it, but as a helper argument it takes its default type: 1<<n - 1 in a
+	// uint64 context would become SUB(id, 1<<n, 1), an int.
+	if r.untypedInSource(e.X) && r.untypedInSource(e.Y) {
+		return fmt.Errorf("%w: %s of operands that are untyped without their context", ErrUnsupported, e.Op)
+	}
 	// Both operands of a site that compiles have one type, unless one is an
 	// untyped constant (both are a constant expression, refused earlier).
 	if untyped(l) {
@@ -426,6 +458,106 @@ func (r *rewriter) operands(e *ast.BinaryExpr, c *types.Interface) error {
 	}
 
 	return satisfies(l, c)
+}
+
+// fused refuses a floating-point site the compiler may fuse with its
+// neighbour into one instruction that rounds once: x*y + z is an FMADD on
+// arm64, ppc64le, s390x and riscv64. Through helper calls the * and the +
+// round apart, so with no mutant active the last bit could differ. A
+// conversion, float64(x*y) + z, already forbids the fusion and is rewritten.
+func (r *rewriter) fused(e *ast.BinaryExpr) error {
+	if !r.isFloat(e) {
+		return nil
+	}
+	switch e.Op { //nolint:exhaustive // only + - and * fuse
+	case token.ADD, token.SUB:
+		if isMul(e.X) || isMul(e.Y) {
+			return fmt.Errorf("%w: floating-point %s of a * the compiler may fuse", ErrUnsupported, e.Op)
+		}
+	case token.MUL:
+		p := r.nonParenParent(e)
+		if u, ok := p.(*ast.UnaryExpr); ok && u.Op == token.SUB {
+			p = r.nonParenParent(u)
+		}
+		if b, ok := p.(*ast.BinaryExpr); ok && (b.Op == token.ADD || b.Op == token.SUB) {
+			return fmt.Errorf("%w: floating-point * in a %s the compiler may fuse", ErrUnsupported, b.Op)
+		}
+	}
+
+	return nil
+}
+
+// isMul reports whether x is a *, or the negation of one, in parentheses or not.
+func isMul(x ast.Expr) bool {
+	x = ast.Unparen(x)
+	if u, ok := x.(*ast.UnaryExpr); ok && u.Op == token.SUB {
+		x = ast.Unparen(u.X)
+	}
+	b, ok := x.(*ast.BinaryExpr)
+
+	return ok && b.Op == token.MUL
+}
+
+// isFloat reports whether e has a floating-point or complex type, or is a
+// type parameter that may be one.
+func (r *rewriter) isFloat(e ast.Expr) bool {
+	t := r.info.Types[e].Type
+	if t == nil {
+		return false
+	}
+	if tp, ok := t.(*types.TypeParam); ok {
+		c, _ := tp.Constraint().Underlying().(*types.Interface)
+
+		return c != nil && slices.ContainsFunc(floatKinds, func(k types.BasicKind) bool { return types.Satisfies(types.Typ[k], c) })
+	}
+	b, ok := t.Underlying().(*types.Basic)
+
+	return ok && b.Info()&(types.IsFloat|types.IsComplex) != 0
+}
+
+// untypedInSource reports whether x, written as a helper argument, would be
+// untyped: an untyped constant, or a non-constant shift of one, alone or in
+// arithmetic with other such operands. The checker's recorded type is the
+// one the context gave it, so x is read from its source.
+func (r *rewriter) untypedInSource(x ast.Expr) bool {
+	switch x := ast.Unparen(x).(type) {
+	case *ast.BasicLit:
+		return true
+	case *ast.Ident:
+		c, ok := r.info.Uses[x].(*types.Const)
+
+		return ok && untyped(c.Type())
+	case *ast.SelectorExpr:
+		c, ok := r.info.Uses[x.Sel].(*types.Const)
+
+		return ok && untyped(c.Type())
+	case *ast.UnaryExpr:
+		// Only + - ^ apply to a number: ! & and <- never reach an untyped
+		// numeric operand.
+		return r.untypedInSource(x.X)
+	case *ast.BinaryExpr:
+		switch x.Op { //nolint:exhaustive // only arithmetic keeps an operand untyped
+		case token.SHL, token.SHR:
+			return r.untypedInSource(x.X)
+		case token.ADD, token.SUB, token.MUL, token.QUO, token.REM,
+			token.AND, token.OR, token.XOR, token.AND_NOT:
+			return r.untypedInSource(x.X) && r.untypedInSource(x.Y)
+		}
+	}
+
+	return false
+}
+
+// inConstant reports whether n lies inside a constant expression, such as
+// len of an array, which a helper call would make non-constant.
+func (r *rewriter) inConstant(n ast.Node) bool {
+	for p, ok := r.parent(n); ok; p, ok = r.parent(p) {
+		if e, isExpr := p.(ast.Expr); isExpr && r.info.Types[e].Value != nil {
+			return true
+		}
+	}
+
+	return false
 }
 
 func satisfies(t types.Type, c *types.Interface) error {
@@ -468,12 +600,19 @@ func (r *rewriter) unary(s Site, e *ast.UnaryExpr, inner func(ast.Node) string) 
 		return "", err
 	}
 	t := r.info.Types[e.X].Type
-	// An untyped operand is a constant, and so is the site, refused earlier.
+	// An untyped constant operand makes the site constant, refused earlier;
+	// a shift of one takes its type from the context (see operands).
 	if t == nil {
 		return "", fmt.Errorf("%w: unary operand without type information", ErrUnsupported)
 	}
+	if r.untypedInSource(e.X) {
+		return "", fmt.Errorf("%w: unary %s of an operand that is untyped without its context", ErrUnsupported, e.Op)
+	}
 	if err := satisfies(t, numberConstraint); err != nil {
 		return "", err
+	}
+	if r.isFloat(e) && isMul(e.X) {
+		return "", fmt.Errorf("%w: unary %s of a floating-point * the compiler may fuse", ErrUnsupported, e.Op)
 	}
 	// The operand with any space after the operator dropped, line breaks and
 	// comments kept.

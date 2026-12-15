@@ -275,3 +275,14 @@ func FlagLocal(a, b string) any {
 	var x local = a < b
 	return x
 }
+
+// Complex is every arithmetic form over complex numbers.
+func Complex(a, b complex128) []complex128 { return []complex128{a + b, a - b, a * b, a / b, -a, +b} }
+
+// Complex64 is Complex in the narrower type, with a named one.
+type phase complex64
+
+func Complex64(a, b phase, n int) []phase {
+	n++
+	return []phase{a - b, a * b, -a, a / phase(complex(float32(n), 0))}
+}
