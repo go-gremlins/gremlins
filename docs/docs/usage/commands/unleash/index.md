@@ -973,9 +973,14 @@ first: it compiles each package's test binary once and runs each test on its own
 The map is cached under `gremlins/testmap` in the user cache directory, or inside `cache-dir` when it is set
 (with `GREMLINS_CACHE_DIR`, when you want a fixed place such as in CI), one file per package
 of each module checkout, so a run scoped to one package keeps the rest of the map. A package is
-re-mapped only when its test binary's build ID or a file under its `testdata` directory changes.
-On an unchanged tree the map costs one `go list` for the run, then a parse of each package's
-files, a hash of its `testdata` and one compile per package, and no test runs. When a package's
+re-mapped only when what its test binary is built from or a file under its `testdata` directory
+changes. On an unchanged tree the map costs one `go env` and two `go list` for the run, then a
+parse of each package's files and a hash of its in-module dependencies, embedded files and
+`testdata`, with no compile and no test runs. Under `--cross-package` or `--coverpkg` each
+package is still compiled, and reused only when its test binary's build ID is unchanged. Three
+edits made in place are not seen: to the Go toolchain under the same version, to a dependency in
+the module cache (made writable with `-modcacherw`), and to the files an `-overlay` in `GOFLAGS`
+points at, since only the flag's text is hashed. Clear the map after one. When a package's
 own functions change, only the tests that executed a changed function, and the changed tests
 themselves, are re-mapped. Any other change re-maps the whole package: to a constant, variable,
 type, import or test helper, to a method's or init's presence, receiver or signature, to a new

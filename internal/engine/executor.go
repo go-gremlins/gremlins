@@ -48,13 +48,13 @@ const DefaultTimeoutCoefficient = 5
 
 // DefaultCompileAllowance is how long a mutant's test command may take over
 // the bound on its test run, to build the tests.
-const DefaultCompileAllowance = 2 * time.Minute //nomutant:arithmetic-base a constant declaration has no coverage block to run
+const DefaultCompileAllowance = 2 * time.Minute
 
 // MinPackageTimeout is the floor under a timeout derived from one package's
 // test time: a mutant in a fast suite can still wait on a fixed delay, such as
 // a time.After, before a test fails it. It never raises a timeout above the
 // whole run's.
-const MinPackageTimeout = 60 * time.Second //nomutant:arithmetic-base a constant declaration has no coverage block to run
+const MinPackageTimeout = 60 * time.Second
 
 // ExecutorDealer is the initializer for new workerpool.Executor.
 type ExecutorDealer interface {
