@@ -526,6 +526,10 @@ type firstRunShortener interface {
 	ShortenFirstRuns()
 }
 
+// The run looks for the method with a type assertion, so a changed receiver
+// would turn the shortening off without a compile error.
+var _ firstRunShortener = (*MutantExecutorDealer)(nil)
+
 // poolName names the workers that test mutants.
 const poolName = "mutator"
 
