@@ -58,7 +58,7 @@ const MinPackageTimeout = 60 * time.Second
 
 // FirstRunPackageTimeout replaces MinPackageTimeout on a mutant's first run
 // when a TIMED OUT mutant is run again, which gets MinPackageTimeout.
-const FirstRunPackageTimeout = 10 * time.Second //nomutant:arithmetic-base a constant declaration has no coverage block to run
+const FirstRunPackageTimeout = 10 * time.Second
 
 // ExecutorDealer is the initializer for new workerpool.Executor.
 type ExecutorDealer interface {
