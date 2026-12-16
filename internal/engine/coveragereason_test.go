@@ -75,7 +75,7 @@ const (
 	noReason    = ""
 )
 
-func TestNotCoveredMutantsSayWhyNoTestCanCoverThem(t *testing.T) {
+func TestNotCoveredMutantsSayWhyTheProfileCannotShowTheyRan(t *testing.T) {
 	// The first switch ran and took its first case; nothing else ran.
 	ran := stmts(reasonSrc, "switch {", `return "big"`)
 	mutants := reasonMutants(t, reasonSrc, ran)

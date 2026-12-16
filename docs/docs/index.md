@@ -14,7 +14,7 @@ each mutant, and [`--diff`](usage/commands/unleash/index.md#diff) limits a run t
 ## Use it with your coding agent
 
 The Gremlins plugin lets Claude Code, Codex, Antigravity CLI and Cursor run Gremlins on a change, write a test for
-each mutant that survived, and prove each test by rerunning that mutant. It needs Gremlins 0.9.0 or later.
+each mutant that survived, and prove each test by rerunning that mutant.
 
 ```text
 # Claude Code

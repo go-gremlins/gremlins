@@ -11,8 +11,8 @@ another agent or a script.
 ## The plugin
 
 The plugin lives in [go-gremlins/gremlins-agent-plugin](https://github.com/go-gremlins/gremlins-agent-plugin). It
-needs Gremlins 0.9.0 or later on the `PATH`. A build from source (`gremlins --version` prints `dev`) also works, but
-the plugin can't check its version.
+needs Gremlins on the `PATH`. A build from source (`gremlins --version` prints `dev`) also works, but the plugin can't
+check its version.
 
 [//]: # (@formatter:off)
 === "Claude Code"
