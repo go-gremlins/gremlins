@@ -1258,6 +1258,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#caching-the-test-map" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Caching the test map
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#failing-the-build" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1418,6 +1429,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#caching-the-test-map" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Caching the test map
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#failing-the-build" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1514,6 +1536,12 @@ release's <code>checksums.txt</code> and fails the step if the SHA-256 does not 
 <td><code>github.token</code></td>
 <td>Token for the GitHub API</td>
 </tr>
+<tr>
+<td><code>cache</code><sup id="fnref:3"><a class="footnote-ref" href="#fn:3">3</a></sup></td>
+<td><code>bool</code></td>
+<td><code>false</code></td>
+<td>Cache the test map</td>
+</tr>
 </tbody>
 </table>
 <h2 id="outputs">Outputs<a class="headerlink" href="#outputs" title="Permanent link">&para;</a></h2>
@@ -1541,7 +1569,7 @@ that matches no file in the run.</p>
 <td>0.8.0</td>
 </tr>
 <tr>
-<td><code>mutants-total</code><sup id="fnref:3"><a class="footnote-ref" href="#fn:3">3</a></sup></td>
+<td><code>mutants-total</code><sup id="fnref2:3"><a class="footnote-ref" href="#fn:3">3</a></sup></td>
 <td>Every mutant, whatever its status</td>
 <td>0.8.0</td>
 </tr>
@@ -1632,6 +1660,22 @@ Check out the full history, so the base branch is there to diff against:</p>
 <span class="w">        </span><span class="nt">with</span><span class="p">:</span>
 <span class="w">          </span><span class="nt">args</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">--diff "origin/${{ github.base_ref }}"</span>
 </code></pre></div>
+<h2 id="caching-the-test-map">Caching the test map<a class="headerlink" href="#caching-the-test-map" title="Permanent link">&para;</a></h2>
+<p>With <a href="../../commands/unleash/#test-selection"><code>--test-selection</code></a>, Gremlins builds a map of which tests execute
+which lines. Building it is slow, and every CI runner starts without one. Set <code>cache: true</code> to keep the map between
+runs:</p>
+<div class="highlight"><pre><span></span><code><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">go-gremlins/gremlins-action@v2</span>
+<span class="w">        </span><span class="nt">with</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">cache</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">          </span><span class="nt">args</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">--test-selection</span>
+</code></pre></div>
+<p>The action restores the map before the run and saves it after, even when the run fails its thresholds. It points
+<code>GREMLINS_CACHE_DIR</code> at <code>$RUNNER_TEMP/gremlins-cache</code>, or caches your own <code>GREMLINS_CACHE_DIR</code> if the workflow sets
+it. The variable takes precedence over a <code>cache-dir</code> set in <code>.gremlins.yaml</code>, so with <code>cache: true</code> Gremlins keeps its
+caches in the cached directory. Pull requests restore maps saved on their base branch, so runs on <code>main</code> warm the cache for every pull request.</p>
+<p>Each run saves a new cache entry, and GitHub evicts the oldest once the repository reaches its cache limit (10 GB by
+default). Only the test map is cached: the verdict cache (<a href="../../commands/unleash/#cache-dir"><code>--cache-dir</code></a>)
+stays yours to manage. The cache needs Gremlins 0.9.0 or newer; older versions run without it and log a warning.</p>
 <h2 id="failing-the-build">Failing the build<a class="headerlink" href="#failing-the-build" title="Permanent link">&para;</a></h2>
 <p>The step fails whenever Gremlins exits with a non-zero code. To fail the job when mutation testing results are
 too low, pass Gremlins' thresholds in <code>args</code>:</p>
@@ -1664,7 +1708,7 @@ the newest matching release (e.g. <code>v0.2.2</code>).&#160;<a class="footnote-
 API calls.&#160;<a class="footnote-backref" href="#fnref:2" title="Jump back to footnote 2 in the text">&#8617;</a></p>
 </li>
 <li id="fn:3">
-<p>From 0.9.0 the per-status outputs add up to <code>mutants-total</code>. On 0.8.0 it counts only killed, lived and not viable mutants.&#160;<a class="footnote-backref" href="#fnref:3" title="Jump back to footnote 3 in the text">&#8617;</a></p>
+<p>From 0.9.0 the per-status outputs add up to <code>mutants-total</code>. On 0.8.0 it counts only killed, lived and not viable mutants.&#160;<a class="footnote-backref" href="#fnref:3" title="Jump back to footnote 3 in the text">&#8617;</a><a class="footnote-backref" href="#fnref2:3" title="Jump back to footnote 3 in the text">&#8617;</a></p>
 </li>
 </ol>
 </div>
