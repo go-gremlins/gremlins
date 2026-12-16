@@ -154,6 +154,9 @@ Or, with the GitHub CLI, check that the archive was built by the release workflo
 gh attestation verify gremlins_{{ release.full_version }}_linux_amd64.tar.gz --repo go-gremlins/gremlins
 ```
 
+The attestation is also attached to the release as `provenance.intoto.jsonl`. Pass it with `--bundle` to check without
+asking GitHub's API.
+
 The Docker images are signed the same way:
 
 ```shell
