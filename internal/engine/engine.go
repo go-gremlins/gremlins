@@ -137,19 +137,22 @@ func WithProgress(p Progress) Option {
 	}
 }
 
-// Discover lists the mutants found, without testing them.
-func (mu *Engine) Discover() []mutator.Mutator {
+// Discover lists the mutants found, without testing them. The error is why
+// the root could not be walked.
+func (mu *Engine) Discover() ([]mutator.Mutator, error) {
 	mu.mutantStream = make(chan mutator.Mutator)
+	walkErr := make(chan error, 1)
 	go func() {
 		defer close(mu.mutantStream)
-		_, _ = mu.walk()
+		_, err := mu.walk()
+		walkErr <- err
 	}()
 	var mutants []mutator.Mutator
 	for m := range mu.mutantStream {
 		mutants = append(mutants, m)
 	}
 
-	return mutants
+	return mutants, <-walkErr
 }
 
 // Run executes the mutation testing.

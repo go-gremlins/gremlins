@@ -282,9 +282,13 @@ func selectMutants(mod gomodule.GoModule, prefixes []string) (gomodule.GoModule,
 	// depend on viability, so discovery type-checks nothing.
 	mod.CallingDir, mod.Targets = ".", nil
 	discovery := engine.New(mod, engine.CodeData{Exclusion: exclude}, nil, engine.WithViability(nil))
+	found, err := discovery.Discover()
+	if err != nil {
+		return mod, sel, fmt.Errorf("cannot list the module's mutants for --%s: %w", paramMutant, err)
+	}
 	files := map[string]string{}
 	var ids []string
-	for _, m := range discovery.Discover() {
+	for _, m := range found {
 		files[m.ID()] = m.Position().Filename
 		ids = append(ids, m.ID())
 	}

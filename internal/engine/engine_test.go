@@ -643,14 +643,17 @@ func TestSkipTestAndNonGoFiles(t *testing.T) {
 	}
 }
 
-// TestDiscoverSurvivesAMissingRoot finds nothing, without failing, when the
-// walk cannot read its root.
-func TestDiscoverSurvivesAMissingRoot(t *testing.T) {
+// A root the walk cannot read is an error, not an empty module.
+func TestDiscoverReturnsTheWalkError(t *testing.T) {
 	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
 	missing := os.DirFS(filepath.Join(t.TempDir(), "missing"))
 	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(missing))
 
-	if got := mut.Discover(); len(got) != 0 {
+	got, err := mut.Discover()
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("want the missing root's error, got %v", err)
+	}
+	if len(got) != 0 {
 		t.Errorf("found %d mutants under a missing root, want none", len(got))
 	}
 }

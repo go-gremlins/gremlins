@@ -328,8 +328,12 @@ func TestDiscoverListsEveryMutant(t *testing.T) {
 	fsys := fstest.MapFS{"calc/calc.go": {Data: []byte(idSource)}}
 	mut := engine.New(mod, engine.CodeData{}, nil, engine.WithDirFs(fsys))
 
+	found, err := mut.Discover()
+	if err != nil {
+		t.Fatal(err)
+	}
 	var got []string
-	for _, m := range mut.Discover() {
+	for _, m := range found {
 		got = append(got, m.ID())
 	}
 	slices.Sort(got)

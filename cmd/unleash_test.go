@@ -1125,3 +1125,15 @@ func TestUnleashStopsWhenItCannotRemoveTheOldReport(t *testing.T) {
 		t.Errorf("want an error about the previous --output file, got %v", err)
 	}
 }
+
+// --mutant against a module root that cannot be walked says so, rather than
+// that the ID matches no mutant.
+func TestSelectMutantsReportsAnUnreadableRoot(t *testing.T) {
+	defer viper.Reset()
+	mod := gomodule.GoModule{Name: "example.com", Root: filepath.Join(t.TempDir(), "missing"), CallingDir: "."}
+
+	_, _, err := selectMutants(mod, []string{"calc/calc.go:Clamp:CONDITIONALS_NEGATION#1"})
+	if err == nil || !strings.Contains(err.Error(), "cannot list the module's mutants") {
+		t.Errorf("want an error listing the mutants, got %v", err)
+	}
+}
