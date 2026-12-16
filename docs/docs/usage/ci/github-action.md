@@ -52,39 +52,39 @@ release's `checksums.txt` and fails the step if the SHA-256 does not match.
 | `args`        | `string` |                | Flags for `gremlins unleash`  |
 | `workdir`     | `string` | `.`            | Working dir, relative to root |
 | `token`[^2]   | `string` | `github.token` | Token for the GitHub API      |
-| `cache`[^3]   | `bool`   | `false`        | Cache the test map            |
+| `cache`       | `bool`   | `false`        | Cache the test map[^3]        |
 
 [^1]: Can be `latest`, a fixed version like `v0.1.2` or `0.1.2`, or a semver range like `~0.2`, which resolves to
     the newest matching release (e.g. `v0.2.2`).
 [^2]: Used to look up Gremlins releases. Authenticated requests avoid the low rate limit GitHub applies to anonymous
     API calls.
-[^3]: Needs Gremlins 0.9.0 or newer. See [Caching the test map](#caching-the-test-map).
+[^3]: See [Caching the test map](#caching-the-test-map).
 
 ## Outputs
 
-With Gremlins 0.8.0 or newer, the action passes [`--ci-output`](../commands/unleash/index.md#ci-output) to expose the
-results of the run as step outputs. They are set even when a threshold fails the step, and left unset when Gremlins
-fails before reporting (a build error, a failing test baseline), finds no mutants in scope, or is given a `--diff`
-that matches no file in the run.
+The action passes [`--ci-output`](../commands/unleash/index.md#ci-output) to expose the results of the run as step
+outputs. They are set even when a threshold fails the step, and left unset when Gremlins fails before reporting (a
+build error, a failing test baseline), finds no mutants in scope, or is given a `--diff` that matches no file in the
+run.
 
-| Output                  | Description                                 | Gremlins |
-|-------------------------|---------------------------------------------|----------|
-| `test-efficacy`         | Test efficacy, in percent                   | 0.8.0    |
-| `mutations-coverage`    | Mutations coverage, in percent              | 0.8.0    |
-| `mutants-total`[^3]     | Every mutant, whatever its status           | 0.8.0    |
-| `mutants-killed`        | Killed mutants                              | 0.8.0    |
-| `mutants-lived`         | Lived mutants                               | 0.8.0    |
-| `mutants-not-covered`   | Not covered mutants                         | 0.8.0    |
-| `mutants-not-viable`    | Not viable mutants                          | 0.8.0    |
-| `mutants-timed-out`     | Timed out mutants                           | 0.9.0    |
-| `mutants-run-timed-out` | Run timed out mutants                       | 0.9.0    |
-| `mutants-errored`       | Errored mutants                             | 0.9.0    |
-| `mutants-flaky`         | Flaky mutants                               | 0.9.0    |
-| `mutants-skipped`       | Skipped mutants                             | 0.9.0    |
-| `mutants-runnable`      | Runnable mutants (dry run)                  | 0.9.0    |
-| `report`                | Absolute path of the `--output` JSON report | 0.8.0    |
+| Output                  | Description                                 |
+|-------------------------|---------------------------------------------|
+| `test-efficacy`         | Test efficacy, in percent                   |
+| `mutations-coverage`    | Mutations coverage, in percent              |
+| `mutants-total`[^4]     | Every mutant, whatever its status           |
+| `mutants-killed`        | Killed mutants                              |
+| `mutants-lived`         | Lived mutants                               |
+| `mutants-not-covered`   | Not covered mutants                         |
+| `mutants-not-viable`    | Not viable mutants                          |
+| `mutants-timed-out`     | Timed out mutants                           |
+| `mutants-run-timed-out` | Run timed out mutants                       |
+| `mutants-errored`       | Errored mutants                             |
+| `mutants-flaky`         | Flaky mutants                               |
+| `mutants-skipped`       | Skipped mutants                             |
+| `mutants-runnable`      | Runnable mutants (dry run)                  |
+| `report`                | Absolute path of the `--output` JSON report |
 
-[^3]: From 0.9.0 the per-status outputs add up to `mutants-total`. On 0.8.0 it counts only killed, lived and not viable mutants.
+[^4]: The per-status outputs add up to `mutants-total`.
 
 `report` is set only when you pass [`--output`](../commands/unleash/index.md#output). A later step reads the outputs
 through the step's `id`:
@@ -143,7 +143,7 @@ caches in the cached directory. Pull requests restore maps saved on their base b
 
 Each run saves a new cache entry, and GitHub evicts the oldest once the repository reaches its cache limit (10 GB by
 default). Only the test map is cached: the verdict cache ([`--cache-dir`](../commands/unleash/index.md#cache-dir))
-stays yours to manage. The cache needs Gremlins 0.9.0 or newer; older versions run without it and log a warning.
+stays yours to manage.
 
 ## Failing the build
 
@@ -159,7 +159,7 @@ too low, pass Gremlins' thresholds in `args`:
 Gremlins exits with an error when test efficacy or mutant coverage (in percent) is below the given value.
 
 Timed out and errored mutants count toward neither, so a run can pass with mutants the tests never judged. To fail on
-them too, use [`--fail-on`](../commands/unleash/index.md#fail-on) (Gremlins v0.8.0 or later):
+them too, use [`--fail-on`](../commands/unleash/index.md#fail-on):
 
 ```yaml
       - uses: go-gremlins/gremlins-action@v2
@@ -171,6 +171,6 @@ The [exit code reference](../commands/unleash/index.md#exit-codes) says what eac
 
 [//]: # (@formatter:off)
 !!! note
-    With `version: latest`, a new Gremlins release can add failure codes (v0.8.0 added 19, when the tests judged no
-    mutant, and 20, when `--diff` matched no file Gremlins walked). Pin a version or a range for stable behavior.
+    With `version: latest`, the action runs the newest Gremlins release, which can add failure codes or change what
+    this page describes. Pin a version or a range for stable behavior.
 [//]: # (@formatter:on)
