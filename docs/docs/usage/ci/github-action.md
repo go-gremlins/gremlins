@@ -145,6 +145,22 @@ Each run saves a new cache entry, and GitHub evicts the oldest once the reposito
 default). Only the test map is cached: the verdict cache ([`--cache-dir`](../commands/unleash/index.md#cache-dir))
 stays yours to manage.
 
+## Runaway mutants
+
+A mutant can turn a loop into one that never ends and allocates on every pass. With a worker per CPU, a few of those
+can use up the runner's memory before their timeout fires, and the job dies with no result. Cap each mutant's test run
+with [`--test-memory-limit`](../commands/unleash/index.md#test-memory-limit):
+
+```yaml
+      - uses: go-gremlins/gremlins-action@v2
+        with:
+          args: --test-memory-limit=2G
+```
+
+Gremlins ends a test run that goes over the limit and reports its mutant as `ERRORED`, then goes on with the rest.
+Choose a limit that, multiplied by the number of [workers](../commands/unleash/workers.md), fits in the runner's
+memory. To fail the step on such mutants, add `--fail-on errored` (see [Failing the build](#failing-the-build)).
+
 ## Failing the build
 
 The step fails whenever Gremlins exits with a non-zero code. To fail the job when mutation testing results are
