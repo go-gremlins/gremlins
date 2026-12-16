@@ -138,7 +138,8 @@ runs:
 
 The action restores the map before the run and saves it after, even when the run fails its thresholds. It points
 `GREMLINS_CACHE_DIR` at `$RUNNER_TEMP/gremlins-cache`, or caches your own `GREMLINS_CACHE_DIR` if the workflow sets
-it. Pull requests restore maps saved on their base branch, so runs on `main` warm the cache for every pull request.
+it. The variable takes precedence over a `cache-dir` set in `.gremlins.yaml`, so with `cache: true` Gremlins keeps its
+caches in the cached directory. Pull requests restore maps saved on their base branch, so runs on `main` warm the cache for every pull request.
 
 Each run saves a new cache entry, and GitHub evicts the oldest once the repository reaches its cache limit (10 GB by
 default). Only the test map is cached: the verdict cache ([`--cache-dir`](../commands/unleash/index.md#cache-dir))
