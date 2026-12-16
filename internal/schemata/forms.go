@@ -479,13 +479,9 @@ func (r *rewriter) fused(e *ast.BinaryExpr) error {
 	return fmt.Errorf("%w: floating-point * outside a conversion, which the compiler may fuse into an add", ErrUnsupported)
 }
 
-// isMul reports whether x is a *, or the negation of one, in parentheses or not.
+// isMul reports whether x is a *, in parentheses or not.
 func isMul(x ast.Expr) bool {
-	x = ast.Unparen(x)
-	if u, ok := x.(*ast.UnaryExpr); ok && u.Op == token.SUB {
-		x = ast.Unparen(u.X)
-	}
-	b, ok := x.(*ast.BinaryExpr)
+	b, ok := ast.Unparen(x).(*ast.BinaryExpr)
 
 	return ok && b.Op == token.MUL
 }
