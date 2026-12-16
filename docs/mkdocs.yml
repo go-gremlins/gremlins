@@ -69,6 +69,7 @@ nav:
       - Continuous integration:
           - usage/ci/github-action.md
           - usage/ci/docker.md
+          - usage/ci/other-systems.md
   - Contributing: CONTRIBUTING.md
 
 plugins:
