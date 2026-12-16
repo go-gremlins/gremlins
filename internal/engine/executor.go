@@ -58,7 +58,7 @@ const MinPackageTimeout = 60 * time.Second
 
 // FirstRunPackageTimeout replaces MinPackageTimeout on a mutant's first run
 // when a TIMED OUT mutant is run again, which gets MinPackageTimeout.
-const FirstRunPackageTimeout = 10 * time.Second //nomutant:arithmetic-base a constant declaration has no coverage block to run
+const FirstRunPackageTimeout = 10 * time.Second
 
 // ExecutorDealer is the initializer for new workerpool.Executor.
 type ExecutorDealer interface {
@@ -956,10 +956,12 @@ const maxKilledBy = 100
 // line when that binary was terminated by a signal, such as an OOM kill.
 var goSignalPrefix = []byte("signal: ")
 
-// goToolSignalled ends the line go prints for a build tool, such as the
+// goToolSignalled is the line go prints for a build tool, such as the
 // compiler or the linker, that was terminated by a signal before it wrote
-// anything: "pkg: /path/to/compile: signal: killed".
-var goToolSignalled = regexp.MustCompile(`: signal: [a-z][a-z ()]*$`)
+// anything: "pkg: /path/to/compile: signal: killed". go starts it at column 0;
+// a test's own output is indented, so a test that reports a signalled
+// subprocess ("    x_test.go:12: run: signal: killed") does not match.
+var goToolSignalled = regexp.MustCompile(`^\S.*: signal: [a-z][a-z ()]*$`)
 
 // goRunTimedOut starts what a test binary prints when its -timeout expires.
 var goRunTimedOut = []byte("panic: test timed out after ")
