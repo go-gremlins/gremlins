@@ -134,6 +134,37 @@ then copy it somewhere in `PATH`:
 sudo cp gremlins_{{ release.full_version }}_linux_amd64/gremlins /usr/bin
 ```
 
+### :material-shield-check: Verify the download
+
+Each release is signed by the workflow that built it, with [cosign](https://docs.sigstore.dev/cosign/) keyless
+signing, and carries a build provenance attestation. To check an archive you downloaded, first verify the checksum
+file's signature, then the archive against the checksums:
+
+```shell
+cosign verify-blob \
+  --certificate-identity 'https://github.com/go-gremlins/gremlins/.github/workflows/release.yml@refs/tags/v{{ release.full_version }}' \
+  --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
+  --bundle checksums.txt.sigstore.json checksums.txt
+sha256sum --check --ignore-missing checksums.txt
+```
+
+Or, with the GitHub CLI, check that the archive was built by the release workflow from this repository:
+
+```shell
+gh attestation verify gremlins_{{ release.full_version }}_linux_amd64.tar.gz --repo go-gremlins/gremlins
+```
+
+The attestation is also attached to the release as `provenance.intoto.jsonl`. Pass it with `--bundle` to check without
+asking GitHub's API.
+
+The Docker images are signed the same way:
+
+```shell
+cosign verify docker.io/gogremlins/gremlins:{{ release.full_version }} \
+  --certificate-identity 'https://github.com/go-gremlins/gremlins/.github/workflows/release.yml@refs/tags/v{{ release.full_version }}' \
+  --certificate-oidc-issuer 'https://token.actions.githubusercontent.com'
+```
+
 ## From source
 
 ### :fontawesome-brands-golang: Go install
