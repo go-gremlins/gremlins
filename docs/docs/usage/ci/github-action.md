@@ -52,11 +52,13 @@ release's `checksums.txt` and fails the step if the SHA-256 does not match.
 | `args`        | `string` |                | Flags for `gremlins unleash`  |
 | `workdir`     | `string` | `.`            | Working dir, relative to root |
 | `token`[^2]   | `string` | `github.token` | Token for the GitHub API      |
+| `cache`[^3]   | `bool`   | `false`        | Cache the test map            |
 
 [^1]: Can be `latest`, a fixed version like `v0.1.2` or `0.1.2`, or a semver range like `~0.2`, which resolves to
     the newest matching release (e.g. `v0.2.2`).
 [^2]: Used to look up Gremlins releases. Authenticated requests avoid the low rate limit GitHub applies to anonymous
     API calls.
+[^3]: Needs Gremlins 0.9.0 or newer. See [Caching the test map](#caching-the-test-map).
 
 ## Outputs
 
@@ -120,6 +122,28 @@ jobs:
         with:
           args: --diff "origin/${{ github.base_ref }}"
 ```
+
+## Caching the test map
+
+With [`--test-selection`](../commands/unleash/index.md#test-selection), Gremlins builds a map of which tests execute
+which lines. Building it is slow, and every CI runner starts without one. Set `cache: true` to keep the map between
+runs:
+
+```yaml
+      - uses: go-gremlins/gremlins-action@v2
+        with:
+          cache: true
+          args: --test-selection
+```
+
+The action restores the map before the run and saves it after, even when the run fails its thresholds. It points
+`GREMLINS_CACHE_DIR` at `$RUNNER_TEMP/gremlins-cache`, or caches your own `GREMLINS_CACHE_DIR` if the workflow sets
+it. The variable takes precedence over a `cache-dir` set in `.gremlins.yaml`, so with `cache: true` Gremlins keeps its
+caches in the cached directory. Pull requests restore maps saved on their base branch, so runs on `main` warm the cache for every pull request.
+
+Each run saves a new cache entry, and GitHub evicts the oldest once the repository reaches its cache limit (10 GB by
+default). Only the test map is cached: the verdict cache ([`--cache-dir`](../commands/unleash/index.md#cache-dir))
+stays yours to manage. The cache needs Gremlins 0.9.0 or newer; older versions run without it and log a warning.
 
 ## Failing the build
 
