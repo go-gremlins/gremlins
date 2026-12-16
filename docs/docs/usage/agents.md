@@ -12,7 +12,8 @@ another agent or a script.
 
 The plugin lives in [go-gremlins/gremlins-agent-plugin](https://github.com/go-gremlins/gremlins-agent-plugin). It
 needs Gremlins on the `PATH`. A build from source (`gremlins --version` prints `dev`) also works, but the plugin can't
-check its version.
+check its version. A [Go tool dependency](../install.md#as-a-tool-dependency) alone does not satisfy that check.
+If you're scripting the loop without the plugin, replace `gremlins` in the commands below with `go tool gremlins`.
 
 [//]: # (@formatter:off)
 === "Claude Code"
