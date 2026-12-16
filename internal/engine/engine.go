@@ -137,19 +137,22 @@ func WithProgress(p Progress) Option {
 	}
 }
 
-// Discover lists the mutants found, without testing them.
-func (mu *Engine) Discover() []mutator.Mutator {
+// Discover lists the mutants found, without testing them. The error is why
+// the root could not be walked.
+func (mu *Engine) Discover() ([]mutator.Mutator, error) {
 	mu.mutantStream = make(chan mutator.Mutator)
+	walkErr := make(chan error, 1)
 	go func() {
 		defer close(mu.mutantStream)
-		_, _ = mu.walk()
+		_, err := mu.walk()
+		walkErr <- err
 	}()
 	var mutants []mutator.Mutator
 	for m := range mu.mutantStream {
 		mutants = append(mutants, m)
 	}
 
-	return mutants
+	return mutants, <-walkErr
 }
 
 // Run executes the mutation testing.
@@ -525,6 +528,10 @@ func (mu *Engine) mutationStatus(pos token.Position, evaluated bool) mutator.Sta
 type firstRunShortener interface {
 	ShortenFirstRuns()
 }
+
+// The run looks for the method with a type assertion, so a changed receiver
+// would turn the shortening off without a compile error.
+var _ firstRunShortener = (*MutantExecutorDealer)(nil)
 
 // poolName names the workers that test mutants.
 const poolName = "mutator"
