@@ -54,6 +54,10 @@ func constraint(kinds ...types.BasicKind) *types.Interface {
 	return it
 }
 
+// untypedBuiltins are the builtins whose result is an untyped constant when
+// every argument is one.
+var untypedBuiltins = map[string]bool{"min": true, "max": true, "real": true, "imag": true, "complex": true}
+
 // floatKinds are the kinds whose arithmetic the compiler may fuse.
 var floatKinds = []types.BasicKind{types.Float32, types.Float64, types.Complex64, types.Complex128}
 
@@ -251,9 +255,6 @@ func (r *rewriter) binary(s Site, e *ast.BinaryExpr, inner func(ast.Node) string
 			return "", err
 		}
 		if err := r.operands(e, numberConstraint); err != nil {
-			return "", err
-		}
-		if err := r.fused(e); err != nil {
 			return "", err
 		}
 
@@ -460,31 +461,22 @@ func (r *rewriter) operands(e *ast.BinaryExpr, c *types.Interface) error {
 	return satisfies(l, c)
 }
 
-// fused refuses a floating-point site the compiler may fuse with its
-// neighbour into one instruction that rounds once: x*y + z is an FMADD on
-// arm64, ppc64le, s390x and riscv64. Through helper calls the * and the +
-// round apart, so with no mutant active the last bit could differ. A
-// conversion, float64(x*y) + z, already forbids the fusion and is rewritten.
+// fused refuses a floating-point * the compiler may fuse into a later add as
+// one multiply-add that rounds once: x*y + z, z += x*y, and t := x*y used in
+// t + z are each one FMADD on arm64, ppc64le, s390x and riscv64. A product
+// returned by a helper call rounds on its own, so with no mutant active the
+// last bit could differ. Only a conversion, float64(x*y), already forbids
+// the fusion; an add or subtract whose * stays as written still fuses inside
+// its helper.
 func (r *rewriter) fused(e *ast.BinaryExpr) error {
-	if !r.isFloat(e) {
+	if e.Op != token.MUL || !r.isFloat(e) {
 		return nil
 	}
-	switch e.Op { //nolint:exhaustive // only + - and * fuse
-	case token.ADD, token.SUB:
-		if isMul(e.X) || isMul(e.Y) {
-			return fmt.Errorf("%w: floating-point %s of a * the compiler may fuse", ErrUnsupported, e.Op)
-		}
-	case token.MUL:
-		p := r.nonParenParent(e)
-		if u, ok := p.(*ast.UnaryExpr); ok && u.Op == token.SUB {
-			p = r.nonParenParent(u)
-		}
-		if b, ok := p.(*ast.BinaryExpr); ok && (b.Op == token.ADD || b.Op == token.SUB) {
-			return fmt.Errorf("%w: floating-point * in a %s the compiler may fuse", ErrUnsupported, b.Op)
-		}
+	if call, ok := r.nonParenParent(e).(*ast.CallExpr); ok && len(call.Args) == 1 && r.info.Types[call.Fun].IsType() {
+		return nil
 	}
 
-	return nil
+	return fmt.Errorf("%w: floating-point * outside a conversion, which the compiler may fuse into an add", ErrUnsupported)
 }
 
 // isMul reports whether x is a *, or the negation of one, in parentheses or not.
@@ -535,6 +527,15 @@ func (r *rewriter) untypedInSource(x ast.Expr) bool {
 		// Only + - ^ apply to a number: ! & and <- never reach an untyped
 		// numeric operand.
 		return r.untypedInSource(x.X)
+	case *ast.CallExpr:
+		// min, max, real, imag and complex of untyped constants are untyped
+		// constants; len, cap and every other call have a type.
+		fun, ok := ast.Unparen(x.Fun).(*ast.Ident)
+		if b, isBuiltin := r.info.Uses[fun].(*types.Builtin); !ok || !isBuiltin || !untypedBuiltins[b.Name()] {
+			return false
+		}
+
+		return !slices.ContainsFunc(x.Args, func(a ast.Expr) bool { return !r.untypedInSource(a) })
 	case *ast.BinaryExpr:
 		switch x.Op { //nolint:exhaustive // only arithmetic keeps an operand untyped
 		case token.SHL, token.SHR:
