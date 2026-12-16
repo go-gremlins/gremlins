@@ -1314,8 +1314,8 @@ testing? You already know it will not be caught. In any case, Gremlins will repo
   With <code>--retry-timed-out</code>, Gremlins runs a timed-out mutant once more,
   alone, before it reports either status.</li>
 <li><code>NOT VIABLE</code>: The mutation makes the build fail.</li>
-<li><code>ERRORED</code>: The test run reached no verdict: the test command, or a test binary it ran, was terminated by a signal
-  (an out-of-memory kill, for instance), or <code>go test</code> failed without any test reaching a result (a package it could
+<li><code>ERRORED</code>: The test run reached no verdict: the test command, a build tool such as the compiler, or a test binary
+  it ran was terminated by a signal (an out-of-memory kill, for instance), or <code>go test</code> failed without any test reaching a result (a package it could
   not load, or a test binary that could not start). The mutation was neither caught nor missed, so it counts toward
   neither test efficacy nor mutator coverage, and the run logs an error.</li>
 <li><code>FLAKY</code>: With <code>--confirm-kills</code>, the tests killed the mutation,
