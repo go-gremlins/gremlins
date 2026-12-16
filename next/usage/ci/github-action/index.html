@@ -1296,6 +1296,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#runaway-mutants" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Runaway mutants
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#failing-the-build" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1460,6 +1471,17 @@
     <span class="md-ellipsis">
       
         Caching the test map
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#runaway-mutants" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Runaway mutants
       
     </span>
   </a>
@@ -1688,6 +1710,17 @@ caches in the cached directory. Pull requests restore maps saved on their base b
 <p>Each run saves a new cache entry, and GitHub evicts the oldest once the repository reaches its cache limit (10 GB by
 default). Only the test map is cached: the verdict cache (<a href="../../commands/unleash/#cache-dir"><code>--cache-dir</code></a>)
 stays yours to manage.</p>
+<h2 id="runaway-mutants">Runaway mutants<a class="headerlink" href="#runaway-mutants" title="Permanent link">&para;</a></h2>
+<p>A mutant can turn a loop into one that never ends and allocates on every pass. With a worker per CPU, a few of those
+can use up the runner's memory before their timeout fires, and the job dies with no result. Cap each mutant's test run
+with <a href="../../commands/unleash/#test-memory-limit"><code>--test-memory-limit</code></a>:</p>
+<div class="highlight"><pre><span></span><code><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">go-gremlins/gremlins-action@v2</span>
+<span class="w">        </span><span class="nt">with</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">args</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">--test-memory-limit=2G</span>
+</code></pre></div>
+<p>Gremlins ends a test run that goes over the limit and reports its mutant as <code>ERRORED</code>, then goes on with the rest.
+Choose a limit that, multiplied by the number of <a href="../../commands/unleash/workers/">workers</a>, fits in the runner's
+memory. To fail the step on such mutants, add <code>--fail-on errored</code> (see <a href="#failing-the-build">Failing the build</a>).</p>
 <h2 id="failing-the-build">Failing the build<a class="headerlink" href="#failing-the-build" title="Permanent link">&para;</a></h2>
 <p>The step fails whenever Gremlins exits with a non-zero code. To fail the job when mutation testing results are
 too low, pass Gremlins' thresholds in <code>args</code>:</p>
