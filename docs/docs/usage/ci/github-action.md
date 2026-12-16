@@ -172,5 +172,6 @@ The [exit code reference](../commands/unleash/index.md#exit-codes) says what eac
 [//]: # (@formatter:off)
 !!! note
     With `version: latest`, the action runs the newest Gremlins release, which can add failure codes or change what
-    this page describes. Pin a version or a range for stable behavior.
+    this page describes. Pin a version or a range for stable behavior, and read [Upgrading](../../upgrading.md)
+    before you move it.
 [//]: # (@formatter:on)

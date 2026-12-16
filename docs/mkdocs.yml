@@ -41,6 +41,7 @@ extra:
 nav:
   - Home: index.md
   - Install: install.md
+  - Upgrading: upgrading.md
   - Quick start: quick-start.md
   - Usage:
       - Commands:
