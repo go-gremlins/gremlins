@@ -44,6 +44,15 @@ version in a comment so Dependabot can update it:
 The action verifies every Gremlins archive it downloads against the
 release's `checksums.txt` and fails the step if the SHA-256 does not match.
 
+## Use the version pinned by your module
+
+If your module already [declares Gremlins as a Go tool dependency](../../install.md#as-a-tool-dependency), you can
+run that version without the action. After checking out the code and setting up Go, add a step in the module directory:
+
+```yaml
+- run: go tool gremlins unleash
+```
+
 ## Customization
 
 | Name          | Type     | Default        | Description                   |
