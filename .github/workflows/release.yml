@@ -12,6 +12,9 @@ jobs:
     permissions:
       contents: write
       packages: write
+      # cosign's keyless signing and the provenance attestation both need the OIDC token.
+      id-token: write
+      attestations: write
     env:
       DOCKER_CLI_EXPERIMENTAL: "enabled"
     steps:
@@ -38,6 +41,8 @@ jobs:
           go-version-file: 'go.mod'
           # A release must not build from a cache that PR runs could have written.
           cache: false
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -46,6 +51,21 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.WORKFLOW_PAT }}
+      - name: Attest the build provenance
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt
+      # The release is still a draft, so the provenance can join its assets, where
+      # `gh attestation verify --bundle` and Scorecard's Signed-Releases check find it.
+      - name: Attach the provenance to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          cp "$BUNDLE" provenance.intoto.jsonl
+          gh release upload "$TAG" provenance.intoto.jsonl --repo "$GITHUB_REPOSITORY"
   documentation:
     name: Build documentation
     if: ${{ github.event_name != 'pull_request' }}

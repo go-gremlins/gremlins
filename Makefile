@@ -47,9 +47,10 @@ goimports:
 fieldalignment:
 	fieldalignment -fix ./...
 
+# Signing needs the release workflow's OIDC identity, so a local snapshot skips it.
 .PHONY: snapshot
 snapshot:
-	${RELEASE} --snapshot --clean
+	${RELEASE} --snapshot --clean --skip=sign
 
 .PHONY: clean
 clean:
