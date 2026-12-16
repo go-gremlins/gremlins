@@ -888,12 +888,19 @@ gremlins unleash --remove-self-assignments
 A mutant can time out only because the machine was busy, for instance with
 the other workers' tests. With this flag, once every other mutant is done,
 Gremlins runs each `TIMED OUT` or `RUN TIMED OUT` mutant once more, one at a
-time, with the same timeout, and reports the verdict of that run. In the
+time, and reports the verdict of that run. In the
 [JSON output](#output) such a mutant has `"retried": true`.
 
+Since a timed-out mutant gets a second run, the first run of each mutant
+lowers the 60-second floor under a timeout from its package's own time to 10
+seconds (see [Timeout coefficient](#timeout-coefficient)). The second run keeps
+the 60 seconds, so a mutant that timed out only because the floor was short
+still gets its verdict.
+
 A mutant that ran with nothing beside it, with one worker or under
-[`--mutant`](#mutant), is not run again: a second run would only repeat it. A
-mutant that really hangs times out twice, so each one costs a second timeout.
+[`--mutant`](#mutant), is not run again: a second run would only repeat it,
+so its one run keeps the 60-second floor. A mutant that really hangs times out
+twice, so each one costs a second timeout.
 
 ```shell
 gremlins unleash --retry-timed-out
@@ -1085,6 +1092,11 @@ minutes, whose timeout is 50 minutes:
 - The package's tests take 2s → timeout = max(2s × 5, 60s) = 60 seconds
 - The package's tests take 30s → timeout = 30s × 5 = 2.5 minutes
 
+[`--timeout-min`](#timeout-min) replaces the 60-second floor. Under
+[`--retry-timed-out`](#retry-timed-out), a mutant's first run gets a floor of
+10 seconds instead, and only a mutant that times out pays the 60 seconds, on
+its second run.
+
 A mutant whose tests span several packages, under
 [`--cross-package`](#cross-package), gets the longest of their timeouts. A
 package without tests runs none, so it does not change the timeout. The whole
@@ -1150,11 +1162,10 @@ gremlins unleash --compile-allowance=5m
 
 A floor under each mutant's timeout:
 `timeout = max(test time × coefficient, timeout-min)`. Use it when a fast
-suite gives a bound too tight for mutants that hit slower failure paths. A
-timeout from a package's own time is then raised to at least 60 seconds and
-capped at the whole run's timeout (see
-[Timeout coefficient](#timeout-coefficient)), so there a `--timeout-min`
-changes it only above 60 seconds.
+suite gives a bound too tight for mutants that hit slower failure paths. It
+also replaces the 60-second floor under a timeout from a package's own time
+(see [Timeout coefficient](#timeout-coefficient)), lower or higher, on the
+first run of a mutant as on its second.
 
 The value needs a unit, such as `30s` or `2m`. Gremlins rejects a bare number
 like `30`, and `0` (the default) means no floor.
