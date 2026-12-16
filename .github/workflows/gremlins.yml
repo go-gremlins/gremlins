@@ -25,5 +25,22 @@ jobs:
       # engine the pull request ships.
       - name: Build Gremlins
         run: go build -o "$RUNNER_TEMP/gremlins" ./cmd/gremlins
+      # The test map is keyed per run and restored by prefix: Gremlins checks each
+      # entry against its test binary, so an old map only costs a re-map.
+      - name: Restore the test map
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gremlins-cache
+          key: gremlins-testmap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: gremlins-testmap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-
       - name: Run Gremlins
         run: '"$RUNNER_TEMP/gremlins" unleash --silent'
+        env:
+          GREMLINS_CACHE_DIR: ${{ runner.temp }}/gremlins-cache
+      # A run that fails its thresholds still builds a valid map.
+      - name: Save the test map
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gremlins-cache
+          key: gremlins-testmap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
