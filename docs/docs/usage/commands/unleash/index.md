@@ -118,11 +118,14 @@ gremlins unleash --arithmetic-base=false
 
 ### Cache dir
 
-:material-flag: `--cache-dir` · :material-sign-direction: Default: `""` (no cache)
+:material-flag: `--cache-dir` · :material-sign-direction: Default: `""` (no verdict cache)
 
 A directory, outside the module, in which Gremlins keeps each mutant's verdict under a key
 derived from the content of everything the verdict depends on. A later run over the same content
 reuses the verdict instead of running the mutant's tests again.
+
+To set the directory without this flag, use `unleash.cache-dir` in the configuration file or
+`GREMLINS_UNLEASH_CACHE_DIR`. The [test-selection map](#test-selection) has its own settings.
 
 The key holds the Gremlins binary, the Go toolchain and its build environment, every variable of
 the environment but `PWD`, `OLDPWD`, `SHLVL`, `_`, `GOTMPDIR` and those
@@ -977,10 +980,12 @@ survives, the report names the tests that ran against it:
 
 Go's coverage profile does not record which test executed a block, so Gremlins builds a map
 first: it compiles each package's test binary once and runs each test on its own with coverage.
-The map is cached under `gremlins/testmap` in the user cache directory, or inside `cache-dir` when it is set
-(with `GREMLINS_CACHE_DIR`, when you want a fixed place such as in CI), one file per package
-of each module checkout, so a run scoped to one package keeps the rest of the map. A package is
-re-mapped only when what its test binary is built from or a file under its `testdata` directory
+The map is cached under `gremlins/testmap` in the user cache directory. To put that subdirectory
+under a fixed path (for example, in CI), set the top-level `cache-dir` in the configuration file
+or `GREMLINS_CACHE_DIR`. Neither setting enables [verdict caching](#cache-dir).
+The map keeps one file per package of each module checkout, so a run scoped to one package keeps
+the rest of the map. A package is re-mapped only when what its test binary is built from or a file
+under its `testdata` directory
 changes. On an unchanged tree the map costs one `go env` and two `go list` for the run, then a
 parse of each package's files and a hash of its in-module dependencies, embedded files and
 `testdata`, with no compile and no test runs. Under `--cross-package` or `--coverpkg` each
