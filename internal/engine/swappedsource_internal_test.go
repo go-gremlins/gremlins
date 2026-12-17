@@ -1,0 +1,75 @@
+/*
+ * Copyright 2026 The Gremlins Authors
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
+ */
+
+package engine
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/go-gremlins/gremlins/internal/mutator"
+)
+
+func TestSwappedSourceIsTheTestedProgram(t *testing.T) {
+	const header = "package p\n\nvar _ = "
+	testCases := []struct {
+		name   string
+		expr   string
+		lastOp string
+		mt     mutator.Type
+		want   string
+	}{
+		{"lower precedence wraps the expression", "a + b & c", "&", mutator.InvertBitwise, "a + (b | c)"},
+		{
+			"higher precedence wraps the left operand", "n > 0 || n > 100 || n >= 200 || n <= 300", "||", mutator.InvertLogical,
+			"(n > 0 || n > 100 || n >= 200) && n <= 300",
+		},
+		{"binary operator is not glued to a unary one", "a+-b", "+", mutator.ArithmeticBase, "a- -b"},
+		{"unary operator is not glued to a binary one", "a+-b", "-", mutator.InvertNegatives, "a+ +b"},
+		{"parenthesized operand is not wrapped again", "(a + b) & c", "&", mutator.InvertBitwise, "((a + b) | c)"},
+		{"wraps under a comparison", "x == b & c", "&", mutator.InvertBitwise, "x == (b | c)"},
+		{"keeps the line break", "a &&\n\tb || c", "&&", mutator.InvertLogical, "(a ||\n\tb) || c"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			src := []byte(header + tc.expr + "\n")
+			m := mutantAt(t, src, tc.mt, len(header)+strings.LastIndex(tc.expr, tc.lastOp))
+
+			shown := m.swappedSource(src)
+
+			if want := header + tc.want + "\n"; string(shown) != want {
+				t.Errorf("want %q, got %q", want, shown)
+			}
+			sameProgram(t, shown, m.mutatedFile())
+		})
+	}
+}
+
+func mutantAt(t *testing.T, src []byte, mt mutator.Type, offset int) *TokenMutator {
+	t.Helper()
+	mutants, ok := discoverMutants(t, src)
+	if !ok {
+		t.Fatalf("%q does not parse", src)
+	}
+	for _, m := range mutants {
+		if m.Type() == mt && m.Position().Offset == offset {
+			return m
+		}
+	}
+	t.Fatalf("no %s mutant at offset %d", mt, offset)
+
+	return nil
+}
