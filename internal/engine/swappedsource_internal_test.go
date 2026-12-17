@@ -41,6 +41,8 @@ func TestSwappedSourceIsTheTestedProgram(t *testing.T) {
 		{"unary operator is not glued to a binary one", "a+-b", "-", mutator.InvertNegatives, "a+ +b"},
 		{"parenthesized operand is not wrapped again", "(a + b) & c", "&", mutator.InvertBitwise, "((a + b) | c)"},
 		{"wraps under a comparison", "x == b & c", "&", mutator.InvertBitwise, "x == (b | c)"},
+		{"closes the left operand before the token", "a+b|c", "|", mutator.InvertBitwise, "(a+b)&c"},
+		{"wraps the right operand of equal precedence", "a || b && c", "||", mutator.InvertLogical, "a && (b && c)"},
 		{"keeps the line break", "a &&\n\tb || c", "&&", mutator.InvertLogical, "(a ||\n\tb) || c"},
 	}
 	for _, tc := range testCases {
