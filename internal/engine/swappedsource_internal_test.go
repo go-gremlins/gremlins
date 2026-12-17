@@ -23,29 +23,34 @@ import (
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
+// swappedSourceHeader turns a swappedSourceCases expression into a file.
+const swappedSourceHeader = "package p\n\nvar _ = "
+
+// swappedSourceCases also seed the fuzz targets.
+var swappedSourceCases = []struct {
+	name   string
+	expr   string
+	lastOp string
+	mt     mutator.Type
+	want   string
+}{
+	{"lower precedence wraps the expression", "a + b & c", "&", mutator.InvertBitwise, "a + (b | c)"},
+	{
+		"higher precedence wraps the left operand", "n > 0 || n > 100 || n >= 200 || n <= 300", "||", mutator.InvertLogical,
+		"(n > 0 || n > 100 || n >= 200) && n <= 300",
+	},
+	{"binary operator is not glued to a unary one", "a+-b", "+", mutator.ArithmeticBase, "a- -b"},
+	{"unary operator is not glued to a binary one", "a+-b", "-", mutator.InvertNegatives, "a+ +b"},
+	{"parenthesized operand is not wrapped again", "(a + b) & c", "&", mutator.InvertBitwise, "((a + b) | c)"},
+	{"wraps under a comparison", "x == b & c", "&", mutator.InvertBitwise, "x == (b | c)"},
+	{"closes the left operand before the token", "a+b|c", "|", mutator.InvertBitwise, "(a+b)&c"},
+	{"wraps the right operand of equal precedence", "a || b && c", "||", mutator.InvertLogical, "a && (b && c)"},
+	{"keeps the line break", "a &&\n\tb || c", "&&", mutator.InvertLogical, "(a ||\n\tb) || c"},
+}
+
 func TestSwappedSourceIsTheTestedProgram(t *testing.T) {
-	const header = "package p\n\nvar _ = "
-	testCases := []struct {
-		name   string
-		expr   string
-		lastOp string
-		mt     mutator.Type
-		want   string
-	}{
-		{"lower precedence wraps the expression", "a + b & c", "&", mutator.InvertBitwise, "a + (b | c)"},
-		{
-			"higher precedence wraps the left operand", "n > 0 || n > 100 || n >= 200 || n <= 300", "||", mutator.InvertLogical,
-			"(n > 0 || n > 100 || n >= 200) && n <= 300",
-		},
-		{"binary operator is not glued to a unary one", "a+-b", "+", mutator.ArithmeticBase, "a- -b"},
-		{"unary operator is not glued to a binary one", "a+-b", "-", mutator.InvertNegatives, "a+ +b"},
-		{"parenthesized operand is not wrapped again", "(a + b) & c", "&", mutator.InvertBitwise, "((a + b) | c)"},
-		{"wraps under a comparison", "x == b & c", "&", mutator.InvertBitwise, "x == (b | c)"},
-		{"closes the left operand before the token", "a+b|c", "|", mutator.InvertBitwise, "(a+b)&c"},
-		{"wraps the right operand of equal precedence", "a || b && c", "||", mutator.InvertLogical, "a && (b && c)"},
-		{"keeps the line break", "a &&\n\tb || c", "&&", mutator.InvertLogical, "(a ||\n\tb) || c"},
-	}
-	for _, tc := range testCases {
+	const header = swappedSourceHeader
+	for _, tc := range swappedSourceCases {
 		t.Run(tc.name, func(t *testing.T) {
 			src := []byte(header + tc.expr + "\n")
 			m := mutantAt(t, src, tc.mt, len(header)+strings.LastIndex(tc.expr, tc.lastOp))

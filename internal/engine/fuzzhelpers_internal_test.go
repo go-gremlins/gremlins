@@ -22,6 +22,9 @@ import (
 	"go/parser"
 	"go/printer"
 	"go/token"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -105,4 +108,50 @@ func stripParens(n ast.Node) ast.Node {
 
 		return true
 	})
+}
+
+// maxSeedSize keeps the package's largest sources out of the seeds: checking
+// every mutant costs time in the square of the file's size, which under the
+// race detector takes tens of seconds and slows every fuzzing execution.
+const maxSeedSize = 10_000
+
+// addGoSeeds seeds f with the engine's fixtures, the package's own sources up
+// to maxSeedSize and the swappedSource cases, each as a whole file.
+func addGoSeeds(f *testing.F) {
+	f.Helper()
+	fixtures, err := filepath.Glob("testdata/fixtures/*")
+	if err != nil {
+		f.Fatal(err)
+	}
+	sources, err := filepath.Glob("*.go")
+	if err != nil {
+		f.Fatal(err)
+	}
+	for _, name := range append(fixtures, sources...) {
+		//nolint:gosec // name comes from globbing the package's own files
+		src, err := os.ReadFile(name)
+		if err != nil {
+			f.Fatal(err)
+		}
+		if strings.HasSuffix(name, "_test.go") || len(src) > maxSeedSize {
+			continue
+		}
+		f.Add(src)
+	}
+	for _, tc := range swappedSourceCases {
+		f.Add([]byte(swappedSourceHeader + tc.expr + "\n"))
+	}
+	for _, src := range operatorPositions {
+		f.Add([]byte(src))
+	}
+}
+
+// operatorPositions are small files with operators in statement, expression,
+// generic and closure position, which the fuzzer turns into Go more often
+// than it does the larger seeds.
+var operatorPositions = []string{
+	"package p\n\nfunc f(a, b int) {\n\ta += b\n\ta <<= 1\n\ta &^= b\n\ta++\n\tb--\n}\n",
+	"package p\n\nvar x = -a*b/c%d + e - f<<g>>h&i|j^k&^l\n",
+	"package p\n\nfunc f[T ~int | ~uint](a, b T) bool { return a < b && a >= b || a != b }\n",
+	"package p\n\nvar f = func(a int) int {\n\tfor a > 0 {\n\t\tif a == 1 {\n\t\t\tbreak\n\t\t}\n\t\ta--\n\t\tcontinue\n\t}\n\treturn ^a\n}\n",
 }
