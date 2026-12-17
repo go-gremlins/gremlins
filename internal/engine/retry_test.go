@@ -153,6 +153,9 @@ func TestTimedOutMutantsRunAgainAlone(t *testing.T) {
 			if len(res.Mutants) < 2 {
 				t.Fatalf("want several mutants, got %d", len(res.Mutants))
 			}
+			if res.Workers != workers {
+				t.Errorf("want the results to say %d workers, got %d", workers, res.Workers)
+			}
 			for _, m := range res.Mutants {
 				if m.Status() != tc.want || m.Retried() != tc.wantRetried || d.runs[m] != tc.wantRuns {
 					t.Errorf("%s: got %s, retried %t, %d runs; want %s, retried %t, %d runs",
