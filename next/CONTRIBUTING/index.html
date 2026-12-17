@@ -1418,6 +1418,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#what-a-pull-request-needs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a pull request needs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#commit-messages" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1619,6 +1630,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#what-a-pull-request-needs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a pull request needs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#commit-messages" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1729,8 +1751,8 @@ being accepted will increase.</p>
 <p>Gremlins is released with semantic versioning and
 follows <a href="https://docs.github.com/en/get-started/quickstart/github-flow">GitHub flow</a>, with the only difference that we
 open release branches when there is a <em>fix version</em> to release.</p>
-<p>When you open a <em>pull request</em>, a series of automatic checks kicks off. You can verify if your change makes those checks
-fail and adjust the code accordingly.</p>
+<p>When you open a <em>pull request</em>, a series of automatic checks kicks off: the linter, the test suite on Linux, macOS and
+Windows, CodeQL, and Gremlins run on its own code. A pull request is merged only when they pass.</p>
 <p>At this point, a member of the Gremlins team will review your code, possibly will
 discuss with you to understand it better, maybe ask for some changes and so on. Please expect that this process will be
 more thorough if you are a first time contributor: we need to know each other.</p>
@@ -1740,9 +1762,25 @@ history.</p>
 <p>Before a release, the code base will be frozen and no <em>pull request</em> will be accepted until the release is done, with
 the only exception of bug fixes. If you send a <em>pull request</em> during a code freeze, you will have to wait a little more
 before seeing it merged.</p>
+<h3 id="what-a-pull-request-needs">What a pull request needs<a class="headerlink" href="#what-a-pull-request-needs" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Go style.</strong> Code follows <a href="https://go.dev/doc/effective_go">Effective Go</a> and
+  the <a href="https://go.dev/wiki/CodeReviewComments">Go Code Review Comments</a>. It is formatted with <code>gofmt</code>, and imports are
+  grouped with <code>make goimports</code>.</li>
+<li><strong>A clean lint.</strong> <code>make lint</code> passes: <a href="https://golangci-lint.run">golangci-lint</a> with the repository's
+  <a href="https://github.com/go-gremlins/gremlins/blob/main/.golangci.yml"><code>.golangci.yml</code></a>, with no new <code>//nolint</code> unless the
+  comment next to it says why.</li>
+<li><strong>Tests.</strong> Every change comes with tests: a bug fix with a test that fails without it, a feature with tests for its
+  behaviour. <code>make test</code> (the whole suite, with the race detector) passes. Fixtures go in <code>testdata/</code> directories.</li>
+<li><strong>Docs.</strong> A change to a flag, a config key, the report, an exit code or anything else users see updates the docs in
+  <code>docs/docs</code> in the same pull request.</li>
+<li><strong>One topic.</strong> A pull request does one thing. Unrelated fixes go in their own.</li>
+</ul>
+<p><code>make all</code> runs the lint, the tests and the build in one go.</p>
 <h3 id="commit-messages">Commit messages<a class="headerlink" href="#commit-messages" title="Permanent link">&para;</a></h3>
-<p>Commit messages follow a convention. Here is an example:</p>
-<div class="highlight"><pre><span></span><code>area: do a specific thing
+<p>Commit messages, and the titles of pull requests, follow <a href="https://www.conventionalcommits.org">Conventional Commits</a>.
+Here is an example:</p>
+<div class="highlight"><pre><span></span><code>fix(engine): stop a mutant's tests when its build is killed
 
 Expand on what and how it is done, possibly spanning multiple lines and
 being descriptive.
@@ -1750,10 +1788,12 @@ being descriptive.
 Fixes #123
 </code></pre></div>
 <h4 id="first-line">First line<a class="headerlink" href="#first-line" title="Permanent link">&para;</a></h4>
-<p>This is a short one line summary of what has been done in the commit, prefixed by the package affected (ex. <code>mutator</code>
-, <code>docs</code>, etc.). The commit message should be written as it is answering the question "This commit changes Gremlins to
-..."</p>
-<p>The first line is separated from the rest by a blank line.</p>
+<p>The first line is <code>type(scope): summary</code>. The type is one of <code>feat</code>, <code>fix</code>, <code>docs</code>, <code>test</code>, <code>refactor</code>, <code>perf</code>, <code>build</code>,
+<code>ci</code> or <code>chore</code>; the scope, which is optional, is the package or area affected (<code>engine</code>, <code>report</code>, <code>unleash</code>, ...).
+The summary is short and written as if it answered the question "This commit changes Gremlins to ...". A breaking
+change adds <code>!</code> after the scope: <code>feat(unleash)!: ...</code>.</p>
+<p>The first line is separated from the rest by a blank line. Pull requests are squashed when merged, and the pull
+request's title becomes the first line of the commit, so the title follows the same format.</p>
 <h4 id="message-body">Message body<a class="headerlink" href="#message-body" title="Permanent link">&para;</a></h4>
 <p>The message body expands on the first line, adding details in a descriptive way. Try to use correct grammar and
 punctuation, and don't use Markdown, HTML or other markup languages.</p>
