@@ -572,7 +572,10 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 	}
 	mu.retryAlone(ctx, timedOut)
 
-	return results(append(mutants, timedOut...))
+	res := results(append(mutants, timedOut...))
+	res.Workers = pool.ActiveWorkers()
+
+	return res
 }
 
 // retryAlone runs each TIMED OUT or RUN TIMED OUT mutant once more, one at a

@@ -743,7 +743,7 @@ The output file in JSON format and has the following structure:
   //(16)
   "test_map": {"tests": 120, "mapped": 118, "reused": 96},
   //(17)
-  "config": {"unleash.workers": 0, "unleash.diff": "origin/main"},
+  "config": {"unleash.workers": 4, "unleash.diff": "origin/main"},
   //(18)
   "files": [
     {
@@ -842,7 +842,9 @@ The output file in JSON format and has the following structure:
     including one whose status came from the [verdict cache](#cache-dir); `matched_files` the changed Go files the
     run walked under `--diff`, and otherwise the files with a mutant. The report is written for every run that ends
     with a verdict, including one with no mutants in scope and a `--diff` that matched no file. A run removes the
-    report an earlier run left at the same path before it starts, so a missing report always means a failure.
+    report an earlier run left at the same path before it starts, so a missing report always means a failure. A
+    directory as `--output` stops the run before it starts; a link or a device such as `/dev/stdout` is written
+    through and never removed.
 15. The longest any mutant's tests were allowed, in seconds: the whole run's timeout. A mutant whose packages
     all have their own time from the coverage run gets a shorter one, in `timeout_used`. See
     [Timeout coefficient](#timeout-coefficient).
