@@ -2540,7 +2540,7 @@ can pipe it without a temporary file:</p>
 <span class="w">  </span><span class="c1">//(16)</span>
 <span class="w">  </span><span class="nt">"test_map"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"tests"</span><span class="p">:</span><span class="w"> </span><span class="mi">120</span><span class="p">,</span><span class="w"> </span><span class="nt">"mapped"</span><span class="p">:</span><span class="w"> </span><span class="mi">118</span><span class="p">,</span><span class="w"> </span><span class="nt">"reused"</span><span class="p">:</span><span class="w"> </span><span class="mi">96</span><span class="p">},</span>
 <span class="w">  </span><span class="c1">//(17)</span>
-<span class="w">  </span><span class="nt">"config"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"unleash.workers"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"unleash.diff"</span><span class="p">:</span><span class="w"> </span><span class="s2">"origin/main"</span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"config"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"unleash.workers"</span><span class="p">:</span><span class="w"> </span><span class="mi">4</span><span class="p">,</span><span class="w"> </span><span class="nt">"unleash.diff"</span><span class="p">:</span><span class="w"> </span><span class="s2">"origin/main"</span><span class="p">},</span>
 <span class="w">  </span><span class="c1">//(18)</span>
 <span class="w">  </span><span class="nt">"files"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
 <span class="w">    </span><span class="p">{</span>
@@ -2637,7 +2637,9 @@ can pipe it without a temporary file:</p>
     including one whose status came from the <a href="#cache-dir">verdict cache</a>; <code>matched_files</code> the changed Go files the
     run walked under <code>--diff</code>, and otherwise the files with a mutant. The report is written for every run that ends
     with a verdict, including one with no mutants in scope and a <code>--diff</code> that matched no file. A run removes the
-    report an earlier run left at the same path before it starts, so a missing report always means a failure.</li>
+    report an earlier run left at the same path before it starts, so a missing report always means a failure. A
+    directory as <code>--output</code> stops the run before it starts; a link or a device such as <code>/dev/stdout</code> is written
+    through and never removed.</li>
 <li>The longest any mutant's tests were allowed, in seconds: the whole run's timeout. A mutant whose packages
     all have their own time from the coverage run gets a shorter one, in <code>timeout_used</code>. See
     <a href="#timeout-coefficient">Timeout coefficient</a>.</li>
