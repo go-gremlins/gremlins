@@ -500,9 +500,10 @@ func (r *reportStatus) assess(results Results) error {
 	// No killed or lived mutant leaves no efficacy to score; NOT COVERED
 	// mutants still score 0% mutant coverage.
 	scored := r.killed+r.lived > 0
-	// Get casts an int threshold too; an unset one is 0, which no score is below.
-	et := configuration.Get[float64](configuration.UnleashThresholdEfficacyKey)
-	ct := configuration.Get[float64](configuration.UnleashThresholdMCoverageKey)
+	et, ct, err := runThresholds()
+	if err != nil {
+		return err
+	}
 	floors, err := packageFloors()
 	if err != nil {
 		return err

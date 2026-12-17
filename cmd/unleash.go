@@ -181,7 +181,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if err != nil {
 			return fmt.Errorf("not in a Go module: %w", err)
 		}
-		if err := report.CheckPackageThresholds(mod.Name, mod.Root); err != nil {
+		if err := report.CheckThresholds(mod.Name, mod.Root); err != nil {
 			return err
 		}
 		if err := resolveCacheDir(mod.Root); err != nil {
