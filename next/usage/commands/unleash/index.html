@@ -2124,10 +2124,12 @@ mutants, and writes it as <code>coverage_reason</code> in the <a href="#output">
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--arithmetic-base<span class="o">=</span><span class="nb">false</span>
 </code></pre></div>
 <h3 id="cache-dir">Cache dir<a class="headerlink" href="#cache-dir" title="Permanent link">&para;</a></h3>
-<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--cache-dir</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>""</code> (no cache)</p>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--cache-dir</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>""</code> (no verdict cache)</p>
 <p>A directory, outside the module, in which Gremlins keeps each mutant's verdict under a key
 derived from the content of everything the verdict depends on. A later run over the same content
 reuses the verdict instead of running the mutant's tests again.</p>
+<p>To set the directory without this flag, use <code>unleash.cache-dir</code> in the configuration file or
+<code>GREMLINS_UNLEASH_CACHE_DIR</code>. The <a href="#test-selection">test-selection map</a> has its own settings.</p>
 <p>The key holds the Gremlins binary, the Go toolchain and its build environment, every variable of
 the environment but <code>PWD</code>, <code>OLDPWD</code>, <code>SHLVL</code>, <code>_</code>, <code>GOTMPDIR</code> and those
 <a href="#cache-env-ignore"><code>--cache-env-ignore</code></a> names, <a href="#cache-salt"><code>--cache-salt</code></a>, <code>--tags</code>,
@@ -2736,10 +2738,12 @@ survives, the report names the tests that ran against it:</p>
 </code></pre></div>
 <p>Go's coverage profile does not record which test executed a block, so Gremlins builds a map
 first: it compiles each package's test binary once and runs each test on its own with coverage.
-The map is cached under <code>gremlins/testmap</code> in the user cache directory, or inside <code>cache-dir</code> when it is set
-(with <code>GREMLINS_CACHE_DIR</code>, when you want a fixed place such as in CI), one file per package
-of each module checkout, so a run scoped to one package keeps the rest of the map. A package is
-re-mapped only when what its test binary is built from or a file under its <code>testdata</code> directory
+The map is cached under <code>gremlins/testmap</code> in the user cache directory. To put that subdirectory
+under a fixed path (for example, in CI), set the top-level <code>cache-dir</code> in the configuration file
+or <code>GREMLINS_CACHE_DIR</code>. Neither setting enables <a href="#cache-dir">verdict caching</a>.
+The map keeps one file per package of each module checkout, so a run scoped to one package keeps
+the rest of the map. A package is re-mapped only when what its test binary is built from or a file
+under its <code>testdata</code> directory
 changes. On an unchanged tree the map costs one <code>go env</code> and two <code>go list</code> for the run, then a
 parse of each package's files and a hash of its in-module dependencies, embedded files and
 <code>testdata</code>, with no compile and no test runs. Under <code>--cross-package</code> or <code>--coverpkg</code> each
