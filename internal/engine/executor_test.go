@@ -832,6 +832,20 @@ func TestCPU(t *testing.T) {
 			wantTestCPU: 1,
 			cpuPresent:  true,
 		},
+		{
+			name:        "integration mode halves a larger CPU override",
+			intMode:     true,
+			testCPU:     8,
+			wantTestCPU: 4,
+			cpuPresent:  true,
+		},
+		{
+			name:        "integration mode keeps at least one CPU",
+			intMode:     true,
+			testCPU:     1,
+			wantTestCPU: 1,
+			cpuPresent:  true,
+		},
 	}
 	for _, tc := range testCases {
 		tc := tc

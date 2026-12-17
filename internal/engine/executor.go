@@ -181,8 +181,8 @@ func NewExecutorDealer(ctx context.Context, mod gomodule.GoModule, wdd workdir.D
 		coefficient = tCoefficient
 	}
 
-	if testCPU != 0 && integrationMode {
-		testCPU /= testCPU
+	if testCPU > 1 && integrationMode {
+		testCPU /= 2
 	}
 
 	// runUnleash has already rejected a value it cannot read.
