@@ -8,6 +8,7 @@
 [![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/go-gremlins/gremlins/gremlins.yml?label=gremlins&logo=github)](https://github.com/go-gremlins/gremlins/actions/workflows/gremlins.yml)
 [![Codecov](https://img.shields.io/codecov/c/github/go-gremlins/gremlins?logo=codecov)](https://codecov.io/gh/go-gremlins/gremlins)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/go-gremlins/gremlins/badge)](https://scorecard.dev/viewer/?uri=github.com/go-gremlins/gremlins)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18275/badge)](https://www.bestpractices.dev/projects/18275)
 [![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fgo-gremlins%2Fgremlins.svg?type=shield)](https://app.fossa.com/projects/git%2Bgithub.com%2Fgo-gremlins%2Fgremlins?ref=badge_shield)
 
 Gremlins is a mutation testing tool for Go. It makes small changes to your code, runs your tests against each one, and
