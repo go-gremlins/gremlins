@@ -70,7 +70,7 @@ type Results struct {
 	// Timeout is how long each mutant's tests were allowed.
 	Timeout time.Duration
 	// BaselineUnverified is set when nothing showed the unmutated suite
-	// passing on this tree: a reused coverage profile with no fingerprint.
+	// passing on this tree.
 	BaselineUnverified bool
 	// MutantRun is set when --mutant picked the mutants: the run's verdict is
 	// then theirs, and a threshold's gives way to it.
@@ -238,7 +238,11 @@ func (r *reportStatus) reportFindings() {
 		r.fullRunReport()
 	}
 	if r.baselineUnverified {
-		log.Infoln("Baseline: not verified, the reused coverage profile has no Gremlins fingerprint")
+		if configuration.Get[string](configuration.UnleashCoverageProfileKey) != "" {
+			log.Infoln("Baseline: not verified, the reused coverage profile has no Gremlins fingerprint")
+		} else {
+			log.Infoln("Baseline: not verified, --mutant skips the coverage run")
+		}
 	}
 }
 

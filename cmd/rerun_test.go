@@ -350,7 +350,8 @@ func TestUnleashReportCarriesTheRunsTimingAndTestMap(t *testing.T) {
 	viper.Set(configuration.MutantTypeEnabledKey(mutator.ConditionalsNegation), true)
 	viper.Set(configuration.UnleashOutputKey, output)
 	defer viper.Reset()
-	log.Init(io.Discard, io.Discard)
+	out := &bytes.Buffer{}
+	log.Init(out, io.Discard)
 	defer log.Reset()
 
 	if err := runUnleash(context.Background())(nil, []string{root}); err != nil {
@@ -362,8 +363,9 @@ func TestUnleashReportCarriesTheRunsTimingAndTestMap(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got struct {
-		Timeout float64 `json:"timeout"`
-		TestMap struct {
+		BaselineVerified *bool   `json:"baseline_verified"`
+		Timeout          float64 `json:"timeout"`
+		TestMap          struct {
 			Tests int `json:"tests"`
 		} `json:"test_map"`
 		Files []struct {
@@ -375,6 +377,12 @@ func TestUnleashReportCarriesTheRunsTimingAndTestMap(t *testing.T) {
 	}
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatal(err)
+	}
+	if got.BaselineVerified == nil || *got.BaselineVerified {
+		t.Errorf("want baseline_verified false for --mutant, got %s", data)
+	}
+	if !strings.Contains(out.String(), "Baseline: not verified, --mutant skips the coverage run") {
+		t.Errorf("want an unverified baseline for --mutant, got %s", out)
 	}
 	if got.Timeout != 90 || got.TestMap.Tests == 0 {
 		t.Errorf("want a 90s timeout and a test map, got %s", data)

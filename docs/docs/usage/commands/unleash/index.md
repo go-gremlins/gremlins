@@ -668,6 +668,9 @@ mutant run, and a mutant the map says no test reaches is NOT COVERED without run
 derive a timeout from, a mutant times out after `--timeout-min`, or 5 minutes when it is not set, or at
 `--timeout-max` when that is lower.
 
+Without a [coverage profile](#coverage-profile), the summary says `Baseline: not verified` and the JSON report has
+`"baseline_verified": false`. A KILLED mutant alone cannot tell you whether the unmutated tests passed.
+
 The status of each mutant is printed, and `--output` writes the usual JSON report. The exit code is 0 when every
 mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, see [Exit codes](#exit-codes)).
 
