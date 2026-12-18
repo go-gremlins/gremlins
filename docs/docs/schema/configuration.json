@@ -117,10 +117,10 @@
         },
         "map-workers": {
           "title": "Map workers",
-          "description": "How many of a package's tests the test-selection map runs at once",
+          "description": "How many of a package's tests the test-selection map runs at once; 0 means half the CPUs",
           "type": "integer",
-          "default": 1,
-          "minimum": 1
+          "default": 0,
+          "minimum": 0
         },
         "threshold": {
           "title": "Thresholds",

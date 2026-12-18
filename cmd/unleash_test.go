@@ -182,7 +182,7 @@ func TestUnleash(t *testing.T) {
 		{
 			name:     "map-workers",
 			flagType: "int",
-			defValue: "1",
+			defValue: "0",
 		},
 		{
 			name:      "output",

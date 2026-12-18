@@ -655,6 +655,26 @@ Enables/disables the [INVERT NEGATIVES](../../mutations/invert_negatives.md) mut
 gremlins unleash --invert_negatives=false
 ```
 
+### Map workers
+
+:material-flag: `--map-workers` · :material-sign-direction: Default: `0` (half the CPUs)
+
+How many of a package's tests the [test-selection](#test-selection) map runs at once, each in
+its own process. `0` means half the CPUs, at least one; `1` maps one test at a time.
+
+Above one, each mapping run passes `-test.v` so that Gremlins can see a skip. A test that fails
+or skips beside others is run again alone, and that run is the one the map keeps, so tests that
+share a port, a database or a file in the module cannot change the map by running side by side;
+they only cost a second run. If a test still fails alone, its package runs its whole suite for
+every mutant, as it does with one worker.
+
+Lower it when the tests are heavy enough that several at once would exhaust memory or a shared
+service:
+
+```shell
+gremlins unleash --map-workers=1
+```
+
 ### Mutant
 
 :material-flag: `--mutant` · :material-sign-direction: Default: empty
@@ -1232,8 +1252,7 @@ gremlins unleash --timeout-max=2m
 Gremlins runs in parallel mode, which means that more than one test at a time will be performed, based on the number of
 CPU cores available.
 
-By default, Gremlins will use all the available CPU cores of, and , in _integration mode_, it will use half of the
-available CPU cores.
+By default, Gremlins uses one worker for each CPU core, and in _integration mode_ half as many.
 
 The `--workers` flag allows to override the number of CPUs to use (`0` means use the default).
 
