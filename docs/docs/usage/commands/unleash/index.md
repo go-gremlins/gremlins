@@ -376,7 +376,7 @@ gremlins unleash --cross-package
 !!! tip
     A line executed only by another package's tests is `NOT COVERED` and never tested. Add
     [`--coverpkg`](#cover-packages) with your module's packages so the coverage run counts it,
-    or combine this flag with [`--test-selection`](#test-selection), whose map sees those lines.
+    or keep [`--test-selection`](#test-selection) on (the default), whose map sees those lines.
 [//]: # (@formatter:on)
 
 ### Exclude files
@@ -662,9 +662,10 @@ gremlins unleash --invert_negatives=false
 Tests only the mutants with these [IDs](#mutant-ids), comma-separated, so a test written to kill one can be checked in
 seconds instead of rerunning everything. A unique prefix of an ID is enough.
 
-There is no coverage run, and `--diff` does not apply. Without `--test-selection`, each mutant's package tests run once
-against it, so a mutant no test reaches is LIVED. With `--test-selection`, only the tests the test map lists for the
-mutant run, and a mutant the map says no test reaches is NOT COVERED without running anything. With no coverage run to
+There is no coverage run, and `--diff` does not apply. With [`--test-selection`](#test-selection) on (the default),
+only the tests the test map lists for the mutant run, and a mutant the map says no test reaches is NOT COVERED without
+running anything. With `--test-selection=false`, each mutant's package tests run once against it, so a mutant no test
+reaches is LIVED. With no coverage run to
 derive a timeout from, a mutant times out after `--timeout-min`, or 5 minutes when it is not set, or at
 `--timeout-max` when that is lower.
 
@@ -853,7 +854,7 @@ The output file in JSON format and has the following structure:
     [Timeout coefficient](#timeout-coefficient).
 16. Only with [`--diff`](#diff): the base, and each changed Go file with its changed lines. `walked` is false for a
     file the run never reached, such as one outside the packages given.
-17. Only with [`--test-selection`](#test-selection): how many tests the map tried, how many it holds and how many
+17. Only with [`--test-selection`](#test-selection) on (the default): how many tests the map tried, how many it holds and how many
     came from its cache.
 18. Every setting the run read, after flags, the config file and defaults, keyed as in the
     [configuration file](../../configuration.md), plus `unleash.mutant`. `unleash.workers` is the number of workers
@@ -969,11 +970,10 @@ On Windows the flag is accepted and not enforced, and the run says so once.
 
 ### Test selection
 
-:material-flag: `--test-selection` · :material-sign-direction: Default: `false`
+:material-flag: `--test-selection` · :material-sign-direction: Default: `true`
 
-By default a mutant is tested by every test of its package. With this flag Gremlins runs only the
-tests that execute the mutated line, in one `go test` with a `-run` pattern. When a mutant
-survives, the report names the tests that ran against it:
+Gremlins runs only the tests that execute the mutated line, in one `go test` with a `-run`
+pattern. When a mutant survives, the report names the tests that ran against it:
 
 ```
          LIVED CONDITIONALS_BOUNDARY at vm/vm.go:6:10
@@ -1002,18 +1002,20 @@ function named like a builtin, to `TestMain`, to a dependency, an embedded file,
 file (fuzz corpora included) or the build settings, and any change under `--cross-package` or
 `--coverpkg`. A package that does not load leaves the others' narrowing alone.
 
+To test each mutant with every test of its package instead, turn it off:
+
 ```shell
-gremlins unleash --test-selection
+gremlins unleash --test-selection=false
 ```
 
 The two flags compose:
 
 | flags | what runs for a mutant in package P |
 |---|---|
-| neither | P's whole test suite |
-| `--test-selection` | P's tests that execute the mutated line |
-| `--cross-package` | the whole suites of P and of the packages that depend on P |
-| both | the tests in P and its dependents that execute the mutated line |
+| neither (the default) | P's tests that execute the mutated line |
+| `--test-selection=false` | P's whole test suite |
+| `--cross-package` | the tests in P and its dependents that execute the mutated line |
+| `--cross-package --test-selection=false` | the whole suites of P and of the packages that depend on P |
 
 With `--cross-package` the map covers the whole module, since a test that reaches the mutant can
 be anywhere; without it, only the scanned packages are mapped.

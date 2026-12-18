@@ -91,7 +91,7 @@ Each entry of `files[]` has a `file_name` and its `mutations[]`. The fields an a
 | `status` | `LIVED`, `KILLED`, `NOT COVERED`, `TIMED OUT`, `RUN TIMED OUT`, `NOT VIABLE`, `ERRORED`, `FLAKY` or `SKIPPED`. |
 | `line`, `column`, `function` | Where the mutant is. |
 | `original`, `mutated` | The line before and after the change. |
-| `tests_run` | With `--test-selection`, the tests that reached the mutant and still passed: the first ones to strengthen. |
+| `tests_run` | With `--test-selection` on (the default), the tests that reached the mutant and still passed: the first ones to strengthen. |
 | `coverage_reason` | For a `NOT COVERED` mutant, why no test reaches it, and whether a test or a code change fixes that. |
 | `killed_by` | For a `KILLED` mutant, the tests that failed against it. After `--mutant`, it shows whether the new test is the one that killed it. |
 | `reason`, `reason_detail` | Why the mutant has its status when the status alone doesn't say: `timeout`, `memory_limit`, `build_failed`, `not_in_diff`, `suppressed` and so on, with the specifics. |
