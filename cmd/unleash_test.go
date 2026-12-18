@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"go/token"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -1067,6 +1068,28 @@ func TestUnleashHelpListsTheExitCodes(t *testing.T) {
 		if !strings.Contains(c.cmd.Long, want) {
 			t.Errorf("unleash --help lacks %q:\n%s", want, c.cmd.Long)
 		}
+	}
+}
+
+func TestUnleashWritesCIOutputInTheCallingDirectory(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go tool")
+	}
+	dir := filepath.Join(rerunModule(t), "other")
+	t.Chdir(dir)
+	viper.Set(configuration.UnleashCIOutputKey, "ci.out")
+	viper.Set(configuration.MutantTypeEnabledKey(mutator.ConditionalsNegation), true)
+	defer viper.Reset()
+
+	if err := runUnleash(context.Background())(nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	data, err := fs.ReadFile(os.DirFS(dir), "ci.out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "mutants-total=") {
+		t.Errorf("want the mutant count in ci.out, got %s", data)
 	}
 }
 

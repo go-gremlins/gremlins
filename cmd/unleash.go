@@ -166,6 +166,9 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if err := clearOutput(); err != nil {
 			return err
 		}
+		if err := resolveCIOutput(); err != nil {
+			return err
+		}
 		log.Infoln("Starting...")
 		if memoryLimit != 0 && !engine.MemoryLimitEnforced { //nomutant:conditionals-negation only Windows gets here, and its tests kill it
 			log.Infof("--%s is not enforced on %s: test runs have no memory limit\n", paramTestMemoryLimit, runtime.GOOS)
@@ -220,6 +223,30 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 
 		return report.Do(results)
 	}
+}
+
+func resolveCIOutput() error {
+	output := configuration.Get[string](configuration.UnleashCIOutputKey)
+	if output == "" || filepath.IsAbs(output) {
+		return nil
+	}
+
+	var abs string
+	var err error
+	if filepath.VolumeName(output) != "" || os.IsPathSeparator(output[0]) {
+		abs, err = filepath.Abs(output)
+	} else {
+		// Keep trailing separators and .. after symlinks for the OS to resolve.
+		var wd string
+		wd, err = os.Getwd()
+		abs = wd + string(filepath.Separator) + output
+	}
+	if err != nil {
+		return fmt.Errorf("cannot resolve --%s: %w", paramCIOutput, err)
+	}
+	configuration.Set(configuration.UnleashCIOutputKey, abs)
+
+	return nil
 }
 
 // clearOutput makes --output absolute, since the coverage run changes
