@@ -161,6 +161,7 @@ func TestOutputScanner(t *testing.T) {
 		failedRun   bool
 		buildFailed bool
 		signalled   bool
+		toolKilled  bool
 		killedBy    []string
 	}{
 		"a failing test": {
@@ -234,6 +235,31 @@ func TestOutputScanner(t *testing.T) {
 				"FAIL\texample.com/pkg [build failed]\nFAIL\n",
 			buildFailed: true,
 		},
+		"a compiler killed by a signal": {
+			output: "example.com/pkg: /usr/local/go/pkg/tool/linux_amd64/compile: signal: killed\n" +
+				"FAIL\texample.com/pkg [build failed]\nFAIL\n",
+			buildFailed: true,
+			toolKilled:  true,
+		},
+		"a linker that dumped core": {
+			output: "example.com/pkg.test: /usr/local/go/pkg/tool/linux_amd64/link: signal: segmentation fault (core dumped)\n" +
+				"FAIL\texample.com/pkg [build failed]\nFAIL\n",
+			buildFailed: true,
+			toolKilled:  true,
+		},
+		// A test's own output is indented; go's line for a build tool starts at column 0.
+		"a failing test that reports a signalled subprocess, beside a build failure": {
+			output: "# example.com/a\n./x.go:5:2: undefined: missing\nFAIL\texample.com/a [build failed]\n" +
+				"--- FAIL: TestRun (0.01s)\n    x_test.go:12: run: signal: killed\nFAIL\nFAIL\texample.com/b\t0.012s\nFAIL\n",
+			failedRun:   true,
+			buildFailed: true,
+			killedBy:    []string{"example.com/b.TestRun"},
+		},
+		"a compile error that mentions a signal": {
+			output: "# example.com/pkg\n./x.go:5:2: undefined: signal\n./x.go:6:2: signal declared and not used\n" +
+				"FAIL\texample.com/pkg [build failed]\nFAIL\n",
+			buildFailed: true,
+		},
 		"a missing GOTMPDIR": {
 			output: "go: creating work dir: stat /nonexistent: no such file or directory\n",
 		},
@@ -265,6 +291,9 @@ func TestOutputScanner(t *testing.T) {
 				}
 				if got := sut.sawSignalledTestBinary(); got != tc.signalled {
 					t.Fatalf("split at %d: sawSignalledTestBinary() = %v, want %v", i, got, tc.signalled)
+				}
+				if got := sut.sawSignalledBuildTool(); got != tc.toolKilled {
+					t.Fatalf("split at %d: sawSignalledBuildTool() = %v, want %v", i, got, tc.toolKilled)
 				}
 				if diff := cmp.Diff(tc.killedBy, sut.failedTests()); diff != "" {
 					t.Fatalf("split at %d: failedTests() mismatch (-want +got):\n%s", i, diff)

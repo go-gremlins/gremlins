@@ -22,6 +22,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -101,23 +102,37 @@ func (h *cacheHarness) buildIn(callingDir, helper, buildIDs string, opts ...cove
 	return tm
 }
 
+// compiled returns the packages whose tests the last build compiled, sorted.
+func (h *cacheHarness) compiled() []string {
+	h.t.Helper()
+
+	return h.logged("compile ")
+}
+
 // testsRun returns the tests the last build actually executed, sorted.
 func (h *cacheHarness) testsRun() []string {
+	h.t.Helper()
+
+	return h.logged("run ")
+}
+
+// logged returns what the last build logged under prefix, sorted.
+func (h *cacheHarness) logged(prefix string) []string {
 	h.t.Helper()
 
 	data, err := os.ReadFile(h.logPath)
 	if err != nil {
 		return nil
 	}
-	var run []string
+	var got []string
 	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-		if name, ok := strings.CutPrefix(line, "run "); ok {
-			run = append(run, name)
+		if name, ok := strings.CutPrefix(line, prefix); ok {
+			got = append(got, name)
 		}
 	}
-	sort.Strings(run)
+	sort.Strings(got)
 
-	return run
+	return got
 }
 
 // cacheFile is the file holding importPath's mapping, found by its content so
@@ -200,18 +215,21 @@ func TestMapCacheIsCountedInTheSummary(t *testing.T) {
 	}
 }
 
-// The build ID is computed over the package's own source AND every dependency's,
-// so a change anywhere beneath a package invalidates exactly the binaries that
-// link it — which is what this stands for.
-func TestMapCacheRemapsOnlyThePackageWhoseBuildIDChanged(t *testing.T) {
+// A change to one package's files re-maps that package and leaves the others
+// served from the cache.
+func TestMapCacheRemapsOnlyThePackageThatChanged(t *testing.T) {
 	h := newCacheHarness(t)
 
 	h.build("TestTestMapHelperProcess", "")
-	h.build("TestTestMapHelperProcess", "example.com/vm=changed-by-a-dependency")
+	h.edit("root/notes.txt", "a\n")
+	h.build("TestTestMapHelperProcess", "example.com=changed-by-an-edit")
 
-	want := []string{"TestSizeAscending"}
+	want := []string{"TestRangeAscending", "TestRangeDescending"}
 	if diff := cmp.Diff(want, h.testsRun()); diff != "" {
 		t.Errorf("only the changed package should be re-mapped (-want +got):\n%s", diff)
+	}
+	if got := h.compiled(); !slices.Equal(got, []string{"example.com"}) {
+		t.Errorf("want only example.com compiled, got %v", got)
 	}
 }
 
@@ -474,8 +492,10 @@ func TestMapCacheIsNotUsedWithAnEmptyBuildID(t *testing.T) {
 		h.env = quietCoverage(t)
 		h.build("TestTestMapHelperProcess", emptyIDs)
 
-		if diff := cmp.Diff(allTests(), h.testsRun()); diff != "" {
-			t.Errorf("want every test run (-want +got):\n%s", diff)
+		// The other package's entry is intact and nothing under it changed.
+		want := []string{"TestRangeAscending", "TestRangeDescending"}
+		if diff := cmp.Diff(want, h.testsRun()); diff != "" {
+			t.Errorf("want the package with the emptied entry re-mapped (-want +got):\n%s", diff)
 		}
 	})
 }

@@ -278,12 +278,14 @@ func (m *TokenMutator) SetRetried(retried bool) {
 	m.retried = retried
 }
 
-// CoverageReason says why the TokenMutator can't be covered, if it can't.
+// CoverageReason says why the coverage profile can't show a NOT COVERED
+// TokenMutator ran, if it can't.
 func (m *TokenMutator) CoverageReason() string {
 	return m.coverageReason
 }
 
-// SetCoverageReason records why the TokenMutator can't be covered.
+// SetCoverageReason records why the coverage profile can't show the
+// TokenMutator ran.
 func (m *TokenMutator) SetCoverageReason(reason string) {
 	m.coverageReason = reason
 }

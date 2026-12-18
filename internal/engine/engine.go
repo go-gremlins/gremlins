@@ -137,19 +137,22 @@ func WithProgress(p Progress) Option {
 	}
 }
 
-// Discover lists the mutants found, without testing them.
-func (mu *Engine) Discover() []mutator.Mutator {
+// Discover lists the mutants found, without testing them. The error is why
+// the root could not be walked.
+func (mu *Engine) Discover() ([]mutator.Mutator, error) {
 	mu.mutantStream = make(chan mutator.Mutator)
+	walkErr := make(chan error, 1)
 	go func() {
 		defer close(mu.mutantStream)
-		_, _ = mu.walk()
+		_, err := mu.walk()
+		walkErr <- err
 	}()
 	var mutants []mutator.Mutator
 	for m := range mu.mutantStream {
 		mutants = append(mutants, m)
 	}
 
-	return mutants
+	return mutants, <-walkErr
 }
 
 // Run executes the mutation testing.
@@ -520,12 +523,30 @@ func (mu *Engine) mutationStatus(pos token.Position, evaluated bool) mutator.Sta
 	return status
 }
 
+// firstRunShortener is an ExecutorDealer that can shorten each mutant's first
+// run when a TIMED OUT mutant is run again.
+type firstRunShortener interface {
+	ShortenFirstRuns()
+}
+
+// The run looks for the method with a type assertion, so a changed receiver
+// would turn the shortening off without a compile error.
+var _ firstRunShortener = (*MutantExecutorDealer)(nil)
+
 // poolName names the workers that test mutants.
 const poolName = "mutator"
 
 func (mu *Engine) executeTests(ctx context.Context) report.Results {
 	pool := workerpool.Initialize(poolName)
 	pool.Start()
+
+	// A mutant that ran with no other beside it, with one worker or under
+	// --mutant, would only repeat its run.
+	retry := configuration.Get[bool](configuration.UnleashRetryTimedOutKey) &&
+		pool.ActiveWorkers() > 1 && len(mu.mutantIDs) == 0
+	if s, ok := mu.jDealer.(firstRunShortener); ok && retry {
+		s.ShortenFirstRuns()
+	}
 
 	var mutants []mutator.Mutator
 	outCh := make(chan mutator.Mutator)
@@ -555,10 +576,6 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 		close(outCh)
 	}()
 
-	// A mutant that ran with no other beside it, with one worker or under
-	// --mutant, would only repeat its run.
-	retry := configuration.Get[bool](configuration.UnleashRetryTimedOutKey) &&
-		pool.ActiveWorkers() > 1 && len(mu.mutantIDs) == 0
 	var timedOut []mutator.Mutator
 	for m := range outCh {
 		if retry && (m.Status() == mutator.TimedOut || m.Status() == mutator.RunTimedOut) {
@@ -572,7 +589,10 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 	}
 	mu.retryAlone(ctx, timedOut)
 
-	return results(append(mutants, timedOut...))
+	res := results(append(mutants, timedOut...))
+	res.Workers = pool.ActiveWorkers()
+
+	return res
 }
 
 // retryAlone runs each TIMED OUT or RUN TIMED OUT mutant once more, one at a

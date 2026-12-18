@@ -211,6 +211,16 @@ func TestMutatorTestExecution(t *testing.T) {
 			wantLog:       "reached no verdict: go test exited 1, but no test binary ran and failed; its output began: go: creating work dir",
 		},
 		{
+			// The build failed because the compiler was killed, say for memory,
+			// not because the mutant does not compile.
+			name:          "if a build tool was signalled then mutation is ERRORED",
+			testResult:    fakeExecCommandSignalledBuildTool,
+			mutantStatus:  mutator.Runnable,
+			wantMutStatus: mutator.Errored,
+			wantReason:    mutator.ReasonSignal,
+			wantLog:       "reached no verdict: a build tool was terminated by a signal; its output began: example.com: /go/pkg/tool/compile: signal: killed",
+		},
+		{
 			// go exits 1 here as it does for a failing test, but the binary was killed.
 			name:          "if the test binary was signalled then mutation is ERRORED",
 			testResult:    fakeExecCommandSignalledTestBinary,
@@ -708,6 +718,90 @@ func TestMutantTimeoutFromItsPackages(t *testing.T) {
 	}
 }
 
+func TestFirstRunTimeoutWhenTimedOutMutantsRunAgain(t *testing.T) {
+	const pkg = "example.com/quick"
+	testCases := []struct {
+		name        string
+		first       mutator.Status
+		timeoutMin  time.Duration
+		shorten     bool
+		wantTimeout time.Duration
+	}{
+		{
+			name:        "without a second run, the first keeps the floor",
+			first:       mutator.Runnable,
+			wantTimeout: engine.MinPackageTimeout,
+		},
+		{
+			name:        "a first run gets the shorter floor",
+			first:       mutator.Runnable,
+			shorten:     true,
+			wantTimeout: engine.FirstRunPackageTimeout,
+		},
+		{
+			name:        "the run after a TIMED OUT keeps the floor",
+			first:       mutator.TimedOut,
+			shorten:     true,
+			wantTimeout: engine.MinPackageTimeout,
+		},
+		{
+			name:        "the run after a RUN TIMED OUT keeps the floor",
+			first:       mutator.RunTimedOut,
+			shorten:     true,
+			wantTimeout: engine.MinPackageTimeout,
+		},
+		{
+			name:        "a --timeout-min below the floor replaces it",
+			first:       mutator.TimedOut,
+			timeoutMin:  7 * time.Second,
+			shorten:     true,
+			wantTimeout: 7 * time.Second,
+		},
+		{
+			name:        "a --timeout-min is the floor of a first run too",
+			first:       mutator.Runnable,
+			timeoutMin:  90 * time.Second,
+			shorten:     true,
+			wantTimeout: 90 * time.Second,
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			viperSet(map[string]any{configuration.UnleashTimeoutMinKey: tc.timeoutMin})
+			defer viperReset()
+
+			mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+			holder := &commandHolder{}
+			mjd := engine.NewExecutorDealer(t.Context(), mod, newWdDealerStub(t), time.Hour,
+				engine.WithExecContext(fakeExecCommandSuccessWithHolder(holder)),
+				engine.WithPackageElapsed(map[string]time.Duration{pkg: time.Second}))
+			if tc.shorten {
+				mjd.ShortenFirstRuns()
+			}
+			mut := &mutantStub{status: tc.first, mutType: mutator.ConditionalsBoundary, pkg: pkg}
+			outCh := make(chan mutator.Mutator)
+			wg := sync.WaitGroup{}
+			wg.Add(1)
+			executor := mjd.NewExecutor(mut, outCh, &wg)
+			go func() {
+				<-outCh
+				close(outCh)
+			}()
+			executor.Start(&workerpool.Worker{Name: "test", ID: 1})
+			wg.Wait()
+
+			i := slices.Index(holder.args, "-timeout")
+			if i < 0 || i+1 == len(holder.args) || holder.args[i+1] != tc.wantTimeout.String() {
+				t.Errorf("expected -timeout %s, got: go %s", tc.wantTimeout, strings.Join(holder.args, " "))
+			}
+			// The report's timeout_used is the run's own, first or second.
+			if got := mut.Outcome().Timeout; got != tc.wantTimeout {
+				t.Errorf("outcome timeout = %s, want %s", got, tc.wantTimeout)
+			}
+		})
+	}
+}
+
 func TestCPU(t *testing.T) {
 	testCases := []struct {
 		name        string
@@ -735,6 +829,20 @@ func TestCPU(t *testing.T) {
 			name:        "integration mode overrides CPU to half",
 			intMode:     true,
 			testCPU:     2,
+			wantTestCPU: 1,
+			cpuPresent:  true,
+		},
+		{
+			name:        "integration mode halves a larger CPU override",
+			intMode:     true,
+			testCPU:     8,
+			wantTestCPU: 4,
+			cpuPresent:  true,
+		},
+		{
+			name:        "integration mode keeps at least one CPU",
+			intMode:     true,
+			testCPU:     1,
 			wantTestCPU: 1,
 			cpuPresent:  true,
 		},
@@ -848,6 +956,17 @@ func TestProcessSignalledTestBinary(_ *testing.T) {
 		return
 	}
 	fmt.Fprint(os.Stdout, "signal: killed\nFAIL\texample.com\t2.991s\nFAIL\n")
+	os.Exit(1) // skipcq: RVV-A0003
+}
+
+// TestProcessSignalledBuildTool is go test whose compiler was killed before it
+// printed anything, as an out-of-memory kill does.
+func TestProcessSignalledBuildTool(_ *testing.T) {
+	if os.Getenv("GO_TEST_PROCESS") != "1" {
+		return
+	}
+	fmt.Fprint(os.Stderr, "example.com: /go/pkg/tool/compile: signal: killed\n")
+	fmt.Fprint(os.Stdout, "FAIL\texample.com [build failed]\nFAIL\n")
 	os.Exit(1) // skipcq: RVV-A0003
 }
 
@@ -1014,6 +1133,13 @@ func fakeExecCommandGoBuildFailure(ctx context.Context, command string, args ...
 
 func fakeExecCommandSignalledTestBinary(ctx context.Context, command string, args ...string) *exec.Cmd {
 	cs := []string{"-test.run=TestProcessSignalledTestBinary", "--", command}
+	cs = append(cs, args...)
+
+	return getCmd(ctx, cs)
+}
+
+func fakeExecCommandSignalledBuildTool(ctx context.Context, command string, args ...string) *exec.Cmd {
+	cs := []string{"-test.run=TestProcessSignalledBuildTool", "--", command}
 	cs = append(cs, args...)
 
 	return getCmd(ctx, cs)

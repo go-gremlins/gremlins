@@ -32,7 +32,6 @@ import (
 	"github.com/hako/durafmt"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
-	"github.com/go-gremlins/gremlins/internal/engine/workerpool"
 	"github.com/go-gremlins/gremlins/internal/execution"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -76,6 +75,9 @@ type Results struct {
 	// MutantRun is set when --mutant picked the mutants: the run's verdict is
 	// then theirs, and a threshold's gives way to it.
 	MutantRun bool
+	// Workers is how many workers tested the mutants; 0 leaves the configured
+	// number in the report.
+	Workers int
 }
 
 // DiffFile is a Go file --diff changed, with the line ranges it changed.
@@ -397,7 +399,7 @@ func (r *reportStatus) fileReport() error {
 			Verdict:            r.verdict,
 			Diff:               r.outputDiff(),
 			TestMap:            r.outputTestMap(),
-			Config:             effectiveConfig(),
+			Config:             r.effectiveConfig(),
 			Timeout:            r.results.Timeout.Seconds(),
 			GoModule:           r.module,
 			TestEfficacy:       r.tEfficacy,
@@ -439,9 +441,11 @@ func (r *reportStatus) fileReport() error {
 
 // effectiveConfig is every setting the run read, with the number of workers
 // it used in place of the 0 that means one for each CPU.
-func effectiveConfig() map[string]any {
+func (r *reportStatus) effectiveConfig() map[string]any {
 	cfg := configuration.Effective()
-	cfg[configuration.UnleashWorkersKey] = workerpool.Size()
+	if r.results.Workers > 0 {
+		cfg[configuration.UnleashWorkersKey] = r.results.Workers
+	}
 
 	return cfg
 }

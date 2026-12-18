@@ -301,15 +301,110 @@ func TestAChangeUnderneathAChangedPackageReMapsAllOfIt(t *testing.T) {
 	}
 }
 
-// A moved build ID over unchanged source was changed from outside.
+// A change to a package the tests link, and nothing else, re-maps the whole
+// package: its lines are in no profile here, so nothing can be narrowed.
 func TestAChangeOutsideThePackageReMapsAllOfIt(t *testing.T) {
 	h := newCacheHarness(t)
 
 	h.buildCalc("TestTestMapHelperProcess", "")
+	h.edit("vm/vm.go", vmSource+"\nfunc Extra() {}\n")
 	h.buildCalc("TestTestMapHelperProcess", changedCalc)
 
 	if diff := cmp.Diff(bothCalcTests(), h.testsRun()); diff != "" {
 		t.Errorf("want the whole package re-mapped (-want +got):\n%s", diff)
+	}
+}
+
+// With nothing changed under a package, its binary would only be rebuilt to
+// learn what the cache already says, so it is not compiled at all: not even a
+// moved build ID, which only a toolchain edited in place could still move, is
+// asked for.
+func TestAnUnchangedPackageIsServedWithoutCompiling(t *testing.T) {
+	h := newCacheHarness(t)
+
+	first := h.buildCalc("TestTestMapHelperProcess", "")
+	second := h.buildCalc("TestTestMapHelperProcess", changedCalc)
+
+	if got := h.compiled(); len(got) != 0 {
+		t.Errorf("want nothing compiled, got %v", got)
+	}
+	if got := h.testsRun(); len(got) != 0 {
+		t.Errorf("want no test run, got %v", got)
+	}
+	for _, line := range []int{4, 8} {
+		if len(first.TestsFor(calcPos(line))) == 0 {
+			t.Fatalf("line %d: want a test mapped to it", line)
+		}
+		if diff := cmp.Diff(first.TestsFor(calcPos(line)), second.TestsFor(calcPos(line))); diff != "" {
+			t.Errorf("line %d: the served map selects other tests (-want +got):\n%s", line, diff)
+		}
+	}
+	if tests, reused := second.Stats(); tests != 2 || reused != 2 {
+		t.Errorf("want 2 tests, both reused, got %d and %d", tests, reused)
+	}
+}
+
+// A change to a file the binary is not built from leaves its build ID alone: the
+// entry is served after one compile, and records the new print so the next run
+// needs none.
+func TestAnEntryServedByBuildIDIsServedWithoutCompilingNextRun(t *testing.T) {
+	h := newCacheHarness(t)
+
+	h.buildCalc("TestTestMapHelperProcess", "")
+	h.edit("calc/notes.txt", "a\n")
+	h.buildCalc("TestTestMapHelperProcess", "")
+	if got := h.compiled(); len(got) != 1 {
+		t.Errorf("want calc compiled once to read its build ID, got %v", got)
+	}
+	if got := h.testsRun(); len(got) != 0 {
+		t.Errorf("want no test run, got %v", got)
+	}
+
+	h.buildCalc("TestTestMapHelperProcess", "")
+	if got := h.compiled(); len(got) != 0 {
+		t.Errorf("want nothing compiled once the print is stored, got %v", got)
+	}
+}
+
+// A print that could not be read does not replace the stored one, which later
+// runs still narrow on.
+func TestAnUnreadablePrintIsNotStored(t *testing.T) {
+	h := newCacheHarness(t)
+
+	h.buildCalc("TestTestMapHelperProcess", "")
+	h.buildCalc("TestTestMapHelperProcessNoGoEnv", "")
+	h.edit("calc/calc.go", calcSourceDoubleGrown)
+	h.buildCalc("TestTestMapHelperProcess", changedCalc)
+
+	if diff := cmp.Diff([]string{"TestDouble"}, h.testsRun()); diff != "" {
+		t.Errorf("want only the changed function's test re-mapped (-want +got):\n%s", diff)
+	}
+}
+
+// A print that cannot be stored costs the next run a compile, never this run.
+func TestAnEntryServedByBuildIDIsServedWhenItsPrintCannotBeStored(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs POSIX permissions, which root ignores")
+	}
+	h := newCacheHarness(t)
+
+	first := h.buildCalc("TestTestMapHelperProcess", "")
+	dir := filepath.Dir(h.cacheFile("example.com/calc"))
+	if err := os.Chmod(dir, 0o500); err != nil { //nolint:gosec // G302: a read-only directory, so the write fails
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o750) }) //nolint:gosec // G302: restores a directory for cleanup
+	h.edit("calc/notes.txt", "a\n")
+	second := h.buildCalc("TestTestMapHelperProcess", "")
+
+	if got := h.testsRun(); len(got) != 0 {
+		t.Errorf("want no test run, got %v", got)
+	}
+	if first.Len() != second.Len() {
+		t.Errorf("want %d tests from the cache, got %d", first.Len(), second.Len())
+	}
+	if want := "cannot write the test map cache for example.com/calc"; !strings.Contains(h.out.String(), want) {
+		t.Errorf("want %q in the log, got:\n%s", want, h.out)
 	}
 }
 
@@ -455,5 +550,27 @@ func TestUnreadableTestDataReMapsThePackage(t *testing.T) {
 	}
 	if !strings.Contains(h.out.String(), "cannot read the testdata of example.com/calc") {
 		t.Errorf("want the reason logged, got:\n%s", h.out)
+	}
+}
+
+// Testdata that turns unreadable after a package was mapped without any is a
+// change too: it reads as empty, as the absent one did.
+func TestTestDataTurnedUnreadableReMapsThePackage(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs POSIX permissions, which root ignores")
+	}
+	h := newCacheHarness(t)
+	h.buildCalc("TestTestMapHelperProcess", "")
+
+	h.edit("calc/testdata/locked/a.txt", "1\n")
+	locked := filepath.Join(h.pkgRoot, "calc", "testdata", "locked")
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o750) }) //nolint:gosec // G302: restores a directory for cleanup
+	h.buildCalc("TestTestMapHelperProcess", "")
+
+	if diff := cmp.Diff(bothCalcTests(), h.testsRun()); diff != "" {
+		t.Errorf("want the whole package re-mapped (-want +got):\n%s", diff)
 	}
 }

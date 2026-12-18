@@ -43,6 +43,11 @@ type retryDealer struct {
 	running    int
 	retrying   bool
 	overlapped bool
+	shortened  bool
+}
+
+func (d *retryDealer) ShortenFirstRuns() {
+	d.shortened = true
 }
 
 func (d *retryDealer) NewExecutor(mut mutator.Mutator, outCh chan<- mutator.Mutator, wg *sync.WaitGroup) workerpool.Executor {
@@ -148,6 +153,9 @@ func TestTimedOutMutantsRunAgainAlone(t *testing.T) {
 			if len(res.Mutants) < 2 {
 				t.Fatalf("want several mutants, got %d", len(res.Mutants))
 			}
+			if res.Workers != workers {
+				t.Errorf("want the results to say %d workers, got %d", workers, res.Workers)
+			}
 			for _, m := range res.Mutants {
 				if m.Status() != tc.want || m.Retried() != tc.wantRetried || d.runs[m] != tc.wantRuns {
 					t.Errorf("%s: got %s, retried %t, %d runs; want %s, retried %t, %d runs",
@@ -164,6 +172,10 @@ func TestTimedOutMutantsRunAgainAlone(t *testing.T) {
 			}
 			if d.overlapped {
 				t.Error("a second run overlapped another run")
+			}
+			// Only a run that tests timed-out mutants again may shorten the first.
+			if want := tc.wantRuns == 2; d.shortened != want {
+				t.Errorf("first runs shortened: %t, want %t", d.shortened, want)
 			}
 		})
 	}
@@ -223,5 +235,8 @@ func TestATimedOutMutantSelectedByIDRunsOnce(t *testing.T) {
 	}
 	if m := res.Mutants[0]; m.Status() != mutator.TimedOut || m.Retried() || d.runs[m] != 1 {
 		t.Errorf("got %s, retried %t, %d runs; want TIMED OUT from one run", m.Status(), m.Retried(), d.runs[m])
+	}
+	if d.shortened {
+		t.Error("a --mutant run shortened its first run, which nothing runs again")
 	}
 }

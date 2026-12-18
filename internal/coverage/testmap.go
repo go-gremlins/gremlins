@@ -21,6 +21,7 @@ import (
 	"cmp"
 	"fmt"
 	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -177,7 +178,8 @@ type mapResult struct {
 }
 
 // mapPackage maps a package's tests, except those the cache holds and the
-// change since cannot have reached. An empty cacheDir means no cache.
+// change since cannot have reached. A package nothing has changed under is
+// served from the cache without compiling. An empty cacheDir means no cache.
 func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) mapResult {
 	// Read before compiling, so an edit made meanwhile reads as a change next run.
 	source := c.sourceOf(pkg)
@@ -185,6 +187,17 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 	if !testDataOK {
 		log.Errorf("cannot read the testdata of %s, so all its tests will be re-mapped\n", pkg.importPath)
 	}
+	var cached cachedPackage
+	hit := false
+	if cacheDir != "" {
+		cached, hit = loadCachedPackage(cacheDir, pkg.importPath)
+	}
+	// A test can read its testdata as it runs, so a change there can reach any test.
+	hit = hit && testDataOK && cached.TestData == testData
+	if hit && unchanged(cached, source) {
+		return c.serveCached(tm, pkg.importPath, cached)
+	}
+
 	binary, err := c.compileTests(pkg.importPath)
 	if err != nil {
 		log.Errorf("cannot compile the tests of %s, so it will run its whole suite: %v\n", pkg.importPath, err)
@@ -202,19 +215,19 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 		log.Errorf("cannot identify the test binary of %s, so its mapping will not be cached: %v\n",
 			pkg.importPath, err)
 	}
-	var cached cachedPackage
-	hit := false
-	if id != "" && cacheDir != "" {
-		cached, hit = loadCachedPackage(cacheDir, pkg.importPath)
-	}
-	// A test can read its testdata as it runs, so a change there can reach any test.
-	hit = hit && testDataOK && cached.TestData == testData
+	hit = hit && id != ""
 	if hit && cached.BuildID == id {
-		for name, profile := range c.fromCache(cached.Tests) {
-			tm.profiles[TestID{Pkg: pkg.importPath, Name: name}] = profile
+		// The same binary under another print (a file it is not built from)
+		// means the stored print is out of date: store this one, so the next
+		// run needs no compile. A print that could not be read is not stored.
+		if source.Shell != "" {
+			cached.Source = source
+			if err := cached.save(cacheDir); err != nil {
+				log.Errorf("cannot write the test map cache for %s: %v\n", pkg.importPath, err)
+			}
 		}
 
-		return mapResult{tests: len(cached.Tests), reused: len(cached.Tests), mapped: true}
+		return c.serveCached(tm, pkg.importPath, cached)
 	}
 
 	names, err := c.listTests(pkg)
@@ -278,6 +291,30 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 	}
 
 	return mapResult{tests: len(names), reused: reused, mapped: true}
+}
+
+// unchanged reports whether a cached entry can be served without compiling the
+// package's tests: its source print, positions included, and its build inputs
+// equal the ones it was mapped under. The binary would then differ from the one
+// the entry was mapped from only in what neither print sees: a toolchain edited
+// in place under the same GOVERSION, a module cache dependency edited in place
+// (-modcacherw), the files a GOFLAGS -overlay names (only its text is hashed),
+// or the flags compileTests passes, which change only with cacheVersion. A print that could not be read (see sourceOf)
+// is a change.
+func unchanged(cached cachedPackage, now sourcePrint) bool {
+	was := cached.Source
+
+	return cached.BuildID != "" && now.Shell != "" &&
+		was.Shell == now.Shell && was.Inputs == now.Inputs && maps.Equal(was.Decls, now.Decls)
+}
+
+// serveCached puts every mapping of a cached entry in the map.
+func (c *Coverage) serveCached(tm *TestMap, importPath string, cached cachedPackage) mapResult {
+	for name, profile := range c.fromCache(cached.Tests) {
+		tm.profiles[TestID{Pkg: importPath, Name: name}] = profile
+	}
+
+	return mapResult{tests: len(cached.Tests), reused: len(cached.Tests), mapped: true}
 }
 
 // sourceOf is the package's source print, empty when it cannot be read or a
@@ -419,6 +456,8 @@ func parsePackageList(out string) []testPackage {
 }
 
 // compileTests builds the package's test binary, instrumented for coverage.
+// A change to the flags it passes needs a new cacheVersion: a package served
+// without compiling (see unchanged) never sees them.
 func (c *Coverage) compileTests(importPath string) (string, error) {
 	binary := filepath.Join(c.workDir, strings.NewReplacer("/", "_", ".", "_").Replace(importPath)+".test")
 	args := []string{"test", "-c", "-o", binary}

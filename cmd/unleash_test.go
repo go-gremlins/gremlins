@@ -25,6 +25,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -1181,17 +1182,104 @@ func TestUnleashLeavesStdoutOutputAlone(t *testing.T) {
 // A previous report that cannot be removed stops the run, rather than risk
 // leaving it in place.
 func TestUnleashStopsWhenItCannotRemoveTheOldReport(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a directory whose files cannot be removed")
+	}
 	defer viper.Reset()
 	dir := t.TempDir()
 	t.Chdir(dir)
-	// A non-empty directory where the report goes cannot be removed.
-	if err := os.MkdirAll(filepath.Join("report.json", "x"), 0o750); err != nil {
+	locked := filepath.Join(dir, "locked")
+	if err := os.Mkdir(locked, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	viper.Set(configuration.UnleashOutputKey, "report.json")
+	stale := filepath.Join(locked, "report.json")
+	if err := os.WriteFile(stale, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0o100); err != nil { //nolint:gosec // search only, so its file cannot be removed
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o750) }) //nolint:gosec // restored for the cleanup
+	viper.Set(configuration.UnleashOutputKey, stale)
 
 	err := runUnleash(context.Background())(nil, []string{dir})
 	if err == nil || !strings.Contains(err.Error(), "previous --output") {
 		t.Errorf("want an error about the previous --output file, got %v", err)
+	}
+}
+
+// A directory given as --output is refused before the run, and left alone:
+// only a report is ever removed.
+func TestUnleashRefusesADirectoryAsOutput(t *testing.T) {
+	defer viper.Reset()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.Mkdir("out", 0o750); err != nil {
+		t.Fatal(err)
+	}
+	viper.Set(configuration.UnleashOutputKey, "out")
+
+	err := runUnleash(context.Background())(nil, []string{dir})
+	if err == nil || !strings.Contains(err.Error(), "is a directory") {
+		t.Errorf("want an error saying --output is a directory, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "out")); err != nil {
+		t.Errorf("want the directory kept, got %v", err)
+	}
+}
+
+// A link given as --output is written through, as before, so neither the link
+// nor what it points at is removed.
+func TestUnleashKeepsALinkGivenAsOutput(t *testing.T) {
+	defer viper.Reset()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile("target.json", []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("target.json", "report.json"); err != nil {
+		t.Skipf("cannot make a link here: %v", err)
+	}
+	viper.Set(configuration.UnleashOutputKey, "report.json")
+
+	if err := clearOutput(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"report.json", "target.json"} {
+		if _, err := os.Lstat(filepath.Join(dir, name)); err != nil {
+			t.Errorf("want %s kept, got %v", name, err)
+		}
+	}
+}
+
+// --output under a path that cannot be read stops the run.
+func TestUnleashStopsWhenItCannotReadOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows reports a file used as a directory as not existing")
+	}
+	defer viper.Reset()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile("file", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	viper.Set(configuration.UnleashOutputKey, filepath.Join("file", "report.json"))
+
+	err := clearOutput()
+	if err == nil || !strings.Contains(err.Error(), "cannot read --output") {
+		t.Errorf("want an error reading --output, got %v", err)
+	}
+}
+
+// --mutant against a module root that cannot be walked says so, rather than
+// that the ID matches no mutant.
+func TestSelectMutantsReportsAnUnreadableRoot(t *testing.T) {
+	defer viper.Reset()
+	mod := gomodule.GoModule{Name: "example.com", Root: filepath.Join(t.TempDir(), "missing"), CallingDir: "."}
+
+	_, _, err := selectMutants(mod, []string{"calc/calc.go:Clamp:CONDITIONALS_NEGATION#1"})
+	if err == nil || !strings.Contains(err.Error(), "cannot list the module's mutants") {
+		t.Errorf("want an error listing the mutants, got %v", err)
 	}
 }

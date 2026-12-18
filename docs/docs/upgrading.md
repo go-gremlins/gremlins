@@ -1,0 +1,60 @@
+# Upgrading
+
+What to check when you move to a newer Gremlins, release by release. If you skip releases, read every section
+between the version you have and the one you install, oldest first.
+
+Each section lists changes that can break a script, a CI job or a configuration, and changes that can move your scores
+and so trip a threshold that passed before.
+
+## 0.9.0
+
+### Breaking changes
+
+- **`mutants_total` counts every mutant.** In the [JSON report](usage/commands/unleash/index.md#output) and in
+  [`--ci-output`](usage/commands/unleash/index.md#ci-output) (`mutants-total`), the total used to count only LIVED,
+  KILLED and NOT VIABLE mutants. It now counts every mutant, whatever its status, and the per-status counts add up to
+  it. A script that needs the old number can add killed, lived and not viable. The report carries `schema_version: 1`.
+- **`--diff` in a jj repository takes a jj revision.** In a Jujutsu repository, colocated with git or not,
+  [`--diff`](usage/commands/unleash/index.md#diff) is read as a jj revision. A git ref like `origin/main` becomes
+  `main@origin`. Git-only repositories and CI checkouts are unaffected, and a colocated repository without `jj` on the
+  `PATH` still uses git.
+
+### Your scores may change
+
+- `invert-logical`, `invert-assignments`, `remove-self-assignments` and `invert-bwassign` are on by default. Turn any of
+  them off with `mutants.<name>.enabled: false` in the [configuration](usage/configuration.md#reference).
+- Gremlins no longer generates mutants the compiler would reject, and `go vet` no longer decides any, so there are
+  fewer NOT VIABLE mutants.
+- Each mutant's timeout comes from its own package's test time, at least 60 seconds and at most the whole run's. A fast
+  package with a slow failure path can see more RUN TIMED OUT;
+  [`--timeout-min`](usage/commands/unleash/index.md#timeout-min) raises the floor.
+- A mutant outside a function body, such as `var limit = size * 2`, is tested when its package has tests, instead of
+  being NOT COVERED.
+
+## 0.8.0
+
+### Breaking changes
+
+- **Homebrew moved to a cask**, and the old formula no longer receives updates. See [MacOS](install.md#macos) for the
+  commands to switch.
+- **Docker images are tagged only `X.Y.Z` and `latest`**, both multi-arch. The `-amd64`, `-arm64` and `-386` tags are
+  no longer pushed.
+- **An unknown key in `.gremlins.yaml` fails the run.** The error suggests the closest known key.
+- **New exit codes.** A run exits with 19 when mutants ran but the tests judged none of them, and with 20 when `--diff`
+  changed Go files but the run walked none of them. A script that treats any non-zero code as a test failure should
+  check the [exit codes](usage/commands/unleash/index.md#exit-codes).
+
+### Your scores may change
+
+- Files under `testdata/` and `vendor/` are no longer mutated, since `go test ./...` skips them too.
+
+## 0.7.0
+
+### Breaking changes
+
+- **Go 1.27 or later** is needed to build or `go install` Gremlins.
+- **Threshold flags take effect.** [`--threshold-efficacy`](usage/commands/unleash/index.md#threshold-efficacy) and
+  [`--threshold-mcover`](usage/commands/unleash/index.md#threshold-mutant-coverage) passed on the command line used to
+  be ignored, so a run that passed may now exit with 10 or 11. A run that lands exactly on a threshold passes.
+- **`go install ...@v0.6.0` fails** with a checksum mismatch when it fetches from GitHub directly, because the v0.6.0
+  tag was moved after release. Install 0.7.0 or later.
