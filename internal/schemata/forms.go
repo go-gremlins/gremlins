@@ -472,8 +472,7 @@ func (r *rewriter) operands(e *ast.BinaryExpr, c *types.Interface) error {
 // t + z are each one FMADD on arm64, ppc64le, s390x and riscv64. A product
 // returned by a helper call rounds on its own, so with no mutant active the
 // last bit could differ. Only a conversion, float64(x*y), already forbids
-// the fusion; an add or subtract whose * stays as written still fuses inside
-// its helper.
+// the fusion. The add or subtract a * flows into is refused by fusesInto.
 func (r *rewriter) fused(e *ast.BinaryExpr) error {
 	if e.Op != token.MUL || !r.isFloat(e) {
 		return nil
