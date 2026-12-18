@@ -181,8 +181,14 @@ func TestNewRewriter(t *testing.T) {
 		"neg_typed_operand":       {src: "func f(x int64) int64 { return -(x << 1) }", tok: token.SUB, muts: []mutator.Type{ab}, want: "_zzNEG(1, 0, (x << 1))"},
 		// x*y + z may compile to one fused multiply-add, rounding once;
 		// through helpers it would round twice.
-		"add_float_of_mul":        {src: "func f(x, y, z float64) float64 { return x*y + z }", tok: token.ADD, muts: []mutator.Type{ab}, want: "_zzADD(1, x*y, z)"},
-		"sub_float_of_neg_mul":    {src: "func f(x, y, z float32) float32 { return z - -(x * y) }", tok: token.SUB, muts: []mutator.Type{ab}, want: "_zzSUB(1, 0, z, -(x * y))"},
+		// It fuses inside a helper only once the helper is inlined, which
+		// -gcflags=-l or a body past the inlining budget prevents.
+		"add_float_of_mul":        {src: "func f(x, y, z float64) float64 { return x*y + z }", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "floating-point + of a * the compiler may fuse"},
+		"add_float_of_mul_right":  {src: "func f(x, y, z float64) float64 { return z + (x * y) }", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "floating-point + of a *"},
+		"sub_float_of_neg_mul":    {src: "func f(x, y, z float32) float32 { return z - -(x * y) }", tok: token.SUB, muts: []mutator.Type{ab}, refusal: "floating-point - of a *"},
+		"add_generic_of_mul":      {src: "func f[T ~int | ~float64](a, b, c T) T { return a*b + c }", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "floating-point + of a *"},
+		"add_float_of_quo":        {src: "func f(x, y, z float64) float64 { return x/y + z }", tok: token.ADD, muts: []mutator.Type{ab}, want: "_zzADD(1, x/y, z)"},
+		"sub_float_of_neg":        {src: "func f(x, z float64) float64 { return z - -x }", tok: token.SUB, muts: []mutator.Type{ab}, want: "_zzSUB(1, 0, z, -x)"},
 		"mul_in_float_add":        {src: "func f(x, y, z float64) float64 { return z + (x * y) }", tok: token.MUL, muts: []mutator.Type{ab}, refusal: "floating-point * outside a conversion"},
 		"mul_in_neg_in_float_sub": {src: "func f(x, y, z float64) float64 { return z - -(x * y) }", tok: token.MUL, muts: []mutator.Type{ab}, refusal: "floating-point * outside a conversion"},
 		"neg_float_of_mul":        {src: "func f(x, y float64) float64 { return -(x * y) }", tok: token.SUB, muts: []mutator.Type{ab}, refusal: "unary - of a floating-point *"},
@@ -196,7 +202,7 @@ func TestNewRewriter(t *testing.T) {
 		"mul_int_generic":         {src: "func f[T ~int | ~uint](a, b T) T { return a * b }", tok: token.MUL, muts: []mutator.Type{ab}, want: "_zzMUL(1, a, b)"},
 		// min of untyped constants is an untyped constant; len has a type.
 		"sub_min_untyped":        {src: "func f(n uint) uint64 { var m uint64 = 1<<n - min(1, 2); return m }", tok: token.SUB, muts: []mutator.Type{ab}, refusal: "untyped without their context"},
-		"sub_complex_untyped":    {src: "func f(n uint) float64 { return real(1i) - imag(complex(1, 2)) * float64(n) }", tok: token.SUB, muts: []mutator.Type{ab}, want: "_zzSUB(1, 0, real(1i), imag(complex(1, 2)) * float64(n))"},
+		"sub_complex_untyped":    {src: "func f(n uint) float64 { return real(1i) - imag(complex(1, 2)) / float64(n) }", tok: token.SUB, muts: []mutator.Type{ab}, want: "_zzSUB(1, 0, real(1i), imag(complex(1, 2)) / float64(n))"},
 		"sub_min_typed":          {src: "func f(n uint, k uint64) uint64 { return 1<<n - min(k, 2) }", tok: token.SUB, muts: []mutator.Type{ab}, want: "_zzSUB(1, 0, 1<<n, min(k, 2))"},
 		"sub_len_typed":          {src: "func f(n uint) int { return 1<<n - len(\"ab\") }", tok: token.SUB, muts: []mutator.Type{ab}, want: "_zzSUB(1, 0, 1<<n, len(\"ab\"))"},
 		"sub_method_call":        {src: "type s struct{}\nfunc (s) min(a, b int) int { return a }\nfunc f(n uint, v s) int { return 1<<n - v.min(1, 2) }", tok: token.SUB, muts: []mutator.Type{ab}, want: "_zzSUB(1, 0, 1<<n, v.min(1, 2))"},

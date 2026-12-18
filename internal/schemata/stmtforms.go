@@ -134,6 +134,9 @@ func (r *rewriter) assign(s Site, n *ast.AssignStmt, inner func(ast.Node) string
 		return r.assignSwitch(n.Tok, f.mts, id, l, v), nil
 	}
 
+	if err := r.fusesInto(n.Tok, lhs, rhs); err != nil {
+		return "", err
+	}
 	name, c := f.name+"Assign", f.elem
 	switch {
 	case n.Tok == token.ADD_ASSIGN && types.Satisfies(lt, stringConstraint):

@@ -257,6 +257,9 @@ func (r *rewriter) binary(s Site, e *ast.BinaryExpr, inner func(ast.Node) string
 		if err := r.operands(e, numberConstraint); err != nil {
 			return "", err
 		}
+		if err := r.fusesInto(e.Op, e, e.X, e.Y); err != nil {
+			return "", err
+		}
 
 		return r.call("SUB", id, operandText(e, inner)...), nil
 	case token.ADD, token.MUL, token.QUO, token.REM:
@@ -272,6 +275,9 @@ func (r *rewriter) binary(s Site, e *ast.BinaryExpr, inner func(ast.Node) string
 			return "", err
 		}
 		if err := r.fused(e); err != nil {
+			return "", err
+		}
+		if err := r.fusesInto(e.Op, e, e.X, e.Y); err != nil {
 			return "", err
 		}
 
@@ -479,9 +485,32 @@ func (r *rewriter) fused(e *ast.BinaryExpr) error {
 	return fmt.Errorf("%w: floating-point * outside a conversion, which the compiler may fuse into an add", ErrUnsupported)
 }
 
-// isMul reports whether x is a *, in parentheses or not.
+// fusesInto refuses a floating-point + or - (or += and -=) with a * operand,
+// or the negation of one. Through a helper the add fuses with the * only
+// once the helper is inlined, which -gcflags=-l or a helper past the
+// inlining budget prevents; then the schema rounds twice where the original
+// rounds once. A * in a conversion, float64(x*y), never fuses.
+func (r *rewriter) fusesInto(op token.Token, e ast.Expr, operands ...ast.Expr) error {
+	switch op { //nolint:exhaustive // only an add or subtract fuses with a *
+	case token.ADD, token.SUB, token.ADD_ASSIGN, token.SUB_ASSIGN:
+	default:
+		return nil
+	}
+	if !r.isFloat(e) || !slices.ContainsFunc(operands, isMul) {
+		return nil
+	}
+
+	return fmt.Errorf("%w: floating-point %s of a * the compiler may fuse", ErrUnsupported, op)
+}
+
+// isMul reports whether x is a *, or the negation of one, in parentheses or
+// not.
 func isMul(x ast.Expr) bool {
-	b, ok := ast.Unparen(x).(*ast.BinaryExpr)
+	x = ast.Unparen(x)
+	if u, ok := x.(*ast.UnaryExpr); ok && u.Op == token.SUB {
+		x = ast.Unparen(u.X)
+	}
+	b, ok := x.(*ast.BinaryExpr)
 
 	return ok && b.Op == token.MUL
 }
