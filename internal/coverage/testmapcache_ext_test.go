@@ -303,6 +303,57 @@ func TestMapCacheSurvivesTheRoundTripExactly(t *testing.T) {
 	}
 }
 
+func TestMapCacheKeepsEachTestsTime(t *testing.T) {
+	h := newCacheHarness(t)
+
+	first := h.build("TestTestMapHelperProcess", "")
+	second := h.build("TestTestMapHelperProcess", "")
+
+	for _, name := range []string{"TestRangeAscending", "TestRangeDescending"} {
+		want, _ := first.RunTime("example.com", []string{name})
+		got, ok := second.RunTime("example.com", []string{name})
+		if !ok || got != want {
+			t.Errorf("%s: cached time %s (%t), want %s", name, got, ok, want)
+		}
+	}
+}
+
+// An entry written before times were kept still maps its tests; their mutants
+// keep the package's timeout.
+func TestMapCacheEntryWithoutTimesHasNoTime(t *testing.T) {
+	h := newCacheHarness(t)
+
+	h.build("TestTestMapHelperProcess", "")
+	file := h.cacheFile("example.com")
+	data, err := os.ReadFile(file) //nolint:gosec // G304: a directory this test created
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entry map[string]any
+	if err := json.Unmarshal(data, &entry); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := entry["times"]; !ok {
+		t.Fatalf("want times in the cache entry, got %s", data)
+	}
+	delete(entry, "times")
+	data, _ = json.Marshal(entry)
+	if err := os.WriteFile(file, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tm := h.build("TestTestMapHelperProcess", "")
+	if got := h.testsRun(); len(got) != 0 {
+		t.Errorf("want the entry reused, got %v run", got)
+	}
+	if _, ok := tm.RunTime("example.com", []string{"TestRangeAscending"}); ok {
+		t.Error("want no time from an entry that has none")
+	}
+	if _, ok := tm.RunTime("example.com/vm", []string{"TestSizeAscending"}); !ok {
+		t.Error("want the time of a package whose entry has one")
+	}
+}
+
 // The cache outlives a run, so what it records cannot depend on the directory
 // the run was pointed at: a map built from the module root serves a run scoped
 // to one package, and the other way round.

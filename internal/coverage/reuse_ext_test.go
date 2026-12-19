@@ -87,6 +87,10 @@ func TestAChangeReMapsOnlyTheTestsThatExecutedIt(t *testing.T) {
 	if second.Len() != 2 || !second.Mapped("example.com/calc") {
 		t.Errorf("want calc still mapped with 2 tests, got %d", second.Len())
 	}
+	kept, _ := first.RunTime("example.com/calc", []string{"TestTriple"})
+	if got, ok := second.RunTime("example.com/calc", bothCalcTests()); !ok || got <= kept {
+		t.Errorf("want the kept test's time and the re-mapped one's, got %s (%t)", got, ok)
+	}
 	// Triple did not change, but it moved down a line when Double grew.
 	want := []coverage.TestID{{Pkg: "example.com/calc", Name: "TestTriple"}}
 	if diff := cmp.Diff(want, second.TestsFor(calcPos(tripleEndLine))); diff != "" {

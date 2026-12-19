@@ -921,10 +921,11 @@ time, and reports the verdict of that run. In the
 [JSON output](#output) such a mutant has `"retried": true`.
 
 Since a timed-out mutant gets a second run, the first run of each mutant
-lowers the 60-second floor under a timeout from its package's own time to 10
+lowers the 60-second floor under a timeout from its package's own time, or from
+its selected tests' time under [`--test-selection`](#test-selection), to 10
 seconds (see [Timeout coefficient](#timeout-coefficient)). The second run keeps
-the 60 seconds, so a mutant that timed out only because the floor was short
-still gets its verdict.
+the 60 seconds over the same time, so a mutant that timed out only because the
+floor was short still gets its verdict.
 
 A mutant that ran with nothing beside it, with one worker or under
 [`--mutant`](#mutant), is not run again: a second run would only repeat it,
@@ -1025,7 +1026,17 @@ function named like a builtin, to `TestMain`, to a dependency, an embedded file,
 file (fuzz corpora included) or the build settings, and any change under `--cross-package` or
 `--coverpkg`. A package that does not load leaves the others' narrowing alone.
 
-To test each mutant with every test of its package instead, turn it off:
+The map also records how long each test's run took, and a mutant's timeout
+comes from the time of the tests it runs, added up, instead of its whole
+package's, with the same rule and floor (see
+[Timeout coefficient](#timeout-coefficient)), and never longer than the
+package's. A mutant that only a fast test reaches no longer waits as long as
+one under the package's slowest test. The time includes starting the test
+binary and recording coverage, so it errs long. A mutant whose tests the map
+has no time for, such as one from a cache written by an older Gremlins, keeps
+its package's timeout.
+
+To test each mutant with every test of its package instead, turn selection off:
 
 ```shell
 gremlins unleash --test-selection=false
@@ -1126,10 +1137,27 @@ minutes, whose timeout is 50 minutes:
 - The package's tests take 2s → timeout = max(2s × 5, 60s) = 60 seconds
 - The package's tests take 30s → timeout = 30s × 5 = 2.5 minutes
 
-[`--timeout-min`](#timeout-min) replaces the 60-second floor. Under
+Under [`--test-selection`](#test-selection), the default, a mutant runs only
+the tests that execute its line, and its timeout comes from those tests' times
+in the test map, added up, with the same rule and the same floor. It is never
+longer than its package's timeout. For example, in a package whose tests take
+30s, so whose timeout is 2.5 minutes:
+
+- The mutant's tests took 200ms in the map → timeout = max(1s × 5, 60s) = 60 seconds
+- They took 20s → timeout = 20s × 5 = 100 seconds
+- They took 40s → timeout = min(40s × 5, 2.5 minutes) = 2.5 minutes
+
+A mutant the map has no times for, such as one from a map cached by an older
+Gremlins, or one that runs its package's whole suite, keeps its package's
+timeout. The map times each test alone, while mutants run side by side, and a
+map restored from a cache keeps the times of the machine that made it; the
+package's timeout caps both.
+
+[`--timeout-min`](#timeout-min) replaces the 60-second floor, under both a
+package's time and the selected tests'. Under
 [`--retry-timed-out`](#retry-timed-out), a mutant's first run gets a floor of
 10 seconds instead, and only a mutant that times out pays the 60 seconds, on
-its second run.
+its second run, whose timeout still comes from the selected tests' time.
 
 A mutant whose tests span several packages, under
 [`--cross-package`](#cross-package), gets the longest of their timeouts. A
