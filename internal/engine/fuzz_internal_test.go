@@ -28,6 +28,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
@@ -67,7 +69,7 @@ func FuzzMutantIDsSurviveGofmt(f *testing.F) {
 		if err != nil {
 			t.Skip()
 		}
-		if _, ok := discoverMutants(t, src); !ok {
+		if _, err := parser.ParseFile(token.NewFileSet(), "p.go", src, parser.ParseComments); err != nil {
 			t.Skip()
 		}
 		before := sortedUniqueIDs(t, src)
@@ -272,4 +274,25 @@ func withNonNilTypes(s directiveScope) directiveScope {
 	}
 
 	return s
+}
+
+// FuzzOutputScannerSplitInvariant checks that every verdict drawn from go
+// test's output is the same however a pipe chunks it.
+func FuzzOutputScannerSplitInvariant(f *testing.F) {
+	for _, out := range scannerSeedOutputs() {
+		for _, cuts := range [][]byte{{1}, {7, 3}, {255}} {
+			f.Add([]byte(out), cuts)
+		}
+	}
+	f.Fuzz(func(t *testing.T, out, cuts []byte) {
+		whole := &outputScanner{}
+		mustWrite(t, whole, string(out))
+		chunked := &outputScanner{}
+		for _, chunk := range chunksOf(out, cuts) {
+			mustWrite(t, chunked, string(chunk))
+		}
+		if diff := cmp.Diff(stateOf(whole), stateOf(chunked)); diff != "" {
+			t.Errorf("chunking changed the verdicts (-whole +chunked):\n%s", diff)
+		}
+	})
 }

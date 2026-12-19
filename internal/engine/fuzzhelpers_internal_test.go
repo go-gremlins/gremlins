@@ -175,3 +175,79 @@ func renderDirective(s directiveScope) string {
 
 	return out
 }
+
+// scannerState is everything an outputScanner reports, comparable by value
+// because the scanner itself holds a mutex.
+type scannerState struct {
+	FailedTests         []string
+	Head                string
+	FailedRun           bool
+	RunTimeout          bool
+	FailedTest          bool
+	BuildFailure        bool
+	SignalledBuildTool  bool
+	SignalledTestBinary bool
+}
+
+func stateOf(s *outputScanner) scannerState {
+	return scannerState{
+		FailedTests:         s.failedTests(),
+		Head:                s.outputHead(),
+		FailedRun:           s.sawFailedTestRun(),
+		RunTimeout:          s.sawRunTimeout(),
+		FailedTest:          s.sawFailedTest(),
+		BuildFailure:        s.sawBuildFailure(),
+		SignalledBuildTool:  s.sawSignalledBuildTool(),
+		SignalledTestBinary: s.sawSignalledTestBinary(),
+	}
+}
+
+// chunksOf cuts out into pieces whose lengths are the bytes of cuts (0 counts
+// as 1), then the rest in one piece.
+func chunksOf(out, cuts []byte) [][]byte {
+	var chunks [][]byte
+	for _, n := range cuts {
+		if len(out) == 0 {
+			break
+		}
+		size := min(max(int(n), 1), len(out))
+		chunks = append(chunks, out[:size])
+		out = out[size:]
+	}
+	if len(out) > 0 {
+		chunks = append(chunks, out)
+	}
+
+	return chunks
+}
+
+// scannerSeedOutputs are samples of go test output that exercise each verdict,
+// including the build tool killed by a signal of #534.
+func scannerSeedOutputs() []string {
+	return []string{
+		"--- FAIL: TestX (0.00s)\n    x_test.go:9: boom\nFAIL\nFAIL\texample.com/pkg\t0.005s\nFAIL\n",
+		"--- FAIL: TestX (0.00s)\n    --- FAIL: TestX/case_1 (0.00s)\nFAIL\nFAIL\texample.com/pkg\t0.005s\nFAIL\n",
+		"--- FAIL: TestX (0.00s)\nFAIL\nFAIL\texample.com/a\t0.005s\n--- FAIL: TestY (0.00s)\n" +
+			"--- FAIL: TestZ (0.01s)\nFAIL\nFAIL\texample.com/b\t0.005s\nFAIL\n",
+		"exit status 1\nFAIL\texample.com/pkg\t0.006s\nFAIL\n",
+		"panic: boom\n\ngoroutine 7 [running]:\nexit status 2\nFAIL\texample.com/pkg\t0.013s\nFAIL\n",
+		"panic: test timed out after 1s\nFAIL\texample.com/pkg\t1.005s\nFAIL\n",
+		"--- FAIL: TestX (0.00s)\r\nFAIL\r\nFAIL\texample.com/pkg\t0.005s\r\nFAIL\r\n",
+		"signal: killed\nFAIL\toomtest\t2.991s\nFAIL\n",
+		"signal: killed\r\nFAIL\texample.com/pkg\t2.991s\r\nFAIL\r\n",
+		"--- FAIL: TestX (0.00s)\nsignal: killed\nFAIL\texample.com/pkg\t2.991s\nFAIL\n",
+		"signal: killed\n--- FAIL: TestX (0.00s)\nFAIL\texample.com/pkg\t0.005s\nFAIL\n",
+		"signal: killed\nok  \texample.com/pkg\t0.005s\n",
+		"# example.com/pkg [example.com/pkg.test]\n./x.go:5:2: undefined: missing\n" +
+			"FAIL\texample.com/pkg [build failed]\nFAIL\n",
+		"example.com/pkg: /usr/local/go/pkg/tool/linux_amd64/compile: signal: killed\n" +
+			"FAIL\texample.com/pkg [build failed]\nFAIL\n",
+		"example.com/pkg.test: /usr/local/go/pkg/tool/linux_amd64/link: signal: segmentation fault (core dumped)\n" +
+			"FAIL\texample.com/pkg [build failed]\nFAIL\n",
+		"go: creating work dir: stat /nonexistent: no such file or directory\n",
+		"FAIL\n",
+		"FAIL\texample.com/pkg\t0.005s",
+		strings.Repeat("x", 600) + "FAIL\texample.com/pkg\t0.005s\n",
+		strings.Repeat("x", 600) + "\nFAIL\texample.com/pkg\t0.005s\n",
+	}
+}
