@@ -376,7 +376,7 @@ gremlins unleash --cross-package
 !!! tip
     A line executed only by another package's tests is `NOT COVERED` and never tested. Add
     [`--coverpkg`](#cover-packages) with your module's packages so the coverage run counts it,
-    or combine this flag with [`--test-selection`](#test-selection), whose map sees those lines.
+    or keep [`--test-selection`](#test-selection) on (the default), whose map sees those lines.
 [//]: # (@formatter:on)
 
 ### Exclude files
@@ -662,11 +662,15 @@ gremlins unleash --invert_negatives=false
 Tests only the mutants with these [IDs](#mutant-ids), comma-separated, so a test written to kill one can be checked in
 seconds instead of rerunning everything. A unique prefix of an ID is enough.
 
-There is no coverage run, and `--diff` does not apply. Without `--test-selection`, each mutant's package tests run once
-against it, so a mutant no test reaches is LIVED. With `--test-selection`, only the tests the test map lists for the
-mutant run, and a mutant the map says no test reaches is NOT COVERED without running anything. With no coverage run to
+There is no coverage run, and `--diff` does not apply. With [`--test-selection`](#test-selection) on (the default),
+only the tests the test map lists for the mutant run, and a mutant the map says no test reaches is NOT COVERED without
+running anything. With `--test-selection=false`, each mutant's package tests run once against it, so a mutant no test
+reaches is LIVED. With no coverage run to
 derive a timeout from, a mutant times out after `--timeout-min`, or 5 minutes when it is not set, or at
 `--timeout-max` when that is lower.
+
+Without a [coverage profile](#coverage-profile), the summary says `Baseline: not verified` and the JSON report has
+`"baseline_verified": false`. A KILLED mutant alone cannot tell you whether the unmutated tests passed.
 
 The status of each mutant is printed, and `--output` writes the usual JSON report. The exit code is 0 when every
 mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, see [Exit codes](#exit-codes)).
@@ -853,7 +857,7 @@ The output file in JSON format and has the following structure:
     [Timeout coefficient](#timeout-coefficient).
 16. Only with [`--diff`](#diff): the base, and each changed Go file with its changed lines. `walked` is false for a
     file the run never reached, such as one outside the packages given.
-17. Only with [`--test-selection`](#test-selection): how many tests the map tried, how many it holds and how many
+17. Only with [`--test-selection`](#test-selection) on (the default): how many tests the map tried, how many it holds and how many
     came from its cache.
 18. Every setting the run read, after flags, the config file and defaults, keyed as in the
     [configuration file](../../configuration.md), plus `unleash.mutant`. `unleash.workers` is the number of workers
@@ -897,10 +901,11 @@ time, and reports the verdict of that run. In the
 [JSON output](#output) such a mutant has `"retried": true`.
 
 Since a timed-out mutant gets a second run, the first run of each mutant
-lowers the 60-second floor under a timeout from its package's own time to 10
+lowers the 60-second floor under a timeout from its package's own time, or from
+its selected tests' time under [`--test-selection`](#test-selection), to 10
 seconds (see [Timeout coefficient](#timeout-coefficient)). The second run keeps
-the 60 seconds, so a mutant that timed out only because the floor was short
-still gets its verdict.
+the 60 seconds over the same time, so a mutant that timed out only because the
+floor was short still gets its verdict.
 
 A mutant that ran with nothing beside it, with one worker or under
 [`--mutant`](#mutant), is not run again: a second run would only repeat it,
@@ -969,11 +974,10 @@ On Windows the flag is accepted and not enforced, and the run says so once.
 
 ### Test selection
 
-:material-flag: `--test-selection` · :material-sign-direction: Default: `false`
+:material-flag: `--test-selection` · :material-sign-direction: Default: `true`
 
-By default a mutant is tested by every test of its package. With this flag Gremlins runs only the
-tests that execute the mutated line, in one `go test` with a `-run` pattern. When a mutant
-survives, the report names the tests that ran against it:
+Gremlins runs only the tests that execute the mutated line, in one `go test` with a `-run`
+pattern. When a mutant survives, the report names the tests that ran against it:
 
 ```
          LIVED CONDITIONALS_BOUNDARY at vm/vm.go:6:10
@@ -1012,21 +1016,25 @@ binary and recording coverage, so it errs long. A mutant whose tests the map
 has no time for, such as one from a cache written by an older Gremlins, keeps
 its package's timeout.
 
+To test each mutant with every test of its package instead, turn selection off:
+
 ```shell
-gremlins unleash --test-selection
+gremlins unleash --test-selection=false
 ```
 
 The two flags compose:
 
 | flags | what runs for a mutant in package P |
 |---|---|
-| neither | P's whole test suite |
-| `--test-selection` | P's tests that execute the mutated line |
-| `--cross-package` | the whole suites of P and of the packages that depend on P |
-| both | the tests in P and its dependents that execute the mutated line |
+| neither (the default) | P's tests that execute the mutated line |
+| `--test-selection=false` | P's whole test suite |
+| `--cross-package` | the tests in P and its dependents that execute the mutated line |
+| `--cross-package --test-selection=false` | the whole suites of P and of the packages that depend on P |
 
 With `--cross-package` the map covers the whole module, since a test that reaches the mutant can
-be anywhere; without it, only the scanned packages are mapped.
+be anywhere; without it, only the scanned packages are mapped. With `--diff` the map covers only
+the packages of the changed files, which are the only ones that hold mutants, and with
+`--cross-package` their dependents, whose tests can be selected for them.
 
 [//]: # (@formatter:off)
 !!! note
@@ -1109,10 +1117,27 @@ minutes, whose timeout is 50 minutes:
 - The package's tests take 2s → timeout = max(2s × 5, 60s) = 60 seconds
 - The package's tests take 30s → timeout = 30s × 5 = 2.5 minutes
 
-[`--timeout-min`](#timeout-min) replaces the 60-second floor. Under
+Under [`--test-selection`](#test-selection), the default, a mutant runs only
+the tests that execute its line, and its timeout comes from those tests' times
+in the test map, added up, with the same rule and the same floor. It is never
+longer than its package's timeout. For example, in a package whose tests take
+30s, so whose timeout is 2.5 minutes:
+
+- The mutant's tests took 200ms in the map → timeout = max(1s × 5, 60s) = 60 seconds
+- They took 20s → timeout = 20s × 5 = 100 seconds
+- They took 40s → timeout = min(40s × 5, 2.5 minutes) = 2.5 minutes
+
+A mutant the map has no times for, such as one from a map cached by an older
+Gremlins, or one that runs its package's whole suite, keeps its package's
+timeout. The map times each test alone, while mutants run side by side, and a
+map restored from a cache keeps the times of the machine that made it; the
+package's timeout caps both.
+
+[`--timeout-min`](#timeout-min) replaces the 60-second floor, under both a
+package's time and the selected tests'. Under
 [`--retry-timed-out`](#retry-timed-out), a mutant's first run gets a floor of
 10 seconds instead, and only a mutant that times out pays the 60 seconds, on
-its second run.
+its second run, whose timeout still comes from the selected tests' time.
 
 A mutant whose tests span several packages, under
 [`--cross-package`](#cross-package), gets the longest of their timeouts. A

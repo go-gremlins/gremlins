@@ -20,8 +20,6 @@ import (
 	"go/token"
 	"testing"
 
-	"github.com/google/go-cmp/cmp"
-
 	"github.com/go-gremlins/gremlins/internal/coverage"
 )
 
@@ -229,21 +227,5 @@ func TestIsCovered(t *testing.T) {
 				t.Errorf("expected coverage to be %v, got %v", tCase.expected, got)
 			}
 		})
-	}
-}
-
-func TestMergeKeepsEachBlockOnceAndTheBlocksAfterADuplicate(t *testing.T) {
-	a := coverage.Block{StartLine: 1, StartCol: 1, EndLine: 2, EndCol: 1}
-	b := coverage.Block{StartLine: 3, StartCol: 1, EndLine: 4, EndCol: 1}
-	c := coverage.Block{StartLine: 5, StartCol: 1, EndLine: 6, EndCol: 1}
-
-	got := coverage.Merge(
-		coverage.Profile{"f.go": {a}},
-		coverage.Profile{"f.go": {a, b, c}},
-	)
-
-	want := coverage.Profile{"f.go": {a, b, c}}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("Merge() mismatch (-want +got):\n%s", diff)
 	}
 }

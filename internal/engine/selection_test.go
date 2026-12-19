@@ -360,6 +360,8 @@ func TestTimeoutFromTheSelectedTests(t *testing.T) {
 		times       map[coverage.TestID]time.Duration
 		deps        dependentsStub
 		shorten     bool
+		status      mutator.Status
+		timeoutMin  time.Duration
 		wantTimeout time.Duration
 		wantRuns    int
 	}{
@@ -368,6 +370,23 @@ func TestTimeoutFromTheSelectedTests(t *testing.T) {
 		},
 		"a fast test's first run gets the shorter floor": {
 			tests: []coverage.TestID{fast}, times: times, shorten: true, wantTimeout: engine.FirstRunPackageTimeout, wantRuns: 1,
+		},
+		// A --retry-timed-out second run keeps the 60s floor over its tests' time.
+		"a timed-out mutant's second run gets the full floor": {
+			tests: []coverage.TestID{fast}, times: times, shorten: true, status: mutator.TimedOut, wantTimeout: engine.MinPackageTimeout, wantRuns: 1,
+		},
+		"a run-timed-out mutant's second run gets its tests' time over the floor": {
+			tests: []coverage.TestID{slow}, times: times, shorten: true, status: mutator.RunTimedOut, wantTimeout: 40 * time.Second * 5, wantRuns: 1,
+		},
+		"a --timeout-min above the floor replaces it": {
+			tests: []coverage.TestID{fast}, times: times, timeoutMin: 2 * time.Minute, wantTimeout: 2 * time.Minute, wantRuns: 1,
+		},
+		"a --timeout-min below the floor replaces it, first run too": {
+			tests: []coverage.TestID{fast}, times: times, shorten: true, timeoutMin: 2 * time.Second, wantTimeout: 5 * time.Second, wantRuns: 1,
+		},
+		// --timeout-min lifts the package's timeout too, so the cap moves with it.
+		"a --timeout-min past the package's own timeout applies": {
+			tests: []coverage.TestID{fast}, times: times, timeoutMin: 20 * time.Minute, wantTimeout: 20 * time.Minute, wantRuns: 1,
 		},
 		"the selected tests' times add up": {
 			tests: []coverage.TestID{fast, slow}, times: times, wantTimeout: (40*time.Second + 20*time.Millisecond) * 5, wantRuns: 1,
@@ -388,7 +407,11 @@ func TestTimeoutFromTheSelectedTests(t *testing.T) {
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			viperSet(map[string]any{configuration.UnleashDryRunKey: false})
+			settings := map[string]any{configuration.UnleashDryRunKey: false}
+			if tc.timeoutMin > 0 {
+				settings[configuration.UnleashTimeoutMinKey] = tc.timeoutMin
+			}
+			viperSet(settings)
 			defer viperReset()
 
 			sel := selectorStub{mapped: map[string]bool{vm: true, cli: true}, tests: tc.tests, times: tc.times}
@@ -406,7 +429,11 @@ func TestTimeoutFromTheSelectedTests(t *testing.T) {
 			if tc.shorten {
 				mjd.ShortenFirstRuns()
 			}
-			mut := &mutantStub{status: mutator.Runnable, mutType: mutator.ConditionalsBoundary, pkg: vm}
+			status := tc.status
+			if status == 0 {
+				status = mutator.Runnable
+			}
+			mut := &mutantStub{status: status, mutType: mutator.ConditionalsBoundary, pkg: vm}
 			outCh := make(chan mutator.Mutator)
 			wg := sync.WaitGroup{}
 			wg.Add(1)

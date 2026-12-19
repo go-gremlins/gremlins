@@ -175,6 +175,24 @@ Gremlins can be installed with the Go install command. Only the [Go compiler](ht
 go install github.com/go-gremlins/gremlins/cmd/gremlins@v{{ release.full_version }}
 ```
 
+### As a tool dependency
+
+To use the same Gremlins version locally and in CI, add it as a tool dependency from the root of your Go module:
+
+```sh
+go get -tool github.com/go-gremlins/gremlins/cmd/gremlins@v{{ release.full_version }}
+go tool gremlins unleash
+```
+
+The `tool` directive records the command in `go.mod`, which also pins the module version. Commit `go.mod` and
+`go.sum` so other contributors use that version. This can add Gremlins' dependencies to both files; unlike
+`go install ...@version`, it changes your module's dependency graph.
+
+Go builds Gremlins with the module's Go toolchain on the first run, then reuses the cached build. Use
+`go list -m github.com/go-gremlins/gremlins` to check the pinned version, since a source build can report `dev`.
+The [coding-agent plugin](usage/agents.md#the-plugin) still needs a `gremlins` executable on your `PATH`; this
+method doesn't install one there.
+
 ### :material-ninja: Ninja style
 
 To build Gremlins you need the [Go compiler](https://go.dev), `make` and [golangci-lint](https://golangci-lint.run) for
