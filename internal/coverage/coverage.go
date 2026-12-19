@@ -68,6 +68,9 @@ type Coverage struct {
 	integrationMode bool
 	packages        []string
 	withoutProfile  bool
+	// mapOnly, when mapScoped, is the import paths the test map is limited to.
+	mapOnly   map[string]bool
+	mapScoped bool
 	// mapWorkers is how many of a package's tests the test map runs at once.
 	mapWorkers int
 
@@ -101,6 +104,21 @@ type Option func(c *Coverage) *Coverage
 func WithTestMapCacheDir(dir string) Option {
 	return func(c *Coverage) *Coverage {
 		c.cacheDir = dir
+
+		return c
+	}
+}
+
+// WithMapPackages limits the test map to these import paths, the only packages
+// that hold mutants in a --diff run. A package left out is not mapped, so a
+// mutant there would run its whole suite. None means nothing is mapped.
+func WithMapPackages(importPaths ...string) Option {
+	return func(c *Coverage) *Coverage {
+		c.mapScoped = true
+		c.mapOnly = make(map[string]bool, len(importPaths))
+		for _, p := range importPaths {
+			c.mapOnly[p] = true
+		}
 
 		return c
 	}

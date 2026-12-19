@@ -438,6 +438,13 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		}
 		covOpts = append(covOpts, coverage.WithTestMapCacheDir(cacheDir))
 	}
+	graph, err := dependents(mod)
+	if err != nil {
+		return report.Results{}, err
+	}
+	if fDiff != nil {
+		covOpts = append(covOpts, coverage.WithMapPackages(diffPackages(mod, fDiff, graph)...))
+	}
 	c := coverage.New(workDir, mod, covOpts...)
 
 	exclude, err := exclusion.New()
@@ -453,10 +460,6 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		return report.Results{}, fmt.Errorf("failed to gather coverage: %w", err)
 	}
 
-	graph, err := dependents(mod)
-	if err != nil {
-		return report.Results{}, err
-	}
 	if graph != nil {
 		opts = append(opts, engine.WithDependents(graph))
 	}
@@ -560,6 +563,33 @@ func dependents(mod gomodule.GoModule) (*deps.Graph, error) {
 	}
 
 	return graph, nil
+}
+
+// diffPackages are the packages a --diff run can hold mutants in: those of the
+// changed files under the run's targets, and with --cross-package their
+// dependents, whose tests selection also reads. A file's import path is its
+// directory under the module, as the engine derives it. A directory go list
+// skips, such as testdata, is never mapped whatever this returns.
+func diffPackages(mod gomodule.GoModule, changes diff.Diff, graph *deps.Graph) []string {
+	var pkgs []string
+	for _, file := range changes.ChangedGoFiles() {
+		file = filepath.ToSlash(file)
+		if strings.HasPrefix(file, "../") || !mod.Covers(file) {
+			continue
+		}
+		dir := path.Dir(path.Join(filepath.ToSlash(mod.CallingDir), file))
+		pkg := mod.Name
+		if dir != "." {
+			pkg += "/" + dir
+		}
+		pkgs = append(pkgs, pkg)
+		if graph != nil {
+			pkgs = append(pkgs, graph.Dependents(pkg)...)
+		}
+	}
+	slices.Sort(pkgs)
+
+	return slices.Compact(pkgs)
 }
 
 // mapsAll reports whether the test map saw every test of the packages in dirs.
