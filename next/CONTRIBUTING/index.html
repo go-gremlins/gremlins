@@ -1461,6 +1461,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#if-the-fuzz-job-fails" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        If the fuzz job fails
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#commit-messages" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1700,6 +1711,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#if-the-fuzz-job-fails" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        If the fuzz job fails
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#commit-messages" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1836,6 +1858,24 @@ before seeing it merged.</p>
 <li><strong>One topic.</strong> A pull request does one thing. Unrelated fixes go in their own.</li>
 </ul>
 <p><code>make all</code> runs the lint, the tests and the build in one go.</p>
+<h3 id="if-the-fuzz-job-fails">If the fuzz job fails<a class="headerlink" href="#if-the-fuzz-job-fails" title="Permanent link">&para;</a></h3>
+<p>The <a href="https://github.com/go-gremlins/gremlins/actions/workflows/fuzz.yml">Fuzz workflow</a> runs each fuzz target for 20
+minutes twice a week. When a target finds an input that fails it, the job uploads the input as an artifact named
+<code>fuzz-&lt;Target&gt;</code> and opens an issue, <code>Fuzz: &lt;Target&gt; found a failing input</code>, or comments on it if it is already open.</p>
+<ol>
+<li>Download the input into the package's corpus and reproduce it:</li>
+</ol>
+<div class="highlight"><pre><span></span><code>gh<span class="w"> </span>run<span class="w"> </span>download<span class="w"> </span>&lt;run-id&gt;<span class="w"> </span>-n<span class="w"> </span>fuzz-FuzzSchemaTypeChecks<span class="w"> </span>-D<span class="w"> </span>internal/schemata/testdata/fuzz/
+go<span class="w"> </span><span class="nb">test</span><span class="w"> </span>-run<span class="w"> </span><span class="s1">'FuzzSchemaTypeChecks/&lt;file&gt;'</span><span class="w"> </span>./internal/schemata/
+</code></pre></div>
+<ol>
+<li>Decide what is wrong: the code, or the target's own check. A target can expect something that doesn't hold.</li>
+<li>Fix it with the input committed under <code>testdata/fuzz/&lt;Target&gt;/</code> in the same pull request. <code>go test</code> runs every file
+   there, so the input fails before the fix and guards against the bug coming back after it. When the target's check was
+   wrong, fix the check and commit the input anyway.</li>
+<li>Shrink the input by hand to the smallest case that still fails, and put that case in the issue.</li>
+</ol>
+<p>To fuzz a target locally, run <code>go test -run '^$' -fuzz '^FuzzX$' -fuzztime 1m ./internal/engine/</code>.</p>
 <h3 id="commit-messages">Commit messages<a class="headerlink" href="#commit-messages" title="Permanent link">&para;</a></h3>
 <p>Commit messages, and the titles of pull requests, follow <a href="https://www.conventionalcommits.org">Conventional Commits</a>.
 Here is an example:</p>
