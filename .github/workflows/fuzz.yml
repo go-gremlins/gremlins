@@ -1,8 +1,10 @@
 name: Fuzz
 
 on:
+  # Twice a week: GitHub evicts a cache nobody reads for 7 days, and a
+  # weekly run would lose the corpus whenever it ran late.
   schedule:
-    - cron: '17 3 * * 1'
+    - cron: '17 3 * * 1,4'
   workflow_dispatch:
 
 permissions:
@@ -11,6 +13,10 @@ permissions:
 jobs:
   fuzz:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To open or update the issue when a target finds a failing input.
+      issues: write
     # 20 minutes of fuzzing plus setup and the corpus minimization at the end.
     timeout-minutes: 35
     strategy:
@@ -64,3 +70,24 @@ jobs:
         with:
           name: fuzz-${{ matrix.target }}
           path: ${{ matrix.pkg }}/testdata/fuzz/
+      # A scheduled run's failure notifies only whoever last edited the cron,
+      # so the finding goes to an issue, one per target, updated on repeats.
+      - name: Report the failing input
+        if: failure()
+        run: |
+          title="Fuzz: $TARGET found a failing input"
+          body="The scheduled fuzz run found an input that fails \`$TARGET\` in \`$PKG\`: $RUN_URL
+
+          Download the \`fuzz-$TARGET\` artifact from that run and follow [If the fuzz job fails](https://github.com/$REPO/blob/main/docs/CONTRIBUTING.md#if-the-fuzz-job-fails)."
+          existing=$(gh issue list --repo "$REPO" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$REPO" --body "Failed again: $RUN_URL"
+          else
+            gh issue create --repo "$REPO" --title "$title" --body "$body" --label t/to-triage
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TARGET: ${{ matrix.target }}
+          PKG: ${{ matrix.pkg }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
