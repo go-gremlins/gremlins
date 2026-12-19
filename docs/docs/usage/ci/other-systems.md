@@ -1,13 +1,12 @@
 ---
-title: Other CI and Git Hooks
-render_macros: false
+title: Other CI systems and Git hooks
 ---
 
-# Other CI and Git Hooks
+# Other CI systems and Git hooks
 
 Use one POSIX script to run Gremlins across CI systems and local pre-push hooks. Examples assume Go 1.27, `git`, full history, and module root execution.
 
-## Shared Script
+## Shared script
 
 Save `ci/gremlins.sh` and run `sh ci/gremlins.sh main` with your target base branch.
 
@@ -20,7 +19,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 git fetch origin "+refs/heads/$base:refs/remotes/origin/$base"
-GOBIN="$tmp" go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.9.1
+GOBIN="$tmp" go install github.com/go-gremlins/gremlins/cmd/gremlins@v{{ release.full_version }}
 "$tmp/gremlins" unleash --diff "origin/$base" --threshold-efficacy 80 -o gremlins.json
 ```
 
