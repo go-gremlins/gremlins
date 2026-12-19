@@ -2,6 +2,7 @@ package diff
 
 import (
 	"go/token"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -283,5 +284,31 @@ func TestDiff_ChangedGoFiles(t *testing.T) {
 
 	if want := []string{"a.go", "b.go", "pkg/main.go"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("ChangedGoFiles() = %q, want %q", got, want)
+	}
+}
+
+// Git lists a symlink turned into a regular file as a deletion followed by a
+// new file under the same name, so the deletion must not wipe the new lines.
+func TestNewDiff_TypeChangeMarksTheNewFilesLines(t *testing.T) {
+	const name, newFileLines = "link.md", 3
+
+	raw, err := os.ReadFile("testdata/typechange.diff")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	d := newDiff(files)
+
+	for line := 1; line <= newFileLines; line++ {
+		if !d.IsChanged(token.Position{Filename: name, Line: line}) {
+			t.Errorf("line %d of the new file must be changed", line)
+		}
+	}
+	if d.IsChanged(token.Position{Filename: name, Line: newFileLines + 1}) {
+		t.Error("the line past the end of the new file must not be changed")
 	}
 }

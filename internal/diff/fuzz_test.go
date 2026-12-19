@@ -11,6 +11,7 @@ import (
 
 // maxCheckedLine bounds the exhaustive per-line check: a fuzzed hunk header can
 // claim a start near 2^32, which would hang the worker without testing anything new.
+// It limits only the oracle's own loop; no real file comes near it.
 const maxCheckedLine = 100_000
 
 // linesBeyondLastFragment checks that lines past the last hunk are unmarked.
