@@ -446,3 +446,28 @@ func TestTokenMutatorSnippetsDifferOnlyOnTheMutantsLine(t *testing.T) {
 		})
 	}
 }
+
+// A mutant that changes how a multi-line chain groups adds a parenthesis lines
+// above its own, and the snippets must reach it, or the shown diff would have
+// an unbalanced ")".
+func TestTokenMutatorSnippetsCoverTheParenthesesTheyAdd(t *testing.T) {
+	src := "package main\n\nfunc f(a1, a2, a3, a4, a5, a6 bool) {\n\tif a1 &&\n\t\ta2 &&\n\t\ta3 &&\n\t\ta4 &&\n\t\ta5 &&\n\t\ta6 {\n\t\treturn\n\t}\n}\n"
+	workdir := t.TempDir()
+	set, f, nodes := parseBinaryExprs(t, workdir, "sourceFile.go", src)
+	// The outermost expression holds the last &&.
+	mut := engine.NewTokenMutant("example.com/test", set, f, nodes[0])
+	mut.SetType(mutator.InvertLogical)
+	mut.SetStatus(mutator.Runnable)
+	mut.SetWorkdir(workdir)
+	if _, err := mut.Apply(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+
+	orig, mutated := string(mut.OrigSnippet()), string(mut.MutatedSnippet())
+	if !strings.Contains(mutated, "(a1") || strings.Count(mutated, "(") != strings.Count(mutated, ")") {
+		t.Errorf("want the mutated snippet's parentheses balanced, got:\n%s", mutated)
+	}
+	if o, m := strings.Count(orig, "\n"), strings.Count(mutated, "\n"); o != m {
+		t.Errorf("the snippets have %d and %d lines:\n%s\n---\n%s", o+1, m+1, orig, mutated)
+	}
+}

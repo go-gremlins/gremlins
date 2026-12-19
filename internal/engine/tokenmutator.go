@@ -153,11 +153,15 @@ func (m *TokenMutator) Apply(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	m.origSnippet = extractSnippet(orig, m.Position().Line, 3)
 	// From the source with the token swapped, not from the printed payload: the
 	// printer realigns comments and reindents, which would show lines the
 	// mutant never touched.
-	m.mutatedSnippet = extractSnippet(m.swappedSource(orig), m.Position().Line, 3)
+	edits := m.swapEdits(orig)
+	// Edits never add a newline, so one line range fits both snippets, and it
+	// reaches any parenthesis the swap adds lines away from the token.
+	first, last := lineOf(orig, edits[0].from), lineOf(orig, edits[len(edits)-1].to)
+	m.origSnippet = extractSnippet(orig, first, last, 3)
+	m.mutatedSnippet = extractSnippet(applyEdits(orig, edits), first, last, 3)
 
 	payload := m.mutatedFile()
 
@@ -178,6 +182,11 @@ type edit struct {
 // swappedSource is src with the mutant's token replaced in place, plus the
 // parentheses and spaces that make it parse to the program that was tested.
 func (m *TokenMutator) swappedSource(src []byte) []byte {
+	return applyEdits(src, m.swapEdits(src))
+}
+
+// swapEdits are the edits swappedSource makes to src, in source order.
+func (m *TokenMutator) swapEdits(src []byte) []edit {
 	start, end := m.Position().Offset, m.EndPosition().Offset
 	mutated := tokenMutations[m.Type()][m.tokenNode.Tok()]
 	edits := append(m.regroup(mutated), edit{unglued(src, start, end, mutated.String()), start, end})
@@ -186,6 +195,11 @@ func (m *TokenMutator) swappedSource(src []byte) []byte {
 		return cmp.Or(cmp.Compare(a.from, b.from), cmp.Compare(a.to, b.to))
 	})
 
+	return edits
+}
+
+// applyEdits returns src with the edits, sorted by position, made.
+func applyEdits(src []byte, edits []edit) []byte {
 	var out []byte
 	at := 0
 	for _, e := range edits {
@@ -368,12 +382,18 @@ func (m *TokenMutator) MutatedSnippet() []byte {
 	return m.mutatedSnippet
 }
 
-// extractSnippet extracts lines around the target line with the given context size.
-func extractSnippet(content []byte, targetLine, contextLines int) []byte {
+// lineOf returns the 1-based line of src that offset falls on.
+func lineOf(src []byte, offset int) int {
+	return bytes.Count(src[:offset], []byte("\n")) + 1
+}
+
+// extractSnippet extracts lines first to last, both 1-based, with
+// contextLines more on each side.
+func extractSnippet(content []byte, first, last, contextLines int) []byte {
 	lines := bytes.Split(content, []byte("\n"))
 
-	end := min(targetLine+contextLines, len(lines))
-	start := min(max(targetLine-contextLines-1, 0), end)
+	end := min(last+contextLines, len(lines))
+	start := min(max(first-contextLines-1, 0), end)
 
 	return bytes.Join(lines[start:end], []byte("\n"))
 }
