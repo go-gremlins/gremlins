@@ -1,0 +1,15 @@
+diff --git a/mutator/testdata/fixtures/add_go b/mutator/testdata/fixtures/add_go
+new file mode 100644
+index 00000000..49a397a5
+--- /dev/null
++++ b/mutator/testdata/fixtures/add_go
+@@ -0,0 +1,5 @@
++package main
++import "fmt"
++func main() {
++  a := 1 + 2
++}
+diff --git a/mutator/testdata/fixtures/conditional_boundary_geq_go b/mutator/testdata/fixtures/geq_go
+similarity index 100%
+rename from mutator/testdata/fixtures/conditional_boundary_geq_go
+rename to mutator/testdata/fixtures/geq_go
