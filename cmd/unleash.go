@@ -222,12 +222,20 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 	}
 }
 
-// clearOutput makes --output absolute, since the coverage run changes
-// directory, and removes the report an earlier run left there. A run that
-// fails before it reports then leaves no file, rather than a stale one that
-// may say the run passed. A directory is refused before the run, since the
-// report could not be written there.
+// clearOutput makes --output and --ci-output absolute, since the coverage run
+// changes directory, and removes the report an earlier run left there. A run
+// that fails before it reports then leaves no file, rather than a stale one
+// that may say the run passed. A directory is refused before the run, since
+// the report could not be written there.
 func clearOutput() error {
+	ciOutput := configuration.Get[string](configuration.UnleashCIOutputKey)
+	if ciOutput != "" {
+		abs, err := filepath.Abs(ciOutput)
+		if err != nil {
+			return fmt.Errorf("cannot resolve --%s: %w", paramCIOutput, err)
+		}
+		configuration.Set(configuration.UnleashCIOutputKey, abs)
+	}
 	output := configuration.Get[string](configuration.UnleashOutputKey)
 	if output == "" || output == report.Stdout {
 		return nil
