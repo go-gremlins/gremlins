@@ -405,6 +405,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#other-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Other changes
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1525,6 +1536,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#other-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Other changes
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1671,6 +1693,13 @@ and so trip a threshold that passed before.</p>
   the user cache directory. On a large module that takes minutes, so keep the map between CI runs (see
   <a href="../usage/ci/github-action/#caching-the-test-map">Caching the test map</a>). To go back to whole suites, pass
   <code>--test-selection=false</code> or set <code>unleash.test-selection: false</code> in the <a href="../usage/configuration/">configuration</a>.</li>
+</ul>
+<h3 id="other-changes">Other changes<a class="headerlink" href="#other-changes" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong><a href="../usage/commands/unleash/#map-workers"><code>--map-workers</code></a> defaults to half the CPUs.</strong> The test-selection map
+  runs that many of a package's tests at once, so a cold map builds faster. A test that fails or skips beside others is
+  run again alone, and the map keeps that run. An explicit <code>map-workers: 0</code>, which used to mean one, now means half the
+  CPUs too. Set <code>--map-workers=1</code> to map one test at a time as before.</li>
 </ul>
 <h2 id="090">0.9.0<a class="headerlink" href="#090" title="Permanent link">&para;</a></h2>
 <h3 id="breaking-changes">Breaking changes<a class="headerlink" href="#breaking-changes" title="Permanent link">&para;</a></h3>

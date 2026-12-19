@@ -1826,6 +1826,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#map-workers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Map workers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#mutant" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2499,6 +2510,19 @@ slightly different results depending on your test suite.</p>
 <p>Enables/disables the <a href="../../mutations/invert_negatives/">INVERT NEGATIVES</a> mutant type.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--invert_negatives<span class="o">=</span><span class="nb">false</span>
 </code></pre></div>
+<h3 id="map-workers">Map workers<a class="headerlink" href="#map-workers" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--map-workers</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>0</code> (half the CPUs)</p>
+<p>How many of a package's tests the <a href="#test-selection">test-selection</a> map runs at once, each in
+its own process. <code>0</code> means half the CPUs, at least one; <code>1</code> maps one test at a time.</p>
+<p>Above one, each mapping run passes <code>-test.v</code> so that Gremlins can see a skip. A test that fails
+or skips beside others is run again alone, and that run is the one the map keeps, so tests that
+share a port, a database or a file in the module cannot change the map by running side by side;
+they only cost a second run. If a test still fails alone, its package runs its whole suite for
+every mutant, as it does with one worker.</p>
+<p>Lower it when the tests are heavy enough that several at once would exhaust memory or a shared
+service:</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--map-workers<span class="o">=</span><span class="m">1</span>
+</code></pre></div>
 <h3 id="mutant">Mutant<a class="headerlink" href="#mutant" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--mutant</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
 <p>Tests only the mutants with these <a href="#mutant-ids">IDs</a>, comma-separated, so a test written to kill one can be checked in
@@ -2988,8 +3012,7 @@ indicate an issue.</p>
 </div>
 <p>Gremlins runs in parallel mode, which means that more than one test at a time will be performed, based on the number of
 CPU cores available.</p>
-<p>By default, Gremlins will use all the available CPU cores of, and , in <em>integration mode</em>, it will use half of the
-available CPU cores.</p>
+<p>By default, Gremlins uses one worker for each CPU core, and in <em>integration mode</em> half as many.</p>
 <p>The <code>--workers</code> flag allows to override the number of CPUs to use (<code>0</code> means use the default).</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--workers<span class="o">=</span><span class="m">4</span>
 </code></pre></div>

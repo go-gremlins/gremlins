@@ -1615,7 +1615,7 @@ A config file that is not valid YAML is an error too.</p>
 <span class="w">  </span><span class="nt">compile-allowance</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2m0s</span><span class="w"> </span><span class="c1">#(10)</span>
 <span class="w">  </span><span class="nt">retry-timed-out</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span><span class="w"> </span><span class="c1">#(14)</span>
 <span class="w">  </span><span class="nt">test-memory-limit</span><span class="p">:</span><span class="w"> </span><span class="s">""</span>
-<span class="w">  </span><span class="nt">map-workers</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span><span class="w"> </span><span class="c1">#(8)</span>
+<span class="w">  </span><span class="nt">map-workers</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span><span class="w"> </span><span class="c1">#(8)</span>
 <span class="w">  </span><span class="nt">cache-dir</span><span class="p">:</span><span class="w"> </span><span class="s">""</span><span class="w"> </span><span class="c1">#(13)</span>
 <span class="w">  </span><span class="nt">cache-salt</span><span class="p">:</span><span class="w"> </span><span class="s">""</span>
 <span class="w">  </span><span class="nt">cache-env-ignore</span><span class="p">:</span><span class="w"> </span><span class="s">""</span>
@@ -1664,8 +1664,9 @@ A config file that is not valid YAML is an error too.</p>
    see the <a href="../nomutant-directive/"><code>//nomutant</code> directive</a>.</li>
 <li>By default empty, which means no status fails the run by itself. Allowed
    values are <code>timed-out</code>, <code>errored</code> and <code>flaky</code>, comma-separated.</li>
-<li>By default <code>1</code>: the test map of <code>test-selection</code> runs a package's tests
-   one at a time.</li>
+<li>By default <code>0</code>: the test map of <code>test-selection</code> runs half as many of a
+   package's tests at once as there are CPUs, at least one. <code>1</code> runs them one
+   at a time. See <a href="../commands/unleash/#map-workers">Map workers</a>.</li>
 <li>By default <code>0s</code>, which means no ceiling. A value needs a unit, such as <code>2m</code>.</li>
 <li>By default <code>2m0s</code>: how long building a mutant's tests may take on top of
     its timeout. <code>0s</code> uses the default.</li>

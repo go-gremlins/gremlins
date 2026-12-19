@@ -1492,7 +1492,7 @@ into <code>TIMED OUT</code>, you may try to decrease this value.</p>
 <p>If you decrease this value, you may also try to increase the number of CPU cores available to each test
 run (<code>--test-cpu</code>). This is equivalent to the <code>-cpu</code> flag of the Go test tool, but for each mutation test. Gremlins
 doesn't enforce this by default.</p>
-<p>A rule of thumb may be setting it so that the sum of <em>workers</em> and <em>test CPU</em> is equal to the total number of cores of
+<p>A rule of thumb may be setting it so that the sum of <em>workers</em> and <em>test CPU</em> is equal to the total number of cores
 of the machine.</p>
 <p>The symptom of a run excessively stressed is the number of mutants going into <code>TIMED OUT</code>. You should tweak the two
 values above until your runs stabilize on a low and constant number of <code>TIMED OUT</code> mutants. To understand what could be
