@@ -163,6 +163,8 @@ var stdImporter = importer.ForCompiler(token.NewFileSet(), "source", nil)
 // that every site the rewriter refuses is refused as ErrUnsupported.
 func FuzzSchemaTypeChecks(f *testing.F) {
 	addSchemataSeeds(f)
+	// A site right after its keyword once fused with it: if+a became if_zzXor (#595).
+	f.Add([]byte("package A\nfunc X2z() {\na :=1\n  if+a !=000{ }} "))
 	f.Fuzz(func(t *testing.T, src []byte) {
 		fset := token.NewFileSet()
 		parsed, info, err := checkPackage(fset, map[string][]byte{"p.go": src})

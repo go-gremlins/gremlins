@@ -263,10 +263,10 @@ func TestRenderRejectsMalformedSites(t *testing.T) {
 		wantErr error
 		blamed  int // index in spans of the site the SiteError must name
 	}{
-		"partial_overlap":  {spans: [][2]int{{1, 5}, {3, 8}}, want: "aW(bcde)fghij", wantErr: errOverlap, blamed: 1},
-		"outside_source":   {spans: [][2]int{{2, 4}, {8, 20}}, want: "abW(cd)efghij", wantErr: errForeignFile, blamed: 1},
-		"invalid_position": {spans: [][2]int{{-1, 3}, {2, 4}}, want: "abW(cd)efghij", wantErr: errBadRange, blamed: 0},
-		"end_before_pos":   {spans: [][2]int{{2, 4}, {6, 3}}, want: "abW(cd)efghij", wantErr: errBadRange, blamed: 1},
+		"partial_overlap":  {spans: [][2]int{{1, 5}, {3, 8}}, want: "a W(bcde)fghij", wantErr: errOverlap, blamed: 1},
+		"outside_source":   {spans: [][2]int{{2, 4}, {8, 20}}, want: "ab W(cd)efghij", wantErr: errForeignFile, blamed: 1},
+		"invalid_position": {spans: [][2]int{{-1, 3}, {2, 4}}, want: "ab W(cd)efghij", wantErr: errBadRange, blamed: 0},
+		"end_before_pos":   {spans: [][2]int{{2, 4}, {6, 3}}, want: "ab W(cd)efghij", wantErr: errBadRange, blamed: 1},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -414,9 +414,9 @@ func TestRenderRangeEdges(t *testing.T) {
 		probe [2]int   // when set, sites[0] renders as O(inner(probe))
 		want  string
 	}{
-		"adjacent_siblings": {spans: [][2]int{{1, 4}, {4, 7}}, want: "aW(bcd)W(efg)hij"},
-		"zero_width":        {spans: [][2]int{{3, 3}}, want: "abcW()defghij"},
-		"ends_with_file":    {spans: [][2]int{{7, 10}}, want: "abcdefgW(hij)"},
+		"adjacent_siblings": {spans: [][2]int{{1, 4}, {4, 7}}, want: "a W(bcd)W(efg)hij"},
+		"zero_width":        {spans: [][2]int{{3, 3}}, want: "abc W()defghij"},
+		"ends_with_file":    {spans: [][2]int{{7, 10}}, want: "abcdefg W(hij)"},
 		"probe_at_child_start": {
 			spans: [][2]int{{0, 8}, {0, 5}, {0, 2}}, probe: [2]int{0, 2}, want: "O(W(ab))ij",
 		},
@@ -451,6 +451,39 @@ func TestRenderRangeEdges(t *testing.T) {
 				}
 			}
 			out, errs := Render(fset, file, []byte(src), sites, rw)
+			if len(errs) != 0 {
+				t.Fatalf("SiteErrors: %v", errs)
+			}
+			if string(out) != tc.want {
+				t.Errorf("got %q, want %q", out, tc.want)
+			}
+		})
+	}
+}
+
+// TestRenderKeepsRewritesApart checks that a rewrite never fuses with the
+// text next to it into one token (#595): if+a became if_zzXor(...).
+func TestRenderKeepsRewritesApart(t *testing.T) {
+	t.Parallel()
+	const src = "abc+-fghij"
+	cases := map[string]struct {
+		rewrite string
+		want    string
+	}{
+		"identifier_both_sides": {rewrite: "W", want: "abc W fghij"},
+		"non_ascii_letter":      {rewrite: "é", want: "abc é fghij"},
+		"digit":                 {rewrite: "1", want: "abc 1 fghij"},
+		"punctuation":           {rewrite: "(+)", want: "abc(+)fghij"},
+		"empty":                 {rewrite: "", want: "abc fghij"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fset := token.NewFileSet()
+			file := fset.AddFile("p.go", -1, len(src))
+			site := Site{Node: span{pos: token.Pos(file.Base() + 3), end: token.Pos(file.Base() + 5)}}
+			rw := func(Site, func(ast.Node) string) (string, error) { return tc.rewrite, nil }
+			out, errs := Render(fset, file, []byte(src), []Site{site}, rw)
 			if len(errs) != 0 {
 				t.Fatalf("SiteErrors: %v", errs)
 			}
