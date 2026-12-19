@@ -76,7 +76,7 @@ Codex, Antigravity CLI and Cursor; [Using Gremlins with coding agents](usage/age
 
 - Tests only the mutants your tests reach, and runs only the tests that reach each one
 - Limits a run to the code a change or a pull request touched, with `--diff`
-- Eleven [mutation types](usage/mutations/index.md), nine of them on by default
+- Twelve [mutation types](usage/mutations/index.md), nine of them on by default
 - Gives each mutant a stable ID, so a single mutant can be rerun with `--mutant`
 - Writes a JSON report with what's needed to fix a surviving mutant
 - A plugin for Claude Code, Codex, Antigravity CLI and Cursor that finds the surviving mutants of a change and

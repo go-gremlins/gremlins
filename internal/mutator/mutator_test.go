@@ -164,6 +164,11 @@ func TestTypeString(t *testing.T) {
 			expected:   "REMOVE_SELF_ASSIGNMENTS",
 			mutantType: mutator.RemoveSelfAssignments,
 		},
+		{
+			name:       "REMOVE_DEFER",
+			expected:   "REMOVE_DEFER",
+			mutantType: mutator.RemoveDefer,
+		},
 	}
 	for _, tc := range testCases {
 		tc := tc
