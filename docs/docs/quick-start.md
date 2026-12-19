@@ -8,6 +8,9 @@ $ gremlins unleash #(1)
 
 1. If `unleash` is too long to type for you, you can use `run` or `r` which will do the same.
 
+If your module pins Gremlins [as a tool dependency](install.md#as-a-tool-dependency), run
+`go tool gremlins unleash` instead.
+
 Gremlins only tests mutations of parts of the code already covered by test cases. If a mutant is not covered, why bother
 testing? You already know it will not be caught. In any case, Gremlins will report which mutations aren't covered.
 
