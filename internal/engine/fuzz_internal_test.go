@@ -31,6 +31,7 @@ import (
 func FuzzMutantsStayValid(f *testing.F) {
 	addGoSeeds(f)
 	f.Add([]byte("package A\nfunc A(){{+0!=0}}\nfunc()A(){func()%0}"))
+	f.Add([]byte("package A\nfunc()A(){!func()%0}"))
 	f.Fuzz(func(t *testing.T, src []byte) {
 		mutants, ok := discoverMutants(t, src)
 		if !ok {
@@ -65,8 +66,7 @@ func checkMutant(t *testing.T, src []byte, original string, m *TokenMutator) {
 	if after := printed(m); after != original {
 		t.Fatalf("%s mutant at %s left the tree changed:\n%s", m.Type(), m.Position(), after)
 	}
-	// Never type-checks, so it's NOT VIABLE; the printer may regroup it, as func() * 0.
-	if hasTypeOperand(m.tokenNode.expr) {
+	if endsInType(m.tokenNode.expr) {
 		return
 	}
 	if _, err := parser.ParseFile(token.NewFileSet(), "p.go", tested, 0); err != nil {
@@ -78,23 +78,35 @@ func checkMutant(t *testing.T, src []byte, original string, m *TokenMutator) {
 	sameProgram(t, m.swappedSource(src), tested)
 }
 
-// hasTypeOperand reports whether an operand of expr is a type literal.
-func hasTypeOperand(expr *ast.BinaryExpr) bool {
+// endsInType reports whether an operand of expr ends in a type literal, which
+// only code that can't type-check reaches: the printed operator may then be
+// read as part of the type, as func() * 0 is.
+func endsInType(expr *ast.BinaryExpr) bool {
 	if expr == nil {
 		return false
 	}
 
-	return isTypeLiteral(expr.X) || isTypeLiteral(expr.Y)
+	return isTypeLiteral(rightmostLeaf(expr.X)) || isTypeLiteral(rightmostLeaf(expr.Y))
+}
+
+func rightmostLeaf(e ast.Expr) ast.Expr {
+	for {
+		switch n := e.(type) {
+		case *ast.UnaryExpr:
+			e = n.X
+		case *ast.StarExpr:
+			e = n.X
+		case *ast.BinaryExpr:
+			e = n.Y
+		case *ast.ParenExpr:
+			e = n.X
+		default:
+			return e
+		}
+	}
 }
 
 func isTypeLiteral(e ast.Expr) bool {
-	for {
-		p, ok := e.(*ast.ParenExpr)
-		if !ok {
-			break
-		}
-		e = p.X
-	}
 	switch e.(type) {
 	case *ast.FuncType, *ast.ChanType, *ast.ArrayType, *ast.MapType, *ast.StructType, *ast.InterfaceType:
 		return true
