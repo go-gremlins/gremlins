@@ -479,6 +479,25 @@ func TestUnleashRejectsANegativeConfirmKills(t *testing.T) {
 	}
 }
 
+func TestUnleashRejectsANegativeWorkersOrTestCPU(t *testing.T) {
+	for name, tc := range map[string]struct {
+		key, want string
+	}{
+		"workers":  {key: configuration.UnleashWorkersKey, want: "--workers"},
+		"test-cpu": {key: configuration.UnleashTestCPUKey, want: "--test-cpu"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			viper.Set(tc.key, -1)
+			defer viper.Reset()
+
+			err := runUnleash(context.Background())(nil, []string{t.TempDir()})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("expected a %s error, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
 func TestUnleashRejectsATimeoutMinWithoutAUnit(t *testing.T) {
 	viper.Set(configuration.UnleashTimeoutMinKey, 30)
 	defer viper.Reset()

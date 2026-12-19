@@ -156,6 +156,12 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if configuration.Get[int](configuration.UnleashConfirmKillsKey) < 0 {
 			return errors.New("--confirm-kills: want 0 or more reruns")
 		}
+		if configuration.Get[int](configuration.UnleashWorkersKey) < 0 {
+			return errors.New("--workers: want 0 or more workers")
+		}
+		if configuration.Get[int](configuration.UnleashTestCPUKey) < 0 {
+			return errors.New("--test-cpu: want 0 or more CPUs")
+		}
 		memoryLimit, err := engine.TestMemoryLimit()
 		if err != nil {
 			return err
