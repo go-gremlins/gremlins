@@ -127,12 +127,12 @@ func applyRenamed(table []Renamed, path string) ([]string, error) {
 		}
 
 		oldEnv, newEnv := envName(r.OldKey), envName(r.NewKey)
+		// Viper tries them in this order, so the new variable wins.
+		if err := viper.BindEnv(r.NewKey, newEnv, oldEnv); err != nil {
+			return nil, err
+		}
 		if oldEnv == newEnv {
 			continue
-		}
-		// Viper tries the new variable first.
-		if err := viper.BindEnv(r.NewKey, oldEnv); err != nil {
-			return nil, err
 		}
 		// An empty variable counts as unset, as it does for viper.
 		if os.Getenv(oldEnv) != "" {
