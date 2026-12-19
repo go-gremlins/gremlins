@@ -1,0 +1,3 @@
+# Diff fixtures are parsed byte for byte: CRLF line endings would make them a
+# different diff.
+*.diff -text
