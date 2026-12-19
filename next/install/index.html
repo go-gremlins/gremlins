@@ -1838,6 +1838,12 @@ sha256sum<span class="w"> </span>--check<span class="w"> </span>--ignore-missing
 </code></pre></div>
 <p>The attestation is also attached to the release as <code>provenance.intoto.jsonl</code>. Pass it with <code>--bundle</code> to check without
 asking GitHub's API.</p>
+<p>Each archive also has a software bill of materials (SBOM) next to it on the release page, named after the archive with
+<code>.sbom.json</code> appended. It's an <a href="https://spdx.dev/">SPDX</a> file that lists the Go modules the binary was built with, and
+<code>checksums.txt</code> covers it as well. To check those modules for known vulnerabilities, pass it to a scanner such as
+<a href="https://github.com/anchore/grype">Grype</a>:</p>
+<div class="highlight"><pre><span></span><code>grype<span class="w"> </span>sbom:gremlins_X.Y.Z_linux_amd64.tar.gz.sbom.json
+</code></pre></div>
 <p>The Docker images are signed the same way:</p>
 <div class="highlight"><pre><span></span><code>cosign<span class="w"> </span>verify<span class="w"> </span>docker.io/gogremlins/gremlins:X.Y.Z<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--certificate-identity<span class="w"> </span><span class="s1">'https://github.com/go-gremlins/gremlins/.github/workflows/release.yml@refs/tags/vX.Y.Z'</span><span class="w"> </span><span class="se">\</span>
