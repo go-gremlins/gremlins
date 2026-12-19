@@ -18,11 +18,16 @@ package schemata_test
 
 import (
 	"bytes"
+	"errors"
 	"go/ast"
+	"go/importer"
 	"go/parser"
 	"go/token"
+	"go/types"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/go-gremlins/gremlins/internal/engine"
@@ -48,7 +53,10 @@ func FuzzRenderRoundTrip(f *testing.F) {
 			t.Fatalf("identity rewrite changed the source or failed: %v\n%s\nbecame\n%s", errs, src, out)
 		}
 
-		out, _ = schemata.Render(fset, file, src, sites, mask)
+		out, errs = schemata.Render(fset, file, src, sites, mask)
+		if len(errs) > 0 {
+			t.Fatalf("masking rewrite failed: %v\n%s", errs, src)
+		}
 		checkUntouchedLines(t, src, out, touchedLines(file, src, sites))
 	})
 }
@@ -142,4 +150,59 @@ func checkUntouchedLines(t *testing.T, src, out []byte, touched map[int]bool) {
 			t.Errorf("line %d, which no site touches, changed from %q to %q", i+1, before[i], after[i])
 		}
 	}
+}
+
+// stdImporter type-checks the standard library from source once per process,
+// not once per input. It keeps its own FileSet, so each input may use a fresh
+// one. It is not safe for concurrent use, which is fine: a fuzz worker runs
+// its inputs one at a time.
+var stdImporter = importer.ForCompiler(token.NewFileSet(), "source", nil)
+
+// FuzzSchemaTypeChecks checks that a source that type-checks still does once
+// every site the engine finds is rewritten, together with its helper file, and
+// that every site the rewriter refuses is refused as ErrUnsupported.
+func FuzzSchemaTypeChecks(f *testing.F) {
+	addSchemataSeeds(f)
+	f.Fuzz(func(t *testing.T, src []byte) {
+		fset := token.NewFileSet()
+		parsed, info, err := checkPackage(fset, map[string][]byte{"p.go": src})
+		if err != nil {
+			t.Skip()
+		}
+		file := parsed[0]
+		sites, _ := discover(file, info)
+		prefix := schemata.ChoosePrefix(parsed)
+		h := &schemata.HelperSet{}
+		out, errs := schemata.Render(fset, fset.File(file.Pos()), src, sites, schemata.NewRewriter(info, parsed, prefix, h))
+		for _, e := range errs {
+			if !errors.Is(e, schemata.ErrUnsupported) {
+				t.Errorf("site at %s failed with an error other than ErrUnsupported: %v", fset.Position(e.Site.Node.Pos()), e)
+			}
+		}
+		helpers, err := h.File(file.Name.Name, prefix)
+		if err != nil {
+			t.Fatalf("helper file: %v\n%s", err, helpers)
+		}
+		if _, _, err := checkPackage(token.NewFileSet(), map[string][]byte{"p.go": out, "helpers.go": helpers}); err != nil {
+			t.Fatalf("schema does not type-check: %v\n%s\nbecame\n%s\nwith helpers\n%s", err, src, out, helpers)
+		}
+	})
+}
+
+// checkPackage parses and type-checks files as one package, returning the
+// first error either step finds.
+func checkPackage(fset *token.FileSet, files map[string][]byte) ([]*ast.File, *types.Info, error) {
+	var parsed []*ast.File
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		f, err := parser.ParseFile(fset, name, files[name], parser.ParseComments)
+		if err != nil {
+			return nil, nil, err
+		}
+		parsed = append(parsed, f)
+	}
+	info := newInfo()
+	conf := types.Config{Importer: stdImporter}
+	_, err := conf.Check("p", fset, parsed, info)
+
+	return parsed, info, err
 }
