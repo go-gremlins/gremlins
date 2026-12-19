@@ -19,10 +19,12 @@ package engine
 import (
 	"bytes"
 	"go/ast"
+	"go/format"
 	"go/parser"
 	"go/printer"
 	"go/scanner"
 	"go/token"
+	"slices"
 	"testing"
 )
 
@@ -30,6 +32,7 @@ import (
 // token change it names, shows that program, and leaves the tree as it was.
 func FuzzMutantsStayValid(f *testing.F) {
 	addGoSeeds(f)
+	// Crashers that pin checkMutant's skip of operands ending in a type.
 	f.Add([]byte("package A\nfunc A(){{+0!=0}}\nfunc()A(){func()%0}"))
 	f.Add([]byte("package A\nfunc()A(){!func()%0}"))
 	f.Fuzz(func(t *testing.T, src []byte) {
@@ -50,6 +53,45 @@ func FuzzMutantsStayValid(f *testing.F) {
 			ids[m.ID()] = true
 		}
 	})
+}
+
+// FuzzMutantIDsSurviveGofmt checks that reformatting a file does not change
+// its mutant IDs, which users pass to --mutant, and that no two collide.
+func FuzzMutantIDsSurviveGofmt(f *testing.F) {
+	addGoSeeds(f)
+	f.Fuzz(func(t *testing.T, src []byte) {
+		formatted, err := format.Source(src)
+		if err != nil {
+			t.Skip()
+		}
+		before := sortedUniqueIDs(t, src)
+		after := sortedUniqueIDs(t, formatted)
+		if !slices.Equal(before, after) {
+			t.Errorf("IDs changed by gofmt:\n%v\nbecame\n%v\nfor\n%s", before, after, formatted)
+		}
+	})
+}
+
+// sortedUniqueIDs returns the IDs of src's mutants in order, failing t on a
+// duplicate. It skips t when src does not parse.
+func sortedUniqueIDs(t *testing.T, src []byte) []string {
+	t.Helper()
+	mutants, ok := discoverMutants(t, src)
+	if !ok {
+		t.Skip()
+	}
+	ids := make([]string, 0, len(mutants))
+	for _, m := range mutants {
+		ids = append(ids, m.ID())
+	}
+	slices.Sort(ids)
+	for i := 1; i < len(ids); i++ {
+		if ids[i] == ids[i-1] {
+			t.Fatalf("ID %s is not unique in\n%s", ids[i], src)
+		}
+	}
+
+	return ids
 }
 
 // checkMutant fails t unless m's token sits where m says in src, the program m

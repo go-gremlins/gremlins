@@ -49,15 +49,14 @@ var swappedSourceCases = []struct {
 }
 
 func TestSwappedSourceIsTheTestedProgram(t *testing.T) {
-	const header = swappedSourceHeader
 	for _, tc := range swappedSourceCases {
 		t.Run(tc.name, func(t *testing.T) {
-			src := []byte(header + tc.expr + "\n")
-			m := mutantAt(t, src, tc.mt, len(header)+strings.LastIndex(tc.expr, tc.lastOp))
+			src := []byte(swappedSourceHeader + tc.expr + "\n")
+			m := mutantAt(t, src, tc.mt, len(swappedSourceHeader)+strings.LastIndex(tc.expr, tc.lastOp))
 
 			shown := m.swappedSource(src)
 
-			if want := header + tc.want + "\n"; string(shown) != want {
+			if want := swappedSourceHeader + tc.want + "\n"; string(shown) != want {
 				t.Errorf("want %q, got %q", want, shown)
 			}
 			sameProgram(t, shown, m.mutatedFile())
