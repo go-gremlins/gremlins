@@ -198,8 +198,9 @@ gremlins unleash --cache-dir="$HOME/.cache/gremlins" --cache-salt="$(sha256sum t
 
 :material-flag: `--ci-output` · :material-sign-direction: Default: empty
 
-Appends the results of the run to the given file as `key=value` lines. This is
-the format of GitHub's `$GITHUB_OUTPUT` file, and the flag is meant for
+Appends the results of the run to the given file as `key=value` lines. A relative
+path is resolved from the directory the command is run in. This is the format of
+GitHub's `$GITHUB_OUTPUT` file, and the flag is meant for
 [gremlins-action](https://github.com/go-gremlins/gremlins-action), which passes
 it to expose the results as step outputs:
 

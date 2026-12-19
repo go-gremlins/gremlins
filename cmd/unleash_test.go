@@ -1322,6 +1322,35 @@ func TestUnleashKeepsALinkGivenAsOutput(t *testing.T) {
 	}
 }
 
+// --ci-output is made absolute too, so a relative path stays next to the
+// caller after the coverage run changes directory. The file is appended to,
+// so earlier content is kept.
+func TestUnleashResolvesCIOutputBeforeChangingDirectory(t *testing.T) {
+	defer viper.Reset()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	path := filepath.Join(dir, "gremlins-output.txt")
+	if err := os.WriteFile(path, []byte("prior=yes\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	viper.Set(configuration.UnleashCIOutputKey, "gremlins-output.txt")
+
+	if err := clearOutput(); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := configuration.Get[string](configuration.UnleashCIOutputKey); got != path {
+		t.Errorf("want --ci-output resolved to %s, got %s", path, got)
+	}
+	data, err := os.ReadFile(path) //nolint:gosec // a path inside the test's own temporary directory
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "prior=yes\n" {
+		t.Errorf("want earlier ci output kept, got %q", data)
+	}
+}
+
 // --output under a path that cannot be read stops the run.
 func TestUnleashStopsWhenItCannotReadOutput(t *testing.T) {
 	if runtime.GOOS == "windows" {

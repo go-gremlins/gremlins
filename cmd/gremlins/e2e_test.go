@@ -169,6 +169,41 @@ func TestUnleashEndToEnd(t *testing.T) {
 	}
 }
 
+// A relative --ci-output is appended in the directory the command was run
+// from, not in the module root the coverage run changes into.
+func TestUnleashCIOutputStaysInTheCallingDirectory(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds gremlins and runs it on fixture modules")
+	}
+	t.Parallel()
+	mod := copyFixture(t, "basic")
+	dir := filepath.Join(mod, "greet")
+	const ciOut = "gremlins-output.txt"
+	if err := os.WriteFile(filepath.Join(dir, ciOut), []byte("prior=yes\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command(gremlinsBin, "unleash", "--workers", "2", "--ci-output", ciOut, "--output", "report.json") //nolint:gosec // the binary this test built
+	cmd.Dir = dir
+	var log bytes.Buffer
+	cmd.Stdout = &log
+	cmd.Stderr = &log
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("running gremlins: %v\n%s", err, log.String())
+	}
+
+	data, err := os.ReadFile(filepath.Join(dir, ciOut)) //nolint:gosec // a path inside the test's own temporary directory
+	if err != nil {
+		t.Fatalf("reading --ci-output: %v\n%s", err, log.String())
+	}
+	if !strings.HasPrefix(string(data), "prior=yes\n") || !strings.Contains(string(data), "mutants-killed=") {
+		t.Errorf("want the earlier content and the run's results in %s, got:\n%s", ciOut, data)
+	}
+	if _, err := os.Stat(filepath.Join(mod, ciOut)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("want no --ci-output file in the module root, got %v", err)
+	}
+}
+
 // gremlinsBin is the binary TestMain builds, empty under -short.
 var gremlinsBin string
 
