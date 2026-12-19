@@ -2482,6 +2482,8 @@ running anything. With <code>--test-selection=false</code>, each mutant's packag
 reaches is LIVED. With no coverage run to
 derive a timeout from, a mutant times out after <code>--timeout-min</code>, or 5 minutes when it is not set, or at
 <code>--timeout-max</code> when that is lower.</p>
+<p>Without a <a href="#coverage-profile">coverage profile</a>, the summary says <code>Baseline: not verified</code> and the JSON report has
+<code>"baseline_verified": false</code>. A KILLED mutant alone cannot tell you whether the unmutated tests passed.</p>
 <p>The status of each mutant is printed, and <code>--output</code> writes the usual JSON report. The exit code is 0 when every
 mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, see <a href="#exit-codes">Exit codes</a>).</p>
 <p>Thresholds and <code>--fail-on</code> do not apply. An ID that matches no mutant, or a prefix that matches several, is an error
