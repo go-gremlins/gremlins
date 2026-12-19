@@ -67,8 +67,11 @@ func FuzzMutantIDsSurviveGofmt(f *testing.F) {
 		if err != nil {
 			t.Skip()
 		}
-		before := sortedUniqueIDs(t, src, true)
-		after := sortedUniqueIDs(t, formatted, false)
+		if _, ok := discoverMutants(t, src); !ok {
+			t.Skip()
+		}
+		before := sortedUniqueIDs(t, src)
+		after := sortedUniqueIDs(t, formatted)
 		if !slices.Equal(before, after) {
 			t.Errorf("IDs changed by gofmt:\n%v\nbecame\n%v\nfor\n%s", before, after, formatted)
 		}
@@ -76,16 +79,12 @@ func FuzzMutantIDsSurviveGofmt(f *testing.F) {
 }
 
 // sortedUniqueIDs returns the IDs of src's mutants, sorted, failing t on a
-// duplicate. When src does not parse it skips t if mayBeInvalid, else fails:
-// format.Source succeeding means its output parses.
-func sortedUniqueIDs(t *testing.T, src []byte, mayBeInvalid bool) []string {
+// duplicate or when src does not parse.
+func sortedUniqueIDs(t *testing.T, src []byte) []string {
 	t.Helper()
 	mutants, ok := discoverMutants(t, src)
 	if !ok {
-		if mayBeInvalid {
-			t.Skip()
-		}
-		t.Fatalf("formatted source does not parse:\n%s", src)
+		t.Fatalf("source does not parse:\n%s", src)
 	}
 	ids := make([]string, 0, len(mutants))
 	for _, m := range mutants {
@@ -234,6 +233,19 @@ func FuzzDirectiveRoundTrip(f *testing.F) {
 		"//nomutant:all\tnote",
 		"//nomutant:,all",
 		"//nomutant:unknown-type",
+		"//nomutant:",
+		"//nomutant:arithmetic-base",
+		"//nomutant:arithmetic-base other",
+		"//nomutant:arithmetic-base, invert-negatives sums are checked elsewhere",
+		"//nomutant:arithmetic-base,,invert-bitwise",
+		"//nomutant:bogus-type",
+		"//nomutant:bogus-type,arithmetic-base",
+		"//nomutant:conditionals-boundary",
+		"//nomutant:conditionals-negation a reason with, several, commas",
+		"//nomutant:conditionals-negation,arithmetic-base",
+		"//nomutant:invert-bitwise",
+		"//nomutant:invert-bitwise generated code",
+		"//nomutant:invert-bitwise generated;",
 	} {
 		f.Add(seed)
 	}
