@@ -70,6 +70,7 @@ nav:
           - usage/ci/github-action.md
           - usage/ci/docker.md
   - Contributing: CONTRIBUTING.md
+  - Security: SECURITY.md
 
 plugins:
   - macros
