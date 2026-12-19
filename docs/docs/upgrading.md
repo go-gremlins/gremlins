@@ -18,6 +18,13 @@ and so trip a threshold that passed before.
   [Caching the test map](usage/ci/github-action.md#caching-the-test-map)). To go back to whole suites, pass
   `--test-selection=false` or set `unleash.test-selection: false` in the [configuration](usage/configuration.md).
 
+### Other changes
+
+- **[`--map-workers`](usage/commands/unleash/index.md#map-workers) defaults to half the CPUs.** The test-selection map
+  runs that many of a package's tests at once, so a cold map builds faster. A test that fails or skips beside others is
+  run again alone, and the map keeps that run. An explicit `map-workers: 0`, which used to mean one, now means half the
+  CPUs too. Set `--map-workers=1` to map one test at a time as before.
+
 ## 0.9.0
 
 ### Breaking changes
