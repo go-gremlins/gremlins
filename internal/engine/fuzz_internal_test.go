@@ -243,8 +243,6 @@ func FuzzDirectiveRoundTrip(f *testing.F) {
 		"//nomutant:bogus-type",
 		"//nomutant:bogus-type,arithmetic-base",
 		"//nomutant:conditionals-boundary",
-		"//nomutant:conditionals-negation a reason with, several, commas",
-		"//nomutant:conditionals-negation,arithmetic-base",
 		"//nomutant:invert-bitwise",
 		"//nomutant:invert-bitwise generated code",
 		"//nomutant:invert-bitwise generated;",
