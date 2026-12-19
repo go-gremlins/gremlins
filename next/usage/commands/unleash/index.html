@@ -2788,7 +2788,8 @@ twice, so each one costs a second timeout.</p>
 <p class="admonition-title">Tip</p>
 <p>To understand better the use of these flag, check <a href="workers/">workers</a></p>
 </div>
-<p>This flag overrides the number of CPUs the Go test tool will utilize. By default, Gremlins doesn't set this value.</p>
+<p>This flag overrides the number of CPUs the Go test tool will utilize. By default, Gremlins doesn't set this value.
+A negative value is rejected.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--test-cpu<span class="o">=</span><span class="m">1</span>
 </code></pre></div>
 <h3 id="test-memory-limit">Test memory limit<a class="headerlink" href="#test-memory-limit" title="Permanent link">&para;</a></h3>
@@ -2899,7 +2900,7 @@ is below the threshold. The threshold is satisfied when the actual efficacy is
 greater than or equal to the configured value (so <code>--threshold-efficacy 100</code>
 is met when every reached mutant is killed). By default it is zero, which
 means Gremlins never exits with an error. A run with no killed or lived mutant
-has no efficacy and does not fail this threshold.</p>
+has no efficacy and does not fail this threshold. The value must be between 0 and 100.</p>
 <p>The <em>test efficacy</em> is calculated as <code>KILLED / (KILLED + LIVED)</code> and assesses how effective are the tests.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--threshold-efficacy<span class="w"> </span><span class="m">80</span>
 </code></pre></div>
@@ -2909,7 +2910,7 @@ has no efficacy and does not fail this threshold.</p>
 <em>mutant coverage</em> is below the threshold. The threshold is satisfied when the
 actual coverage is greater than or equal to the configured value. By default
 it is zero, which means Gremlins never exits with an error. A run with no
-killed, lived or not covered mutant does not fail this threshold.</p>
+killed, lived or not covered mutant does not fail this threshold. The value must be between 0 and 100.</p>
 <p>The <em>mutant coverage</em> is calculated as <code>(KILLED + LIVED) / (KILLED + LIVED + NOT_COVERED)</code> and assesses how many mutants
 are covered by tests.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--threshold-mcover<span class="w"> </span><span class="m">80</span>
@@ -3069,7 +3070,8 @@ indicate an issue.</p>
 <p>Gremlins runs in parallel mode, which means that more than one test at a time will be performed, based on the number of
 CPU cores available.</p>
 <p>By default, Gremlins uses one worker for each CPU core, and in <em>integration mode</em> half as many.</p>
-<p>The <code>--workers</code> flag allows to override the number of CPUs to use (<code>0</code> means use the default).</p>
+<p>The <code>--workers</code> flag allows to override the number of CPUs to use (<code>0</code> means use the default, a negative value is
+rejected).</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--workers<span class="o">=</span><span class="m">4</span>
 </code></pre></div>
 

@@ -1687,7 +1687,8 @@ A config file that is not valid YAML is an error too.</p>
 <li>By default <code>0</code>, which means that no test process CPU will be enforced.</li>
 <li>By default <code>0</code>, which means a default coefficient of <code>5</code> will be enforced.</li>
 <li>By default <code>0s</code>, which means no floor. A value needs a unit, such as <code>30s</code>.</li>
-<li>Thresholds are set by default to <code>0</code>, which means they are not enforced.</li>
+<li>Thresholds are set by default to <code>0</code>, which means they are not enforced.
+   A value must be between 0 and 100.</li>
 <li>Excluded files are set by default to empty list, which means no files
    skipped except tests. To suppress mutations at a finer granularity
    (single statement, block, or file) without editing the configuration,
