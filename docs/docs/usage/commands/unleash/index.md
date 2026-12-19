@@ -935,6 +935,7 @@ gremlins unleash --tags "tag1,tag2"
 [//]: # (@formatter:on)
 
 This flag overrides the number of CPUs the Go test tool will utilize. By default, Gremlins doesn't set this value.
+A negative value is rejected.
 
 ```shell
 gremlins unleash --test-cpu=1
@@ -1242,7 +1243,8 @@ CPU cores available.
 By default, Gremlins will use all the available CPU cores of, and , in _integration mode_, it will use half of the
 available CPU cores.
 
-The `--workers` flag allows to override the number of CPUs to use (`0` means use the default).
+The `--workers` flag allows to override the number of CPUs to use (`0` means use the default, a negative value is
+rejected).
 
 ```shell
 gremlins unleash --workers=4
