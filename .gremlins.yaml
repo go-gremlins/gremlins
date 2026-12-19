@@ -2,6 +2,11 @@ unleash:
   exclude-files:
     - "testdata/"
   fail-on: errored
+  # Tests tagged !gremlins build and run whole Go programs (the schemata
+  # behaviour tests). Run once per mutant they would blow the self-check's
+  # time limit, so the self-check leaves them out; they still run in CI's
+  # test jobs, and cheaper untagged tests cover the same code.
+  tags: "gremlins"
   threshold:
     efficacy: 90
     mutant-coverage: 95

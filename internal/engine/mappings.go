@@ -153,3 +153,10 @@ var tokenMutations = map[mutator.Type]map[token.Token]token.Token{
 		token.XOR_ASSIGN:     token.ASSIGN,
 	},
 }
+
+// TokenMutation returns the token mt rewrites tok to, and false when mt does not apply to tok.
+func TokenMutation(mt mutator.Type, tok token.Token) (token.Token, bool) {
+	to, ok := tokenMutations[mt][tok]
+
+	return to, ok
+}
