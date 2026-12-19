@@ -207,6 +207,7 @@ it to expose the results as step outputs:
 gremlins unleash --ci-output "$GITHUB_OUTPUT"
 ```
 
+Relative paths start in the directory where you run Gremlins.
 The file is appended to, never truncated, and gets lines like these:
 
 ```
