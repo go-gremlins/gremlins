@@ -18,6 +18,7 @@ package engine
 
 import (
 	"bytes"
+	"go/ast"
 	"go/parser"
 	"go/printer"
 	"go/scanner"
@@ -29,6 +30,7 @@ import (
 // token change it names, shows that program, and leaves the tree as it was.
 func FuzzMutantsStayValid(f *testing.F) {
 	addGoSeeds(f)
+	f.Add([]byte("package A\nfunc A(){{+0!=0}}\nfunc()A(){func()%0}"))
 	f.Fuzz(func(t *testing.T, src []byte) {
 		mutants, ok := discoverMutants(t, src)
 		if !ok {
@@ -63,6 +65,10 @@ func checkMutant(t *testing.T, src []byte, original string, m *TokenMutator) {
 	if after := printed(m); after != original {
 		t.Fatalf("%s mutant at %s left the tree changed:\n%s", m.Type(), m.Position(), after)
 	}
+	// Never type-checks, so it's NOT VIABLE; the printer may regroup it, as func() * 0.
+	if hasTypeOperand(m.tokenNode.expr) {
+		return
+	}
 	if _, err := parser.ParseFile(token.NewFileSet(), "p.go", tested, 0); err != nil {
 		t.Fatalf("%s mutant at %s does not parse: %v\n%s", m.Type(), m.Position(), err, tested)
 	}
@@ -70,6 +76,31 @@ func checkMutant(t *testing.T, src []byte, original string, m *TokenMutator) {
 	// comma before a closing parenthesis on the same line, and the like.
 	checkOneTokenChanged(t, tokensNoParens([]byte(original)), tokensNoParens(tested), tok, tokenMutations[m.Type()][tok])
 	sameProgram(t, m.swappedSource(src), tested)
+}
+
+// hasTypeOperand reports whether an operand of expr is a type literal.
+func hasTypeOperand(expr *ast.BinaryExpr) bool {
+	if expr == nil {
+		return false
+	}
+
+	return isTypeLiteral(expr.X) || isTypeLiteral(expr.Y)
+}
+
+func isTypeLiteral(e ast.Expr) bool {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		e = p.X
+	}
+	switch e.(type) {
+	case *ast.FuncType, *ast.ChanType, *ast.ArrayType, *ast.MapType, *ast.StructType, *ast.InterfaceType:
+		return true
+	default:
+		return false
+	}
 }
 
 // checkOneTokenChanged fails t unless tested is orig with one token, from,
