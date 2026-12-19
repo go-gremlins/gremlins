@@ -19,6 +19,12 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-latest
+    # Two deploys pushing gh-pages at once reject each other. Queue the ones
+    # for the same version: a pending /next/ deploy can be replaced by a newer
+    # one, which has every change, while a release deploy has a group of its own.
+    concurrency:
+      group: gh-pages-${{ inputs.version || 'next' }}
+      cancel-in-progress: false
     env:
       GR_VERSION_TAG: ${{ inputs.version || 'next' }}
     if: ${{ github.event_name != 'pull_request' }}
