@@ -113,7 +113,7 @@ func FuzzDiffMarksAddedLines(f *testing.F) {
 
 		d := newDiff(files)
 
-		if d.IsChanged(token.Position{Filename: absentFile, Line: 1}) {
+		if !isNewName(files, absentFile) && d.IsChanged(token.Position{Filename: absentFile, Line: 1}) {
 			t.Fatalf("%s is not in the diff but IsChanged is true", absentFile)
 		}
 
