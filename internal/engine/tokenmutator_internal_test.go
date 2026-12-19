@@ -85,7 +85,7 @@ func TestExtractSnippet(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			if diff := cmp.Diff(string(tc.want), string(extractSnippet(tc.content, tc.targetLine, tc.contextLines))); diff != "" {
+			if diff := cmp.Diff(string(tc.want), string(extractSnippet(tc.content, tc.targetLine, tc.targetLine, tc.contextLines))); diff != "" {
 				t.Errorf("extractSnippet() mismatch (-want +got):\n%s", diff)
 			}
 		})

@@ -430,3 +430,26 @@ func TestNewRewriterRefusesOtherNodes(t *testing.T) {
 		t.Errorf("got %v, want ErrUnsupported", err)
 	}
 }
+
+// TestNewRewriterAfterKeyword renders a site that follows its keyword with
+// no space between them (#595, found by FuzzSchemaTypeChecks): the helper
+// call must not fuse with the keyword, so the schema still type-checks.
+func TestNewRewriterAfterKeyword(t *testing.T) {
+	t.Parallel()
+	src := []byte("package A\nfunc X2z() {\na :=1\n  if+a !=000{ }} ")
+	fset := token.NewFileSet()
+	f, info := typeCheck(t, fset, "p.go", src)
+	sites, _ := discover(f, info)
+	h := &schemata.HelperSet{}
+	out, errs := schemata.Render(fset, fset.File(f.Pos()), src, sites, schemata.NewRewriter(info, []*ast.File{f}, testPrefix, h))
+	if len(errs) != 0 {
+		t.Fatalf("SiteErrors: %v", errs)
+	}
+	if !strings.Contains(string(out), "if "+testPrefix) {
+		t.Errorf("the helper call is not kept apart from if:\n%s", out)
+	}
+	files := map[string][]byte{"p.go": out, "helpers.go": helperFile(t, h, "A", testPrefix)}
+	if _, _, err := checkPackage(token.NewFileSet(), files); err != nil {
+		t.Errorf("schema does not type-check: %v\n%s", err, out)
+	}
+}

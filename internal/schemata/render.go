@@ -24,6 +24,8 @@ import (
 	"go/token"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 var (
@@ -67,6 +69,7 @@ type siteNode struct {
 
 // Render returns src, the bytes of file, with each site replaced by its rewrite.
 // No line outside a site moves; a site whose rewrite fails keeps its text and is reported.
+// A space keeps a rewrite apart from an identifier or keyword it would fuse with.
 // Each node is one site: the engine yields one mutant per type at a node
 // (-x gives ARITHMETIC_BASE and INVERT_NEGATIVES), so the caller merges them
 // into one Site's Muts, and a second Site on the same node is reported.
@@ -171,15 +174,33 @@ func splice(src []byte, start, end int, sites []*siteNode) string {
 		switch {
 		case s.start >= start && s.end <= end:
 			b.Write(src[pos:s.start])
-			b.WriteString(s.rendered)
+			writeApart(&b, s.rendered)
 			pos = s.end
 		case s.start <= start && s.end >= end:
 			return splice(src, start, end, s.children)
 		}
 	}
-	b.Write(src[pos:end])
+	// Source chunks only ever meet a rendered site, so this also keeps the
+	// text after a site apart from it.
+	writeApart(&b, string(src[pos:end]))
 
 	return b.String()
+}
+
+// writeApart appends text to b, with a space between them when b ends and text
+// starts with an identifier character, which would fuse the two into one
+// token (#595: if+a became if_zzXor(...)).
+func writeApart(b *strings.Builder, text string) {
+	last, _ := utf8.DecodeLastRuneInString(b.String())
+	first, _ := utf8.DecodeRuneInString(text)
+	if b.Len() > 0 && text != "" && isIdentRune(last) && isIdentRune(first) {
+		b.WriteByte(' ')
+	}
+	b.WriteString(text)
+}
+
+func isIdentRune(r rune) bool {
+	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
 // nodeRange returns n's byte range within file, unadjusted by //line

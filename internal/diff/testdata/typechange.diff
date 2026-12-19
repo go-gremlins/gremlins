@@ -1,0 +1,17 @@
+diff --git a/link.md b/link.md
+deleted file mode 120000
+index a61f413..0000000
+--- a/link.md
++++ /dev/null
+@@ -1 +0,0 @@
+-target.md
+\ No newline at end of file
+diff --git a/link.md b/link.md
+new file mode 100644
+index 0000000..4cb29ea
+--- /dev/null
++++ b/link.md
+@@ -0,0 +1,3 @@
++one
++two
++three
