@@ -24,8 +24,11 @@ import (
 	"go/printer"
 	"go/scanner"
 	"go/token"
+	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
 // FuzzMutantsStayValid checks every mutant of any Go file: it tests the one
@@ -64,21 +67,25 @@ func FuzzMutantIDsSurviveGofmt(f *testing.F) {
 		if err != nil {
 			t.Skip()
 		}
-		before := sortedUniqueIDs(t, src)
-		after := sortedUniqueIDs(t, formatted)
+		before := sortedUniqueIDs(t, src, true)
+		after := sortedUniqueIDs(t, formatted, false)
 		if !slices.Equal(before, after) {
 			t.Errorf("IDs changed by gofmt:\n%v\nbecame\n%v\nfor\n%s", before, after, formatted)
 		}
 	})
 }
 
-// sortedUniqueIDs returns the IDs of src's mutants in order, failing t on a
-// duplicate. It skips t when src does not parse.
-func sortedUniqueIDs(t *testing.T, src []byte) []string {
+// sortedUniqueIDs returns the IDs of src's mutants, sorted, failing t on a
+// duplicate. When src does not parse it skips t if mayBeInvalid, else fails:
+// format.Source succeeding means its output parses.
+func sortedUniqueIDs(t *testing.T, src []byte, mayBeInvalid bool) []string {
 	t.Helper()
 	mutants, ok := discoverMutants(t, src)
 	if !ok {
-		t.Skip()
+		if mayBeInvalid {
+			t.Skip()
+		}
+		t.Fatalf("formatted source does not parse:\n%s", src)
 	}
 	ids := make([]string, 0, len(mutants))
 	for _, m := range mutants {
@@ -203,4 +210,54 @@ func printed(m *TokenMutator) string {
 	_ = printer.Fprint(&b, m.fs, m.file)
 
 	return b.String()
+}
+
+// FuzzDirectiveRoundTrip checks that a parsed //nomutant directive survives
+// being written out and parsed again.
+func FuzzDirectiveRoundTrip(f *testing.F) {
+	for _, seed := range []string{
+		"//nomutant:all",
+		"//nomutant:all equivalent mutant: the branch cannot be reached",
+		"//nomutant:all \u2014 equivalent mutant, cleanup is a no-op",
+		"//nomutant:conditionals-negation",
+		"//nomutant:conditionals-negation inverting this loops forever",
+		"//nomutant:conditionals-negation a reason with, several, commas",
+		"//nomutant:conditionals-negation,arithmetic-base",
+		"//nomutant:conditionals-negation, arithmetic-base both are equivalent",
+		"//nomutantsomething",
+		"//nomutants are not a thing",
+		"//nomutant",
+		"//nomutant equivalent mutant",
+		"// nomutant",
+		"// nomutant:arithmetic-base",
+		"//nomutant:arithmetic-base , invert-logical  reason, with commas",
+		"//nomutant:all\tnote",
+		"//nomutant:,all",
+		"//nomutant:unknown-type",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		parsed, ok := parseDirective(token.NewFileSet(), &ast.Comment{Text: text})
+		if !ok {
+			t.Skip()
+		}
+		rendered := renderDirective(parsed)
+		again, ok := parseDirective(token.NewFileSet(), &ast.Comment{Text: rendered})
+		if !ok {
+			t.Fatalf("%q rendered as %q, which no longer parses", text, rendered)
+		}
+		if !reflect.DeepEqual(withNonNilTypes(parsed), withNonNilTypes(again)) {
+			t.Errorf("%q rendered as %q: got %+v, want %+v", text, rendered, again, parsed)
+		}
+	})
+}
+
+// withNonNilTypes makes a nil and an empty types map compare equal.
+func withNonNilTypes(s directiveScope) directiveScope {
+	if s.types == nil {
+		s.types = map[mutator.Type]struct{}{}
+	}
+
+	return s
 }

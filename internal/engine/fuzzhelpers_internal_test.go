@@ -24,6 +24,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -154,4 +155,23 @@ var operatorPositions = []string{
 	"package p\n\nvar x = -a*b/c%d + e - f<<g>>h&i|j^k&^l\n",
 	"package p\n\nfunc f[T ~int | ~uint](a, b T) bool { return a < b && a >= b || a != b }\n",
 	"package p\n\nvar f = func(a int) int {\n\tfor a > 0 {\n\t\tif a == 1 {\n\t\t\tbreak\n\t\t}\n\t\ta--\n\t\tcontinue\n\t}\n\treturn ^a\n}\n",
+}
+
+// renderDirective writes s as the //nomutant comment that parses back to it.
+func renderDirective(s directiveScope) string {
+	list := directiveAll
+	if !s.all {
+		keys := make([]string, 0, len(s.types))
+		for mt := range s.types {
+			keys = append(keys, configKeyForType(mt))
+		}
+		slices.Sort(keys)
+		list = strings.Join(keys, ",")
+	}
+	out := directivePrefix + list
+	if s.note != "" {
+		out += " " + s.note
+	}
+
+	return out
 }
