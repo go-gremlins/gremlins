@@ -28,6 +28,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/go-gremlins/gremlins/internal/engine"
@@ -154,9 +155,12 @@ func checkUntouchedLines(t *testing.T, src, out []byte, touched map[int]bool) {
 
 // stdImporter type-checks the standard library from source once per process,
 // not once per input. It keeps its own FileSet, so each input may use a fresh
-// one. It is not safe for concurrent use, which is fine: a fuzz worker runs
-// its inputs one at a time.
-var stdImporter = importer.ForCompiler(token.NewFileSet(), "source", nil)
+// one. It is not safe for concurrent use, so checkPackage serializes access
+// under stdImporterMu: parallel tests share it with the fuzz targets.
+var (
+	stdImporter   = importer.ForCompiler(token.NewFileSet(), "source", nil)
+	stdImporterMu sync.Mutex
+)
 
 // FuzzSchemaTypeChecks checks that a source that type-checks still does once
 // every site the engine finds is rewritten, together with its helper file, and
@@ -203,6 +207,8 @@ func checkPackage(fset *token.FileSet, files map[string][]byte) ([]*ast.File, *t
 		parsed = append(parsed, f)
 	}
 	info := newInfo()
+	stdImporterMu.Lock()
+	defer stdImporterMu.Unlock()
 	conf := types.Config{Importer: stdImporter}
 	_, err := conf.Check("p", fset, parsed, info)
 
