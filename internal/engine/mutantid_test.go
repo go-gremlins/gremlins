@@ -79,6 +79,8 @@ func TestMutantIDFormat(t *testing.T) {
 		"calc/calc.go:Acc.Add:INVERT_ASSIGNMENTS#1",
 		"calc/calc.go:Acc.Add:INVERT_LOGICAL#1",
 		"calc/calc.go:Acc.Add:REMOVE_SELF_ASSIGNMENTS#1",
+		"calc/calc.go:Acc.Add:RETURN_BOOL#1",
+		"calc/calc.go:Acc.Add:RETURN_BOOL#2",
 		"calc/calc.go:Max:CONDITIONALS_BOUNDARY#1",
 		"calc/calc.go:Max:CONDITIONALS_NEGATION#1",
 		"calc/calc.go:limit:ARITHMETIC_BASE#1",

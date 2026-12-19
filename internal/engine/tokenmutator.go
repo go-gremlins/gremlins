@@ -51,6 +51,9 @@ type TokenMutator struct {
 	status     mutator.Status
 	mutantType mutator.Type
 
+	// span, when set, replaces a stretch of source in place of the token.
+	span *spanMutation
+
 	origSnippet    []byte
 	mutatedSnippet []byte
 	testsRun       []string
@@ -67,6 +70,19 @@ func NewTokenMutant(pkg string, set *token.FileSet, file *ast.File, node *NodeTo
 		fs:        set,
 		file:      file,
 		tokenNode: node,
+	}
+}
+
+// newSpanMutant initialises a TokenMutator that applies span: it is reported
+// at the span's start, and its end is the span's end.
+func newSpanMutant(pkg string, set *token.FileSet, file *ast.File, span spanMutation) *TokenMutator {
+	return &TokenMutator{
+		pkg:        pkg,
+		fs:         set,
+		file:       file,
+		tokenNode:  &NodeToken{TokPos: span.start, TokEnd: span.end},
+		span:       &span,
+		mutantType: span.mt,
 	}
 }
 
@@ -157,7 +173,11 @@ func (m *TokenMutator) Apply(dir string) (string, error) {
 	// mutant never touched.
 	m.mutatedSnippet = extractSnippet(m.swappedSource(orig), m.Position().Line, 3)
 
-	payload := m.mutatedFile()
+	// A span edit leaves the rest of the source as it was.
+	payload := m.swappedSource(orig)
+	if m.span == nil {
+		payload = m.mutatedFile()
+	}
 
 	mutated := filepath.Join(dir, filepath.Base(filename))
 	if err := os.WriteFile(mutated, payload, 0o600); err != nil {
@@ -170,6 +190,9 @@ func (m *TokenMutator) Apply(dir string) (string, error) {
 // swappedSource is src with the mutant's token replaced in place.
 func (m *TokenMutator) swappedSource(src []byte) []byte {
 	start, end := m.Position().Offset, m.EndPosition().Offset
+	if m.span != nil {
+		return slices.Concat(src[:start], []byte(m.span.text), src[end:])
+	}
 	mutated := tokenMutations[m.Type()][m.tokenNode.Tok()].String()
 
 	return slices.Concat(src[:start], []byte(mutated), src[end:])

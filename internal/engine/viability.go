@@ -18,10 +18,12 @@ package engine
 
 import (
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -39,6 +41,9 @@ type Viability interface {
 	// token's package type-correct. It reports true whenever it cannot tell, so
 	// the compiler adjudicates the mutant as before.
 	Viable(pos token.Position, mutated token.Token) bool
+	// ViableEdit reports whether replacing the source from pos to end with
+	// text leaves the package type-correct, as Viable does for a token.
+	ViableEdit(pos, end token.Position, text string) bool
 }
 
 // TypeViability answers Viable by type-checking the token's whole package with
@@ -125,6 +130,43 @@ func (v *TypeViability) Viable(pos token.Position, mutated token.Token) bool {
 	defer func() { *tok = original }()
 
 	return pkg.typeChecks()
+}
+
+// ViableEdit implements Viability. The edited file is parsed again and
+// type-checked in place of the original: an edit can leave a variable or an
+// import unused, which no token swap can.
+func (v *TypeViability) ViableEdit(pos, end token.Position, text string) bool {
+	file := pos.Filename
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(v.root, file)
+	}
+
+	v.mu.Lock()
+	defer v.mu.Unlock()
+
+	pkg := v.packageFor(file)
+	if pkg == nil {
+		return true
+	}
+	i := slices.IndexFunc(pkg.files, func(f *ast.File) bool {
+		return pkg.fset.Position(f.Pos()).Filename == file
+	})
+	//nolint:gosec // a file of the package the engine is walking
+	src, err := os.ReadFile(file)
+	if i < 0 || err != nil || end.Offset > len(src) {
+		v.unchecked(file, "the loaded package does not hold the file as the engine read it")
+
+		return true
+	}
+	edited := slices.Concat(src[:pos.Offset], []byte(text), src[end.Offset:])
+	f, err := parser.ParseFile(pkg.fset, file, edited, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return false
+	}
+	files := slices.Clone(pkg.files)
+	files[i] = f
+
+	return pkg.typeChecksFiles(files)
 }
 
 // packageFor returns the package owning file, loading it unless it is held,
@@ -218,6 +260,11 @@ func (v *TypeViability) unchecked(path, reason string) {
 
 // typeChecks reports whether the package's files, as they stand, type-check.
 func (p *viabilityPackage) typeChecks() bool {
+	return p.typeChecksFiles(p.files)
+}
+
+// typeChecksFiles reports whether files, standing for the package's, type-check.
+func (p *viabilityPackage) typeChecksFiles(files []*ast.File) bool {
 	clean := true
 	conf := types.Config{
 		Importer: p.importer,
@@ -226,7 +273,7 @@ func (p *viabilityPackage) typeChecks() bool {
 		Error: func(error) { clean = false },
 		// No GoVersion: imposing a wrong one could reject legal source.
 	}
-	_, _ = conf.Check(p.path, p.fset, p.files, nil)
+	_, _ = conf.Check(p.path, p.fset, files, nil)
 
 	return clean
 }

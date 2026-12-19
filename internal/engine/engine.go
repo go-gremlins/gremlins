@@ -340,6 +340,9 @@ func (mu *Engine) runOnFile(fileName string) {
 			for _, b := range tailBranches(node) {
 				skip[b] = true
 			}
+			for _, span := range spanMutations(node) {
+				mu.findSpanMutation(fileName, set, file, span, evaluated, reasons, directives, ids)
+			}
 			n, ok := NewTokenNode(node)
 			if !ok {
 				return true
@@ -425,34 +428,64 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		if !configuration.Get[bool](configuration.MutantTypeEnabledKey(mt)) || !node.fits(mt) {
 			continue
 		}
-		mutantType := mt
 		tm := NewTokenMutant(pkg, set, file, node)
-		tm.SetType(mutantType)
-		tm.SetID(ids.next(mutantType))
-		tm.SetFunction(ids.decl)
-		if len(mu.mutantIDs) > 0 && !slices.Contains(mu.mutantIDs, tm.ID()) {
-			continue
-		}
-		if note, ok := directives.suppression(pos, mutantType); ok {
-			tm.SetStatus(mutator.Skipped)
-			tm.SetOutcome(mutator.Outcome{Reason: mutator.ReasonSuppressed, Detail: note})
-		} else {
-			// A selected mutant with no coverage to consult is tested.
-			unknown := mu.mutantIDs != nil && mu.codeData.Cov == nil
-			tm.SetStatus(mu.mutationStatus(pos, unknown || inSpans(evaluated, node.TokPos)))
-			if tm.Status() == mutator.Skipped {
-				tm.SetOutcome(mutator.Outcome{Reason: mutator.ReasonNotInDiff})
-			}
-		}
-		if !mu.viable(tm.Status(), pos, tok, mt) {
-			continue
-		}
-		if tm.Status() == mutator.NotCovered {
-			tm.SetCoverageReason(coverageReason(reasons, node.TokPos))
-		}
-
-		mu.mutantStream <- tm
+		tm.SetType(mt)
+		mu.emit(tm, evaluated, reasons, directives, ids, func(status mutator.Status) bool {
+			return mu.viable(status, pos, tok, mt)
+		})
 	}
+}
+
+// findSpanMutation sends the span mutant, when its type is enabled and the
+// edit compiles.
+func (mu *Engine) findSpanMutation(fileName string, set *token.FileSet, file *ast.File, span spanMutation, evaluated []span, reasons []reasonSpan, directives *directiveIndex, ids *mutantIDs) {
+	if !configuration.Get[bool](configuration.MutantTypeEnabledKey(span.mt)) {
+		return
+	}
+	tm := newSpanMutant(mu.pkgName(fileName), set, file, span)
+	mu.emit(tm, evaluated, reasons, directives, ids, func(status mutator.Status) bool {
+		return mu.viableEdit(status, tm.Position(), tm.EndPosition(), span.text)
+	})
+}
+
+// viableEdit reports whether the span edit yields legal Go, asking only as
+// viable does for a token.
+func (mu *Engine) viableEdit(status mutator.Status, pos, end token.Position, text string) bool {
+	if mu.viability == nil || status == mutator.Skipped || len(mu.mutantIDs) > 0 {
+		return true
+	}
+
+	return mu.viability.ViableEdit(pos, end, text)
+}
+
+// emit gives tm its ID and status and sends it, unless the run selected other
+// IDs or viable rejects it.
+func (mu *Engine) emit(tm *TokenMutator, evaluated []span, reasons []reasonSpan, directives *directiveIndex, ids *mutantIDs, viable func(mutator.Status) bool) {
+	tm.SetID(ids.next(tm.Type()))
+	tm.SetFunction(ids.decl)
+	if len(mu.mutantIDs) > 0 && !slices.Contains(mu.mutantIDs, tm.ID()) {
+		return
+	}
+	pos := tm.Position()
+	if note, ok := directives.suppression(pos, tm.Type()); ok {
+		tm.SetStatus(mutator.Skipped)
+		tm.SetOutcome(mutator.Outcome{Reason: mutator.ReasonSuppressed, Detail: note})
+	} else {
+		// A selected mutant with no coverage to consult is tested.
+		unknown := mu.mutantIDs != nil && mu.codeData.Cov == nil
+		tm.SetStatus(mu.mutationStatus(pos, unknown || inSpans(evaluated, tm.Pos())))
+		if tm.Status() == mutator.Skipped {
+			tm.SetOutcome(mutator.Outcome{Reason: mutator.ReasonNotInDiff})
+		}
+	}
+	if !viable(tm.Status()) {
+		return
+	}
+	if tm.Status() == mutator.NotCovered {
+		tm.SetCoverageReason(coverageReason(reasons, tm.Pos()))
+	}
+
+	mu.mutantStream <- tm
 }
 
 // viable reports whether applying mt to tok at pos yields legal Go. A skipped
@@ -481,7 +514,8 @@ func mayNotCompile(mt mutator.Type, tok token.Token) bool {
 	case mutator.RemoveSelfAssignments:
 		return tok == token.SHL_ASSIGN || tok == token.SHR_ASSIGN
 	case mutator.ConditionalsBoundary, mutator.ConditionalsNegation, mutator.IncrementDecrement,
-		mutator.InvertBitwiseAssignments, mutator.InvertLogical, mutator.InvertNegatives:
+		mutator.InvertBitwiseAssignments, mutator.InvertLogical, mutator.InvertNegatives,
+		mutator.ReturnBool:
 		return false
 	}
 
@@ -627,7 +661,7 @@ func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator) {
 // walkAhead drains the walk into a queue as fast as it finds mutants, so the
 // progress total is known early instead of growing as workers free up.
 func (mu *Engine) walkAhead() *mutantQueue {
-	q := &mutantQueue{cond: sync.NewCond(&sync.Mutex{})}
+	q := &mutantQueue{ready: make(chan struct{}, 1)}
 	go func() {
 		defer q.close()
 		for m := range mu.mutantStream {
@@ -641,41 +675,56 @@ func (mu *Engine) walkAhead() *mutantQueue {
 	return q
 }
 
-// mutantQueue is an unbounded FIFO: pushing never blocks.
+// mutantQueue is an unbounded FIFO with one reader: pushing never blocks.
+// ready holds one wake-up for the reader, so it never misses one, and no
+// condition is left whose inversion could make the reader wait forever.
 type mutantQueue struct {
-	cond    *sync.Cond
+	ready   chan struct{}
 	mutants []mutator.Mutator
+	mu      sync.Mutex
 	closed  bool
 }
 
 func (q *mutantQueue) push(m mutator.Mutator) {
-	q.cond.L.Lock()
+	q.mu.Lock()
 	q.mutants = append(q.mutants, m)
-	q.cond.L.Unlock()
-	q.cond.Signal()
+	q.mu.Unlock()
+	q.wake()
 }
 
 func (q *mutantQueue) close() {
-	q.cond.L.Lock()
+	q.mu.Lock()
 	q.closed = true
-	q.cond.L.Unlock()
-	q.cond.Signal()
+	q.mu.Unlock()
+	q.wake()
+}
+
+func (q *mutantQueue) wake() {
+	select {
+	case q.ready <- struct{}{}:
+	default:
+	}
 }
 
 // pop waits for the next mutant; false means the queue is closed and empty.
 func (q *mutantQueue) pop() (mutator.Mutator, bool) {
-	q.cond.L.Lock()
-	defer q.cond.L.Unlock()
-	for len(q.mutants) == 0 && !q.closed {
-		q.cond.Wait()
-	}
-	if len(q.mutants) == 0 {
-		return nil, false
-	}
-	m := q.mutants[0]
-	q.mutants = q.mutants[1:]
+	for {
+		q.mu.Lock()
+		if len(q.mutants) > 0 {
+			m := q.mutants[0]
+			q.mutants = q.mutants[1:]
+			q.mu.Unlock()
 
-	return m, true
+			return m, true
+		}
+		if q.closed {
+			q.mu.Unlock()
+
+			return nil, false
+		}
+		q.mu.Unlock()
+		<-q.ready
+	}
 }
 
 func checkDone(ctx context.Context) bool {
