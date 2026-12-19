@@ -6,6 +6,18 @@ between the version you have and the one you install, oldest first.
 Each section lists changes that can break a script, a CI job or a configuration, and changes that can move your scores
 and so trip a threshold that passed before.
 
+## 0.10.0
+
+### Your scores may change
+
+- **[`--test-selection`](usage/commands/unleash/index.md#test-selection) is on by default.** Each mutant runs only the
+  tests that execute its line, instead of its package's whole suite. A line that the whole suite never reaches but a
+  test run alone does, for example because an earlier test changes shared state, is now tested instead of
+  NOT COVERED. The first run builds a map of which tests execute which lines and caches it under `gremlins/testmap` in
+  the user cache directory. On a large module that takes minutes, so keep the map between CI runs (see
+  [Caching the test map](usage/ci/github-action.md#caching-the-test-map)). To go back to whole suites, pass
+  `--test-selection=false` or set `unleash.test-selection: false` in the [configuration](usage/configuration.md).
+
 ## 0.9.0
 
 ### Breaking changes
