@@ -74,6 +74,12 @@ func TestMutantDefaultStatus(t *testing.T) {
 			mutantType: mutator.RemoveSelfAssignments,
 			expected:   true,
 		},
+		{
+			// A new mutator starts opt-in until its survivors on real code are
+			// measured, as INVERT_LOOPCTRL and INVERT_BITWISE are.
+			mutantType: mutator.RemoveDefer,
+			expected:   false,
+		},
 	}
 
 	for _, tc := range testCases {

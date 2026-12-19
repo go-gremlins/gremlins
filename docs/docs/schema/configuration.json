@@ -497,6 +497,21 @@
           },
           "additionalProperties": false
         },
+        "remove-defer": {
+          "title": "The remove-defer Schema",
+          "type": "object",
+          "required": [
+            "enabled"
+          ],
+          "properties": {
+            "enabled": {
+              "title": "The enabled Schema",
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "additionalProperties": false
+        },
         "invert-logical": {
           "title": "The invert-logical Schema",
           "type": "object",
