@@ -46,8 +46,8 @@ type Result struct {
 	// bounds and leaves out the build.
 	PackageElapsed map[string]time.Duration
 	Elapsed        time.Duration
-	// BaselineUnverified is set when the profile was reused without a
-	// fingerprint, so nothing shows the suite passed on this tree.
+	// BaselineUnverified is set when coverage was skipped or the reused
+	// profile had no fingerprint.
 	BaselineUnverified bool
 }
 
@@ -225,7 +225,7 @@ func (c *Coverage) Run() (Result, error) {
 		return Result{}, fmt.Errorf("impossible to download modules: %w", err)
 	}
 	if c.withoutProfile {
-		return Result{}, nil
+		return Result{BaselineUnverified: true}, nil
 	}
 	log.Infof("Gathering coverage... ")
 	elapsed, out, err := c.executeCoverage()
