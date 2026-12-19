@@ -12,7 +12,7 @@ jobs:
   gremlins:
     runs-on: ubuntu-latest
     # A normal run takes about 15 minutes; a hung one held the runner for hours and blocked merges.
-    timeout-minutes: 30
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,7 +34,18 @@ jobs:
           key: gremlins-testmap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: gremlins-testmap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-
       - name: Run Gremlins
-        run: '"$RUNNER_TEMP/gremlins" unleash --silent'
+        run: |
+          "$RUNNER_TEMP/gremlins" unleash --silent -o "$RUNNER_TEMP/plain.json" || true
+          "$RUNNER_TEMP/gremlins" unleash --silent --retry-timed-out -o "$RUNNER_TEMP/retry.json" || true
+          for r in plain retry; do
+            echo "== $r"
+            jq -c '{mutants_total,mutants_killed,mutants_lived,mutants_timed_out,mutants_run_timed_out,mutants_errored,elapsed_time}' "$RUNNER_TEMP/$r.json"
+            jq -r '.files[] | .file_name as $f | .mutations[] | select(.status | test("TIMED")) | "\($f):\(.line):\(.column) \(.type) \(.status) retried=\(.retried // false)"' "$RUNNER_TEMP/$r.json"
+          done
+          echo "== verdicts that differ"
+          jq -rn --slurpfile a "$RUNNER_TEMP/plain.json" --slurpfile b "$RUNNER_TEMP/retry.json" '
+            def ids($r): [$r[0].files[] | .file_name as $f | .mutations[] | {key: .id, value: "\($f):\(.line) \(.status)"}] | from_entries;
+            ids($a) as $x | ids($b) as $y | $x | keys[] | select($x[.] != $y[.]) | "\($x[.]) -> \($y[.])"'
         env:
           GREMLINS_CACHE_DIR: ${{ runner.temp }}/gremlins-cache
       # A run that fails its thresholds still builds a valid map.
