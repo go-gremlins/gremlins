@@ -2305,7 +2305,7 @@ the whole module.</p>
 <p class="admonition-title">Tip</p>
 <p>A line executed only by another package's tests is <code>NOT COVERED</code> and never tested. Add
 <a href="#cover-packages"><code>--coverpkg</code></a> with your module's packages so the coverage run counts it,
-or combine this flag with <a href="#test-selection"><code>--test-selection</code></a>, whose map sees those lines.</p>
+or keep <a href="#test-selection"><code>--test-selection</code></a> on (the default), whose map sees those lines.</p>
 </div>
 <h3 id="exclude-files">Exclude files<a class="headerlink" href="#exclude-files" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--exclude-files/-E</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
@@ -2476,9 +2476,10 @@ slightly different results depending on your test suite.</p>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--mutant</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
 <p>Tests only the mutants with these <a href="#mutant-ids">IDs</a>, comma-separated, so a test written to kill one can be checked in
 seconds instead of rerunning everything. A unique prefix of an ID is enough.</p>
-<p>There is no coverage run, and <code>--diff</code> does not apply. Without <code>--test-selection</code>, each mutant's package tests run once
-against it, so a mutant no test reaches is LIVED. With <code>--test-selection</code>, only the tests the test map lists for the
-mutant run, and a mutant the map says no test reaches is NOT COVERED without running anything. With no coverage run to
+<p>There is no coverage run, and <code>--diff</code> does not apply. With <a href="#test-selection"><code>--test-selection</code></a> on (the default),
+only the tests the test map lists for the mutant run, and a mutant the map says no test reaches is NOT COVERED without
+running anything. With <code>--test-selection=false</code>, each mutant's package tests run once against it, so a mutant no test
+reaches is LIVED. With no coverage run to
 derive a timeout from, a mutant times out after <code>--timeout-min</code>, or 5 minutes when it is not set, or at
 <code>--timeout-max</code> when that is lower.</p>
 <p>The status of each mutant is printed, and <code>--output</code> writes the usual JSON report. The exit code is 0 when every
@@ -2647,7 +2648,7 @@ can pipe it without a temporary file:</p>
     <a href="#timeout-coefficient">Timeout coefficient</a>.</li>
 <li>Only with <a href="#diff"><code>--diff</code></a>: the base, and each changed Go file with its changed lines. <code>walked</code> is false for a
     file the run never reached, such as one outside the packages given.</li>
-<li>Only with <a href="#test-selection"><code>--test-selection</code></a>: how many tests the map tried, how many it holds and how many
+<li>Only with <a href="#test-selection"><code>--test-selection</code></a> on (the default): how many tests the map tried, how many it holds and how many
     came from its cache.</li>
 <li>Every setting the run read, after flags, the config file and defaults, keyed as in the
     <a href="../../configuration/">configuration file</a>, plus <code>unleash.mutant</code>. <code>unleash.workers</code> is the number of workers
@@ -2729,10 +2730,9 @@ counts resident memory, address space the Go runtime or <code>-race</code> only 
 does not count toward it.</p>
 <p>On Windows the flag is accepted and not enforced, and the run says so once.</p>
 <h3 id="test-selection">Test selection<a class="headerlink" href="#test-selection" title="Permanent link">&para;</a></h3>
-<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--test-selection</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>false</code></p>
-<p>By default a mutant is tested by every test of its package. With this flag Gremlins runs only the
-tests that execute the mutated line, in one <code>go test</code> with a <code>-run</code> pattern. When a mutant
-survives, the report names the tests that ran against it:</p>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--test-selection</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>true</code></p>
+<p>Gremlins runs only the tests that execute the mutated line, in one <code>go test</code> with a <code>-run</code>
+pattern. When a mutant survives, the report names the tests that ran against it:</p>
 <div class="highlight"><pre><span></span><code>         LIVED CONDITIONALS_BOUNDARY at vm/vm.go:6:10
            not caught by: example.com/vm.TestSize, example.com/vm.TestClamp
 </code></pre></div>
@@ -2757,7 +2757,8 @@ type, import or test helper, to a method's or init's presence, receiver or signa
 function named like a builtin, to <code>TestMain</code>, to a dependency, an embedded file, a <code>testdata</code>
 file (fuzz corpora included) or the build settings, and any change under <code>--cross-package</code> or
 <code>--coverpkg</code>. A package that does not load leaves the others' narrowing alone.</p>
-<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--test-selection
+<p>To test each mutant with every test of its package instead, turn it off:</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--test-selection<span class="o">=</span><span class="nb">false</span>
 </code></pre></div>
 <p>The two flags compose:</p>
 <table>
@@ -2769,25 +2770,27 @@ file (fuzz corpora included) or the build settings, and any change under <code>-
 </thead>
 <tbody>
 <tr>
-<td>neither</td>
-<td>P's whole test suite</td>
-</tr>
-<tr>
-<td><code>--test-selection</code></td>
+<td>neither (the default)</td>
 <td>P's tests that execute the mutated line</td>
 </tr>
 <tr>
-<td><code>--cross-package</code></td>
-<td>the whole suites of P and of the packages that depend on P</td>
+<td><code>--test-selection=false</code></td>
+<td>P's whole test suite</td>
 </tr>
 <tr>
-<td>both</td>
+<td><code>--cross-package</code></td>
 <td>the tests in P and its dependents that execute the mutated line</td>
+</tr>
+<tr>
+<td><code>--cross-package --test-selection=false</code></td>
+<td>the whole suites of P and of the packages that depend on P</td>
 </tr>
 </tbody>
 </table>
 <p>With <code>--cross-package</code> the map covers the whole module, since a test that reaches the mutant can
-be anywhere; without it, only the scanned packages are mapped.</p>
+be anywhere; without it, only the scanned packages are mapped. With <code>--diff</code> the map covers only
+the packages of the changed files, which are the only ones that hold mutants, and with
+<code>--cross-package</code> their dependents, whose tests can be selected for them.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>Selection is used only where the map is complete. A package whose tests cannot all be mapped

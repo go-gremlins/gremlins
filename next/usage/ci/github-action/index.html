@@ -1695,13 +1695,12 @@ Check out the full history, so the base branch is there to diff against:</p>
 <span class="w">          </span><span class="nt">args</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">--diff "origin/${{ github.base_ref }}"</span>
 </code></pre></div>
 <h2 id="caching-the-test-map">Caching the test map<a class="headerlink" href="#caching-the-test-map" title="Permanent link">&para;</a></h2>
-<p>With <a href="../../commands/unleash/#test-selection"><code>--test-selection</code></a>, Gremlins builds a map of which tests execute
-which lines. Building it is slow, and every CI runner starts without one. Set <code>cache: true</code> to keep the map between
+<p>With <a href="../../commands/unleash/#test-selection"><code>--test-selection</code></a> on (the default), Gremlins builds a map of
+which tests execute which lines. Building it is slow, and every CI runner starts without one. Set <code>cache: true</code> to keep the map between
 runs:</p>
 <div class="highlight"><pre><span></span><code><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">go-gremlins/gremlins-action@v2</span>
 <span class="w">        </span><span class="nt">with</span><span class="p">:</span>
 <span class="w">          </span><span class="nt">cache</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
-<span class="w">          </span><span class="nt">args</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">--test-selection</span>
 </code></pre></div>
 <p>The action restores the map before the run and saves it after, even when the run fails its thresholds. It points
 <code>GREMLINS_CACHE_DIR</code> at <code>$RUNNER_TEMP/gremlins-cache</code>, or caches your own <code>GREMLINS_CACHE_DIR</code> if the workflow sets

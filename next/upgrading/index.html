@@ -383,6 +383,34 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0100" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.10.0
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="0.10.0">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#your-scores-may-change" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Your scores may change
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#090" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -406,7 +434,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#your-scores-may-change" class="md-nav__link">
+  <a href="#your-scores-may-change_1" class="md-nav__link">
     <span class="md-ellipsis">
       
         Your scores may change
@@ -445,7 +473,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#your-scores-may-change_1" class="md-nav__link">
+  <a href="#your-scores-may-change_2" class="md-nav__link">
     <span class="md-ellipsis">
       
         Your scores may change
@@ -1448,6 +1476,34 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0100" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.10.0
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="0.10.0">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#your-scores-may-change" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Your scores may change
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#090" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1471,7 +1527,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#your-scores-may-change" class="md-nav__link">
+  <a href="#your-scores-may-change_1" class="md-nav__link">
     <span class="md-ellipsis">
       
         Your scores may change
@@ -1510,7 +1566,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#your-scores-may-change_1" class="md-nav__link">
+  <a href="#your-scores-may-change_2" class="md-nav__link">
     <span class="md-ellipsis">
       
         Your scores may change
@@ -1578,6 +1634,17 @@
 between the version you have and the one you install, oldest first.</p>
 <p>Each section lists changes that can break a script, a CI job or a configuration, and changes that can move your scores
 and so trip a threshold that passed before.</p>
+<h2 id="0100">0.10.0<a class="headerlink" href="#0100" title="Permanent link">&para;</a></h2>
+<h3 id="your-scores-may-change">Your scores may change<a class="headerlink" href="#your-scores-may-change" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong><a href="../usage/commands/unleash/#test-selection"><code>--test-selection</code></a> is on by default.</strong> Each mutant runs only the
+  tests that execute its line, instead of its package's whole suite. A line that the whole suite never reaches but a
+  test run alone does, for example because an earlier test changes shared state, is now tested instead of
+  NOT COVERED. The first run builds a map of which tests execute which lines and caches it under <code>gremlins/testmap</code> in
+  the user cache directory. On a large module that takes minutes, so keep the map between CI runs (see
+  <a href="../usage/ci/github-action/#caching-the-test-map">Caching the test map</a>). To go back to whole suites, pass
+  <code>--test-selection=false</code> or set <code>unleash.test-selection: false</code> in the <a href="../usage/configuration/">configuration</a>.</li>
+</ul>
 <h2 id="090">0.9.0<a class="headerlink" href="#090" title="Permanent link">&para;</a></h2>
 <h3 id="breaking-changes">Breaking changes<a class="headerlink" href="#breaking-changes" title="Permanent link">&para;</a></h3>
 <ul>
@@ -1590,7 +1657,7 @@ and so trip a threshold that passed before.</p>
   <code>main@origin</code>. Git-only repositories and CI checkouts are unaffected, and a colocated repository without <code>jj</code> on the
   <code>PATH</code> still uses git.</li>
 </ul>
-<h3 id="your-scores-may-change">Your scores may change<a class="headerlink" href="#your-scores-may-change" title="Permanent link">&para;</a></h3>
+<h3 id="your-scores-may-change_1">Your scores may change<a class="headerlink" href="#your-scores-may-change_1" title="Permanent link">&para;</a></h3>
 <ul>
 <li><code>invert-logical</code>, <code>invert-assignments</code>, <code>remove-self-assignments</code> and <code>invert-bwassign</code> are on by default. Turn any of
   them off with <code>mutants.&lt;name&gt;.enabled: false</code> in the <a href="../usage/configuration/#reference">configuration</a>.</li>
@@ -1614,7 +1681,7 @@ and so trip a threshold that passed before.</p>
   changed Go files but the run walked none of them. A script that treats any non-zero code as a test failure should
   check the <a href="../usage/commands/unleash/#exit-codes">exit codes</a>.</li>
 </ul>
-<h3 id="your-scores-may-change_1">Your scores may change<a class="headerlink" href="#your-scores-may-change_1" title="Permanent link">&para;</a></h3>
+<h3 id="your-scores-may-change_2">Your scores may change<a class="headerlink" href="#your-scores-may-change_2" title="Permanent link">&para;</a></h3>
 <ul>
 <li>Files under <code>testdata/</code> and <code>vendor/</code> are no longer mutated, since <code>go test ./...</code> skips them too.</li>
 </ul>
