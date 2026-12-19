@@ -4,6 +4,9 @@ updates:
     directory: /
     schedule:
       interval: daily
+    # A week's wait lets a compromised release be caught and pulled before it lands here.
+    cooldown:
+      default-days: 7
     labels:
       - "c/dependencies"
   # Actions and the base image are pinned by hash, so only Dependabot moves them.
@@ -11,6 +14,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: [ "*" ]
@@ -20,5 +25,18 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+    labels:
+      - "c/dependencies"
+  - package-ecosystem: pip
+    directory: /docs
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      docs:
+        patterns: [ "*" ]
     labels:
       - "c/dependencies"
