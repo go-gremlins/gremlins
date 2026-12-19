@@ -157,6 +157,15 @@ gh attestation verify gremlins_{{ release.full_version }}_linux_amd64.tar.gz --r
 The attestation is also attached to the release as `provenance.intoto.jsonl`. Pass it with `--bundle` to check without
 asking GitHub's API.
 
+Each archive also has a software bill of materials (SBOM) next to it on the release page, named after the archive with
+`.sbom.json` appended. It's an [SPDX](https://spdx.dev/) file that lists the Go modules the binary was built with, and
+`checksums.txt` covers it as well. To check those modules for known vulnerabilities, pass it to a scanner such as
+[Grype](https://github.com/anchore/grype):
+
+```shell
+grype sbom:gremlins_{{ release.full_version }}_linux_amd64.tar.gz.sbom.json
+```
+
 The Docker images are signed the same way:
 
 ```shell
