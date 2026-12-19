@@ -149,6 +149,40 @@ func TestApplyRenamedKeepsAVariableWhoseNameDoesNotChange(t *testing.T) {
 	}
 }
 
+// A flag can be renamed while its key, and so its variable, keeps its name.
+func TestRenamedFlagLeavesItsKeyAlone(t *testing.T) {
+	testCases := map[string]Renamed{
+		"no keys":                {OldFlag: "old-name", NewFlag: "new-name"},
+		"only the new key":       {NewKey: UnleashWorkersKey, OldFlag: "old-name", NewFlag: "new-name"},
+		"the same key, repeated": {OldKey: UnleashWorkersKey, NewKey: UnleashWorkersKey, OldFlag: "old-name", NewFlag: "new-name"},
+	}
+	for name, r := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Cleanup(Reset)
+			t.Setenv("GREMLINS_UNLEASH_WORKERS", "")
+			path := writeConfig(t, "unleash:\n  workers: 3\n")
+			if err := initViper([]string{path}); err != nil {
+				t.Fatal(err)
+			}
+
+			warnings, err := applyRenamed([]Renamed{r}, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if len(warnings) != 0 {
+				t.Errorf("want no warning, got %q", warnings)
+			}
+			if got := Get[int](UnleashWorkersKey); got != 3 {
+				t.Errorf("want 3 workers, got %d", got)
+			}
+			if got := oldKeys([]Renamed{r}); len(got) != 0 {
+				t.Errorf("want no old key, got %q", got)
+			}
+		})
+	}
+}
+
 func TestInitReportsDeprecationWarnings(t *testing.T) {
 	t.Cleanup(Reset)
 	saved := renamedSettings

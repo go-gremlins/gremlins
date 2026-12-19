@@ -87,8 +87,8 @@ func knownKeys() []string {
 func unknownKeysError(keys []string, renamed []Renamed, removed map[string]string) error {
 	known := knownKeys()
 	accepted := acceptedKeys(known)
-	for _, r := range renamed {
-		accepted[r.OldKey] = struct{}{}
+	for _, k := range oldKeys(renamed) {
+		accepted[k] = struct{}{}
 	}
 
 	var unknown, problems []string

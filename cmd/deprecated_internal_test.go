@@ -21,6 +21,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -73,15 +74,42 @@ func TestDocsListEveryRenamedSetting(t *testing.T) {
 	}
 	section, _, _ = strings.Cut(section, "\n## ")
 
-	for _, r := range configuration.RenamedSettings() {
-		names := []string{r.OldKey, r.NewKey}
+	if missing := unlistedNames(section, configuration.RenamedSettings()); len(missing) > 0 {
+		t.Errorf("want listed under Deprecated names: %q", missing)
+	}
+}
+
+// unlistedNames returns the old and new names in table that section, a piece of
+// Markdown, does not show as code. A name that did not change needs no mention.
+func unlistedNames(section string, table []configuration.Renamed) []string {
+	var missing []string
+	for _, r := range table {
+		var names []string
+		if r.KeyChanged() {
+			names = append(names, r.OldKey, r.NewKey)
+		}
 		if r.OldFlag != "" {
 			names = append(names, "--"+r.OldFlag, "--"+r.NewFlag)
 		}
 		for _, name := range names {
 			if !strings.Contains(section, "`"+name+"`") {
-				t.Errorf("want `%s` listed under Deprecated names", name)
+				missing = append(missing, name)
 			}
 		}
+	}
+
+	return missing
+}
+
+func TestUnlistedNames(t *testing.T) {
+	const section = "| `--old` | `--new` |"
+	flagOnly := configuration.Renamed{OldFlag: "old", NewFlag: "new"}
+	withKey := configuration.Renamed{OldKey: "unleash.old", NewKey: "unleash.new", OldFlag: "old", NewFlag: "new"}
+
+	if got := unlistedNames(section, []configuration.Renamed{flagOnly}); len(got) != 0 {
+		t.Errorf("want a renamed flag listed without its key, got %q missing", got)
+	}
+	if got, want := unlistedNames(section, []configuration.Renamed{withKey}), []string{"unleash.old", "unleash.new"}; !slices.Equal(got, want) {
+		t.Errorf("want %q missing, got %q", want, got)
 	}
 }

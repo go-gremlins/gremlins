@@ -59,11 +59,7 @@ func TestSchemaMatchesKnownKeys(t *testing.T) {
 	walk(schema, "")
 
 	// An editor must not flag an old key that still works.
-	want := knownKeys()
-	for _, r := range RenamedSettings() {
-		want = append(want, r.OldKey)
-	}
-	assertSameKeys(t, "schema", got, want)
+	assertSameKeys(t, "schema", got, append(knownKeys(), oldKeys(RenamedSettings())...))
 }
 
 // The reference config in the docs must list every key a config file may set.

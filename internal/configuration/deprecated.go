@@ -27,7 +27,8 @@ import (
 
 // Renamed is a setting whose old name still works, with a warning, until the
 // next major release. The key names the GREMLINS_* variable too. The flags are
-// empty when the setting has none, or when its flag keeps its name.
+// empty when the setting has none, or when its flag keeps its name; the keys are
+// empty when only the flag is renamed.
 //
 // Only a single setting can be renamed, not a section nor the
 // unleash.threshold.packages map.
@@ -36,6 +37,23 @@ type Renamed struct {
 	NewKey  string
 	OldFlag string
 	NewFlag string
+}
+
+// KeyChanged reports whether the config key was renamed, and not only the flag.
+func (r Renamed) KeyChanged() bool {
+	return r.OldKey != "" && r.OldKey != r.NewKey
+}
+
+// oldKeys returns the old config keys in table that still work.
+func oldKeys(table []Renamed) []string {
+	var keys []string
+	for _, r := range table {
+		if r.KeyChanged() {
+			keys = append(keys, r.OldKey)
+		}
+	}
+
+	return keys
 }
 
 // renamedSettings lists every deprecated name. An entry stays until the next
@@ -95,6 +113,9 @@ func applyRenamed(table []Renamed, path string) ([]string, error) {
 
 	var warnings []string
 	for _, r := range table {
+		if !r.KeyChanged() {
+			continue
+		}
 		if file.InConfig(r.OldKey) {
 			ignored := file.InConfig(r.NewKey)
 			if !ignored {
