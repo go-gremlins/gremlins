@@ -100,6 +100,40 @@ func TestGetFromBoundPFlag(t *testing.T) {
 	}
 }
 
+// IsSet tells a value someone chose from a flag's default.
+func TestIsSet(t *testing.T) {
+	testCases := []struct {
+		name string
+		args []string
+		set  bool
+		want bool
+	}{
+		{name: "flag left at its default", want: false},
+		{name: "flag given", args: []string{"--on=false"}, want: true},
+		{name: "set in the configuration", set: true, want: true},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			defer viper.Reset()
+			fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+			fs.Bool("on", true, "")
+			if err := viper.BindPFlag("unleash.on", fs.Lookup("on")); err != nil {
+				t.Fatal(err)
+			}
+			if err := fs.Parse(tc.args); err != nil {
+				t.Fatal(err)
+			}
+			if tc.set {
+				Set("unleash.on", true)
+			}
+
+			if got := IsSet("unleash.on"); got != tc.want {
+				t.Errorf("IsSet = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestGetDuration(t *testing.T) {
 	testCases := []struct {
 		value   any

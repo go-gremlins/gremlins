@@ -329,7 +329,7 @@
           "title": "Test selection",
           "description": "Runs only the tests that execute the mutated line",
           "type": "boolean",
-          "default": false
+          "default": true
         },
         "exclude-files": {
           "title": "Exclude files",

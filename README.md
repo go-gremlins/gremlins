@@ -13,8 +13,8 @@
 
 Gremlins is a mutation testing tool for Go. It makes small changes to your code, runs your tests against each one, and
 reports the changes no test noticed. Use it on tests you write yourself, on tests a coding agent writes for you, and as a
-quality gate in CI. On large modules, `--test-selection` runs only the tests that reach each mutant, and `--diff` limits
-a run to the code a change touched.
+quality gate in CI. Each mutant runs only the tests that reach it, and `--diff` limits a run to the code a change
+touched.
 
 ![](docs/docs/assets/images/gremlins-term.webp)
 

@@ -199,6 +199,15 @@ func Set[T any](k string, v T) {
 	viper.Set(k, v)
 }
 
+// IsSet reports whether k was given by a flag, the configuration file, the
+// environment or Set, rather than left at its default.
+func IsSet(k string) bool {
+	mutex.RLock()
+	defer mutex.RUnlock()
+
+	return viper.IsSet(k)
+}
+
 // Get offers synchronised access to Viper.
 //
 // Values bound from pflag may surface through viper.Get as their string

@@ -123,6 +123,9 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 	if err != nil {
 		return nil, err
 	}
+	if c.mapScoped {
+		pkgs = slices.DeleteFunc(pkgs, func(p testPackage) bool { return !c.mapOnly[p.importPath] })
+	}
 	for _, pkg := range pkgs {
 		if pkg.hasTests {
 			c.mapTargets = append(c.mapTargets, pkg.importPath)

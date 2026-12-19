@@ -63,7 +63,7 @@ unleash:
   coverage-elapsed: ""
   coverage-profile-out: ""
   cross-package: false
-  test-selection: false
+  test-selection: true
   workers: 0 #(1)
   test-cpu: 0 #(2)
   timeout-coefficient: 0 #(3)

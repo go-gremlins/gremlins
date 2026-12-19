@@ -438,6 +438,13 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		}
 		covOpts = append(covOpts, coverage.WithTestMapCacheDir(cacheDir))
 	}
+	graph, err := dependents(mod)
+	if err != nil {
+		return report.Results{}, err
+	}
+	if fDiff != nil {
+		covOpts = append(covOpts, coverage.WithMapPackages(diffPackages(mod, fDiff, graph)...))
+	}
 	c := coverage.New(workDir, mod, covOpts...)
 
 	exclude, err := exclusion.New()
@@ -453,10 +460,6 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		return report.Results{}, fmt.Errorf("failed to gather coverage: %w", err)
 	}
 
-	graph, err := dependents(mod)
-	if err != nil {
-		return report.Results{}, err
-	}
 	if graph != nil {
 		opts = append(opts, engine.WithDependents(graph))
 	}
@@ -562,6 +565,33 @@ func dependents(mod gomodule.GoModule) (*deps.Graph, error) {
 	return graph, nil
 }
 
+// diffPackages are the packages a --diff run can hold mutants in: those of the
+// changed files under the run's targets, and with --cross-package their
+// dependents, whose tests selection also reads. A file's import path is its
+// directory under the module, as the engine derives it. A directory go list
+// skips, such as testdata, is never mapped whatever this returns.
+func diffPackages(mod gomodule.GoModule, changes diff.Diff, graph *deps.Graph) []string {
+	var pkgs []string
+	for _, file := range changes.ChangedGoFiles() {
+		file = filepath.ToSlash(file)
+		if strings.HasPrefix(file, "../") || !mod.Covers(file) {
+			continue
+		}
+		dir := path.Dir(path.Join(filepath.ToSlash(mod.CallingDir), file))
+		pkg := mod.Name
+		if dir != "." {
+			pkg += "/" + dir
+		}
+		pkgs = append(pkgs, pkg)
+		if graph != nil {
+			pkgs = append(pkgs, graph.Dependents(pkg)...)
+		}
+	}
+	slices.Sort(pkgs)
+
+	return slices.Compact(pkgs)
+}
+
 // mapsAll reports whether the test map saw every test of the packages in dirs.
 func mapsAll(testMap *coverage.TestMap, mod gomodule.GoModule, dirs []string) bool {
 	if testMap == nil {
@@ -583,8 +613,11 @@ func testSelection(c *coverage.Coverage, profile coverage.Profile) (*coverage.Te
 		return nil, profile, nil
 	}
 	if configuration.Get[bool](configuration.UnleashIntegrationMode) {
-		// Integration mode runs the whole module for every mutant.
-		log.Infoln("test-selection has no effect in integration mode: every mutant runs the whole module")
+		// Integration mode runs the whole module for every mutant. Say so only
+		// to someone who asked for selection, not on every run by default.
+		if configuration.IsSet(configuration.UnleashTestSelectionKey) {
+			log.Infoln("test-selection has no effect in integration mode: every mutant runs the whole module")
+		}
 
 		return nil, profile, nil
 	}
@@ -631,7 +664,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramFailOn, CfgKey: configuration.UnleashFailOnKey, DefaultV: "", Usage: "a comma-separated list of statuses that fail the run when any mutant ends in one, allowed values - 'timed-out', 'errored', 'flaky'"},
 		{Name: paramConfirmKills, CfgKey: configuration.UnleashConfirmKillsKey, DefaultV: 0, Usage: "run a KILLED mutant's tests this many more times; a mutant a rerun passes is FLAKY instead, and one a rerun reaches no verdict on keeps that status. 0 is off"},
 		{Name: paramCrossPackage, CfgKey: configuration.UnleashCrossPackageKey, DefaultV: false, Usage: "also run the tests of the packages that depend on the mutated one"},
-		{Name: paramTestSelection, CfgKey: configuration.UnleashTestSelectionKey, DefaultV: false, Usage: "run only the tests that execute the mutated line"},
+		{Name: paramTestSelection, CfgKey: configuration.UnleashTestSelectionKey, DefaultV: true, Usage: "run only the tests that execute the mutated line"},
 		{Name: paramMapWorkers, CfgKey: configuration.UnleashMapWorkersKey, DefaultV: 0, Usage: "how many of a package's tests --test-selection's map runs at once, each in its own process; 0 means half the CPUs; above 1, a test that fails or skips beside others is re-run alone"},
 		{Name: paramMutant, CfgKey: configuration.UnleashMutantKey, DefaultV: "", Usage: "test only the mutant with this ID (or unique ID prefix), as printed after each mutant; exits 0 only if it is killed"},
 		{Name: paramCacheDir, CfgKey: configuration.UnleashCacheDirKey, DefaultV: "", Usage: "keep each mutant's verdict in this directory, outside the module, and reuse it while nothing it depends on changes; empty means no cache"},

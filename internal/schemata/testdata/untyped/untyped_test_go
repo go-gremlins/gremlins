@@ -1,0 +1,14 @@
+package untyped
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestPrint(t *testing.T) {
+	fmt.Printf("Mask: %v\n", []uint64{Mask(3), Mask(64)})
+	fmt.Printf("Third: %v\n", []uint8{Third(2), Third(8)})
+	fmt.Printf("Neg: %v\n", Neg(5))
+	fmt.Printf("Typed: %v\n", Typed(4, 3))
+	fmt.Printf("Len: %v\n", Len([3][4]int{}, 1))
+}
