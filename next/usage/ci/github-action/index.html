@@ -1252,6 +1252,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#use-the-version-pinned-by-your-module" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use the version pinned by your module
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#customization" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1434,6 +1445,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#use-the-version-pinned-by-your-module" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use the version pinned by your module
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#customization" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1550,6 +1572,11 @@ version in a comment so Dependabot can update it:</p>
 </code></pre></div>
 <p>The action verifies every Gremlins archive it downloads against the
 release's <code>checksums.txt</code> and fails the step if the SHA-256 does not match.</p>
+<h2 id="use-the-version-pinned-by-your-module">Use the version pinned by your module<a class="headerlink" href="#use-the-version-pinned-by-your-module" title="Permanent link">&para;</a></h2>
+<p>If your module already <a href="../../../install/#as-a-tool-dependency">declares Gremlins as a Go tool dependency</a>, you can
+run that version without the action. After checking out the code and setting up Go, add a step in the module directory:</p>
+<div class="highlight"><pre><span></span><code><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">go tool gremlins unleash</span>
+</code></pre></div>
 <h2 id="customization">Customization<a class="headerlink" href="#customization" title="Permanent link">&para;</a></h2>
 <table>
 <thead>

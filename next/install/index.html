@@ -473,6 +473,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#as-a-tool-dependency" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        As a tool dependency
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#ninja-style" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1603,6 +1614,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#as-a-tool-dependency" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        As a tool dependency
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#ninja-style" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1769,6 +1791,18 @@ asking GitHub's API.</p>
 <p>Gremlins can be installed with the Go install command. Only the <a href="https://go.dev">Go compiler</a> is needed.</p>
 <div class="highlight"><pre><span></span><code>go<span class="w"> </span>install<span class="w"> </span>github.com/go-gremlins/gremlins/cmd/gremlins@vX.Y.Z
 </code></pre></div>
+<h3 id="as-a-tool-dependency">As a tool dependency<a class="headerlink" href="#as-a-tool-dependency" title="Permanent link">&para;</a></h3>
+<p>To use the same Gremlins version locally and in CI, add it as a tool dependency from the root of your Go module:</p>
+<div class="highlight"><pre><span></span><code>go<span class="w"> </span>get<span class="w"> </span>-tool<span class="w"> </span>github.com/go-gremlins/gremlins/cmd/gremlins@vX.Y.Z
+go<span class="w"> </span>tool<span class="w"> </span>gremlins<span class="w"> </span>unleash
+</code></pre></div>
+<p>The <code>tool</code> directive records the command in <code>go.mod</code>, which also pins the module version. Commit <code>go.mod</code> and
+<code>go.sum</code> so other contributors use that version. This can add Gremlins' dependencies to both files; unlike
+<code>go install ...@version</code>, it changes your module's dependency graph.</p>
+<p>Go builds Gremlins with the module's Go toolchain on the first run, then reuses the cached build. Use
+<code>go list -m github.com/go-gremlins/gremlins</code> to check the pinned version, since a source build can report <code>dev</code>.
+The <a href="../usage/agents/#the-plugin">coding-agent plugin</a> still needs a <code>gremlins</code> executable on your <code>PATH</code>; this
+method doesn't install one there.</p>
 <h3 id="ninja-style"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M7.75 13c-.01-.35.15-.69.42-.92.75.16 1.45.47 2.08.92 0 .68-.56 1.24-1.25 1.24S7.76 13.69 7.75 13m6 0c.63-.44 1.33-.75 2.08-.91.27.23.43.57.42.91 0 .7-.56 1.26-1.25 1.26s-1.25-.56-1.25-1.26M12 9c-2.77-.04-5.5.65-7.93 2L4 12c0 1.23.29 2.44.84 3.54a47.6 47.6 0 0 1 14.32 0c.55-1.1.84-2.31.84-3.54l-.07-1A15.85 15.85 0 0 0 12 9m0-7a10 10 0 0 1 10 10 10 10 0 0 1-10 10A10 10 0 0 1 2 12 10 10 0 0 1 12 2"/></svg></span> Ninja style<a class="headerlink" href="#ninja-style" title="Permanent link">&para;</a></h3>
 <p>To build Gremlins you need the <a href="https://go.dev">Go compiler</a>, <code>make</code> and <a href="https://golangci-lint.run">golangci-lint</a> for
 linting. You can clone download the source tarball from

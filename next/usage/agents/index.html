@@ -1561,7 +1561,8 @@ another agent or a script.</p>
 <h2 id="the-plugin">The plugin<a class="headerlink" href="#the-plugin" title="Permanent link">&para;</a></h2>
 <p>The plugin lives in <a href="https://github.com/go-gremlins/gremlins-agent-plugin">go-gremlins/gremlins-agent-plugin</a>. It
 needs Gremlins on the <code>PATH</code>. A build from source (<code>gremlins --version</code> prints <code>dev</code>) also works, but the plugin can't
-check its version.</p>
+check its version. A <a href="../../install/#as-a-tool-dependency">Go tool dependency</a> alone does not satisfy that check.
+If you're scripting the loop without the plugin, replace <code>gremlins</code> in the commands below with <code>go tool gremlins</code>.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="1:4"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><input id="__tabbed_1_3" name="__tabbed_1" type="radio" /><input id="__tabbed_1_4" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">Claude Code</label><label for="__tabbed_1_2">Codex</label><label for="__tabbed_1_3">Antigravity CLI</label><label for="__tabbed_1_4">Cursor</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
