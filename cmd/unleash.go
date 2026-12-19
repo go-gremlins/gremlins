@@ -100,7 +100,10 @@ func newUnleashCmd(ctx context.Context) (*unleashCmd, error) {
 		Args:    cobra.ArbitraryArgs,
 		Short:   "Unleash the gremlins",
 		Long:    longExplainer(),
-		RunE:    runUnleash(ctx),
+		PreRun: func(cmd *cobra.Command, _ []string) {
+			warnDeprecated(cmd.Flags(), configuration.RenamedSettings())
+		},
+		RunE: runUnleash(ctx),
 	}
 
 	if err := setFlagsOnCmd(cmd); err != nil {
@@ -225,6 +228,15 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		results.MutantRun = len(sel.ids) > 0 && !configuration.Get[bool](configuration.UnleashDryRunKey)
 
 		return report.Do(results)
+	}
+}
+
+// warnDeprecated passes the value of each deprecated flag on to the one that
+// replaced it, and warns about every deprecated flag, config key and variable
+// in use. It must run before any setting is read.
+func warnDeprecated(fs *pflag.FlagSet, table []configuration.Renamed) {
+	for _, w := range append(flags.ApplyRenamed(fs, table), configuration.DeprecationWarnings()...) {
+		log.Warnf("%s\n", w)
 	}
 }
 
@@ -682,6 +694,8 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramRetryTimedOut, CfgKey: configuration.UnleashRetryTimedOutKey, DefaultV: false, Usage: "run each TIMED OUT or RUN TIMED OUT mutant once more, alone, once the others are done, and report that run's verdict, unless nothing ran beside it"},
 	}
 
+	fls = append(fls, mutantTypeFlags()...)
+
 	for _, f := range fls {
 		err := flags.Set(cmd, f)
 		if err != nil {
@@ -689,27 +703,23 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		}
 	}
 
-	return setMutantTypeFlags(cmd)
+	return flags.SetRenamed(cmd.Flags(), fls, configuration.RenamedSettings())
 }
 
-func setMutantTypeFlags(cmd *cobra.Command) error {
+func mutantTypeFlags() []*flags.Flag {
+	fls := make([]*flags.Flag, 0, len(mutator.Types))
 	for _, mt := range mutator.Types {
 		name := mt.String()
-		usage := fmt.Sprintf("enable %q mutants", name)
 		param := strings.ReplaceAll(name, "_", "-")
 		param = strings.ToLower(param)
-		confKey := configuration.MutantTypeEnabledKey(mt)
 
-		err := flags.Set(cmd, &flags.Flag{
+		fls = append(fls, &flags.Flag{
 			Name:     param,
-			CfgKey:   confKey,
+			CfgKey:   configuration.MutantTypeEnabledKey(mt),
 			DefaultV: configuration.IsDefaultEnabled(mt),
-			Usage:    usage,
+			Usage:    fmt.Sprintf("enable %q mutants", name),
 		})
-		if err != nil {
-			return err
-		}
 	}
 
-	return nil
+	return fls
 }

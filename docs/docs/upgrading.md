@@ -6,6 +6,23 @@ between the version you have and the one you install, oldest first.
 Each section lists changes that can break a script, a CI job or a configuration, and changes that can move your scores
 and so trip a threshold that passed before.
 
+## Deprecated names
+
+When a flag, a configuration key or a `GREMLINS_*` variable is renamed, the old name keeps working until the next major
+release. A run that uses it prints a warning on the standard error that names the replacement:
+
+```text
+WARNING: --old-name is deprecated, use --new-name
+```
+
+- `gremlins unleash --help` lists only the new flag.
+- Flags still win over variables, and variables over the configuration file, whichever name each one uses. When both
+  names are set in the same place, the new one wins and the warning says so.
+- [`--silent`](usage/commands/index.md#silent) hides the warnings.
+- After the next major release, the old configuration key fails the run with an error that names its replacement.
+
+No name is deprecated at the moment.
+
 ## 0.10.0
 
 ### Your scores may change

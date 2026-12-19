@@ -44,7 +44,9 @@ gremlins unleash --config=myConfig.yaml
 Here is a complete configuration file with all the properties set to their
 defaults. A key that is not in it, such as a misspelled one, is an error:
 Gremlins names every unknown key and, when a known key is close, suggests it.
-A config file that is not valid YAML is an error too.
+A config file that is not valid YAML is an error too. A renamed key keeps
+working for a while, with a warning: see
+[Deprecated names](../upgrading.md#deprecated-names).
 
 ```yaml
 silent: false
