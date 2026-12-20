@@ -199,7 +199,9 @@ internal/
   gomodule/            - Go module detection and info
   log/                 - Logging utilities
   mutator/             - Mutation definitions and interface
+  procgroup/           - Run a command in its own process group, kill the tree
   report/              - Result formatting and output
+  schemata/            - Mutant schemata: all mutants in one test build
 ```
 
 ## Quality Standards

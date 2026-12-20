@@ -40,6 +40,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
+	"github.com/go-gremlins/gremlins/internal/procgroup"
 )
 
 // DefaultTimeoutCoefficient is the default multiplier for the timeout length
@@ -662,7 +663,7 @@ func (m *mutantExecutor) runTests(dir string, env []string, overlay string, sel 
 	cmd.WaitDelay = 2 * time.Second
 
 	// Set up process group for killing entire process tree
-	setupProcessGroup(cmd)
+	procgroup.Setup(cmd)
 
 	m.progress.TestStarted(m.mutant, deadline)
 	defer m.progress.TestFinished(m.mutant)
@@ -890,14 +891,14 @@ func run(ctx context.Context, cmd *exec.Cmd, memoryLimit uint64) (uint64, error)
 	if err := cmd.Start(); err != nil {
 		return 0, err
 	}
-	trackProcessGroup(cmd)
+	procgroup.Track(cmd)
 
 	// Ensure cleanup happens regardless of how we exit
 	// cmd.Process is set once Start succeeds.
 	defer func() {
 		// Always kill the process group to catch any child processes
 		// This is safe even if the process already exited
-		_ = killProcessGroup(cmd)
+		_ = procgroup.Kill(cmd)
 		// Release OS resources
 		_ = cmd.Process.Release()
 	}()
@@ -907,7 +908,7 @@ func run(ctx context.Context, cmd *exec.Cmd, memoryLimit uint64) (uint64, error)
 	if memoryLimit > 0 && MemoryLimitEnforced {
 		go func() {
 			overLimit <- watchMemory(watchCtx, cmd.Process.Pid, memoryLimit, memoryPollInterval,
-				processGroups.of, func() { _ = killProcessGroup(cmd) })
+				processGroups.of, func() { _ = procgroup.Kill(cmd) })
 		}()
 	} else {
 		overLimit <- 0
@@ -924,7 +925,7 @@ func run(ctx context.Context, cmd *exec.Cmd, memoryLimit uint64) (uint64, error)
 	case <-ctx.Done():
 		// Context cancelled/timed out - kill the entire process group
 		// Do this BEFORE the parent process exits to catch children
-		_ = killProcessGroup(cmd)
+		_ = procgroup.Kill(cmd)
 		// Wait for the process to actually exit
 		<-done
 		err = ctx.Err()

@@ -14,7 +14,7 @@
  *    limitations under the License.
  */
 
-package engine
+package procgroup
 
 import (
 	"bufio"
@@ -78,13 +78,13 @@ func killsTheTree(t *testing.T, role string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	setupProcessGroup(cmd)
+	Setup(cmd)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	trackProcessGroup(cmd)
-	// Kill the process itself too, so a broken killProcessGroup leaves no orphan.
-	t.Cleanup(func() { _ = killProcessGroup(cmd); _ = cmd.Process.Kill() })
+	Track(cmd)
+	// Kill the process itself too, so a broken Kill leaves no orphan.
+	t.Cleanup(func() { _ = Kill(cmd); _ = cmd.Process.Kill() })
 	line, err := bufio.NewReader(out).ReadString('\n')
 	child, convErr := strconv.Atoi(strings.TrimSpace(line))
 	if err != nil || convErr != nil {
@@ -100,9 +100,9 @@ func killsTheTree(t *testing.T, role string) {
 
 	if role == "leaver" {
 		_ = cmd.Wait()
-		_ = killProcessGroup(cmd)
+		_ = Kill(cmd)
 	} else {
-		_ = killProcessGroup(cmd)
+		_ = Kill(cmd)
 		waitKilled(t, cmd)
 	}
 
@@ -133,7 +133,7 @@ func waitKilled(t *testing.T, cmd *exec.Cmd) {
 }
 
 func TestKillProcessGroupWithoutAProcess(t *testing.T) {
-	if err := killProcessGroup(exec.Command("unstarted")); err != nil {
+	if err := Kill(exec.Command("unstarted")); err != nil {
 		t.Errorf("want no error for a command that never started, got %v", err)
 	}
 }
