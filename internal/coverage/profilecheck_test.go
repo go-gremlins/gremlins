@@ -169,8 +169,8 @@ func TestCoverageProfileWithoutFingerprintIsNotVerified(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.BaselineUnverified {
-		t.Error("a profile Gremlins did not gather counts as a verified baseline")
+	if got.BaselineUnverified != "the reused coverage profile has no Gremlins fingerprint" {
+		t.Errorf("want the missing fingerprint as the reason, got %q", got.BaselineUnverified)
 	}
 }
 
@@ -188,7 +188,7 @@ func TestCoverageSavedProfileIsTiedToItsTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gathered.BaselineUnverified {
+	if gathered.BaselineUnverified != "" {
 		t.Error("a coverage run is not a verified baseline")
 	}
 
@@ -198,7 +198,7 @@ func TestCoverageSavedProfileIsTiedToItsTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reused.BaselineUnverified {
+	if reused.BaselineUnverified != "" {
 		t.Error("a saved profile reused on its own tree is not verified")
 	}
 	if reused.Elapsed != gathered.Elapsed {

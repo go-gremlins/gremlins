@@ -69,9 +69,9 @@ type Results struct {
 	TestMap *TestMapStats
 	// Timeout is how long each mutant's tests were allowed.
 	Timeout time.Duration
-	// BaselineUnverified is set when nothing showed the unmutated suite
-	// passing on this tree.
-	BaselineUnverified bool
+	// BaselineUnverified says why nothing showed the unmutated suite passing
+	// on this tree, empty when something did.
+	BaselineUnverified string
 	// MutantRun is set when --mutant picked the mutants: the run's verdict is
 	// then theirs, and a threshold's gives way to it.
 	MutantRun bool
@@ -121,7 +121,7 @@ type reportStatus struct {
 	tEfficacy float64
 	mCovered  float64
 
-	baselineUnverified bool
+	baselineUnverified string
 }
 
 func newReport(results Results) *reportStatus {
@@ -237,12 +237,8 @@ func (r *reportStatus) reportFindings() {
 	} else {
 		r.fullRunReport()
 	}
-	if r.baselineUnverified {
-		if configuration.Get[string](configuration.UnleashCoverageProfileKey) != "" {
-			log.Infoln("Baseline: not verified, the reused coverage profile has no Gremlins fingerprint")
-		} else {
-			log.Infoln("Baseline: not verified, --mutant skips the coverage run")
-		}
+	if r.baselineUnverified != "" {
+		log.Infof("Baseline: not verified, %s\n", r.baselineUnverified)
 	}
 }
 
@@ -421,7 +417,7 @@ func (r *reportStatus) fileReport() error {
 			MutantsRunnable:    r.runnable,
 			ElapsedTime:        r.elapsed.Duration().Seconds(),
 			MutatorStatistics:  r.mutatorStatistics,
-			BaselineVerified:   !r.baselineUnverified,
+			BaselineVerified:   r.baselineUnverified == "",
 			Files:              files,
 		}
 

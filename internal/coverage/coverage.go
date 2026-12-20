@@ -47,9 +47,9 @@ type Result struct {
 	// bounds and leaves out the build.
 	PackageElapsed map[string]time.Duration
 	Elapsed        time.Duration
-	// BaselineUnverified is set when coverage was skipped or the reused
-	// profile had no fingerprint.
-	BaselineUnverified bool
+	// BaselineUnverified says why nothing shows the suite passed on this
+	// tree, empty when the coverage run or the profile's fingerprint does.
+	BaselineUnverified string
 }
 
 // Coverage is responsible for executing a Go test with coverage via the Run() method,
@@ -237,7 +237,7 @@ func (c *Coverage) Run() (Result, error) {
 		return Result{}, fmt.Errorf("impossible to download modules: %w", err)
 	}
 	if c.withoutProfile {
-		return Result{BaselineUnverified: true}, nil
+		return Result{BaselineUnverified: "--mutant skips the coverage run"}, nil
 	}
 	log.Infof("Gathering coverage... ")
 	elapsed, out, err := c.executeCoverage()
@@ -371,7 +371,12 @@ func (c *Coverage) runFromProfile() (Result, error) {
 		return Result{}, fmt.Errorf("an error occurred while reading coverage profile %q: %w", c.profilePath, err)
 	}
 
-	return Result{Profile: profile, PackageElapsed: pkgElapsed, Elapsed: elapsed, BaselineUnverified: !found}, nil
+	var unverified string
+	if !found {
+		unverified = "the reused coverage profile has no Gremlins fingerprint"
+	}
+
+	return Result{Profile: profile, PackageElapsed: pkgElapsed, Elapsed: elapsed, BaselineUnverified: unverified}, nil
 }
 
 // verifyProfile refuses a profile saved from another tree or other settings.
