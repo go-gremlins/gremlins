@@ -936,6 +936,60 @@ twice, so each one costs a second timeout.
 gremlins unleash --retry-timed-out
 ```
 
+### Schemata
+
+:material-flag: `--schemata` · :material-sign-direction: Default: `false`
+
+Without this flag, every mutant's test run builds the package's tests again,
+with that one mutant in them. With it, Gremlins rewrites each mutated package
+once, so that every mutant is in the code behind a switch, builds each test
+binary once, and runs that binary once per mutant with only that mutant
+switched on. On a module whose tests take long to build, most of a run's time
+goes away.
+[Mutant schemata](schemata.md) explains the technique, the sites it can't
+place yet and how its results compare with the default runner.
+
+The binaries run in the module's own package directories, as `go test` runs
+them, so tests that read their testdata see what they always see. A mutant's
+status comes from its tests, as without the flag: `KILLED` when one fails,
+`LIVED` when they all pass. At the end of the run the log says how many
+mutants ran against the schema build and how many fell back to a build of
+their own.
+
+Before any mutant runs, each binary runs once with no mutant switched on,
+with every test the run's mutants select in its package. A mutant that
+selects a package whose tests fail then can reach no verdict, so it is
+`ERRORED`. A mutant the rewrite cannot place, whose package does not build
+rewritten, or whose package's binary is too slow or uses too much memory on
+that first run, is tested as without this flag; the log says why. The flag
+has no effect in [integration mode](#integration-mode) or a dry run, and the
+[verdict cache](#cache-dir) serves only the mutants tested without it. The
+one build has its own bound,
+[`--schemata-build-timeout`](#schemata-build-timeout).
+
+A mutant is switched on through the `GREMLINS_MUTANT` environment variable,
+so a test that starts a copy of its own binary, or a program built from the
+module, with an environment of its own runs that copy without the mutant.
+
+```shell
+gremlins unleash --schemata
+```
+
+### Schemata build timeout
+
+:material-flag: `--schemata-build-timeout` · :material-sign-direction: Default: `0s`
+
+With [`--schemata`](#schemata), every test binary is built once, before any
+mutant runs. This bounds that build. `0s` gives it
+[`--compile-allowance`](#compile-allowance) for each package it builds, and
+never less than 10 minutes. A package whose build the bound cuts off is
+built once more, with half as many builds at a time and a fresh bound; if
+that is cut off too, its mutants are tested as without `--schemata`.
+
+```shell
+gremlins unleash --schemata --schemata-build-timeout=20m
+```
+
 ### Tags
 
 :material-flag: `--tags`/`-t` · :material-sign-direction: Default: empty

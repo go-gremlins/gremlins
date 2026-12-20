@@ -249,6 +249,11 @@ func TestUnleash(t *testing.T) {
 			defValue: "2m0s",
 		},
 		{
+			name:     "schemata-build-timeout",
+			flagType: "duration",
+			defValue: "0s",
+		},
+		{
 			name:     "workers",
 			flagType: "int",
 			defValue: "0",
@@ -558,6 +563,16 @@ func TestUnleashRejectsACompileAllowanceWithoutAUnit(t *testing.T) {
 	err := runUnleash(context.Background())(nil, []string{t.TempDir()})
 	if err == nil || !strings.Contains(err.Error(), "compile-allowance") {
 		t.Errorf("expected a compile-allowance error, got %v", err)
+	}
+}
+
+func TestUnleashRejectsASchemataBuildTimeoutWithoutAUnit(t *testing.T) {
+	viper.Set(configuration.UnleashSchemataBuildTimeoutKey, 30)
+	defer viper.Reset()
+
+	err := runUnleash(context.Background())(nil, []string{t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "schemata-build-timeout") {
+		t.Errorf("expected a schemata-build-timeout error, got %v", err)
 	}
 }
 

@@ -60,18 +60,22 @@ const (
 	UnleashTimeoutMaxKey = "unleash.timeout-max"
 	// UnleashCompileAllowanceKey is the time a mutant's test command may take
 	// over its run bound, to build the tests.
-	UnleashCompileAllowanceKey   = "unleash.compile-allowance"
-	UnleashRetryTimedOutKey      = "unleash.retry-timed-out"
-	UnleashIntegrationMode       = "unleash.integration"
-	UnleashCrossPackageKey       = "unleash.cross-package"
-	UnleashTestSelectionKey      = "unleash.test-selection"
-	UnleashMapWorkersKey         = "unleash.map-workers"
-	UnleashFailOnKey             = "unleash.fail-on"
-	UnleashConfirmKillsKey       = "unleash.confirm-kills"
-	UnleashExcludeFiles          = "unleash.exclude-files"
-	UnleashDiffRef               = "unleash.diff"
-	UnleashThresholdEfficacyKey  = "unleash.threshold.efficacy"
-	UnleashThresholdMCoverageKey = "unleash.threshold.mutant-coverage"
+	UnleashCompileAllowanceKey = "unleash.compile-allowance"
+	UnleashRetryTimedOutKey    = "unleash.retry-timed-out"
+	// UnleashSchemataKey runs the mutants against one schema build.
+	UnleashSchemataKey = "unleash.schemata"
+	// UnleashSchemataBuildTimeoutKey bounds a --schemata run's one build.
+	UnleashSchemataBuildTimeoutKey = "unleash.schemata-build-timeout"
+	UnleashIntegrationMode         = "unleash.integration"
+	UnleashCrossPackageKey         = "unleash.cross-package"
+	UnleashTestSelectionKey        = "unleash.test-selection"
+	UnleashMapWorkersKey           = "unleash.map-workers"
+	UnleashFailOnKey               = "unleash.fail-on"
+	UnleashConfirmKillsKey         = "unleash.confirm-kills"
+	UnleashExcludeFiles            = "unleash.exclude-files"
+	UnleashDiffRef                 = "unleash.diff"
+	UnleashThresholdEfficacyKey    = "unleash.threshold.efficacy"
+	UnleashThresholdMCoverageKey   = "unleash.threshold.mutant-coverage"
 	// UnleashThresholdPackagesKey maps import paths to their own thresholds.
 	UnleashThresholdPackagesKey = "unleash.threshold.packages"
 	// UnleashThresholdMinMutantsKey is how many mutants a package needs before

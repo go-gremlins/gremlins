@@ -41,6 +41,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 	"github.com/go-gremlins/gremlins/internal/procgroup"
+	"github.com/go-gremlins/gremlins/internal/schemata"
 )
 
 // DefaultTimeoutCoefficient is the default multiplier for the timeout length
@@ -75,30 +76,34 @@ type ExecutorDealer interface {
 // rollback. These can be overridden with nop functions in tests. Not an
 // ideal setup. In the future we can think of a better way to handle this.
 type MutantExecutorDealer struct {
-	runCtx            context.Context //nolint:containedctx // the run the dealer serves
-	wdDealer          workdir.Dealer
-	cache             *cache.Cache
-	execContext       execContext
-	dependents        DependentFinder
-	testMap           TestSelector
-	mod               gomodule.GoModule
-	pkgElapsed        map[string]time.Duration
-	pkgTimeouts       map[string]time.Duration
-	firstTimeouts     map[string]time.Duration
-	rule              timeoutRule
-	pkgFloor          time.Duration
-	firstFloor        time.Duration
-	buildTags         string
-	testExecutionTime time.Duration
-	compileAllowance  time.Duration
-	testMemoryLimit   uint64
-	dryRun            bool
-	integrationMode   bool
-	fixedTimeout      bool
-	shortFirstRuns    bool
-	testCPU           int
-	confirmKills      int
-	progress          Progress
+	runCtx               context.Context //nolint:containedctx // the run the dealer serves
+	wdDealer             workdir.Dealer
+	cache                *cache.Cache
+	execContext          execContext
+	dependents           DependentFinder
+	testMap              TestSelector
+	mod                  gomodule.GoModule
+	pkgElapsed           map[string]time.Duration
+	pkgTimeouts          map[string]time.Duration
+	firstTimeouts        map[string]time.Duration
+	rule                 timeoutRule
+	pkgFloor             time.Duration
+	firstFloor           time.Duration
+	buildTags            string
+	testExecutionTime    time.Duration
+	compileAllowance     time.Duration
+	testMemoryLimit      uint64
+	dryRun               bool
+	integrationMode      bool
+	fixedTimeout         bool
+	shortFirstRuns       bool
+	testCPU              int
+	confirmKills         int
+	progress             Progress
+	prepare              prepareFunc
+	tally                *schemaTally
+	schemataBuildTimeout time.Duration
+	schemata             bool
 }
 
 // ExecutorDealerOption is the defining option for the initialisation of a ExecutorDealer.
@@ -205,20 +210,26 @@ func NewExecutorDealer(ctx context.Context, mod gomodule.GoModule, wdd workdir.D
 	// runUnleash has already rejected a value it cannot read.
 	memoryLimit, _ := TestMemoryLimit()
 
+	// runUnleash has already rejected a value it cannot read.
+	schemataBuildTimeout, _ := configuration.GetDuration(configuration.UnleashSchemataBuildTimeoutKey)
+
 	jd := MutantExecutorDealer{
-		runCtx:            ctx,
-		mod:               mod,
-		wdDealer:          wdd,
-		buildTags:         buildTags,
-		dryRun:            dryRun,
-		integrationMode:   integrationMode,
-		testCPU:           testCPU,
-		testExecutionTime: rule.timeout(elapsed),
-		compileAllowance:  allowance,
-		testMemoryLimit:   memoryLimit,
-		confirmKills:      configuration.Get[int](configuration.UnleashConfirmKillsKey),
-		execContext:       exec.CommandContext,
-		progress:          noProgress{},
+		runCtx:               ctx,
+		mod:                  mod,
+		wdDealer:             wdd,
+		buildTags:            buildTags,
+		dryRun:               dryRun,
+		integrationMode:      integrationMode,
+		testCPU:              testCPU,
+		testExecutionTime:    rule.timeout(elapsed),
+		compileAllowance:     allowance,
+		testMemoryLimit:      memoryLimit,
+		confirmKills:         configuration.Get[int](configuration.UnleashConfirmKillsKey),
+		execContext:          exec.CommandContext,
+		progress:             noProgress{},
+		schemata:             configuration.Get[bool](configuration.UnleashSchemataKey),
+		schemataBuildTimeout: schemataBuildTimeout,
+		prepare:              schemata.Prepare,
 	}
 	if !dryRun {
 		jd.cache = newCache(mod, wdd, buildTags, testCPU, integrationMode)
@@ -797,18 +808,30 @@ type testRun struct {
 }
 
 // selectTests narrows the packages' suites to the tests that execute the
-// mutated line. Whenever the map cannot answer confidently, it runs whole suites.
+// mutated line, and records them on the mutant.
 func (m *mutantExecutor) selectTests(pkg string) testRun {
+	sel, names := m.selection(pkg)
+	if names != nil {
+		m.mutant.SetTestsRun(names)
+	}
+
+	return sel
+}
+
+// selection is the run selectTests picks, with the qualified names of the
+// tests it narrows to, nil for whole suites. Whenever the map cannot answer
+// confidently, it runs whole suites.
+func (m *mutantExecutor) selection(pkg string) (testRun, []string) {
 	pkgs := m.packages(pkg)
 	wholeSuites := testRun{pkgs: pkgs}
 	// A package the map could not see whole may hold the test that kills the mutant.
 	if m.testMap == nil || m.integrationMode || !m.testMap.Mapped(pkg) {
-		return wholeSuites
+		return wholeSuites, nil
 	}
 	tests := within(m.testMap.TestsFor(m.mutant.Position()), pkgs)
 	// A covered mutant with no covering test means the map is incomplete.
 	if len(tests) == 0 {
-		return wholeSuites
+		return wholeSuites, nil
 	}
 
 	var sel testRun
@@ -830,11 +853,10 @@ func (m *mutantExecutor) selectTests(pkg string) testRun {
 	// Past this, the -run pattern can exceed Windows' command-line limit, and
 	// selection saves little anyway.
 	if len(sel.tests) > maxSelectedTests {
-		return wholeSuites
+		return wholeSuites, nil
 	}
-	m.mutant.SetTestsRun(names)
 
-	return sel
+	return sel, names
 }
 
 // within keeps the tests that live in one of pkgs.
@@ -1011,6 +1033,7 @@ type outputScanner struct {
 	toolKilled  bool
 	runTimedOut bool
 	failedTest  bool
+	badMutantID bool
 	// failing holds the top-level tests that failed in the binary whose
 	// output is being read, until go's FAIL line names its package.
 	failing  []string
@@ -1053,6 +1076,8 @@ func (s *outputScanner) endLine() {
 			s.buildFailed = true
 		case bytes.HasPrefix(l, goRunTimedOut):
 			s.runTimedOut = true
+		case bytes.HasPrefix(l, goBadMutantID):
+			s.badMutantID = true
 		case goFailedTest.Match(l):
 			s.failedTest = true
 			s.noteFailing(l)
@@ -1088,6 +1113,19 @@ func (s *outputScanner) nameFailing(l []byte) {
 	s.failing = s.failing[:0]
 }
 
+// failedTestsIn names the top-level tests a test binary of pkg, run by
+// itself, said failed: it prints no FAIL line naming its package.
+func (s *outputScanner) failedTestsIn(pkg string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	names := make([]string, 0, len(s.failing))
+	for _, name := range s.failing {
+		names = append(names, pkg+"."+name)
+	}
+
+	return names
+}
+
 // failedTests names the top-level tests that failed, as "<import path>.<test
 // name>", in the order go reported them.
 func (s *outputScanner) failedTests() []string {
@@ -1111,6 +1149,14 @@ func (s *outputScanner) sawRunTimeout() bool {
 	defer s.mu.Unlock()
 
 	return s.runTimedOut
+}
+
+// sawBadMutantID reports whether a schema binary refused its mutant ID.
+func (s *outputScanner) sawBadMutantID() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.badMutantID
 }
 
 // sawFailedTest reports whether a test binary said one of its tests failed.

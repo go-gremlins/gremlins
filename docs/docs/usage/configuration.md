@@ -73,6 +73,8 @@ unleash:
   timeout-max: 0s #(9)
   compile-allowance: 2m0s #(10)
   retry-timed-out: false #(14)
+  schemata: false #(16)
+  schemata-build-timeout: 0s #(17)
   test-memory-limit: ""
   map-workers: 0 #(8)
   cache-dir: "" #(13)
@@ -142,6 +144,12 @@ mutants:
     on Linux). Set it, or the `GREMLINS_CACHE_DIR` environment variable, to keep the test map in one
     fixed place, for example to save and restore it in CI. This is the test map cache; `unleash.cache-dir`
     is the separate mutant verdict cache.
+16. By default `false`. Set to `true` to build every mutant into one set of
+    test binaries. See the
+    [`unleash` command](commands/unleash/index.md#schemata).
+17. By default `0s`: with `schemata`, the one build may take
+    `compile-allowance` for each package it builds, and at least 10 minutes.
+    See the [`unleash` command](commands/unleash/index.md#schemata-build-timeout).
 
 For further information check the specific command documentation.
 

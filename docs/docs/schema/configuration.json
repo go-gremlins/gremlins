@@ -294,6 +294,21 @@
           "type": "boolean",
           "default": false
         },
+        "schemata": {
+          "title": "Schemata",
+          "description": "Builds every mutant into one set of test binaries, switched on one at a time at run time, instead of building the tests once per mutant",
+          "type": "boolean",
+          "default": false
+        },
+        "schemata-build-timeout": {
+          "title": "Schemata build timeout",
+          "description": "With schemata, the bound on building every test binary once; 0s means compile-allowance for each package built, at least 10 minutes",
+          "type": "string",
+          "default": "0s",
+          "examples": [
+            "20m"
+          ]
+        },
         "test-memory-limit": {
           "title": "Test memory limit",
           "description": "The cap on each mutant's test memory, in bytes with an optional M or G suffix",

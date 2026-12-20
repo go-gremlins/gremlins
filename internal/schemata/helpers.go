@@ -29,6 +29,10 @@ import (
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
+// BadMutantPanic starts the panic of a schema binary whose GREMLINS_MUTANT is
+// no mutant ID, so that the run can be told apart from a kill.
+const BadMutantPanic = "gremlins: GREMLINS_MUTANT="
+
 // ErrUnknownHelper is the panic value of HelperSet.Use for a name that is not
 // one of the fixed helpers.
 var ErrUnknownHelper = errors.New("schemata: unknown helper")

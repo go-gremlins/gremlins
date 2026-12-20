@@ -83,6 +83,8 @@ const (
 	paramTimeoutMax         = "timeout-max"
 	paramCompileAllowance   = "compile-allowance"
 	paramRetryTimedOut      = "retry-timed-out"
+	paramSchemata           = "schemata"
+	paramSchemataBuild      = "schemata-build-timeout"
 	paramMutant             = "mutant"
 	paramCacheDir           = "cache-dir"
 	paramCacheSalt          = "cache-salt"
@@ -151,6 +153,9 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 			return err
 		}
 		if _, err := configuration.GetDuration(configuration.UnleashCompileAllowanceKey); err != nil {
+			return err
+		}
+		if _, err := configuration.GetDuration(configuration.UnleashSchemataBuildTimeoutKey); err != nil {
 			return err
 		}
 		if _, err := report.FailOnStatuses(); err != nil {
@@ -692,6 +697,8 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramTimeoutMax, CfgKey: configuration.UnleashTimeoutMaxKey, DefaultV: time.Duration(0), Usage: "the ceiling over each mutant's timeout, regardless of how slow the test suite is; 0 means none"},
 		{Name: paramCompileAllowance, CfgKey: configuration.UnleashCompileAllowanceKey, DefaultV: engine.DefaultCompileAllowance, Usage: "how long a mutant's tests may take to build, on top of the timeout on their run; 0 uses the default"},
 		{Name: paramRetryTimedOut, CfgKey: configuration.UnleashRetryTimedOutKey, DefaultV: false, Usage: "run each TIMED OUT or RUN TIMED OUT mutant once more, alone, once the others are done, and report that run's verdict, unless nothing ran beside it"},
+		{Name: paramSchemata, CfgKey: configuration.UnleashSchemataKey, DefaultV: false, Usage: "build every mutant into one set of test binaries, switched on one at a time at run time, instead of building the tests once per mutant"},
+		{Name: paramSchemataBuild, CfgKey: configuration.UnleashSchemataBuildTimeoutKey, DefaultV: time.Duration(0), Usage: "with --schemata, the bound on building every test binary once; 0 means --compile-allowance for each package built, at least 10 minutes"},
 	}
 
 	fls = append(fls, mutantTypeFlags()...)

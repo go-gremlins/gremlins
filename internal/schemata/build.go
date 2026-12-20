@@ -44,7 +44,7 @@ var ErrNoTestBinary = errors.New("schemata: package has no test binary (no test 
 
 // waitDelay bounds how long a killed `go test -c` may hold its output open
 // through the compiler processes it started.
-const waitDelay = 5 * time.Second //nomutant:arithmetic-base a constant declaration has no coverage block to run
+const waitDelay = 5 * time.Second //nomutant:arithmetic-base Cancel kills the whole group, which closes the output first, so no test sees this bound
 
 // Build is the schema build of a module: the rewritten files the go
 // command's -overlay lays over the module's own, and the test binaries built
@@ -119,7 +119,7 @@ func buildAll(ctx context.Context, modRoot, workDir, tags string, rewritten map[
 	if err != nil {
 		return failAll(fmt.Errorf("schemata: module root: %w", err))
 	}
-	binDir, err := os.MkdirTemp(workDir, "schemata-bin-*")
+	binDir, err := mkdirTemp(workDir, "schemata-bin-*")
 	if err != nil {
 		return failAll(fmt.Errorf("schemata: binary dir: %w", err))
 	}
@@ -128,13 +128,13 @@ func buildAll(ctx context.Context, modRoot, workDir, tags string, rewritten map[
 	// TMPDIR, so that a build killed at the deadline -- which cannot clean
 	// up after itself -- leaves nothing outside workDir, and this function
 	// can remove what it left.
-	goTmp, err := os.MkdirTemp(workDir, "schemata-gotmp-*")
+	goTmp, err := mkdirTemp(workDir, "schemata-gotmp-*")
 	if err != nil {
 		return failAll(fmt.Errorf("schemata: build temp dir: %w", err))
 	}
 	defer func() { _ = os.RemoveAll(goTmp) }()
 
-	src, err := os.MkdirTemp(workDir, "schemata-src-*")
+	src, err := mkdirTemp(workDir, "schemata-src-*")
 	if err != nil {
 		return failAll(fmt.Errorf("schemata: source dir: %w", err))
 	}
@@ -149,7 +149,7 @@ func buildAll(ctx context.Context, modRoot, workDir, tags string, rewritten map[
 		}
 	}
 	slices.Sort(b.Rewritten)
-	overlay, err := writeOverlay(workDir, dir, src, b.Rewritten)
+	overlay, err := writeOverlay(binDir, dir, src, b.Rewritten)
 	if err != nil {
 		return failAll(err)
 	}
@@ -320,7 +320,7 @@ func writeFiles(modRoot, dir string, files map[string][]byte) ([]string, error) 
 		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 			return rels, fmt.Errorf("schemata: write %s: %w", rel, err)
 		}
-		if err := os.WriteFile(dst, files[path], 0o600); err != nil {
+		if err := writeFile(dst, files[path], 0o600); err != nil {
 			return rels, fmt.Errorf("schemata: write %s: %w", rel, err)
 		}
 		rels = append(rels, rel)
@@ -329,29 +329,30 @@ func writeFiles(modRoot, dir string, files map[string][]byte) ([]string, error) 
 	return rels, nil
 }
 
-// writeOverlay writes, into workDir, the go command's overlay file that lays
+// writeOverlay writes, into binDir, the go command's overlay file that lays
 // each file rels names in src over the same file in the module dir, and
-// returns its path.
-func writeOverlay(workDir, dir, src string, rels []string) (string, error) {
+// returns its path. No binary is named like it: theirs end in .test.
+func writeOverlay(binDir, dir, src string, rels []string) (string, error) {
 	replace := make(map[string]string, len(rels))
 	for _, rel := range rels {
 		replace[filepath.Join(dir, rel)] = filepath.Join(src, rel)
 	}
-	data, err := json.Marshal(struct{ Replace map[string]string }{replace})
-	if err != nil {
-		return "", fmt.Errorf("schemata: overlay: %w", err)
-	}
-	f, err := os.CreateTemp(workDir, "schemata-build-overlay-*.json")
-	if err != nil {
-		return "", fmt.Errorf("schemata: overlay: %w", err)
-	}
-	_, err = f.Write(data)
-	if err := errors.Join(err, f.Close()); err != nil {
+	// A map of strings always encodes.
+	data, _ := json.Marshal(struct{ Replace map[string]string }{replace}) //nolint:errchkjson // see above
+	path := filepath.Join(binDir, "overlay.json")
+	if err := writeFile(path, data, 0o600); err != nil {
 		return "", fmt.Errorf("schemata: overlay: %w", err)
 	}
 
-	return f.Name(), nil
+	return path, nil
 }
+
+// mkdirTemp and writeFile are os.MkdirTemp and os.WriteFile, which a test
+// replaces to fail a build's file system steps.
+var (
+	mkdirTemp = os.MkdirTemp
+	writeFile = os.WriteFile
+)
 
 // buildTest compiles the test binary of pkg, in the module dir with the
 // overlay file laid over it, to bin, with goTmp as the go command's GOTMPDIR.
@@ -459,4 +460,4 @@ func BuildTimeout(configured, allowance time.Duration, pkgs int) time.Duration {
 }
 
 // minBuildTimeout is the least bound BuildTimeout derives.
-const minBuildTimeout = 10 * time.Minute //nomutant:arithmetic-base a constant declaration has no coverage block to run
+const minBuildTimeout = 10 * time.Minute

@@ -1,0 +1,29 @@
+package every
+
+// Ops has a site for every mutator.
+func Ops(a, b int, ok, on bool, xs []int) (int, bool) {
+	s := a + b
+	if a < b {
+		s = -s
+	}
+	s += a
+	m := a & b
+	m |= b
+	for _, x := range xs {
+		if x == 0 {
+			break
+		}
+		s++
+	}
+
+	return s + m, ok && on
+}
+
+// Clamp is tested away from its bound, so its boundary mutant lives.
+func Clamp(v int) int {
+	if v > 10 {
+		return 10
+	}
+
+	return v
+}
