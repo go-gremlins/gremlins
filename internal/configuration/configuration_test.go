@@ -592,6 +592,54 @@ func TestRenamedSettingsReadTheirOldNames(t *testing.T) {
 	}
 }
 
+// cache-dir moved from the top level into the unleash section, so check that
+// the new name still wins there when both are set.
+func TestTestMapDirWinsOverItsOldName(t *testing.T) {
+	testCases := []struct {
+		variables map[string]string
+		name      string
+		file      string
+		warning   string
+	}{
+		{
+			name:    "both keys in the config file",
+			file:    "cache-dir: /old\nunleash:\n  test-map-dir: /new\n",
+			warning: "is deprecated, use unleash.test-map-dir (ignored: unleash.test-map-dir is set too)",
+		},
+		{
+			name:      "both variables",
+			variables: map[string]string{"GREMLINS_CACHE_DIR": "/old", "GREMLINS_UNLEASH_TEST_MAP_DIR": "/new"},
+			warning: "GREMLINS_CACHE_DIR is deprecated, use GREMLINS_UNLEASH_TEST_MAP_DIR " +
+				"(ignored: GREMLINS_UNLEASH_TEST_MAP_DIR is set too)",
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Cleanup(Reset)
+			// Whoever runs the tests may have set either. Viper ignores an empty one.
+			for _, v := range []string{"GREMLINS_CACHE_DIR", "GREMLINS_UNLEASH_TEST_MAP_DIR"} {
+				t.Setenv(v, tc.variables[v])
+			}
+			cfgDir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(cfgDir, ".gremlins.yaml"), []byte(tc.file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := Init([]string{cfgDir}); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := Get[string](UnleashTestMapDirKey); got != "/new" {
+				t.Errorf("want the new name to win with /new, got %q", got)
+			}
+			warnings := DeprecationWarnings()
+			if len(warnings) != 1 || !strings.Contains(warnings[0], tc.warning) {
+				t.Errorf("want one warning with %q, got %q", tc.warning, warnings)
+			}
+		})
+	}
+}
+
 // A variable named after a section sets nothing, so it must not hide the
 // section's settings from the config file or their defaults.
 func TestSectionVariableHidesNoSetting(t *testing.T) {

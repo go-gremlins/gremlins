@@ -964,7 +964,7 @@ gremlins unleash --test-map-dir="$RUNNER_TEMP/gremlins-cache"
 To set it without this flag, use `unleash.test-map-dir` in the configuration file or `GREMLINS_UNLEASH_TEST_MAP_DIR`.
 It does not turn on the verdict cache, which is [`--cache-dir`](#cache-dir).
 
-The top-level key `cache-dir` and the variable `GREMLINS_CACHE_DIR`, its names until 0.10.0, are
+The top-level key `cache-dir` and the variable `GREMLINS_CACHE_DIR` are
 [deprecated](../../../upgrading.md#deprecated-names) and work until 2.0.
 
 ### Test map workers

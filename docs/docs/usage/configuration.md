@@ -141,8 +141,8 @@ mutants:
     more, alone, before it is reported.
 15. By default empty, which means the user cache directory (`os.UserCacheDir`, such as `~/.cache`
     on Linux). Set it to keep the test map in one fixed place, for example to save and restore it in CI.
-    The map goes in `gremlins/testmap` under this directory. `cache-dir` is the separate mutant verdict
-    cache. See [Test map dir](commands/unleash/index.md#test-map-dir). Formerly the top-level `cache-dir`,
+    The map goes in `gremlins/testmap` under this directory. `unleash.cache-dir` is the separate mutant
+    verdict cache. See [Test map dir](commands/unleash/index.md#test-map-dir). Formerly the top-level `cache-dir`,
     set by `GREMLINS_CACHE_DIR`; both are deprecated and work until 2.0.
 
 For further information check the specific command documentation.
