@@ -7,11 +7,9 @@ The [`go.mod` directive](https://github.com/go-gremlins/gremlins/blob/main/go.mo
 CI uses it to select the toolchain for testing Gremlins itself.
 
 A pre-built Gremlins binary still needs `go` on the PATH to list and test packages in your module. Use a
-toolchain that meets your module's `go` directive. For the same coverage as Gremlins CI, use the release's
-build toolchain if it also supports your module. A module can declare an older Go language version
-without using an older toolchain. For example, the end-to-end test fixtures declare Go 1.21, but CI
-runs them with the same toolchain it uses for Gremlins itself. Gremlins CI does not test separate Go
-toolchain versions.
+toolchain that meets your module's `go` directive. Gremlins CI tests only the toolchain selected by
+Gremlins' `go.mod` file. Older toolchains allowed by your module may work, but CI does not test them.
+For example, the end-to-end fixtures declare Go 1.21 but run with Gremlins' CI toolchain.
 
 ## Release binaries and CI
 
