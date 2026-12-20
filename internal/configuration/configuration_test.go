@@ -560,3 +560,75 @@ func TestCacheDirFromConfigFile(t *testing.T) {
 		t.Errorf("want cache dir from the config file, got %q", got)
 	}
 }
+
+// A variable named after a section sets nothing, so it must not hide the
+// section's settings from the config file or their defaults.
+func TestSectionVariableHidesNoSetting(t *testing.T) {
+	arithmeticBase := MutantTypeEnabledKey(mutator.ArithmeticBase)
+	for _, name := range []string{
+		"GREMLINS_MUTANTS",
+		"GREMLINS_MUTANTS_ARITHMETIC_BASE",
+		"GREMLINS_UNLEASH",
+		"GREMLINS_UNLEASH_THRESHOLD",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Cleanup(viper.Reset)
+			t.Setenv(name, "true")
+			viper.SetDefault(arithmeticBase, true)
+			cfgDir := t.TempDir()
+			cfg := []byte("unleash:\n  threshold:\n    efficacy: 80\n")
+			if err := os.WriteFile(filepath.Join(cfgDir, ".gremlins.yaml"), cfg, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := Init([]string{cfgDir}); err != nil {
+				t.Fatal(err)
+			}
+
+			if !Get[bool](arithmeticBase) {
+				t.Errorf("want %s left at its default, true", arithmeticBase)
+			}
+			if got := Get[float64](UnleashThresholdEfficacyKey); got != 80 {
+				t.Errorf("want the efficacy threshold of the config file, 80, got %v", got)
+			}
+		})
+	}
+}
+
+// Every setting can be given by the variable named after its key.
+func TestEverySettingReadsItsVariable(t *testing.T) {
+	for _, k := range append(knownKeys(), UnleashMutantKey) {
+		t.Run(k, func(t *testing.T) {
+			t.Cleanup(viper.Reset)
+			name := "GREMLINS_" + strings.ToUpper(strings.NewReplacer(".", "_", "-", "_").Replace(k))
+			t.Setenv(name, "from-env")
+
+			if err := Init([]string{t.TempDir()}); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := Get[any](k); got != "from-env" {
+				t.Errorf("want %s read from %s, got %v", k, name, got)
+			}
+		})
+	}
+}
+
+// The variable the docs give as an example must set a setting.
+func TestDocsVariableExampleSetsASetting(t *testing.T) {
+	page, err := os.ReadFile("../../docs/docs/usage/configuration.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, after, ok := strings.Cut(string(page), "export GREMLINS_")
+	if !ok {
+		t.Fatal("no variable example in the configuration docs")
+	}
+	name, _, _ := strings.Cut(after, "=")
+	for _, k := range knownKeys() {
+		if strings.ToUpper(strings.NewReplacer(".", "_", "-", "_").Replace(k)) == name {
+			return
+		}
+	}
+	t.Errorf("GREMLINS_%s sets no setting", name)
+}

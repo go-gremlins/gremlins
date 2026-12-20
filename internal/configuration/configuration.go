@@ -96,7 +96,7 @@ const (
 // Init initializes the viper configuration for Gremlins.
 //
 // It sets the configuration file name as .gremlins.yaml, adds the passed paths as ConfigPaths
-// AutomaticEnv configuration having GREMLINS as prefix.
+// and binds each setting to its environment variable, having GREMLINS as prefix.
 // The environment variables take precedence over the configuration file and must be set in the
 // format:
 //
@@ -108,7 +108,9 @@ func Init(cPaths []string) error {
 	replacer := strings.NewReplacer(".", "_", "-", "_")
 	viper.SetEnvKeyReplacer(replacer)
 	viper.SetEnvPrefix(gremlinsEnvVarPrefix)
-	viper.AutomaticEnv()
+	if err := bindEnv(); err != nil {
+		return err
+	}
 	viper.SetConfigName(gremlinsCfgName)
 	viper.SetConfigType("yaml")
 
@@ -129,6 +131,20 @@ func Init(cPaths []string) error {
 	_ = viper.ReadInConfig() // ignoring error if file not present
 
 	return checkConfigFile(viper.ConfigFileUsed())
+}
+
+// bindEnv lets every setting be given by its own variable. viper.AutomaticEnv
+// would do it too, but there a variable named after a section, such as
+// GREMLINS_UNLEASH, hides all of the section's settings.
+func bindEnv() error {
+	// --mutant is a flag only, so it is not a key a config file may hold.
+	for _, k := range append(knownKeys(), UnleashMutantKey) {
+		if err := viper.BindEnv(k); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // MutantTypeEnabledKey returns the configuration key for a mutant.

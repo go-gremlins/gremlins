@@ -211,5 +211,5 @@ mutants:
 Can be set with:
 
 ```shell
-export GREMLINS_MUTANTS_ARITHMETIC_BASE=true
+export GREMLINS_MUTANTS_ARITHMETIC_BASE_ENABLED=true
 ```
