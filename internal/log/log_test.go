@@ -35,6 +35,7 @@ func TestUninitialised(*testing.T) {
 	log.Infoln("test")
 	log.Errorf("%s", "test")
 	log.Errorln("test")
+	log.Warnf("%s", "test")
 }
 
 // TestInitWithANilWriterStaysSilent checks that Init needs both writers.
@@ -241,4 +242,28 @@ func TestLogWhileRedirecting(t *testing.T) {
 		log.Redirect(func(io.Writer) io.Writer { return io.Discard })()
 	}
 	wg.Wait()
+}
+
+func TestLogWarning(t *testing.T) {
+	out, eOut := &bytes.Buffer{}, &bytes.Buffer{}
+	log.Init(out, eOut)
+	defer log.Reset()
+	defer viper.Reset()
+
+	log.Warnf("test %d\n", 1)
+
+	if got, want := eOut.String(), "WARNING: test 1\n"; got != want {
+		t.Errorf("want %q, got %q", want, got)
+	}
+	if out.String() != "" {
+		t.Errorf("want nothing on the standard output, got %q", out)
+	}
+
+	eOut.Reset()
+	viper.Set("silent", true)
+	log.Warnf("test")
+
+	if eOut.String() != "" {
+		t.Errorf("want nothing when silent, got %q", eOut)
+	}
 }

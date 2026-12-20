@@ -957,6 +957,7 @@ gremlins unleash --tags "tag1,tag2"
 [//]: # (@formatter:on)
 
 This flag overrides the number of CPUs the Go test tool will utilize. By default, Gremlins doesn't set this value.
+A negative value is rejected.
 
 ```shell
 gremlins unleash --test-cpu=1
@@ -1075,7 +1076,7 @@ is below the threshold. The threshold is satisfied when the actual efficacy is
 greater than or equal to the configured value (so `--threshold-efficacy 100`
 is met when every reached mutant is killed). By default it is zero, which
 means Gremlins never exits with an error. A run with no killed or lived mutant
-has no efficacy and does not fail this threshold.
+has no efficacy and does not fail this threshold. The value must be between 0 and 100.
 
 The _test efficacy_ is calculated as `KILLED / (KILLED + LIVED)` and assesses how effective are the tests.
 
@@ -1091,7 +1092,7 @@ When set, it makes Gremlins exit with an error (code 11) if the
 _mutant coverage_ is below the threshold. The threshold is satisfied when the
 actual coverage is greater than or equal to the configured value. By default
 it is zero, which means Gremlins never exits with an error. A run with no
-killed, lived or not covered mutant does not fail this threshold.
+killed, lived or not covered mutant does not fail this threshold. The value must be between 0 and 100.
 
 The _mutant coverage_ is calculated as `(KILLED + LIVED) / (KILLED + LIVED + NOT_COVERED)` and assesses how many mutants
 are covered by tests.
@@ -1290,7 +1291,8 @@ CPU cores available.
 
 By default, Gremlins uses one worker for each CPU core, and in _integration mode_ half as many.
 
-The `--workers` flag allows to override the number of CPUs to use (`0` means use the default).
+The `--workers` flag allows to override the number of CPUs to use (`0` means use the default, a negative value is
+rejected).
 
 ```shell
 gremlins unleash --workers=4

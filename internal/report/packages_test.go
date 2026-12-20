@@ -19,6 +19,8 @@ package report_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,7 +76,7 @@ func setPackages(t *testing.T, packages map[string]any) {
 	t.Cleanup(viper.Reset)
 }
 
-func TestCheckPackageThresholds(t *testing.T) {
+func TestCheckThresholds(t *testing.T) {
 	testCases := []struct {
 		packages     map[string]any
 		minMutants   any
@@ -168,7 +170,7 @@ func TestCheckPackageThresholds(t *testing.T) {
 				t.Cleanup(viper.Reset)
 			}
 
-			err := report.CheckPackageThresholds(modName, root)
+			err := report.CheckThresholds(modName, root)
 
 			if tc.wantContains == nil {
 				if err != nil {
@@ -189,13 +191,13 @@ func TestCheckPackageThresholds(t *testing.T) {
 	}
 }
 
-func TestCheckPackageThresholdsNamesKeysInOrder(t *testing.T) {
+func TestCheckThresholdsNamesKeysInOrder(t *testing.T) {
 	setPackages(t, map[string]any{
 		modName + "/z": nil,
 		modName + "/a": nil,
 	})
 
-	err := report.CheckPackageThresholds(modName, moduleTree(t))
+	err := report.CheckThresholds(modName, moduleTree(t))
 
 	want := `unleash.threshold.packages: "example.com/app/a", "example.com/app/z" match no package in module example.com/app`
 	if err == nil || err.Error() != want {
@@ -203,10 +205,10 @@ func TestCheckPackageThresholdsNamesKeysInOrder(t *testing.T) {
 	}
 }
 
-func TestCheckPackageThresholdsUnreadableModule(t *testing.T) {
+func TestCheckThresholdsUnreadableModule(t *testing.T) {
 	setPackages(t, map[string]any{modName: nil})
 
-	err := report.CheckPackageThresholds(modName, filepath.Join(t.TempDir(), "missing"))
+	err := report.CheckThresholds(modName, filepath.Join(t.TempDir(), "missing"))
 
 	if err == nil || !strings.Contains(err.Error(), "missing") {
 		t.Errorf("want an error naming the module root, got %v", err)
@@ -477,11 +479,11 @@ func TestPackageThresholdsAreNotHeldInADryRun(t *testing.T) {
 	}
 }
 
-func TestCheckPackageThresholdsWantsAMap(t *testing.T) {
+func TestCheckThresholdsWantsAMap(t *testing.T) {
 	viper.Set(configuration.UnleashThresholdPackagesKey, 100)
 	defer viper.Reset()
 
-	err := report.CheckPackageThresholds(modName, moduleTree(t))
+	err := report.CheckThresholds(modName, moduleTree(t))
 
 	if err == nil || !strings.HasPrefix(err.Error(), configuration.UnleashThresholdPackagesKey+": ") {
 		t.Errorf("want an error naming the packages key, got %v", err)
@@ -498,5 +500,50 @@ func TestPackageThresholdsInvalidMinMutants(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), "min-mutants") {
 		t.Errorf("want a min-mutants error, got %v", err)
+	}
+}
+
+func TestCheckThresholdsRejectsValuesOutsideRange(t *testing.T) {
+	bad := []any{"NaN", math.NaN(), -1, 101, math.Inf(1), math.Inf(-1)}
+	good := []any{0, 100, "55.5"}
+	keys := []string{configuration.UnleashThresholdEfficacyKey, configuration.UnleashThresholdMCoverageKey}
+
+	for _, key := range keys {
+		for _, v := range bad {
+			t.Run(fmt.Sprintf("%s=%v", key, v), func(t *testing.T) {
+				viper.Set(key, v)
+				t.Cleanup(viper.Reset)
+
+				err := report.CheckThresholds(modName, moduleTree(t))
+
+				if err == nil || !strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), "not between 0 and 100") {
+					t.Errorf("want an error naming %s, got %v", key, err)
+				}
+			})
+		}
+		for _, v := range good {
+			t.Run(fmt.Sprintf("%s=%v accepted", key, v), func(t *testing.T) {
+				viper.Set(key, v)
+				t.Cleanup(viper.Reset)
+
+				if err := report.CheckThresholds(modName, moduleTree(t)); err != nil {
+					t.Errorf("unexpected error: %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestCheckThresholdsRejectsPackageValuesOutsideRange(t *testing.T) {
+	for _, v := range []any{"NaN", math.NaN(), -1, 101, math.Inf(1)} {
+		t.Run(fmt.Sprint(v), func(t *testing.T) {
+			setPackages(t, map[string]any{modName: map[string]any{"efficacy": v}})
+
+			err := report.CheckThresholds(modName, moduleTree(t))
+
+			if err == nil || !strings.Contains(err.Error(), "not between 0 and 100") {
+				t.Errorf("want a range error, got %v", err)
+			}
+		})
 	}
 }

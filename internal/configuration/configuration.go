@@ -93,10 +93,13 @@ const (
 	windowsOs = "windows"
 )
 
+// envKeyReplacer turns a key into the rest of its variable's name.
+var envKeyReplacer = strings.NewReplacer(".", "_", "-", "_")
+
 // Init initializes the viper configuration for Gremlins.
 //
 // It sets the configuration file name as .gremlins.yaml, adds the passed paths as ConfigPaths
-// AutomaticEnv configuration having GREMLINS as prefix.
+// and binds each setting to its environment variable, having GREMLINS as prefix.
 // The environment variables take precedence over the configuration file and must be set in the
 // format:
 //
@@ -104,11 +107,36 @@ const (
 //
 // It returns an error when the config file it reads cannot be parsed or sets a
 // key Gremlins does not know; the error names the file and each unknown key.
+//
+// A deprecated key or variable sets the one that replaced it, and
+// DeprecationWarnings reports it.
 func Init(cPaths []string) error {
-	replacer := strings.NewReplacer(".", "_", "-", "_")
-	viper.SetEnvKeyReplacer(replacer)
+	if err := initViper(cPaths); err != nil {
+		return err
+	}
+	path := viper.ConfigFileUsed()
+	if err := checkConfigFile(path, renamedSettings, removedKeys); err != nil {
+		return err
+	}
+	warnings, err := applyRenamed(renamedSettings, path)
+	if err != nil {
+		return err
+	}
+	mutex.Lock()
+	defer mutex.Unlock()
+	deprecationWarnings = warnings
+
+	return nil
+}
+
+// initViper points viper at the environment and at the config file, and reads
+// the file.
+func initViper(cPaths []string) error {
+	viper.SetEnvKeyReplacer(envKeyReplacer)
 	viper.SetEnvPrefix(gremlinsEnvVarPrefix)
-	viper.AutomaticEnv()
+	if err := bindEnv(); err != nil {
+		return err
+	}
 	viper.SetConfigName(gremlinsCfgName)
 	viper.SetConfigType("yaml")
 
@@ -128,7 +156,21 @@ func Init(cPaths []string) error {
 
 	_ = viper.ReadInConfig() // ignoring error if file not present
 
-	return checkConfigFile(viper.ConfigFileUsed())
+	return nil
+}
+
+// bindEnv lets every setting be given by its own variable. viper.AutomaticEnv
+// would do it too, but there a variable named after a section, such as
+// GREMLINS_UNLEASH, hides all of the section's settings.
+func bindEnv() error {
+	// --mutant is a flag only, so it is not a key a config file may hold.
+	for _, k := range append(knownKeys(), UnleashMutantKey) {
+		if err := viper.BindEnv(k); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // MutantTypeEnabledKey returns the configuration key for a mutant.
@@ -295,4 +337,5 @@ func Reset() {
 	mutex.Lock()
 	defer mutex.Unlock()
 	viper.Reset()
+	deprecationWarnings = nil
 }

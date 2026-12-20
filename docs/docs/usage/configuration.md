@@ -44,7 +44,9 @@ gremlins unleash --config=myConfig.yaml
 Here is a complete configuration file with all the properties set to their
 defaults. A key that is not in it, such as a misspelled one, is an error:
 Gremlins names every unknown key and, when a known key is close, suggests it.
-A config file that is not valid YAML is an error too.
+A config file that is not valid YAML is an error too. A renamed key keeps
+working for a while, with a warning: see
+[Deprecated names](../upgrading.md#deprecated-names).
 
 ```yaml
 silent: false
@@ -116,6 +118,7 @@ mutants:
 3. By default `0`, which means a default coefficient of `5` will be enforced.
 4. By default `0s`, which means no floor. A value needs a unit, such as `30s`.
 5. Thresholds are set by default to `0`, which means they are not enforced.
+   A value must be between 0 and 100.
 6. Excluded files are set by default to empty list, which means no files
    skipped except tests. To suppress mutations at a finer granularity
    (single statement, block, or file) without editing the configuration,
@@ -210,5 +213,5 @@ mutants:
 Can be set with:
 
 ```shell
-export GREMLINS_MUTANTS_ARITHMETIC_BASE=true
+export GREMLINS_MUTANTS_ARITHMETIC_BASE_ENABLED=true
 ```
