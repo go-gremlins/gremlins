@@ -645,6 +645,17 @@ Enables/disables the [INVERT LOOP](../../mutations/invert_loop.md) mutant type.
 gremlins unleash --invert-loopctrl
 ```
 
+### Flip booleans
+
+:material-flag: `--flip-booleans` · :material-sign-direction: Default: `false`
+
+Enables/disables the FLIP BOOLEANS mutant type, which turns a `true` literal into `false` and
+the other way round. Literals in `const` declarations are not mutated.
+
+```shell
+gremlins unleash --flip-booleans
+```
+
 ### Invert negatives
 
 :material-flag: `--invert-negatives` · :material-sign-direction: Default: `true`

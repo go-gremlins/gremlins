@@ -146,6 +146,7 @@ const (
 	InvertLoopCtrl
 	InvertNegatives
 	RemoveSelfAssignments
+	FlipBooleans
 )
 
 // Types allows to iterate over Type.
@@ -161,6 +162,7 @@ var Types = []Type{
 	InvertLoopCtrl,
 	InvertNegatives,
 	RemoveSelfAssignments,
+	FlipBooleans,
 }
 
 func (mt Type) String() string {
@@ -187,6 +189,8 @@ func (mt Type) String() string {
 		return "INVERT_BWASSIGN"
 	case RemoveSelfAssignments:
 		return "REMOVE_SELF_ASSIGNMENTS"
+	case FlipBooleans:
+		return "FLIP_BOOLEANS"
 
 	default:
 		panic("this should not happen")

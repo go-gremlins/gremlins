@@ -328,11 +328,28 @@ func (mu *Engine) runOnFile(fileName string) {
 	ids := newMutantIDs(idPath)
 
 	skip := map[ast.Node]bool{}
+	// A flipped constant could change others and is not what the tests check.
+	ast.Inspect(file, func(node ast.Node) bool {
+		if d, ok := node.(*ast.GenDecl); ok && d.Tok == token.CONST {
+			ast.Inspect(d, func(n ast.Node) bool {
+				if id, ok := n.(*ast.Ident); ok {
+					skip[id] = true
+				}
+
+				return true
+			})
+		}
+
+		return true
+	})
 	for _, scope := range declScopes(file) {
 		ids.decl = scope.name
 		ast.Inspect(scope.node, func(node ast.Node) bool {
 			if skip[node] {
 				return false
+			}
+			for _, id := range nonValueIdents(node) {
+				skip[id] = true
 			}
 			for _, e := range typeSetExprs(node) {
 				skip[e] = true
@@ -368,6 +385,19 @@ func (mu *Engine) packageTested(fileName string) bool {
 	}
 
 	return false
+}
+
+// nonValueIdents returns the identifiers under node that name a field or a member, so
+// one called true or false is not the predeclared constant.
+func nonValueIdents(node ast.Node) []*ast.Ident {
+	switch n := node.(type) {
+	case *ast.SelectorExpr:
+		return []*ast.Ident{n.Sel}
+	case *ast.Field:
+		return n.Names
+	default:
+		return nil
+	}
 }
 
 // typeSetExprs returns the expressions under node that denote type sets: the embedded elements of
@@ -481,7 +511,7 @@ func mayNotCompile(mt mutator.Type, tok token.Token) bool {
 	case mutator.RemoveSelfAssignments:
 		return tok == token.SHL_ASSIGN || tok == token.SHR_ASSIGN
 	case mutator.ConditionalsBoundary, mutator.ConditionalsNegation, mutator.IncrementDecrement,
-		mutator.InvertBitwiseAssignments, mutator.InvertLogical, mutator.InvertNegatives:
+		mutator.InvertBitwiseAssignments, mutator.InvertLogical, mutator.InvertNegatives, mutator.FlipBooleans:
 		return false
 	}
 

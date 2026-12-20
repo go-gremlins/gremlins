@@ -32,6 +32,7 @@ var mutationEnabled = map[mutator.Type]bool{
 	mutator.InvertLoopCtrl:           false,
 	mutator.InvertNegatives:          true,
 	mutator.RemoveSelfAssignments:    true,
+	mutator.FlipBooleans:             false,
 }
 
 // IsDefaultEnabled returns the default enabled/disabled state of the mutation.
