@@ -19,6 +19,12 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-latest
+    # Two deploys pushing gh-pages at once reject each other. Queue the ones
+    # for the same version: a pending /next/ deploy can be replaced by a newer
+    # one, which has every change, while a release deploy has a group of its own.
+    concurrency:
+      group: gh-pages-${{ inputs.version || 'next' }}
+      cancel-in-progress: false
     env:
       GR_VERSION_TAG: ${{ inputs.version || 'next' }}
     if: ${{ github.event_name != 'pull_request' }}
@@ -28,16 +34,14 @@ jobs:
           fetch-depth: '0'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: 3.x
+          python-version: '3.13'
       - run: git fetch origin gh-pages --depth=1
       - run: |
           git config user.name github-actions
           git config user.email github-actions@github.com
-      - run: |
-          pip install \
-            mkdocs-material \
-            mkdocs-macros-plugin \
-            mike
+      # Hash-pinned so a tampered or re-uploaded package can't publish the docs;
+      # Dependabot updates docs/requirements.txt.
+      - run: pip install --require-hashes -r docs/requirements.txt
       - name: Set version env
         if: ${{ env.GR_VERSION_TAG != 'next' }}
         # v1.2.3 ->

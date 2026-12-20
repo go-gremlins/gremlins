@@ -25,6 +25,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -33,10 +34,12 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/coverage"
+	"github.com/go-gremlins/gremlins/internal/diff"
 	"github.com/go-gremlins/gremlins/internal/engine"
 	"github.com/go-gremlins/gremlins/internal/execution"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
@@ -181,7 +184,7 @@ func TestUnleash(t *testing.T) {
 		{
 			name:     "map-workers",
 			flagType: "int",
-			defValue: "1",
+			defValue: "0",
 		},
 		{
 			name:      "output",
@@ -371,7 +374,7 @@ func TestUnleashFlagsPropagateToConfiguration(t *testing.T) {
 		t.Fatal("newUnleashCmd should not fail")
 	}
 	c.cmd.RunE = func(_ *cobra.Command, _ []string) error { return nil }
-	c.cmd.SetArgs([]string{"--threshold-efficacy", "50", "--threshold-mcover", "25", "--workers", "4", "--timeout-min", "90s", "--cross-package", "--test-selection"})
+	c.cmd.SetArgs([]string{"--threshold-efficacy", "50", "--threshold-mcover", "25", "--workers", "4", "--timeout-min", "90s", "--cross-package"})
 	if err := c.cmd.Execute(); err != nil {
 		t.Fatal("Execute should not fail")
 	}
@@ -411,11 +414,6 @@ func TestUnleashFlagsPropagateToConfiguration(t *testing.T) {
 			got:  configuration.Get[bool](configuration.UnleashCrossPackageKey),
 			want: true,
 		},
-		{
-			key:  configuration.UnleashTestSelectionKey,
-			got:  configuration.Get[bool](configuration.UnleashTestSelectionKey),
-			want: true,
-		},
 	}
 
 	for _, tc := range testCases {
@@ -428,6 +426,37 @@ func TestUnleashFlagsPropagateToConfiguration(t *testing.T) {
 	}
 
 	viper.Reset()
+}
+
+// Test selection is on unless the flag or the configuration turns it off.
+func TestUnleashTestSelectionIsOnByDefault(t *testing.T) {
+	testCases := []struct {
+		name string
+		args []string
+		want bool
+	}{
+		{name: "no flag", args: nil, want: true},
+		{name: "turned off", args: []string{"--test-selection=false"}, want: false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			defer viper.Reset()
+			c, err := newUnleashCmd(context.Background())
+			if err != nil {
+				t.Fatal("newUnleashCmd should not fail")
+			}
+			c.cmd.RunE = func(_ *cobra.Command, _ []string) error { return nil }
+			c.cmd.SetArgs(tc.args)
+			if err := c.cmd.Execute(); err != nil {
+				t.Fatal("Execute should not fail")
+			}
+
+			if got := configuration.Get[bool](configuration.UnleashTestSelectionKey); got != tc.want {
+				t.Errorf("test-selection = %v, want %v", got, tc.want)
+			}
+		})
+	}
 }
 
 func TestUnleashRejectsAnUnknownFailOnValue(t *testing.T) {
@@ -447,6 +476,25 @@ func TestUnleashRejectsANegativeConfirmKills(t *testing.T) {
 	err := runUnleash(context.Background())(nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "confirm-kills") {
 		t.Errorf("expected a confirm-kills error, got %v", err)
+	}
+}
+
+func TestUnleashRejectsANegativeWorkersOrTestCPU(t *testing.T) {
+	for name, tc := range map[string]struct {
+		key, want string
+	}{
+		"workers":  {key: configuration.UnleashWorkersKey, want: "--workers"},
+		"test-cpu": {key: configuration.UnleashTestCPUKey, want: "--test-cpu"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			viper.Set(tc.key, -1)
+			defer viper.Reset()
+
+			err := runUnleash(context.Background())(nil, []string{t.TempDir()})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("expected a %s error, got %v", tc.want, err)
+			}
+		})
 	}
 }
 
@@ -576,6 +624,75 @@ func TestDependents(t *testing.T) {
 	}
 }
 
+func TestDiffPackages(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod":   "module example.com\n\ngo 1.21\n",
+		"root.go":  "package root\n\nimport _ \"example.com/vm\"\n",
+		"vm/vm.go": "package vm\n",
+	}
+	for name, content := range files {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changed := []diff.Change{{StartLine: 1, EndLine: 1}}
+
+	testCases := map[string]struct {
+		mod   gomodule.GoModule
+		diff  diff.Diff
+		cross bool
+		want  []string
+	}{
+		"each changed production file's package, once": {
+			mod: gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."},
+			diff: diff.Diff{
+				"root.go": changed, "vm/vm.go": changed, "vm/more.go": changed,
+				"vm/vm_test.go": changed, "vm/notes.txt": changed, "vm/removed.go": nil,
+			},
+			want: []string{"example.com", "example.com/vm"},
+		},
+		"paths are relative to the calling directory": {
+			mod:  gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "vm"},
+			diff: diff.Diff{"vm.go": changed, "../root.go": changed},
+			want: []string{"example.com/vm"},
+		},
+		"only under the run's targets": {
+			mod:  gomodule.GoModule{Name: "example.com", Root: root, CallingDir: ".", Targets: []string{"vm"}},
+			diff: diff.Diff{"root.go": changed, "vm/vm.go": changed},
+			want: []string{"example.com/vm"},
+		},
+		"with --cross-package, their dependents too": {
+			mod:   gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."},
+			diff:  diff.Diff{"vm/vm.go": changed},
+			cross: true,
+			want:  []string{"example.com", "example.com/vm"},
+		},
+		"nothing changed maps nothing": {
+			mod:  gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."},
+			diff: diff.Diff{},
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			viper.Set(configuration.UnleashCrossPackageKey, tc.cross)
+			defer viper.Reset()
+			graph, err := dependents(tc.mod)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if diff := cmp.Diff(tc.want, diffPackages(tc.mod, tc.diff, graph)); diff != "" {
+				t.Errorf("diffPackages mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestDependentsFailsOutsideAModule(t *testing.T) {
 	viper.Set(configuration.UnleashCrossPackageKey, true)
 	defer viper.Reset()
@@ -617,7 +734,9 @@ func TestTestSelection(t *testing.T) {
 		wantOption  bool
 		wantCovered bool
 	}{
-		"off by default": {},
+		"turned off": {
+			settings: map[string]any{configuration.UnleashTestSelectionKey: false},
+		},
 		"integration mode has nothing to select": {
 			settings: map[string]any{
 				configuration.UnleashTestSelectionKey: true,
@@ -655,6 +774,46 @@ func TestTestSelection(t *testing.T) {
 			}
 			if !covered.IsCovered(token.Position{Filename: "other.go", Line: 1}) {
 				t.Error("the given profile must be kept")
+			}
+		})
+	}
+}
+
+// Integration mode says it ignores test selection only to someone who asked
+// for it: on by default, it would say so on every run.
+func TestTestSelectionInIntegrationModeSpeaksOnlyWhenAsked(t *testing.T) {
+	testCases := []struct {
+		name  string
+		asked bool
+		want  int
+	}{
+		{name: "left at the default", asked: false, want: 0},
+		{name: "asked for", asked: true, want: 1},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			defer viper.Reset()
+			out := &bytes.Buffer{}
+			log.Init(out, io.Discard)
+			defer log.Reset()
+			// Bound the way the unleash command binds it: on by default.
+			fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+			fs.Bool("test-selection", true, "")
+			if err := viper.BindPFlag(configuration.UnleashTestSelectionKey, fs.Lookup("test-selection")); err != nil {
+				t.Fatal(err)
+			}
+			if tc.asked {
+				viper.Set(configuration.UnleashTestSelectionKey, true)
+			}
+			viper.Set(configuration.UnleashIntegrationMode, true)
+
+			c := coverage.New(t.TempDir(), gomodule.GoModule{Root: t.TempDir()})
+			if _, _, err := testSelection(c, coverage.Profile{}); err != nil {
+				t.Fatal(err)
+			}
+
+			if said := strings.Count(out.String(), "no effect in integration mode"); said != tc.want {
+				t.Errorf("said it %d times, want %d:\n%s", said, tc.want, out.String())
 			}
 		})
 	}
@@ -1111,18 +1270,93 @@ func TestUnleashLeavesStdoutOutputAlone(t *testing.T) {
 // A previous report that cannot be removed stops the run, rather than risk
 // leaving it in place.
 func TestUnleashStopsWhenItCannotRemoveTheOldReport(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a directory whose files cannot be removed")
+	}
 	defer viper.Reset()
 	dir := t.TempDir()
 	t.Chdir(dir)
-	// A non-empty directory where the report goes cannot be removed.
-	if err := os.MkdirAll(filepath.Join("report.json", "x"), 0o750); err != nil {
+	locked := filepath.Join(dir, "locked")
+	if err := os.Mkdir(locked, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	viper.Set(configuration.UnleashOutputKey, "report.json")
+	stale := filepath.Join(locked, "report.json")
+	if err := os.WriteFile(stale, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0o100); err != nil { //nolint:gosec // search only, so its file cannot be removed
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o750) }) //nolint:gosec // restored for the cleanup
+	viper.Set(configuration.UnleashOutputKey, stale)
 
 	err := runUnleash(context.Background())(nil, []string{dir})
 	if err == nil || !strings.Contains(err.Error(), "previous --output") {
 		t.Errorf("want an error about the previous --output file, got %v", err)
+	}
+}
+
+// A directory given as --output is refused before the run, and left alone:
+// only a report is ever removed.
+func TestUnleashRefusesADirectoryAsOutput(t *testing.T) {
+	defer viper.Reset()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.Mkdir("out", 0o750); err != nil {
+		t.Fatal(err)
+	}
+	viper.Set(configuration.UnleashOutputKey, "out")
+
+	err := runUnleash(context.Background())(nil, []string{dir})
+	if err == nil || !strings.Contains(err.Error(), "is a directory") {
+		t.Errorf("want an error saying --output is a directory, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "out")); err != nil {
+		t.Errorf("want the directory kept, got %v", err)
+	}
+}
+
+// A link given as --output is written through, as before, so neither the link
+// nor what it points at is removed.
+func TestUnleashKeepsALinkGivenAsOutput(t *testing.T) {
+	defer viper.Reset()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile("target.json", []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("target.json", "report.json"); err != nil {
+		t.Skipf("cannot make a link here: %v", err)
+	}
+	viper.Set(configuration.UnleashOutputKey, "report.json")
+
+	if err := clearOutput(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"report.json", "target.json"} {
+		if _, err := os.Lstat(filepath.Join(dir, name)); err != nil {
+			t.Errorf("want %s kept, got %v", name, err)
+		}
+	}
+}
+
+// --output under a path that cannot be read stops the run.
+func TestUnleashStopsWhenItCannotReadOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows reports a file used as a directory as not existing")
+	}
+	defer viper.Reset()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile("file", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	viper.Set(configuration.UnleashOutputKey, filepath.Join("file", "report.json"))
+
+	err := clearOutput()
+	if err == nil || !strings.Contains(err.Error(), "cannot read --output") {
+		t.Errorf("want an error reading --output, got %v", err)
 	}
 }
 

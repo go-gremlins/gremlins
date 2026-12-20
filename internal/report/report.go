@@ -32,7 +32,6 @@ import (
 	"github.com/hako/durafmt"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
-	"github.com/go-gremlins/gremlins/internal/engine/workerpool"
 	"github.com/go-gremlins/gremlins/internal/execution"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -71,11 +70,14 @@ type Results struct {
 	// Timeout is how long each mutant's tests were allowed.
 	Timeout time.Duration
 	// BaselineUnverified is set when nothing showed the unmutated suite
-	// passing on this tree: a reused coverage profile with no fingerprint.
+	// passing on this tree.
 	BaselineUnverified bool
 	// MutantRun is set when --mutant picked the mutants: the run's verdict is
 	// then theirs, and a threshold's gives way to it.
 	MutantRun bool
+	// Workers is how many workers tested the mutants; 0 leaves the configured
+	// number in the report.
+	Workers int
 }
 
 // DiffFile is a Go file --diff changed, with the line ranges it changed.
@@ -236,7 +238,11 @@ func (r *reportStatus) reportFindings() {
 		r.fullRunReport()
 	}
 	if r.baselineUnverified {
-		log.Infoln("Baseline: not verified, the reused coverage profile has no Gremlins fingerprint")
+		if configuration.Get[string](configuration.UnleashCoverageProfileKey) != "" {
+			log.Infoln("Baseline: not verified, the reused coverage profile has no Gremlins fingerprint")
+		} else {
+			log.Infoln("Baseline: not verified, --mutant skips the coverage run")
+		}
 	}
 }
 
@@ -397,7 +403,7 @@ func (r *reportStatus) fileReport() error {
 			Verdict:            r.verdict,
 			Diff:               r.outputDiff(),
 			TestMap:            r.outputTestMap(),
-			Config:             effectiveConfig(),
+			Config:             r.effectiveConfig(),
 			Timeout:            r.results.Timeout.Seconds(),
 			GoModule:           r.module,
 			TestEfficacy:       r.tEfficacy,
@@ -439,9 +445,11 @@ func (r *reportStatus) fileReport() error {
 
 // effectiveConfig is every setting the run read, with the number of workers
 // it used in place of the 0 that means one for each CPU.
-func effectiveConfig() map[string]any {
+func (r *reportStatus) effectiveConfig() map[string]any {
 	cfg := configuration.Effective()
-	cfg[configuration.UnleashWorkersKey] = workerpool.Size()
+	if r.results.Workers > 0 {
+		cfg[configuration.UnleashWorkersKey] = r.results.Workers
+	}
 
 	return cfg
 }
@@ -492,9 +500,10 @@ func (r *reportStatus) assess(results Results) error {
 	// No killed or lived mutant leaves no efficacy to score; NOT COVERED
 	// mutants still score 0% mutant coverage.
 	scored := r.killed+r.lived > 0
-	// Get casts an int threshold too; an unset one is 0, which no score is below.
-	et := configuration.Get[float64](configuration.UnleashThresholdEfficacyKey)
-	ct := configuration.Get[float64](configuration.UnleashThresholdMCoverageKey)
+	et, ct, err := runThresholds()
+	if err != nil {
+		return err
+	}
 	floors, err := packageFloors()
 	if err != nil {
 		return err

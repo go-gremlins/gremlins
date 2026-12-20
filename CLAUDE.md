@@ -25,6 +25,9 @@ go test -race ./internal/engine/...
 # Run single test
 go test -race ./internal/engine/ -run TestEngineFindMutations
 
+# Fuzz one target (CI runs them weekly)
+go test -run '^$' -fuzz '^FuzzX$' -fuzztime 1m ./internal/engine/
+
 # Generate coverage report
 make cover                    # Creates coverage.out
 ```

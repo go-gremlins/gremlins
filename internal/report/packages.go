@@ -112,7 +112,7 @@ func parseFloor(key string, v any) (packageFloor, error) {
 		if err != nil {
 			return f, fmt.Errorf("%s: %q is not a number", k, fmt.Sprint(val))
 		}
-		if n < 0 || n > 100 {
+		if !inPercentRange(n) {
 			return f, fmt.Errorf("%s: %v is not between 0 and 100", k, val)
 		}
 		if k == efficacyKey {
@@ -123,6 +123,38 @@ func parseFloor(key string, v any) (packageFloor, error) {
 	}
 
 	return f, nil
+}
+
+// inPercentRange is written positively so NaN, for which every comparison is
+// false, is out of range.
+func inPercentRange(n float64) bool { return n >= 0 && n <= 100 }
+
+// runThresholds reads the run-wide thresholds, failing on a value that is not
+// a number between 0 and 100. An unset one is 0, which no score is below.
+func runThresholds() (float64, float64, error) {
+	efficacy, err := runThreshold(configuration.UnleashThresholdEfficacyKey)
+	if err != nil {
+		return 0, 0, err
+	}
+	coverage, err := runThreshold(configuration.UnleashThresholdMCoverageKey)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	return efficacy, coverage, nil
+}
+
+func runThreshold(key string) (float64, error) {
+	v := configuration.Get[any](key)
+	n, err := cast.ToFloat64E(v)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %q is not a number", key, fmt.Sprint(v))
+	}
+	if !inPercentRange(n) {
+		return 0, fmt.Errorf("%s: %v is not between 0 and 100", key, v)
+	}
+
+	return n, nil
 }
 
 func minMutants() (int, error) {
@@ -138,10 +170,13 @@ func minMutants() (int, error) {
 	return n, nil
 }
 
-// CheckPackageThresholds reads the per-package thresholds and fails when one
-// is invalid or a key matches no package of the module at root. A run that
+// CheckThresholds reads the run-wide and per-package thresholds and fails when
+// one is invalid or a key matches no package of the module at root. A run that
 // does not reach a key's packages only skips it, so the whole module is read.
-func CheckPackageThresholds(module, root string) error {
+func CheckThresholds(module, root string) error {
+	if _, _, err := runThresholds(); err != nil {
+		return err
+	}
 	if _, err := minMutants(); err != nil {
 		return err
 	}

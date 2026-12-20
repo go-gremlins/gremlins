@@ -1,0 +1,78 @@
+diff --git a/.github/ISSUE_TEMPLATE/bug_report.md b/.github/ISSUE_TEMPLATE/bug_report.md
+index 4a8539aa..e33d401c 100644
+--- a/.github/ISSUE_TEMPLATE/bug_report.md
++++ b/.github/ISSUE_TEMPLATE/bug_report.md
+@@ -2,7 +2,8 @@
+ name: 'Bug report'
+ about: 'Create a report to help us improve'
+ title: '[bug] '
+-labels: 'c/bug, c/to-triage'
++labels: 't/to-triage'
++type: Bug
+ assignees: k3rn31
+ 
+ ---
+diff --git a/.github/ISSUE_TEMPLATE/feature_request.md b/.github/ISSUE_TEMPLATE/feature_request.md
+index 9f38f496..d070ba8f 100644
+--- a/.github/ISSUE_TEMPLATE/feature_request.md
++++ b/.github/ISSUE_TEMPLATE/feature_request.md
+@@ -3,6 +3,7 @@ name: Feature request
+ about: Suggest an idea for this project
+ title: '[request] '
+ labels: 't/to-triage'
++type: Feature
+ assignees: k3rn31
+ ---
+ 
+diff --git a/.github/release.yml b/.github/release.yml
+deleted file mode 100644
+index ea31bd44..00000000
+--- a/.github/release.yml
++++ /dev/null
+@@ -1,17 +0,0 @@
+-changelog:
+-  exclude:
+-    labels:
+-      - c/chore
+-      - c/docs
+-      - c/refactoring
+-  categories:
+-    - title: New Features and Enhancements 🎉
+-      labels:
+-        - c/feature
+-        - c/enhancement
+-    - title: Bugs fixes 🐞
+-      labels:
+-        - c/bug
+-    - title: Other Changes
+-      labels:
+-        - "*"
+\ No newline at end of file
+diff --git a/.goreleaser.yaml b/.goreleaser.yaml
+index ccd313fb..2849403a 100644
+--- a/.goreleaser.yaml
++++ b/.goreleaser.yaml
+@@ -104,6 +104,21 @@ source:
+ changelog:
+   disable: false
+   sort: asc
+-  use: github-native
++  use: github
++  # Sections come from the conventional-commit type of each squashed PR, so the
++  # notes need no labels.
++  filters:
++    exclude:
++      - '^(docs|refactor|test|style)(\(.+\))?!?:'
++      - '^chore(\([^d)][^)]*\))?!?:'
++  groups:
++    - title: New Features and Enhancements 🎉
++      regexp: '^feat(\(.+\))?!?:'
++      order: 0
++    - title: Bugs fixes 🐞
++      regexp: '^fix(\(.+\))?!?:'
++      order: 1
++    - title: Other Changes
++      order: 999
+ snapshot:
+   version_template: "{{ .Tag }}-next"
+\ No newline at end of file

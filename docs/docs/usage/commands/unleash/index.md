@@ -118,11 +118,14 @@ gremlins unleash --arithmetic-base=false
 
 ### Cache dir
 
-:material-flag: `--cache-dir` · :material-sign-direction: Default: `""` (no cache)
+:material-flag: `--cache-dir` · :material-sign-direction: Default: `""` (no verdict cache)
 
 A directory, outside the module, in which Gremlins keeps each mutant's verdict under a key
 derived from the content of everything the verdict depends on. A later run over the same content
 reuses the verdict instead of running the mutant's tests again.
+
+To set the directory without this flag, use `unleash.cache-dir` in the configuration file or
+`GREMLINS_UNLEASH_CACHE_DIR`. The [test-selection map](#test-selection) has its own settings.
 
 The key holds the Gremlins binary, the Go toolchain and its build environment, every variable of
 the environment but `PWD`, `OLDPWD`, `SHLVL`, `_`, `GOTMPDIR` and those
@@ -373,7 +376,7 @@ gremlins unleash --cross-package
 !!! tip
     A line executed only by another package's tests is `NOT COVERED` and never tested. Add
     [`--coverpkg`](#cover-packages) with your module's packages so the coverage run counts it,
-    or combine this flag with [`--test-selection`](#test-selection), whose map sees those lines.
+    or keep [`--test-selection`](#test-selection) on (the default), whose map sees those lines.
 [//]: # (@formatter:on)
 
 ### Exclude files
@@ -652,6 +655,26 @@ Enables/disables the [INVERT NEGATIVES](../../mutations/invert_negatives.md) mut
 gremlins unleash --invert_negatives=false
 ```
 
+### Map workers
+
+:material-flag: `--map-workers` · :material-sign-direction: Default: `0` (half the CPUs)
+
+How many of a package's tests the [test-selection](#test-selection) map runs at once, each in
+its own process. `0` means half the CPUs, at least one; `1` maps one test at a time.
+
+Above one, each mapping run passes `-test.v` so that Gremlins can see a skip. A test that fails
+or skips beside others is run again alone, and that run is the one the map keeps, so tests that
+share a port, a database or a file in the module cannot change the map by running side by side;
+they only cost a second run. If a test still fails alone, its package runs its whole suite for
+every mutant, as it does with one worker.
+
+Lower it when the tests are heavy enough that several at once would exhaust memory or a shared
+service:
+
+```shell
+gremlins unleash --map-workers=1
+```
+
 ### Mutant
 
 :material-flag: `--mutant` · :material-sign-direction: Default: empty
@@ -659,11 +682,15 @@ gremlins unleash --invert_negatives=false
 Tests only the mutants with these [IDs](#mutant-ids), comma-separated, so a test written to kill one can be checked in
 seconds instead of rerunning everything. A unique prefix of an ID is enough.
 
-There is no coverage run, and `--diff` does not apply. Without `--test-selection`, each mutant's package tests run once
-against it, so a mutant no test reaches is LIVED. With `--test-selection`, only the tests the test map lists for the
-mutant run, and a mutant the map says no test reaches is NOT COVERED without running anything. With no coverage run to
+There is no coverage run, and `--diff` does not apply. With [`--test-selection`](#test-selection) on (the default),
+only the tests the test map lists for the mutant run, and a mutant the map says no test reaches is NOT COVERED without
+running anything. With `--test-selection=false`, each mutant's package tests run once against it, so a mutant no test
+reaches is LIVED. With no coverage run to
 derive a timeout from, a mutant times out after `--timeout-min`, or 5 minutes when it is not set, or at
 `--timeout-max` when that is lower.
+
+Without a [coverage profile](#coverage-profile), the summary says `Baseline: not verified` and the JSON report has
+`"baseline_verified": false`. A KILLED mutant alone cannot tell you whether the unmutated tests passed.
 
 The status of each mutant is printed, and `--output` writes the usual JSON report. The exit code is 0 when every
 mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, see [Exit codes](#exit-codes)).
@@ -743,7 +770,7 @@ The output file in JSON format and has the following structure:
   //(16)
   "test_map": {"tests": 120, "mapped": 118, "reused": 96},
   //(17)
-  "config": {"unleash.workers": 0, "unleash.diff": "origin/main"},
+  "config": {"unleash.workers": 4, "unleash.diff": "origin/main"},
   //(18)
   "files": [
     {
@@ -842,13 +869,15 @@ The output file in JSON format and has the following structure:
     including one whose status came from the [verdict cache](#cache-dir); `matched_files` the changed Go files the
     run walked under `--diff`, and otherwise the files with a mutant. The report is written for every run that ends
     with a verdict, including one with no mutants in scope and a `--diff` that matched no file. A run removes the
-    report an earlier run left at the same path before it starts, so a missing report always means a failure.
+    report an earlier run left at the same path before it starts, so a missing report always means a failure. A
+    directory as `--output` stops the run before it starts; a link or a device such as `/dev/stdout` is written
+    through and never removed.
 15. The longest any mutant's tests were allowed, in seconds: the whole run's timeout. A mutant whose packages
     all have their own time from the coverage run gets a shorter one, in `timeout_used`. See
     [Timeout coefficient](#timeout-coefficient).
 16. Only with [`--diff`](#diff): the base, and each changed Go file with its changed lines. `walked` is false for a
     file the run never reached, such as one outside the packages given.
-17. Only with [`--test-selection`](#test-selection): how many tests the map tried, how many it holds and how many
+17. Only with [`--test-selection`](#test-selection) on (the default): how many tests the map tried, how many it holds and how many
     came from its cache.
 18. Every setting the run read, after flags, the config file and defaults, keyed as in the
     [configuration file](../../configuration.md), plus `unleash.mutant`. `unleash.workers` is the number of workers
@@ -892,10 +921,11 @@ time, and reports the verdict of that run. In the
 [JSON output](#output) such a mutant has `"retried": true`.
 
 Since a timed-out mutant gets a second run, the first run of each mutant
-lowers the 60-second floor under a timeout from its package's own time to 10
+lowers the 60-second floor under a timeout from its package's own time, or from
+its selected tests' time under [`--test-selection`](#test-selection), to 10
 seconds (see [Timeout coefficient](#timeout-coefficient)). The second run keeps
-the 60 seconds, so a mutant that timed out only because the floor was short
-still gets its verdict.
+the 60 seconds over the same time, so a mutant that timed out only because the
+floor was short still gets its verdict.
 
 A mutant that ran with nothing beside it, with one worker or under
 [`--mutant`](#mutant), is not run again: a second run would only repeat it,
@@ -926,6 +956,7 @@ gremlins unleash --tags "tag1,tag2"
 [//]: # (@formatter:on)
 
 This flag overrides the number of CPUs the Go test tool will utilize. By default, Gremlins doesn't set this value.
+A negative value is rejected.
 
 ```shell
 gremlins unleash --test-cpu=1
@@ -964,11 +995,10 @@ On Windows the flag is accepted and not enforced, and the run says so once.
 
 ### Test selection
 
-:material-flag: `--test-selection` · :material-sign-direction: Default: `false`
+:material-flag: `--test-selection` · :material-sign-direction: Default: `true`
 
-By default a mutant is tested by every test of its package. With this flag Gremlins runs only the
-tests that execute the mutated line, in one `go test` with a `-run` pattern. When a mutant
-survives, the report names the tests that ran against it:
+Gremlins runs only the tests that execute the mutated line, in one `go test` with a `-run`
+pattern. When a mutant survives, the report names the tests that ran against it:
 
 ```
          LIVED CONDITIONALS_BOUNDARY at vm/vm.go:6:10
@@ -977,10 +1007,12 @@ survives, the report names the tests that ran against it:
 
 Go's coverage profile does not record which test executed a block, so Gremlins builds a map
 first: it compiles each package's test binary once and runs each test on its own with coverage.
-The map is cached under `gremlins/testmap` in the user cache directory, or inside `cache-dir` when it is set
-(with `GREMLINS_CACHE_DIR`, when you want a fixed place such as in CI), one file per package
-of each module checkout, so a run scoped to one package keeps the rest of the map. A package is
-re-mapped only when what its test binary is built from or a file under its `testdata` directory
+The map is cached under `gremlins/testmap` in the user cache directory. To put that subdirectory
+under a fixed path (for example, in CI), set the top-level `cache-dir` in the configuration file
+or `GREMLINS_CACHE_DIR`. Neither setting enables [verdict caching](#cache-dir).
+The map keeps one file per package of each module checkout, so a run scoped to one package keeps
+the rest of the map. A package is re-mapped only when what its test binary is built from or a file
+under its `testdata` directory
 changes. On an unchanged tree the map costs one `go env` and two `go list` for the run, then a
 parse of each package's files and a hash of its in-module dependencies, embedded files and
 `testdata`, with no compile and no test runs. Under `--cross-package` or `--coverpkg` each
@@ -995,21 +1027,35 @@ function named like a builtin, to `TestMain`, to a dependency, an embedded file,
 file (fuzz corpora included) or the build settings, and any change under `--cross-package` or
 `--coverpkg`. A package that does not load leaves the others' narrowing alone.
 
+The map also records how long each test's run took, and a mutant's timeout
+comes from the time of the tests it runs, added up, instead of its whole
+package's, with the same rule and floor (see
+[Timeout coefficient](#timeout-coefficient)), and never longer than the
+package's. A mutant that only a fast test reaches no longer waits as long as
+one under the package's slowest test. The time includes starting the test
+binary and recording coverage, so it errs long. A mutant whose tests the map
+has no time for, such as one from a cache written by an older Gremlins, keeps
+its package's timeout.
+
+To test each mutant with every test of its package instead, turn selection off:
+
 ```shell
-gremlins unleash --test-selection
+gremlins unleash --test-selection=false
 ```
 
 The two flags compose:
 
 | flags | what runs for a mutant in package P |
 |---|---|
-| neither | P's whole test suite |
-| `--test-selection` | P's tests that execute the mutated line |
-| `--cross-package` | the whole suites of P and of the packages that depend on P |
-| both | the tests in P and its dependents that execute the mutated line |
+| neither (the default) | P's tests that execute the mutated line |
+| `--test-selection=false` | P's whole test suite |
+| `--cross-package` | the tests in P and its dependents that execute the mutated line |
+| `--cross-package --test-selection=false` | the whole suites of P and of the packages that depend on P |
 
 With `--cross-package` the map covers the whole module, since a test that reaches the mutant can
-be anywhere; without it, only the scanned packages are mapped.
+be anywhere; without it, only the scanned packages are mapped. With `--diff` the map covers only
+the packages of the changed files, which are the only ones that hold mutants, and with
+`--cross-package` their dependents, whose tests can be selected for them.
 
 [//]: # (@formatter:off)
 !!! note
@@ -1029,7 +1075,7 @@ is below the threshold. The threshold is satisfied when the actual efficacy is
 greater than or equal to the configured value (so `--threshold-efficacy 100`
 is met when every reached mutant is killed). By default it is zero, which
 means Gremlins never exits with an error. A run with no killed or lived mutant
-has no efficacy and does not fail this threshold.
+has no efficacy and does not fail this threshold. The value must be between 0 and 100.
 
 The _test efficacy_ is calculated as `KILLED / (KILLED + LIVED)` and assesses how effective are the tests.
 
@@ -1045,7 +1091,7 @@ When set, it makes Gremlins exit with an error (code 11) if the
 _mutant coverage_ is below the threshold. The threshold is satisfied when the
 actual coverage is greater than or equal to the configured value. By default
 it is zero, which means Gremlins never exits with an error. A run with no
-killed, lived or not covered mutant does not fail this threshold.
+killed, lived or not covered mutant does not fail this threshold. The value must be between 0 and 100.
 
 The _mutant coverage_ is calculated as `(KILLED + LIVED) / (KILLED + LIVED + NOT_COVERED)` and assesses how many mutants
 are covered by tests.
@@ -1092,10 +1138,27 @@ minutes, whose timeout is 50 minutes:
 - The package's tests take 2s → timeout = max(2s × 5, 60s) = 60 seconds
 - The package's tests take 30s → timeout = 30s × 5 = 2.5 minutes
 
-[`--timeout-min`](#timeout-min) replaces the 60-second floor. Under
+Under [`--test-selection`](#test-selection), the default, a mutant runs only
+the tests that execute its line, and its timeout comes from those tests' times
+in the test map, added up, with the same rule and the same floor. It is never
+longer than its package's timeout. For example, in a package whose tests take
+30s, so whose timeout is 2.5 minutes:
+
+- The mutant's tests took 200ms in the map → timeout = max(1s × 5, 60s) = 60 seconds
+- They took 20s → timeout = 20s × 5 = 100 seconds
+- They took 40s → timeout = min(40s × 5, 2.5 minutes) = 2.5 minutes
+
+A mutant the map has no times for, such as one from a map cached by an older
+Gremlins, or one that runs its package's whole suite, keeps its package's
+timeout. The map times each test alone, while mutants run side by side, and a
+map restored from a cache keeps the times of the machine that made it; the
+package's timeout caps both.
+
+[`--timeout-min`](#timeout-min) replaces the 60-second floor, under both a
+package's time and the selected tests'. Under
 [`--retry-timed-out`](#retry-timed-out), a mutant's first run gets a floor of
 10 seconds instead, and only a mutant that times out pays the 60 seconds, on
-its second run.
+its second run, whose timeout still comes from the selected tests' time.
 
 A mutant whose tests span several packages, under
 [`--cross-package`](#cross-package), gets the longest of their timeouts. A
@@ -1225,10 +1288,10 @@ gremlins unleash --timeout-max=2m
 Gremlins runs in parallel mode, which means that more than one test at a time will be performed, based on the number of
 CPU cores available.
 
-By default, Gremlins will use all the available CPU cores of, and , in _integration mode_, it will use half of the
-available CPU cores.
+By default, Gremlins uses one worker for each CPU core, and in _integration mode_ half as many.
 
-The `--workers` flag allows to override the number of CPUs to use (`0` means use the default).
+The `--workers` flag allows to override the number of CPUs to use (`0` means use the default, a negative value is
+rejected).
 
 ```shell
 gremlins unleash --workers=4
