@@ -243,22 +243,14 @@ func warnDeprecated(fs *pflag.FlagSet, table []configuration.Renamed) {
 	}
 }
 
+// resolveCIOutput makes --ci-output absolute before the coverage run changes
+// directory, the same way clearOutput does for --output.
 func resolveCIOutput() error {
 	output := configuration.Get[string](configuration.UnleashCIOutputKey)
-	if output == "" || filepath.IsAbs(output) {
+	if output == "" {
 		return nil
 	}
-
-	var abs string
-	var err error
-	if filepath.VolumeName(output) != "" || os.IsPathSeparator(output[0]) {
-		abs, err = filepath.Abs(output)
-	} else {
-		// Keep trailing separators and .. after symlinks for the OS to resolve.
-		var wd string
-		wd, err = os.Getwd()
-		abs = wd + string(filepath.Separator) + output
-	}
+	abs, err := filepath.Abs(output)
 	if err != nil {
 		return fmt.Errorf("cannot resolve --%s: %w", paramCIOutput, err)
 	}

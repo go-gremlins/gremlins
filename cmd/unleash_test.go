@@ -1251,6 +1251,32 @@ func TestUnleashWritesCIOutputInTheCallingDirectory(t *testing.T) {
 	}
 }
 
+// --ci-output resolves a relative path the same way as --output, so the two
+// agree on a path with .. or a trailing separator.
+func TestUnleashResolvesCIOutputLikeOutput(t *testing.T) {
+	defer viper.Reset()
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	for _, path := range []string{filepath.FromSlash("sub/../out.txt"), filepath.FromSlash("out.txt/")} {
+		viper.Set(configuration.UnleashOutputKey, path)
+		viper.Set(configuration.UnleashCIOutputKey, path)
+		if err := clearOutput(); err != nil {
+			t.Fatal(err)
+		}
+		if err := resolveCIOutput(); err != nil {
+			t.Fatal(err)
+		}
+		want := filepath.Join(dir, "out.txt")
+		if got := configuration.Get[string](configuration.UnleashOutputKey); got != want {
+			t.Errorf("--output %s: want %s, got %s", path, want, got)
+		}
+		if got := configuration.Get[string](configuration.UnleashCIOutputKey); got != want {
+			t.Errorf("--ci-output %s: want %s, got %s", path, want, got)
+		}
+	}
+}
+
 // A run that fails before it reports removes the report an earlier run left,
 // so a stale "pass": true cannot outlive it.
 func TestUnleashRemovesAStaleReportBeforeItRuns(t *testing.T) {
