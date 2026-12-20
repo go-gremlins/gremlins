@@ -1646,7 +1646,9 @@ command documentation to learn how to use them.</p>
 <p>Here is a complete configuration file with all the properties set to their
 defaults. A key that is not in it, such as a misspelled one, is an error:
 Gremlins names every unknown key and, when a known key is close, suggests it.
-A config file that is not valid YAML is an error too.</p>
+A config file that is not valid YAML is an error too. A renamed key keeps
+working for a while, with a warning: see
+<a href="../../upgrading/#deprecated-names">Deprecated names</a>.</p>
 <div class="highlight"><pre><span></span><code><span class="nt">silent</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
 <span class="nt">cache-dir</span><span class="p">:</span><span class="w"> </span><span class="s">""</span><span class="w"> </span><span class="c1">#(15)</span>
 <span class="nt">unleash</span><span class="p">:</span>

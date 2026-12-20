@@ -410,6 +410,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#deprecated-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deprecated names
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0100" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1571,6 +1582,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#deprecated-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deprecated names
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0100" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1740,6 +1762,19 @@
 between the version you have and the one you install, oldest first.</p>
 <p>Each section lists changes that can break a script, a CI job or a configuration, and changes that can move your scores
 and so trip a threshold that passed before.</p>
+<h2 id="deprecated-names">Deprecated names<a class="headerlink" href="#deprecated-names" title="Permanent link">&para;</a></h2>
+<p>When a flag, a configuration key or a <code>GREMLINS_*</code> variable is renamed, the old name keeps working until the next major
+release. A run that uses it prints a warning on the standard error that names the replacement:</p>
+<div class="highlight"><pre><span></span><code>WARNING: --old-name is deprecated, use --new-name
+</code></pre></div>
+<ul>
+<li><code>gremlins unleash --help</code> lists only the new flag.</li>
+<li>Flags still win over variables, and variables over the configuration file, whichever name each one uses. When both
+  names are set in the same place, the new one wins and the warning says so.</li>
+<li><a href="../usage/commands/#silent"><code>--silent</code></a> hides the warnings.</li>
+<li>After the next major release, the old configuration key fails the run with an error that names its replacement.</li>
+</ul>
+<p>No name is deprecated at the moment.</p>
 <h2 id="0100">0.10.0<a class="headerlink" href="#0100" title="Permanent link">&para;</a></h2>
 <h3 id="your-scores-may-change">Your scores may change<a class="headerlink" href="#your-scores-may-change" title="Permanent link">&para;</a></h3>
 <ul>
