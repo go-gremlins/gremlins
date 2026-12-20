@@ -100,7 +100,10 @@ func newUnleashCmd(ctx context.Context) (*unleashCmd, error) {
 		Args:    cobra.ArbitraryArgs,
 		Short:   "Unleash the gremlins",
 		Long:    longExplainer(),
-		RunE:    runUnleash(ctx),
+		PreRun: func(cmd *cobra.Command, _ []string) {
+			warnDeprecated(cmd.Flags(), configuration.RenamedSettings())
+		},
+		RunE: runUnleash(ctx),
 	}
 
 	if err := setFlagsOnCmd(cmd); err != nil {
@@ -156,6 +159,12 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if configuration.Get[int](configuration.UnleashConfirmKillsKey) < 0 {
 			return errors.New("--confirm-kills: want 0 or more reruns")
 		}
+		if configuration.Get[int](configuration.UnleashWorkersKey) < 0 {
+			return errors.New("--workers: want 0 or more workers")
+		}
+		if configuration.Get[int](configuration.UnleashTestCPUKey) < 0 {
+			return errors.New("--test-cpu: want 0 or more CPUs")
+		}
 		memoryLimit, err := engine.TestMemoryLimit()
 		if err != nil {
 			return err
@@ -184,7 +193,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if err != nil {
 			return fmt.Errorf("not in a Go module: %w", err)
 		}
-		if err := report.CheckPackageThresholds(mod.Name, mod.Root); err != nil {
+		if err := report.CheckThresholds(mod.Name, mod.Root); err != nil {
 			return err
 		}
 		if err := resolveCacheDir(mod.Root); err != nil {
@@ -222,6 +231,15 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		results.MutantRun = len(sel.ids) > 0 && !configuration.Get[bool](configuration.UnleashDryRunKey)
 
 		return report.Do(results)
+	}
+}
+
+// warnDeprecated passes the value of each deprecated flag on to the one that
+// replaced it, and warns about every deprecated flag, config key and variable
+// in use. It must run before any setting is read.
+func warnDeprecated(fs *pflag.FlagSet, table []configuration.Renamed) {
+	for _, w := range append(flags.ApplyRenamed(fs, table), configuration.DeprecationWarnings()...) {
+		log.Warnf("%s\n", w)
 	}
 }
 
@@ -465,6 +483,13 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		}
 		covOpts = append(covOpts, coverage.WithTestMapCacheDir(cacheDir))
 	}
+	graph, err := dependents(mod)
+	if err != nil {
+		return report.Results{}, err
+	}
+	if fDiff != nil {
+		covOpts = append(covOpts, coverage.WithMapPackages(diffPackages(mod, fDiff, graph)...))
+	}
 	c := coverage.New(workDir, mod, covOpts...)
 
 	exclude, err := exclusion.New()
@@ -480,10 +505,6 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		return report.Results{}, fmt.Errorf("failed to gather coverage: %w", err)
 	}
 
-	graph, err := dependents(mod)
-	if err != nil {
-		return report.Results{}, err
-	}
 	if graph != nil {
 		opts = append(opts, engine.WithDependents(graph))
 	}
@@ -589,6 +610,33 @@ func dependents(mod gomodule.GoModule) (*deps.Graph, error) {
 	return graph, nil
 }
 
+// diffPackages are the packages a --diff run can hold mutants in: those of the
+// changed files under the run's targets, and with --cross-package their
+// dependents, whose tests selection also reads. A file's import path is its
+// directory under the module, as the engine derives it. A directory go list
+// skips, such as testdata, is never mapped whatever this returns.
+func diffPackages(mod gomodule.GoModule, changes diff.Diff, graph *deps.Graph) []string {
+	var pkgs []string
+	for _, file := range changes.ChangedGoFiles() {
+		file = filepath.ToSlash(file)
+		if strings.HasPrefix(file, "../") || !mod.Covers(file) {
+			continue
+		}
+		dir := path.Dir(path.Join(filepath.ToSlash(mod.CallingDir), file))
+		pkg := mod.Name
+		if dir != "." {
+			pkg += "/" + dir
+		}
+		pkgs = append(pkgs, pkg)
+		if graph != nil {
+			pkgs = append(pkgs, graph.Dependents(pkg)...)
+		}
+	}
+	slices.Sort(pkgs)
+
+	return slices.Compact(pkgs)
+}
+
 // mapsAll reports whether the test map saw every test of the packages in dirs.
 func mapsAll(testMap *coverage.TestMap, mod gomodule.GoModule, dirs []string) bool {
 	if testMap == nil {
@@ -610,8 +658,11 @@ func testSelection(c *coverage.Coverage, profile coverage.Profile) (*coverage.Te
 		return nil, profile, nil
 	}
 	if configuration.Get[bool](configuration.UnleashIntegrationMode) {
-		// Integration mode runs the whole module for every mutant.
-		log.Infoln("test-selection has no effect in integration mode: every mutant runs the whole module")
+		// Integration mode runs the whole module for every mutant. Say so only
+		// to someone who asked for selection, not on every run by default.
+		if configuration.IsSet(configuration.UnleashTestSelectionKey) {
+			log.Infoln("test-selection has no effect in integration mode: every mutant runs the whole module")
+		}
 
 		return nil, profile, nil
 	}
@@ -658,8 +709,8 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramFailOn, CfgKey: configuration.UnleashFailOnKey, DefaultV: "", Usage: "a comma-separated list of statuses that fail the run when any mutant ends in one, allowed values - 'timed-out', 'errored', 'flaky'"},
 		{Name: paramConfirmKills, CfgKey: configuration.UnleashConfirmKillsKey, DefaultV: 0, Usage: "run a KILLED mutant's tests this many more times; a mutant a rerun passes is FLAKY instead, and one a rerun reaches no verdict on keeps that status. 0 is off"},
 		{Name: paramCrossPackage, CfgKey: configuration.UnleashCrossPackageKey, DefaultV: false, Usage: "also run the tests of the packages that depend on the mutated one"},
-		{Name: paramTestSelection, CfgKey: configuration.UnleashTestSelectionKey, DefaultV: false, Usage: "run only the tests that execute the mutated line"},
-		{Name: paramMapWorkers, CfgKey: configuration.UnleashMapWorkersKey, DefaultV: 1, Usage: "how many of a package's tests --test-selection's map runs at once, each in its own process; above 1, a test that fails or skips beside others is re-run alone"},
+		{Name: paramTestSelection, CfgKey: configuration.UnleashTestSelectionKey, DefaultV: true, Usage: "run only the tests that execute the mutated line"},
+		{Name: paramMapWorkers, CfgKey: configuration.UnleashMapWorkersKey, DefaultV: 0, Usage: "how many of a package's tests --test-selection's map runs at once, each in its own process; 0 means half the CPUs; above 1, a test that fails or skips beside others is re-run alone"},
 		{Name: paramMutant, CfgKey: configuration.UnleashMutantKey, DefaultV: "", Usage: "test only the mutant with this ID (or unique ID prefix), as printed after each mutant; exits 0 only if it is killed"},
 		{Name: paramCacheDir, CfgKey: configuration.UnleashCacheDirKey, DefaultV: "", Usage: "keep each mutant's verdict in this directory, outside the module, and reuse it while nothing it depends on changes; empty means no cache"},
 		{Name: paramCacheSalt, CfgKey: configuration.UnleashCacheSaltKey, DefaultV: "", Usage: "a string entered into every verdict cache key, for anything outside Gremlins' view that can change a verdict"},
@@ -670,6 +721,8 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramRetryTimedOut, CfgKey: configuration.UnleashRetryTimedOutKey, DefaultV: false, Usage: "run each TIMED OUT or RUN TIMED OUT mutant once more, alone, once the others are done, and report that run's verdict, unless nothing ran beside it"},
 	}
 
+	fls = append(fls, mutantTypeFlags()...)
+
 	for _, f := range fls {
 		err := flags.Set(cmd, f)
 		if err != nil {
@@ -677,27 +730,23 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		}
 	}
 
-	return setMutantTypeFlags(cmd)
+	return flags.SetRenamed(cmd.Flags(), fls, configuration.RenamedSettings())
 }
 
-func setMutantTypeFlags(cmd *cobra.Command) error {
+func mutantTypeFlags() []*flags.Flag {
+	fls := make([]*flags.Flag, 0, len(mutator.Types))
 	for _, mt := range mutator.Types {
 		name := mt.String()
-		usage := fmt.Sprintf("enable %q mutants", name)
 		param := strings.ReplaceAll(name, "_", "-")
 		param = strings.ToLower(param)
-		confKey := configuration.MutantTypeEnabledKey(mt)
 
-		err := flags.Set(cmd, &flags.Flag{
+		fls = append(fls, &flags.Flag{
 			Name:     param,
-			CfgKey:   confKey,
+			CfgKey:   configuration.MutantTypeEnabledKey(mt),
 			DefaultV: configuration.IsDefaultEnabled(mt),
-			Usage:    usage,
+			Usage:    fmt.Sprintf("enable %q mutants", name),
 		})
-		if err != nil {
-			return err
-		}
 	}
 
-	return nil
+	return fls
 }

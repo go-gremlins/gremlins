@@ -44,7 +44,9 @@ gremlins unleash --config=myConfig.yaml
 Here is a complete configuration file with all the properties set to their
 defaults. A key that is not in it, such as a misspelled one, is an error:
 Gremlins names every unknown key and, when a known key is close, suggests it.
-A config file that is not valid YAML is an error too.
+A config file that is not valid YAML is an error too. A renamed key keeps
+working for a while, with a warning: see
+[Deprecated names](../upgrading.md#deprecated-names).
 
 ```yaml
 silent: false
@@ -63,7 +65,7 @@ unleash:
   coverage-elapsed: ""
   coverage-profile-out: ""
   cross-package: false
-  test-selection: false
+  test-selection: true
   workers: 0 #(1)
   test-cpu: 0 #(2)
   timeout-coefficient: 0 #(3)
@@ -72,7 +74,7 @@ unleash:
   compile-allowance: 2m0s #(10)
   retry-timed-out: false #(14)
   test-memory-limit: ""
-  map-workers: 1 #(8)
+  map-workers: 0 #(8)
   cache-dir: "" #(13)
   cache-salt: ""
   cache-env-ignore: ""
@@ -116,14 +118,16 @@ mutants:
 3. By default `0`, which means a default coefficient of `5` will be enforced.
 4. By default `0s`, which means no floor. A value needs a unit, such as `30s`.
 5. Thresholds are set by default to `0`, which means they are not enforced.
+   A value must be between 0 and 100.
 6. Excluded files are set by default to empty list, which means no files
    skipped except tests. To suppress mutations at a finer granularity
    (single statement, block, or file) without editing the configuration,
    see the [`//nomutant` directive](nomutant-directive.md).
 7. By default empty, which means no status fails the run by itself. Allowed
    values are `timed-out`, `errored` and `flaky`, comma-separated.
-8. By default `1`: the test map of `test-selection` runs a package's tests
-   one at a time.
+8. By default `0`: the test map of `test-selection` runs half as many of a
+   package's tests at once as there are CPUs, at least one. `1` runs them one
+   at a time. See [Map workers](commands/unleash/index.md#map-workers).
 9. By default `0s`, which means no ceiling. A value needs a unit, such as `2m`.
 10. By default `2m0s`: how long building a mutant's tests may take on top of
     its timeout. `0s` uses the default.
@@ -209,5 +213,5 @@ mutants:
 Can be set with:
 
 ```shell
-export GREMLINS_MUTANTS_ARITHMETIC_BASE=true
+export GREMLINS_MUTANTS_ARITHMETIC_BASE_ENABLED=true
 ```

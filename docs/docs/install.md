@@ -157,6 +157,15 @@ gh attestation verify gremlins_{{ release.full_version }}_linux_amd64.tar.gz --r
 The attestation is also attached to the release as `provenance.intoto.jsonl`. Pass it with `--bundle` to check without
 asking GitHub's API.
 
+Each archive also has a software bill of materials (SBOM) next to it on the release page, named after the archive with
+`.sbom.json` appended. It's an [SPDX](https://spdx.dev/) file that lists the Go modules the binary was built with, and
+`checksums.txt` covers it as well. To check those modules for known vulnerabilities, pass it to a scanner such as
+[Grype](https://github.com/anchore/grype):
+
+```shell
+grype sbom:gremlins_{{ release.full_version }}_linux_amd64.tar.gz.sbom.json
+```
+
 The Docker images are signed the same way:
 
 ```shell
@@ -174,6 +183,24 @@ Gremlins can be installed with the Go install command. Only the [Go compiler](ht
 ```sh
 go install github.com/go-gremlins/gremlins/cmd/gremlins@v{{ release.full_version }}
 ```
+
+### As a tool dependency
+
+To use the same Gremlins version locally and in CI, add it as a tool dependency from the root of your Go module:
+
+```sh
+go get -tool github.com/go-gremlins/gremlins/cmd/gremlins@v{{ release.full_version }}
+go tool gremlins unleash
+```
+
+The `tool` directive records the command in `go.mod`, which also pins the module version. Commit `go.mod` and
+`go.sum` so other contributors use that version. This can add Gremlins' dependencies to both files; unlike
+`go install ...@version`, it changes your module's dependency graph.
+
+Go builds Gremlins with the module's Go toolchain on the first run, then reuses the cached build. Use
+`go list -m github.com/go-gremlins/gremlins` to check the pinned version, since a source build can report `dev`.
+The [coding-agent plugin](usage/agents.md#the-plugin) still needs a `gremlins` executable on your `PATH`; this
+method doesn't install one there.
 
 ### :material-ninja: Ninja style
 

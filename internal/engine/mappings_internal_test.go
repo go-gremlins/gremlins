@@ -160,3 +160,18 @@ func TestTokenMutantTypeAndTokenMutationsAgree(t *testing.T) {
 		}
 	}
 }
+
+func TestTokenMutationReadsTheRewriteTable(t *testing.T) {
+	t.Parallel()
+
+	for mt, table := range documentedMutations {
+		for from, want := range table {
+			if got, ok := TokenMutation(mt, from); !ok || got != want {
+				t.Errorf("TokenMutation(%s, %s) = %s, %v; want %s, true", mt, from, got, ok, want)
+			}
+		}
+	}
+	if got, ok := TokenMutation(mutator.InvertNegatives, token.ADD); ok || got != token.ILLEGAL {
+		t.Errorf("TokenMutation(INVERT_NEGATIVES, +) = %s, %v; want ILLEGAL, false", got, ok)
+	}
+}

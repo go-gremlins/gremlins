@@ -83,6 +83,27 @@ before seeing it merged.
 
 `make all` runs the lint, the tests and the build in one go.
 
+### If the fuzz job fails
+
+The [Fuzz workflow](https://github.com/go-gremlins/gremlins/actions/workflows/fuzz.yml) runs each fuzz target for 20
+minutes twice a week. When a target finds an input that fails it, the job uploads the input as an artifact named
+`fuzz-<Target>` and opens an issue, `Fuzz: <Target> found a failing input`, or comments on it if it is already open.
+
+1. Download the input into the package's corpus and reproduce it:
+
+   ```shell
+   gh run download <run-id> -n fuzz-FuzzSchemaTypeChecks -D internal/schemata/testdata/fuzz/
+   go test -run 'FuzzSchemaTypeChecks/<file>' ./internal/schemata/
+   ```
+
+2. Decide what is wrong: the code, or the target's own check. A target can expect something that doesn't hold.
+3. Fix it with the input committed under `testdata/fuzz/<Target>/` in the same pull request. `go test` runs every file
+   there, so the input fails before the fix and guards against the bug coming back after it. When the target's check was
+   wrong, fix the check and commit the input anyway.
+4. Shrink the input by hand to the smallest case that still fails, and put that case in the issue.
+
+To fuzz a target locally, run `go test -run '^$' -fuzz '^FuzzX$' -fuzztime 1m ./internal/engine/`.
+
 ### Commit messages
 
 Commit messages, and the titles of pull requests, follow [Conventional Commits](https://www.conventionalcommits.org).

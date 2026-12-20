@@ -24,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -42,9 +43,23 @@ var wantTimeout = (expectedTimeout * engine.DefaultTimeoutCoefficient).String()
 type selectorStub struct {
 	tests  []coverage.TestID
 	mapped map[string]bool
+	// times holds the tests' mapping times; nil knows none.
+	times map[coverage.TestID]time.Duration
 }
 
 func (s selectorStub) Mapped(pkg string) bool { return s.mapped[pkg] }
+
+func (s selectorStub) RunTime(pkg string, names []string) (time.Duration, bool) {
+	if s.times == nil {
+		return 0, false
+	}
+	var total time.Duration
+	for _, n := range names {
+		total += s.times[coverage.TestID{Pkg: pkg, Name: n}]
+	}
+
+	return total, true
+}
 
 func (s selectorStub) TestsFor(token.Position) []coverage.TestID { return s.tests }
 
@@ -327,6 +342,116 @@ func TestSelectionFallsBackToTheWholeSuite(t *testing.T) {
 			}
 			if got := mut.TestsRun(); len(got) != 0 {
 				t.Errorf("want no recorded tests when the whole suite ran, got %v", got)
+			}
+		})
+	}
+}
+
+func TestTimeoutFromTheSelectedTests(t *testing.T) {
+	const vm, cli = "example.com/vm", "example.com/cli"
+	fast := coverage.TestID{Pkg: vm, Name: "TestFast"}
+	slow := coverage.TestID{Pkg: vm, Name: "TestSlow"}
+	cliFast := coverage.TestID{Pkg: cli, Name: "TestFast"}
+	times := map[coverage.TestID]time.Duration{fast: 20 * time.Millisecond, slow: 40 * time.Second, cliFast: 15 * time.Second}
+	// Each package's suite took 100s, so its timeout is 500s.
+	pkgElapsed := map[string]time.Duration{vm: 100 * time.Second, cli: 100 * time.Second}
+	testCases := map[string]struct {
+		tests       []coverage.TestID
+		times       map[coverage.TestID]time.Duration
+		deps        dependentsStub
+		shorten     bool
+		status      mutator.Status
+		timeoutMin  time.Duration
+		wantTimeout time.Duration
+		wantRuns    int
+	}{
+		"a fast test gets the floor": {
+			tests: []coverage.TestID{fast}, times: times, wantTimeout: engine.MinPackageTimeout, wantRuns: 1,
+		},
+		"a fast test's first run gets the shorter floor": {
+			tests: []coverage.TestID{fast}, times: times, shorten: true, wantTimeout: engine.FirstRunPackageTimeout, wantRuns: 1,
+		},
+		// A --retry-timed-out second run keeps the 60s floor over its tests' time.
+		"a timed-out mutant's second run gets the full floor": {
+			tests: []coverage.TestID{fast}, times: times, shorten: true, status: mutator.TimedOut, wantTimeout: engine.MinPackageTimeout, wantRuns: 1,
+		},
+		"a run-timed-out mutant's second run gets its tests' time over the floor": {
+			tests: []coverage.TestID{slow}, times: times, shorten: true, status: mutator.RunTimedOut, wantTimeout: 40 * time.Second * 5, wantRuns: 1,
+		},
+		"a --timeout-min above the floor replaces it": {
+			tests: []coverage.TestID{fast}, times: times, timeoutMin: 2 * time.Minute, wantTimeout: 2 * time.Minute, wantRuns: 1,
+		},
+		"a --timeout-min below the floor replaces it, first run too": {
+			tests: []coverage.TestID{fast}, times: times, shorten: true, timeoutMin: 2 * time.Second, wantTimeout: 5 * time.Second, wantRuns: 1,
+		},
+		// --timeout-min lifts the package's timeout too, so the cap moves with it.
+		"a --timeout-min past the package's own timeout applies": {
+			tests: []coverage.TestID{fast}, times: times, timeoutMin: 20 * time.Minute, wantTimeout: 20 * time.Minute, wantRuns: 1,
+		},
+		"the selected tests' times add up": {
+			tests: []coverage.TestID{fast, slow}, times: times, wantTimeout: (40*time.Second + 20*time.Millisecond) * 5, wantRuns: 1,
+		},
+		"a selection the map has no times for keeps the package's timeout": {
+			tests: []coverage.TestID{fast}, wantTimeout: 500 * time.Second, wantRuns: 1,
+		},
+		"whole suites, when no mapped test covers the mutant, keep the package's timeout": {
+			times: times, wantTimeout: 500 * time.Second, wantRuns: 1,
+		},
+		"never more than the package's timeout": {
+			tests: []coverage.TestID{slow}, times: map[coverage.TestID]time.Duration{slow: time.Hour}, wantTimeout: 500 * time.Second, wantRuns: 1,
+		},
+		"each package's binary gets the time of its own selected tests, and the longest wins": {
+			tests: []coverage.TestID{fast, cliFast}, times: times, deps: dependentsStub{vm: {cli}},
+			wantTimeout: 15 * time.Second * 5, wantRuns: 2,
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			settings := map[string]any{configuration.UnleashDryRunKey: false}
+			if tc.timeoutMin > 0 {
+				settings[configuration.UnleashTimeoutMinKey] = tc.timeoutMin
+			}
+			viperSet(settings)
+			defer viperReset()
+
+			sel := selectorStub{mapped: map[string]bool{vm: true, cli: true}, tests: tc.tests, times: tc.times}
+			holder := &commandHolder{}
+			opts := []engine.ExecutorDealerOption{
+				engine.WithExecContext(fakeExecCommandSuccessWithHolder(holder)),
+				engine.WithPackageElapsed(pkgElapsed),
+				engine.WithTestSelection(sel),
+			}
+			if tc.deps != nil {
+				opts = append(opts, engine.WithDependents(tc.deps))
+			}
+			mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+			mjd := engine.NewExecutorDealer(t.Context(), mod, newWdDealerStub(t), time.Hour, opts...)
+			if tc.shorten {
+				mjd.ShortenFirstRuns()
+			}
+			status := tc.status
+			if status == 0 {
+				status = mutator.Runnable
+			}
+			mut := &mutantStub{status: status, mutType: mutator.ConditionalsBoundary, pkg: vm}
+			outCh := make(chan mutator.Mutator)
+			wg := sync.WaitGroup{}
+			wg.Add(1)
+			executor := mjd.NewExecutor(mut, outCh, &wg)
+			go func() {
+				<-outCh
+				close(outCh)
+			}()
+			executor.Start(&workerpool.Worker{Name: "test", ID: 1})
+			wg.Wait()
+
+			got := "go " + strings.Join(holder.args, " ")
+			if !strings.Contains(got, " -timeout "+tc.wantTimeout.String()+" ") {
+				t.Errorf("want -timeout %s, got: %s", tc.wantTimeout, got)
+			}
+			wantDeadline := tc.wantTimeout*time.Duration(tc.wantRuns) + engine.DefaultCompileAllowance
+			if d := absTimeDiff(holder.timeout, wantDeadline); d > 5*time.Second {
+				t.Errorf("want a deadline %s away, got %s", wantDeadline, holder.timeout)
 			}
 		})
 	}

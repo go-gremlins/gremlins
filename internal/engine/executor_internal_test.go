@@ -149,6 +149,127 @@ func TestGetTestFailedStatus(t *testing.T) {
 	}
 }
 
+// outputScannerCases are samples of go test output with the verdicts they
+// must give, shared by TestOutputScanner and the scanner fuzz seeds.
+var outputScannerCases = map[string]struct {
+	output      string
+	failedRun   bool
+	buildFailed bool
+	signalled   bool
+	toolKilled  bool
+	killedBy    []string
+}{
+	"a failing test": {
+		output:    "--- FAIL: TestX (0.00s)\n    x_test.go:9: boom\nFAIL\nFAIL\texample.com/pkg\t0.005s\nFAIL\n",
+		failedRun: true,
+		killedBy:  []string{"example.com/pkg.TestX"},
+	},
+	"a failing subtest names its top-level test": {
+		output: "--- FAIL: TestX (0.00s)\n    --- FAIL: TestX/case_1 (0.00s)\n        x_test.go:9: boom\n" +
+			"FAIL\nFAIL\texample.com/pkg\t0.005s\nFAIL\n",
+		failedRun: true,
+		killedBy:  []string{"example.com/pkg.TestX"},
+	},
+	"failing tests in two packages": {
+		output: "--- FAIL: TestX (0.00s)\nFAIL\nFAIL\texample.com/a\t0.005s\n" +
+			"--- FAIL: TestY (0.00s)\n--- FAIL: TestZ (0.01s)\nFAIL\nFAIL\texample.com/b\t0.005s\nFAIL\n",
+		failedRun: true,
+		killedBy:  []string{"example.com/a.TestX", "example.com/b.TestY", "example.com/b.TestZ"},
+	},
+	"a test binary that exited 1 without output": {
+		output:    "exit status 1\nFAIL\texample.com/pkg\t0.006s\nFAIL\n",
+		failedRun: true,
+	},
+	"a panic": {
+		output:    "panic: boom\n\ngoroutine 7 [running]:\nexit status 2\nFAIL\texample.com/pkg\t0.013s\nFAIL\n",
+		failedRun: true,
+	},
+	"one failing package among several": {
+		output:    "ok  \texample.com/a\t0.004s\n--- FAIL: TestX (0.00s)\nFAIL\nFAIL\texample.com/b\t0.005s\nFAIL\n",
+		failedRun: true,
+		killedBy:  []string{"example.com/b.TestX"},
+	},
+	"Windows line endings": {
+		output:    "--- FAIL: TestX (0.00s)\r\nFAIL\r\nFAIL\texample.com/pkg\t0.005s\r\nFAIL\r\n",
+		failedRun: true,
+		killedBy:  []string{"example.com/pkg.TestX"},
+	},
+	"a test binary killed by a signal": {
+		output:    "signal: killed\nFAIL\toomtest\t2.991s\nFAIL\n",
+		signalled: true,
+	},
+	"a test binary that segfaulted": {
+		output:    "signal: segmentation fault\nFAIL\texample.com/pkg\t0.004s\nFAIL\n",
+		signalled: true,
+	},
+	"a signalled test binary, Windows line endings": {
+		output:    "signal: killed\r\nFAIL\texample.com/pkg\t2.991s\r\nFAIL\r\n",
+		signalled: true,
+	},
+	"a signalled package beside a failing one": {
+		output: "signal: killed\nFAIL\texample.com/a\t2.991s\n--- FAIL: TestX (0.00s)\nFAIL\n" +
+			"FAIL\texample.com/b\t0.005s\nFAIL\n",
+		failedRun: true,
+		signalled: true,
+		killedBy:  []string{"example.com/b.TestX"},
+	},
+	"a test that failed before its binary was signalled": {
+		output:    "--- FAIL: TestX (0.00s)\nsignal: killed\nFAIL\texample.com/pkg\t2.991s\nFAIL\n",
+		signalled: true,
+	},
+	"a signal line that is not right before FAIL": {
+		output:    "signal: killed\n--- FAIL: TestX (0.00s)\nFAIL\texample.com/pkg\t0.005s\nFAIL\n",
+		failedRun: true,
+		killedBy:  []string{"example.com/pkg.TestX"},
+	},
+	"a test that prints a signal line and passes": {
+		output: "signal: killed\nok  \texample.com/pkg\t0.005s\n",
+	},
+	"a build failure": {
+		output: "# example.com/pkg [example.com/pkg.test]\n./x.go:5:2: undefined: missing\n" +
+			"FAIL\texample.com/pkg [build failed]\nFAIL\n",
+		buildFailed: true,
+	},
+	"a compiler killed by a signal": {
+		output: "example.com/pkg: /usr/local/go/pkg/tool/linux_amd64/compile: signal: killed\n" +
+			"FAIL\texample.com/pkg [build failed]\nFAIL\n",
+		buildFailed: true,
+		toolKilled:  true,
+	},
+	"a linker that dumped core": {
+		output: "example.com/pkg.test: /usr/local/go/pkg/tool/linux_amd64/link: signal: segmentation fault (core dumped)\n" +
+			"FAIL\texample.com/pkg [build failed]\nFAIL\n",
+		buildFailed: true,
+		toolKilled:  true,
+	},
+	// A test's own output is indented; go's line for a build tool starts at column 0.
+	"a failing test that reports a signalled subprocess, beside a build failure": {
+		output: "# example.com/a\n./x.go:5:2: undefined: missing\nFAIL\texample.com/a [build failed]\n" +
+			"--- FAIL: TestRun (0.01s)\n    x_test.go:12: run: signal: killed\nFAIL\nFAIL\texample.com/b\t0.012s\nFAIL\n",
+		failedRun:   true,
+		buildFailed: true,
+		killedBy:    []string{"example.com/b.TestRun"},
+	},
+	"a compile error that mentions a signal": {
+		output: "# example.com/pkg\n./x.go:5:2: undefined: signal\n./x.go:6:2: signal declared and not used\n" +
+			"FAIL\texample.com/pkg [build failed]\nFAIL\n",
+		buildFailed: true,
+	},
+	"a missing GOTMPDIR": {
+		output: "go: creating work dir: stat /nonexistent: no such file or directory\n",
+	},
+	"a package that cannot be loaded": {
+		output: "# example.com/pkg\nx.go:2:8: cannot find module providing package example.com/x\n" +
+			"FAIL\texample.com/pkg [setup failed]\nFAIL\n",
+	},
+	"the final FAIL alone": {
+		output: "FAIL\n",
+	},
+	"a FAIL line that does not end": {
+		output: "FAIL\texample.com/pkg\t0.005s",
+	},
+}
+
 // TestOutputScanner pins the evidence that classifies go test's exit 1: go's
 // "FAIL\t<pkg>\t<seconds>s" line for a test binary that ran and failed, and
 // its "FAIL\t<pkg> [build failed]" line for a package that does not compile,
@@ -156,125 +277,7 @@ func TestGetTestFailedStatus(t *testing.T) {
 func TestOutputScanner(t *testing.T) {
 	t.Parallel()
 
-	testCases := map[string]struct {
-		output      string
-		failedRun   bool
-		buildFailed bool
-		signalled   bool
-		toolKilled  bool
-		killedBy    []string
-	}{
-		"a failing test": {
-			output:    "--- FAIL: TestX (0.00s)\n    x_test.go:9: boom\nFAIL\nFAIL\texample.com/pkg\t0.005s\nFAIL\n",
-			failedRun: true,
-			killedBy:  []string{"example.com/pkg.TestX"},
-		},
-		"a failing subtest names its top-level test": {
-			output: "--- FAIL: TestX (0.00s)\n    --- FAIL: TestX/case_1 (0.00s)\n        x_test.go:9: boom\n" +
-				"FAIL\nFAIL\texample.com/pkg\t0.005s\nFAIL\n",
-			failedRun: true,
-			killedBy:  []string{"example.com/pkg.TestX"},
-		},
-		"failing tests in two packages": {
-			output: "--- FAIL: TestX (0.00s)\nFAIL\nFAIL\texample.com/a\t0.005s\n" +
-				"--- FAIL: TestY (0.00s)\n--- FAIL: TestZ (0.01s)\nFAIL\nFAIL\texample.com/b\t0.005s\nFAIL\n",
-			failedRun: true,
-			killedBy:  []string{"example.com/a.TestX", "example.com/b.TestY", "example.com/b.TestZ"},
-		},
-		"a test binary that exited 1 without output": {
-			output:    "exit status 1\nFAIL\texample.com/pkg\t0.006s\nFAIL\n",
-			failedRun: true,
-		},
-		"a panic": {
-			output:    "panic: boom\n\ngoroutine 7 [running]:\nexit status 2\nFAIL\texample.com/pkg\t0.013s\nFAIL\n",
-			failedRun: true,
-		},
-		"one failing package among several": {
-			output:    "ok  \texample.com/a\t0.004s\n--- FAIL: TestX (0.00s)\nFAIL\nFAIL\texample.com/b\t0.005s\nFAIL\n",
-			failedRun: true,
-			killedBy:  []string{"example.com/b.TestX"},
-		},
-		"Windows line endings": {
-			output:    "--- FAIL: TestX (0.00s)\r\nFAIL\r\nFAIL\texample.com/pkg\t0.005s\r\nFAIL\r\n",
-			failedRun: true,
-			killedBy:  []string{"example.com/pkg.TestX"},
-		},
-		"a test binary killed by a signal": {
-			output:    "signal: killed\nFAIL\toomtest\t2.991s\nFAIL\n",
-			signalled: true,
-		},
-		"a test binary that segfaulted": {
-			output:    "signal: segmentation fault\nFAIL\texample.com/pkg\t0.004s\nFAIL\n",
-			signalled: true,
-		},
-		"a signalled test binary, Windows line endings": {
-			output:    "signal: killed\r\nFAIL\texample.com/pkg\t2.991s\r\nFAIL\r\n",
-			signalled: true,
-		},
-		"a signalled package beside a failing one": {
-			output: "signal: killed\nFAIL\texample.com/a\t2.991s\n--- FAIL: TestX (0.00s)\nFAIL\n" +
-				"FAIL\texample.com/b\t0.005s\nFAIL\n",
-			failedRun: true,
-			signalled: true,
-			killedBy:  []string{"example.com/b.TestX"},
-		},
-		"a test that failed before its binary was signalled": {
-			output:    "--- FAIL: TestX (0.00s)\nsignal: killed\nFAIL\texample.com/pkg\t2.991s\nFAIL\n",
-			signalled: true,
-		},
-		"a signal line that is not right before FAIL": {
-			output:    "signal: killed\n--- FAIL: TestX (0.00s)\nFAIL\texample.com/pkg\t0.005s\nFAIL\n",
-			failedRun: true,
-			killedBy:  []string{"example.com/pkg.TestX"},
-		},
-		"a test that prints a signal line and passes": {
-			output: "signal: killed\nok  \texample.com/pkg\t0.005s\n",
-		},
-		"a build failure": {
-			output: "# example.com/pkg [example.com/pkg.test]\n./x.go:5:2: undefined: missing\n" +
-				"FAIL\texample.com/pkg [build failed]\nFAIL\n",
-			buildFailed: true,
-		},
-		"a compiler killed by a signal": {
-			output: "example.com/pkg: /usr/local/go/pkg/tool/linux_amd64/compile: signal: killed\n" +
-				"FAIL\texample.com/pkg [build failed]\nFAIL\n",
-			buildFailed: true,
-			toolKilled:  true,
-		},
-		"a linker that dumped core": {
-			output: "example.com/pkg.test: /usr/local/go/pkg/tool/linux_amd64/link: signal: segmentation fault (core dumped)\n" +
-				"FAIL\texample.com/pkg [build failed]\nFAIL\n",
-			buildFailed: true,
-			toolKilled:  true,
-		},
-		// A test's own output is indented; go's line for a build tool starts at column 0.
-		"a failing test that reports a signalled subprocess, beside a build failure": {
-			output: "# example.com/a\n./x.go:5:2: undefined: missing\nFAIL\texample.com/a [build failed]\n" +
-				"--- FAIL: TestRun (0.01s)\n    x_test.go:12: run: signal: killed\nFAIL\nFAIL\texample.com/b\t0.012s\nFAIL\n",
-			failedRun:   true,
-			buildFailed: true,
-			killedBy:    []string{"example.com/b.TestRun"},
-		},
-		"a compile error that mentions a signal": {
-			output: "# example.com/pkg\n./x.go:5:2: undefined: signal\n./x.go:6:2: signal declared and not used\n" +
-				"FAIL\texample.com/pkg [build failed]\nFAIL\n",
-			buildFailed: true,
-		},
-		"a missing GOTMPDIR": {
-			output: "go: creating work dir: stat /nonexistent: no such file or directory\n",
-		},
-		"a package that cannot be loaded": {
-			output: "# example.com/pkg\nx.go:2:8: cannot find module providing package example.com/x\n" +
-				"FAIL\texample.com/pkg [setup failed]\nFAIL\n",
-		},
-		"the final FAIL alone": {
-			output: "FAIL\n",
-		},
-		"a FAIL line that does not end": {
-			output: "FAIL\texample.com/pkg\t0.005s",
-		},
-	}
-	for name, tc := range testCases {
+	for name, tc := range outputScannerCases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 

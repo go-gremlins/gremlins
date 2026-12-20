@@ -1239,6 +1239,7 @@ func TestReportSaysWhenTheBaselineIsNotVerified(t *testing.T) {
 			defer log.Reset()
 			output := filepath.Join(t.TempDir(), "out.json")
 			viper.Set(configuration.UnleashOutputKey, output)
+			viper.Set(configuration.UnleashCoverageProfileKey, "coverage.out")
 			defer viper.Reset()
 
 			data := report.Results{
@@ -1252,7 +1253,7 @@ func TestReportSaysWhenTheBaselineIsNotVerified(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			said := strings.Contains(out.String(), "Baseline: not verified")
+			said := strings.Contains(out.String(), "Baseline: not verified, the reused coverage profile has no Gremlins fingerprint")
 			if said != unverified {
 				t.Errorf("said the baseline is not verified: %v, want %v:\n%s", said, unverified, out.String())
 			}

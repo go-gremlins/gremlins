@@ -12,7 +12,7 @@ unleash:
   coverage-elapsed: ""
   coverage-profile-out: ""
   cross-package: false
-  test-selection: false
+  test-selection: true
   workers: 0 #(1)
   test-cpu: 0 #(2)
   timeout-coefficient: 0 #(3)
@@ -21,7 +21,7 @@ unleash:
   compile-allowance: 2m0s #(10)
   retry-timed-out: false #(14)
   test-memory-limit: ""
-  map-workers: 1 #(8)
+  map-workers: 0 #(8)
   cache-dir: "" #(13)
   cache-salt: ""
   cache-env-ignore: ""

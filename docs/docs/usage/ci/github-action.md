@@ -44,6 +44,15 @@ version in a comment so Dependabot can update it:
 The action verifies every Gremlins archive it downloads against the
 release's `checksums.txt` and fails the step if the SHA-256 does not match.
 
+## Use the version pinned by your module
+
+If your module already [declares Gremlins as a Go tool dependency](../../install.md#as-a-tool-dependency), you can
+run that version without the action. After checking out the code and setting up Go, add a step in the module directory:
+
+```yaml
+- run: go tool gremlins unleash
+```
+
 ## Customization
 
 | Name          | Type     | Default        | Description                   |
@@ -125,15 +134,14 @@ jobs:
 
 ## Caching the test map
 
-With [`--test-selection`](../commands/unleash/index.md#test-selection), Gremlins builds a map of which tests execute
-which lines. Building it is slow, and every CI runner starts without one. Set `cache: true` to keep the map between
+With [`--test-selection`](../commands/unleash/index.md#test-selection) on (the default), Gremlins builds a map of
+which tests execute which lines. Building it is slow, and every CI runner starts without one. Set `cache: true` to keep the map between
 runs:
 
 ```yaml
       - uses: go-gremlins/gremlins-action@v2
         with:
           cache: true
-          args: --test-selection
 ```
 
 The action restores the map before the run and saves it after, even when the run fails its thresholds. It points
