@@ -93,6 +93,9 @@ const (
 	windowsOs = "windows"
 )
 
+// envKeyReplacer turns a key into the rest of its variable's name.
+var envKeyReplacer = strings.NewReplacer(".", "_", "-", "_")
+
 // Init initializes the viper configuration for Gremlins.
 //
 // It sets the configuration file name as .gremlins.yaml, adds the passed paths as ConfigPaths
@@ -104,9 +107,32 @@ const (
 //
 // It returns an error when the config file it reads cannot be parsed or sets a
 // key Gremlins does not know; the error names the file and each unknown key.
+//
+// A deprecated key or variable sets the one that replaced it, and
+// DeprecationWarnings reports it.
 func Init(cPaths []string) error {
-	replacer := strings.NewReplacer(".", "_", "-", "_")
-	viper.SetEnvKeyReplacer(replacer)
+	if err := initViper(cPaths); err != nil {
+		return err
+	}
+	path := viper.ConfigFileUsed()
+	if err := checkConfigFile(path, renamedSettings, removedKeys); err != nil {
+		return err
+	}
+	warnings, err := applyRenamed(renamedSettings, path)
+	if err != nil {
+		return err
+	}
+	mutex.Lock()
+	defer mutex.Unlock()
+	deprecationWarnings = warnings
+
+	return nil
+}
+
+// initViper points viper at the environment and at the config file, and reads
+// the file.
+func initViper(cPaths []string) error {
+	viper.SetEnvKeyReplacer(envKeyReplacer)
 	viper.SetEnvPrefix(gremlinsEnvVarPrefix)
 	if err := bindEnv(); err != nil {
 		return err
@@ -130,7 +156,7 @@ func Init(cPaths []string) error {
 
 	_ = viper.ReadInConfig() // ignoring error if file not present
 
-	return checkConfigFile(viper.ConfigFileUsed())
+	return nil
 }
 
 // bindEnv lets every setting be given by its own variable. viper.AutomaticEnv
@@ -311,4 +337,5 @@ func Reset() {
 	mutex.Lock()
 	defer mutex.Unlock()
 	viper.Reset()
+	deprecationWarnings = nil
 }

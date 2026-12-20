@@ -27,7 +27,10 @@ import (
 	"github.com/go-gremlins/gremlins/internal/configuration"
 )
 
-var fgRed = color.New(color.FgRed).SprintFunc()
+var (
+	fgRed    = color.New(color.FgRed).SprintFunc()
+	fgYellow = color.New(color.FgYellow).SprintFunc()
+)
 
 var mutex = &sync.Mutex{}
 var instance *log
@@ -100,6 +103,15 @@ func Infoln(a any) {
 		return
 	}
 	instance.writeln(a)
+}
+
+// Warnf logs a warning using format. It goes to the error writer, so it never
+// mixes with a report on the standard output, and is suppressed when silent.
+func Warnf(f string, args ...any) {
+	if instance == nil || configuration.Get[bool](configuration.GremlinsSilentKey) {
+		return
+	}
+	instance.eWritef("%s: %s", fgYellow("WARNING"), fmt.Sprintf(f, args...))
 }
 
 // Errorf logs an error using format.
