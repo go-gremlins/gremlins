@@ -35,12 +35,8 @@ import (
 )
 
 // This is the list of the keys available in config files and as flags.
-// cache-dir is the exception: it is set from the config file or GREMLINS_CACHE_DIR, and has no flag.
 const (
-	GremlinsSilentKey = "silent"
-	// GremlinsCacheDirKey is where Gremlins keeps its caches, instead of the
-	// user cache directory. Viper reads it from GREMLINS_CACHE_DIR as well.
-	GremlinsCacheDirKey          = "cache-dir"
+	GremlinsSilentKey            = "silent"
 	UnleashDryRunKey             = "unleash.dry-run"
 	UnleashOutputStatusesKey     = "unleash.output-statuses"
 	UnleashOutputKey             = "unleash.output"
@@ -60,12 +56,15 @@ const (
 	UnleashTimeoutMaxKey = "unleash.timeout-max"
 	// UnleashCompileAllowanceKey is the time a mutant's test command may take
 	// over its run bound, to build the tests.
-	UnleashCompileAllowanceKey   = "unleash.compile-allowance"
-	UnleashRetryTimedOutKey      = "unleash.retry-timed-out"
-	UnleashIntegrationMode       = "unleash.integration"
-	UnleashCrossPackageKey       = "unleash.cross-package"
-	UnleashTestSelectionKey      = "unleash.test-selection"
-	UnleashMapWorkersKey         = "unleash.map-workers"
+	UnleashCompileAllowanceKey = "unleash.compile-allowance"
+	UnleashRetryTimedOutKey    = "unleash.retry-timed-out"
+	UnleashIntegrationMode     = "unleash.integration"
+	UnleashCrossPackageKey     = "unleash.cross-package"
+	UnleashTestSelectionKey    = "unleash.test-selection"
+	// UnleashTestMapDirKey is the directory the test map is kept under, in
+	// gremlins/testmap, instead of the user cache directory.
+	UnleashTestMapDirKey         = "unleash.test-map-dir"
+	UnleashTestMapWorkersKey     = "unleash.test-map-workers"
 	UnleashFailOnKey             = "unleash.fail-on"
 	UnleashConfirmKillsKey       = "unleash.confirm-kills"
 	UnleashExcludeFiles          = "unleash.exclude-files"

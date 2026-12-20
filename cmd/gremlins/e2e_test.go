@@ -51,7 +51,7 @@ func TestUnleashEndToEnd(t *testing.T) {
 		{
 			name:    "statuses and mutant coverage threshold",
 			fixture: "basic",
-			args:    []string{"--threshold-mcover", "100"},
+			args:    []string{"--threshold-mutant-coverage", "100"},
 			want: []string{
 				"calc.go:5:7 CONDITIONALS_BOUNDARY LIVED",
 				"calc.go:5:7 CONDITIONALS_NEGATION KILLED",

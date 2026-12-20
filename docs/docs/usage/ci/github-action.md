@@ -146,8 +146,15 @@ runs:
 
 The action restores the map before the run and saves it after, even when the run fails its thresholds. It points
 `GREMLINS_CACHE_DIR` at `$RUNNER_TEMP/gremlins-cache`, or caches your own `GREMLINS_CACHE_DIR` if the workflow sets
-it. The variable takes precedence over a `cache-dir` set in `.gremlins.yaml`, so with `cache: true` Gremlins keeps its
-caches in the cached directory. Pull requests restore maps saved on their base branch, so runs on `main` warm the cache for every pull request.
+it. The variable takes precedence over an `unleash.test-map-dir` set in `.gremlins.yaml`, so with `cache: true` Gremlins
+keeps its map in the cached directory.
+
+`GREMLINS_CACHE_DIR` is the [deprecated](../../upgrading.md#deprecated-names) name of `GREMLINS_UNLEASH_TEST_MAP_DIR`,
+so Gremlins 0.10.0 and later print a warning about it. With `cache: true`, don't set the new variable or
+[`--test-map-dir`](../commands/unleash/index.md#test-map-dir) yourself: they win, and the action would cache the wrong
+directory.
+
+Pull requests restore maps saved on their base branch, so runs on `main` warm the cache for every pull request.
 
 Each run saves a new cache entry, and GitHub evicts the oldest once the repository reaches its cache limit (10 GB by
 default). Only the test map is cached: the verdict cache ([`--cache-dir`](../commands/unleash/index.md#cache-dir))
@@ -177,7 +184,7 @@ too low, pass Gremlins' thresholds in `args`:
 ```yaml
       - uses: go-gremlins/gremlins-action@v2
         with:
-          args: --threshold-efficacy 80 --threshold-mcover 70
+          args: --threshold-efficacy 80 --threshold-mutant-coverage 70
 ```
 
 Gremlins exits with an error when test efficacy or mutant coverage (in percent) is below the given value.

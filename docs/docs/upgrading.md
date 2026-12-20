@@ -21,7 +21,19 @@ WARNING: --old-name is deprecated, use --new-name
 - [`--silent`](usage/commands/index.md#silent) hides the warnings.
 - After the next major release, the old configuration key fails the run with an error that names its replacement.
 
-No name is deprecated at the moment.
+These names are deprecated and work until 2.0:
+
+| | Deprecated | Use |
+|---|---|---|
+| Flag | `--threshold-mcover` | `--threshold-mutant-coverage` |
+| Flag | `--map-workers` | `--test-map-workers` |
+| Configuration key | `unleash.map-workers` | `unleash.test-map-workers` |
+| Variable | `GREMLINS_UNLEASH_MAP_WORKERS` | `GREMLINS_UNLEASH_TEST_MAP_WORKERS` |
+| Configuration key | `cache-dir` (top level) | `unleash.test-map-dir` |
+| Variable | `GREMLINS_CACHE_DIR` | `GREMLINS_UNLEASH_TEST_MAP_DIR` |
+| Short flag | `-S` | `--output-statuses` |
+
+`unleash.cache-dir`, the verdict cache, keeps its name.
 
 ## 0.10.0
 
@@ -37,10 +49,15 @@ No name is deprecated at the moment.
 
 ### Other changes
 
-- **[`--map-workers`](usage/commands/unleash/index.md#map-workers) defaults to half the CPUs.** The test-selection map
-  runs that many of a package's tests at once, so a cold map builds faster. A test that fails or skips beside others is
-  run again alone, and the map keeps that run. An explicit `map-workers: 0`, which used to mean one, now means half the
-  CPUs too. Set `--map-workers=1` to map one test at a time as before.
+- **Some names changed.** The old ones still work, with a warning: see [Deprecated names](#deprecated-names). The test
+  map stays in `gremlins/testmap` under the directory you set, so a map you already cache is still used.
+- **The `config` object of the [JSON report](usage/commands/unleash/index.md#output) uses the new key names**, whichever
+  name set the value: `unleash.test-map-dir` instead of `cache-dir`, and `unleash.test-map-workers` instead of
+  `unleash.map-workers`.
+- **[`--test-map-workers`](usage/commands/unleash/index.md#test-map-workers), formerly `--map-workers`, defaults to half the
+  CPUs.** The test-selection map runs that many of a package's tests at once, so a cold map builds faster. A test that
+  fails or skips beside others is run again alone, and the map keeps that run. An explicit `0`, which used to mean one,
+  now means half the CPUs too. Set `--test-map-workers=1` to map one test at a time as before.
 
 ## 0.9.0
 
