@@ -110,9 +110,9 @@ func WithTestMapCacheDir(dir string) Option {
 	}
 }
 
-// WithMapPackages limits the test map to these import paths, the only packages
-// that hold mutants in a --diff run. A package left out is not mapped, so a
-// mutant there would run its whole suite. None means nothing is mapped.
+// WithMapPackages limits the test map to these import paths. A package left
+// out is not mapped, so a mutant there would run its whole suite. None means
+// nothing is mapped.
 func WithMapPackages(importPaths ...string) Option {
 	return func(c *Coverage) *Coverage {
 		c.mapScoped = true
