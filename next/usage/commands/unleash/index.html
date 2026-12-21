@@ -2876,7 +2876,7 @@ binary once, and runs that binary once per mutant with only that mutant
 switched on. On a module whose tests take long to build, most of a run's time
 goes away.
 <a href="schemata/">Mutant schemata</a> explains the technique, the sites it can't
-place yet and how its results compare with the default runner.</p>
+place yet and how its results compare with the per-mutant runner.</p>
 <p>The binaries run in the module's own package directories, as <code>go test</code> runs
 them, so tests that read their testdata see what they always see. A mutant's
 status comes from its tests, as without the flag: <code>KILLED</code> when one fails,

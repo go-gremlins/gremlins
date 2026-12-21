@@ -752,10 +752,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#results-compared-with-the-default-runner" class="md-nav__link">
+  <a href="#results-compared-with-the-per-mutant-runner" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Results compared with the default runner
+        Results compared with the per-mutant runner
       
     </span>
   </a>
@@ -1550,10 +1550,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#results-compared-with-the-default-runner" class="md-nav__link">
+  <a href="#results-compared-with-the-per-mutant-runner" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Results compared with the default runner
+        Results compared with the per-mutant runner
       
     </span>
   </a>
@@ -1602,8 +1602,10 @@ schema build when the rewrite can place its site (see
 <a href="#sites-the-rewrite-cant-place-yet">Sites the rewrite can't place yet</a>), its
 package builds rewritten, and every package its tests come from passes a
 first run with no mutant switched on. Every other mutant runs once on the
-default runner, one <code>go test</code> of its own, as without the flag, and the log
-says why. Without the flag, every mutant runs on the default runner.</p>
+<em>per-mutant runner</em>: one <code>go test</code>, and so one build, of its own, as without
+the flag, and the log says why. Without the flag, every mutant runs on the
+per-mutant runner. Each <a href="../../../mutations/">mutation</a> page says which
+runners it works with.</p>
 <h2 id="one-build-per-run-not-one-per-mutant">One build per run, not one per mutant<a class="headerlink" href="#one-build-per-run-not-one-per-mutant" title="Permanent link">&para;</a></h2>
 <p>Without the flag, each mutant's test run is a <code>go test</code> with that one mutant
 laid over the source, so the package's tests are compiled again for every
@@ -1618,7 +1620,7 @@ once with the schema files laid over the source, and each mutant's run starts
 that same binary with the <code>GREMLINS_MUTANT</code> environment variable set to its
 ID. The build that used to happen per mutant now happens once per package per
 run.</p>
-<p>A mutant's status comes from its tests, as with the default runner: <code>KILLED</code>
+<p>A mutant's status comes from its tests, as with the per-mutant runner: <code>KILLED</code>
 when one of them fails, <code>LIVED</code> when they all pass. The build has a bound of
 its own, <a href="../#schemata-build-timeout"><code>--schemata-build-timeout</code></a>,
 separate from the per-mutant
@@ -1638,19 +1640,19 @@ separate from the per-mutant
   ppc64le, s390x and riscv64), which a helper call would round twice;</li>
 <li>an operand whose type the helper's constraint can't name.</li>
 </ul>
-<p>The mutants at such sites run on the default runner, one <code>go test</code> each, and
+<p>The mutants at such sites run on the per-mutant runner, one <code>go test</code> each, and
 the log names each one and why. So do the mutants of a package whose
 rewritten files don't build, and those that take tests from a package whose
 binary, on its first run with no mutant switched on, has a failing test or
 panics, crashes, or is too slow or uses too much memory. The coverage run
 already saw those tests pass, so it is the schema build that differs, and the
-default runner gives the verdict it would give without the flag. The run ends
+per-mutant runner gives the verdict it would give without the flag. The run ends
 with a count of both, such as <code>Schemata: 1776 mutant(s) ran against the
 schema build, 31 fell back to one build each</code>.</p>
-<h2 id="results-compared-with-the-default-runner">Results compared with the default runner<a class="headerlink" href="#results-compared-with-the-default-runner" title="Permanent link">&para;</a></h2>
+<h2 id="results-compared-with-the-per-mutant-runner">Results compared with the per-mutant runner<a class="headerlink" href="#results-compared-with-the-per-mutant-runner" title="Permanent link">&para;</a></h2>
 <p>One measurement, on Gremlins' own tree in December 2026 (1,815 mutants, a
 4-core machine), each run with an empty Go build cache and test map of its
-own and <code>--schemata</code> run first: the default runner took 25 minutes 38
+own and <code>--schemata</code> run first: the per-mutant runner took 25 minutes 38
 seconds and <code>--schemata</code> 14 minutes 6 seconds. 1,776 mutants ran against the
 build and 31 fell back to one build each, among them 25 operators in a
 constant expression and 5 floating-point <code>*</code>. Every mutant got the same
@@ -1663,9 +1665,9 @@ own mutation tests with each runner and fails if any status differs.</p>
 <li>A test that runs the go command, such as <code>go build</code> or <code>go run</code>, gets the
   schema build's overlay in <code>GOFLAGS</code> and <code>GREMLINS_MUTANT</code> in its
   environment, so what it builds has the rewritten source, and the mutant
-  switched on. With the default runner it builds the original source.</li>
+  switched on. With the per-mutant runner it builds the original source.</li>
 <li>Each package's binary runs with that package's own timeout, where the
-  default runner's one <code>go test</code> over several packages has one bound for all.</li>
+  per-mutant runner's one <code>go test</code> over several packages has one bound for all.</li>
 <li>A mutant's run stops at the first package whose tests kill it, so
   <code>killed_by</code> in the <a href="../#output">JSON report</a> names the tests of that
   one package.</li>
