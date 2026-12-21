@@ -550,6 +550,18 @@ func TestRenamedSettingsReadTheirOldNames(t *testing.T) {
 			oldVariable: "GREMLINS_UNLEASH_MAP_WORKERS", newVariable: "GREMLINS_UNLEASH_TEST_MAP_WORKERS",
 			value: "3", get: func(k string) any { return Get[int](k) }, want: 3,
 		},
+		{
+			oldKey: "mutants.invert-loopctrl.enabled", newKey: "mutants.invert-loop-control.enabled",
+			file:        "mutants:\n  invert-loopctrl:\n    enabled: true\n",
+			oldVariable: "GREMLINS_MUTANTS_INVERT_LOOPCTRL_ENABLED", newVariable: "GREMLINS_MUTANTS_INVERT_LOOP_CONTROL_ENABLED",
+			value: "true", get: func(k string) any { return Get[bool](k) }, want: true,
+		},
+		{
+			oldKey: "mutants.invert-bwassign.enabled", newKey: "mutants.invert-bitwise-assignments.enabled",
+			file:        "mutants:\n  invert-bwassign:\n    enabled: false\n",
+			oldVariable: "GREMLINS_MUTANTS_INVERT_BWASSIGN_ENABLED", newVariable: "GREMLINS_MUTANTS_INVERT_BITWISE_ASSIGNMENTS_ENABLED",
+			value: "false", get: func(k string) any { return Get[bool](k) }, want: false,
+		},
 	}
 	for _, tc := range testCases {
 		check := func(t *testing.T, cfgDir, oldName, newName string) {

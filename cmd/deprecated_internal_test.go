@@ -28,6 +28,7 @@ import (
 	"github.com/go-gremlins/gremlins/cmd/internal/flags"
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/log"
+	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
 func TestWarnDeprecatedPrintsToTheErrorWriterOnly(t *testing.T) {
@@ -70,7 +71,7 @@ func TestUnleashAcceptsTheOldFlagNames(t *testing.T) {
 		get  func() any
 		old  string
 		new  string
-		arg  string
+		arg  string // a switch takes it after "="
 	}{
 		{
 			old: "--threshold-mcover", new: "--threshold-mutant-coverage", arg: "70", want: 70.0,
@@ -79,6 +80,18 @@ func TestUnleashAcceptsTheOldFlagNames(t *testing.T) {
 		{
 			old: "--map-workers", new: "--test-map-workers", arg: "3", want: 3,
 			get: func() any { return configuration.Get[int](configuration.UnleashTestMapWorkersKey) },
+		},
+		{
+			old: "--invert-loopctrl", new: "--invert-loop-control", arg: "=true", want: true,
+			get: func() any {
+				return configuration.Get[bool](configuration.MutantTypeEnabledKey(mutator.InvertLoopControl))
+			},
+		},
+		{
+			old: "--invert-bwassign", new: "--invert-bitwise-assignments", arg: "=false", want: false,
+			get: func() any {
+				return configuration.Get[bool](configuration.MutantTypeEnabledKey(mutator.InvertBitwiseAssignments))
+			},
 		},
 		{
 			old: "-S", new: "--output-statuses", arg: "lc", want: "lc",
@@ -96,7 +109,11 @@ func TestUnleashAcceptsTheOldFlagNames(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := uc.cmd.ParseFlags([]string{tc.old, tc.arg}); err != nil {
+			args := []string{tc.old, tc.arg}
+			if strings.HasPrefix(tc.arg, "=") {
+				args = []string{tc.old + tc.arg}
+			}
+			if err := uc.cmd.ParseFlags(args); err != nil {
 				t.Fatal(err)
 			}
 
@@ -112,10 +129,32 @@ func TestUnleashAcceptsTheOldFlagNames(t *testing.T) {
 			if strings.Contains(usage, tc.old+" ") || strings.Contains(usage, tc.old+",") {
 				t.Errorf("want %s hidden in:\n%s", tc.old, usage)
 			}
-			if !strings.Contains(usage, tc.new+" ") {
+			if !strings.Contains(usage, tc.new+" ") && !strings.Contains(usage, tc.new+"[") {
 				t.Errorf("want %s listed in:\n%s", tc.new, usage)
 			}
 		})
+	}
+}
+
+// --mutant takes an ID written with a mutator's old name, and says so.
+func TestMutantPrefixesTakeOldMutatorNames(t *testing.T) {
+	t.Cleanup(configuration.Reset)
+	eOut := &bytes.Buffer{}
+	log.Reset()
+	log.Init(&bytes.Buffer{}, eOut)
+	t.Cleanup(log.Reset)
+	configuration.Set(configuration.UnleashMutantKey, "a.go:F:INVERT_BWASSIGN#1, b.go:G:ARITHMETIC_BASE#1")
+
+	got, err := mutantPrefixes()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := []string{"a.go:F:INVERT_BITWISE_ASSIGNMENTS#1", "b.go:G:ARITHMETIC_BASE#1"}; !slices.Equal(got, want) {
+		t.Errorf("want %q, got %q", want, got)
+	}
+	if got, want := eOut.String(), "WARNING: INVERT_BWASSIGN in --mutant is deprecated, use INVERT_BITWISE_ASSIGNMENTS\n"; got != want {
+		t.Errorf("want %q, got %q", want, got)
 	}
 }
 

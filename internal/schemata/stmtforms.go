@@ -188,7 +188,7 @@ func (r *rewriter) assignSwitch(tok token.Token, mts []mutator.Type, id []int, l
 // branch rewrites a break or continue as a one-line if on the active mutant. An if
 // is not breakable, so an unlabelled break still leaves what it did.
 func (r *rewriter) branch(s Site, n *ast.BranchStmt) (string, error) {
-	id, err := ids(s, mutator.InvertLoopCtrl)
+	id, err := ids(s, mutator.InvertLoopControl)
 	if err != nil {
 		return "", err
 	}
@@ -199,7 +199,7 @@ func (r *rewriter) branch(s Site, n *ast.BranchStmt) (string, error) {
 	// A continue is always in a loop, so a break is a mutant that compiles;
 	// a break need not be, so refuse a continue that would not.
 	if n.Tok == token.BREAK && !r.continuable(n) {
-		return "", fmt.Errorf("%w: %s where no loop continues", ErrUnsupported, mutator.InvertLoopCtrl)
+		return "", fmt.Errorf("%w: %s where no loop continues", ErrUnsupported, mutator.InvertLoopControl)
 	}
 	label := ""
 	if n.Label != nil {

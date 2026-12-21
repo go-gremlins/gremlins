@@ -24,7 +24,8 @@ a := b + c //nomutant:arithmetic-base,invert-bitwise
 
 The type names are the same as the configuration keys for each mutator type —
 see [Configuration](configuration.md) for the full list (e.g.
-`arithmetic-base`, `conditionals-boundary`, `invert-bwassign`).
+`arithmetic-base`, `conditionals-boundary`, `invert-bitwise-assignments`). A mutator's
+[deprecated](../upgrading.md#deprecated-names) old name still works, with a warning, until 2.0.
 
 Either form may be followed by a reason, separated by whitespace:
 

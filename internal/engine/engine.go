@@ -474,7 +474,7 @@ func (mu *Engine) viable(status mutator.Status, pos token.Position, tok token.To
 // Every other mutation swaps an operator for one defined on the same operands.
 func mayNotCompile(mt mutator.Type, tok token.Token) bool {
 	switch mt {
-	case mutator.ArithmeticBase, mutator.InvertAssignments, mutator.InvertLoopCtrl:
+	case mutator.ArithmeticBase, mutator.InvertAssignments, mutator.InvertLoopControl:
 		return true
 	case mutator.InvertBitwise:
 		return tok == token.SHL || tok == token.SHR

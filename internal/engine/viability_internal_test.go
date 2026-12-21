@@ -178,7 +178,7 @@ func TestOnlyAMutationThatCanFailIsChecked(t *testing.T) {
 	}{
 		{mutator.ArithmeticBase, token.ADD, true},
 		{mutator.InvertAssignments, token.ADD_ASSIGN, true},
-		{mutator.InvertLoopCtrl, token.BREAK, true},
+		{mutator.InvertLoopControl, token.BREAK, true},
 		{mutator.InvertBitwise, token.SHL, true},
 		{mutator.InvertBitwise, token.SHR, true},
 		{mutator.InvertBitwise, token.AND, false},

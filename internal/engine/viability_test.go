@@ -76,7 +76,7 @@ func FirstPositive(xs []int) int {
 	for {
 		if xs[i] <= 0 { // legal: CONDITIONALS_BOUNDARY
 			i++ // legal: INCREMENT_DECREMENT
-			continue // illegal: INVERT_LOOPCTRL
+			continue // illegal: INVERT_LOOP_CONTROL
 		}
 
 		return xs[i]
@@ -87,7 +87,7 @@ func FirstPositive(xs []int) int {
 func Classify(a int) string {
 	switch a {
 	case 1:
-		break // illegal: INVERT_LOOPCTRL
+		break // illegal: INVERT_LOOP_CONTROL
 	}
 
 	return "one"

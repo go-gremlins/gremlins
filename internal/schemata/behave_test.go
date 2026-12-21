@@ -371,7 +371,7 @@ func TestStmtFormsBehave(t *testing.T) {
 func TestLoopCtrlFormsBehave(t *testing.T) {
 	skipBuilds(t)
 	t.Parallel()
-	fx := renderFixture(t, "loopctrl", []mutator.Type{mutator.InvertLoopCtrl}, false)
+	fx := renderFixture(t, "loopctrl", []mutator.Type{mutator.InvertLoopControl}, false)
 	var breaks, continues, gone int
 	for _, p := range fx.plain {
 		if p.tok == token.BREAK {

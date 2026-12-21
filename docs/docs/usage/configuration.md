@@ -102,13 +102,13 @@ mutants:
     enabled: true
   invert-bitwise:
     enabled: false
-  invert-bwassign:
+  invert-bitwise-assignments:
     enabled: true
   invert-negatives:
     enabled: true
   invert-logical:
     enabled: true
-  invert-loopctrl:
+  invert-loop-control:
     enabled: false
   remove-self-assignments:
     enabled: true
