@@ -545,6 +545,8 @@
       
         
       
+        
+      
     
     
     
@@ -637,6 +639,34 @@
     
   
     Progress
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="schemata/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mutant schemata
   
 
     
@@ -1927,6 +1957,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#schemata" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Schemata
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#schemata-build-timeout" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Schemata build timeout
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#tags" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2814,6 +2866,47 @@ floor was short still gets its verdict.</p>
 so its one run keeps the 60-second floor. A mutant that really hangs times out
 twice, so each one costs a second timeout.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--retry-timed-out
+</code></pre></div>
+<h3 id="schemata">Schemata<a class="headerlink" href="#schemata" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--schemata</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>false</code></p>
+<p>Without this flag, every mutant's test run builds the package's tests again,
+with that one mutant in them. With it, Gremlins rewrites each mutated package
+once, so that every mutant is in the code behind a switch, builds each test
+binary once, and runs that binary once per mutant with only that mutant
+switched on. On a module whose tests take long to build, most of a run's time
+goes away.
+<a href="schemata/">Mutant schemata</a> explains the technique, the sites it can't
+place yet and how its results compare with the default runner.</p>
+<p>The binaries run in the module's own package directories, as <code>go test</code> runs
+them, so tests that read their testdata see what they always see. A mutant's
+status comes from its tests, as without the flag: <code>KILLED</code> when one fails,
+<code>LIVED</code> when they all pass. At the end of the run the log says how many
+mutants ran against the schema build and how many fell back to a build of
+their own.</p>
+<p>Before any mutant runs, each binary runs once with no mutant switched on,
+with every test the run's mutants select in its package, within the bound a
+mutant's run of them gets. A mutant the rewrite cannot place, whose package
+does not build rewritten, or that selects a package whose binary fails that
+first run (a failing test, a panic, a crash, too slow or too much memory)
+is tested as without this flag, one <code>go test</code> of its own; the log says why.
+The flag has no effect in <a href="#integration-mode">integration mode</a> or a dry run,
+and the <a href="#cache-dir">verdict cache</a> serves only the mutants tested without
+it. The one build has its own bound,
+<a href="#schemata-build-timeout"><code>--schemata-build-timeout</code></a>.</p>
+<p>A mutant is switched on through the <code>GREMLINS_MUTANT</code> environment variable,
+so a test that starts a copy of its own binary, or a program built from the
+module, with an environment of its own runs that copy without the mutant.</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--schemata
+</code></pre></div>
+<h3 id="schemata-build-timeout">Schemata build timeout<a class="headerlink" href="#schemata-build-timeout" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--schemata-build-timeout</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>0s</code></p>
+<p>With <a href="#schemata"><code>--schemata</code></a>, every test binary is built once, before any
+mutant runs. This bounds that build. <code>0s</code> gives it
+<a href="#compile-allowance"><code>--compile-allowance</code></a> for each package it builds, and
+never less than 10 minutes. A package whose build the bound cuts off is
+built once more, with half as many builds at a time and a fresh bound; if
+that is cut off too, its mutants are tested as without <code>--schemata</code>.</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--schemata<span class="w"> </span>--schemata-build-timeout<span class="o">=</span>20m
 </code></pre></div>
 <h3 id="tags">Tags<a class="headerlink" href="#tags" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--tags</code>/<code>-t</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>

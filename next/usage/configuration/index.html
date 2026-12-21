@@ -13,7 +13,7 @@
         <link rel="canonical" href="https://gremlins.dev/next/usage/configuration/">
       
       
-        <link rel="prev" href="../commands/unleash/progress/">
+        <link rel="prev" href="../commands/unleash/schemata/">
       
       
         <link rel="next" href="../nomutant-directive/">
@@ -541,6 +541,8 @@
       
         
       
+        
+      
     
     
     
@@ -633,6 +635,34 @@
     
   
     Progress
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../commands/unleash/schemata/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mutant schemata
   
 
     
@@ -1672,6 +1702,8 @@ working for a while, with a warning: see
 <span class="w">  </span><span class="nt">timeout-max</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0s</span><span class="w"> </span><span class="c1">#(9)</span>
 <span class="w">  </span><span class="nt">compile-allowance</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2m0s</span><span class="w"> </span><span class="c1">#(10)</span>
 <span class="w">  </span><span class="nt">retry-timed-out</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span><span class="w"> </span><span class="c1">#(14)</span>
+<span class="w">  </span><span class="nt">schemata</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span><span class="w"> </span><span class="c1">#(16)</span>
+<span class="w">  </span><span class="nt">schemata-build-timeout</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0s</span><span class="w"> </span><span class="c1">#(17)</span>
 <span class="w">  </span><span class="nt">test-memory-limit</span><span class="p">:</span><span class="w"> </span><span class="s">""</span>
 <span class="w">  </span><span class="nt">test-map-dir</span><span class="p">:</span><span class="w"> </span><span class="s">""</span><span class="w"> </span><span class="c1">#(15)</span>
 <span class="w">  </span><span class="nt">test-map-workers</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span><span class="w"> </span><span class="c1">#(8)</span>
@@ -1743,6 +1775,12 @@ working for a while, with a warning: see
     The map goes in <code>gremlins/testmap</code> under this directory. <code>unleash.cache-dir</code> is the separate mutant
     verdict cache. See <a href="../commands/unleash/#test-map-dir">Test map dir</a>. Formerly the top-level <code>cache-dir</code>,
     set by <code>GREMLINS_CACHE_DIR</code>; both are deprecated and work until 2.0.</li>
+<li>By default <code>false</code>. Set to <code>true</code> to build every mutant into one set of
+    test binaries. See the
+    <a href="../commands/unleash/#schemata"><code>unleash</code> command</a>.</li>
+<li>By default <code>0s</code>: with <code>schemata</code>, the one build may take
+    <code>compile-allowance</code> for each package it builds, and at least 10 minutes.
+    See the <a href="../commands/unleash/#schemata-build-timeout"><code>unleash</code> command</a>.</li>
 </ol>
 <p>For further information check the specific command documentation.</p>
 <div class="admonition tip">
