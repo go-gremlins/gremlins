@@ -14,8 +14,10 @@ schema build when the rewrite can place its site (see
 [Sites the rewrite can't place yet](#sites-the-rewrite-cant-place-yet)), its
 package builds rewritten, and every package its tests come from passes a
 first run with no mutant switched on. Every other mutant runs once on the
-default runner, one `go test` of its own, as without the flag, and the log
-says why. Without the flag, every mutant runs on the default runner.
+*per-mutant runner*: one `go test`, and so one build, of its own, as without
+the flag, and the log says why. Without the flag, every mutant runs on the
+per-mutant runner. Each [mutation](../../mutations/index.md) page says which
+runners it works with.
 
 ## One build per run, not one per mutant
 
@@ -34,7 +36,7 @@ that same binary with the `GREMLINS_MUTANT` environment variable set to its
 ID. The build that used to happen per mutant now happens once per package per
 run.
 
-A mutant's status comes from its tests, as with the default runner: `KILLED`
+A mutant's status comes from its tests, as with the per-mutant runner: `KILLED`
 when one of them fails, `LIVED` when they all pass. The build has a bound of
 its own, [`--schemata-build-timeout`](index.md#schemata-build-timeout),
 separate from the per-mutant
@@ -56,21 +58,21 @@ A site can only become a helper call where Go allows a function call:
   ppc64le, s390x and riscv64), which a helper call would round twice;
 - an operand whose type the helper's constraint can't name.
 
-The mutants at such sites run on the default runner, one `go test` each, and
+The mutants at such sites run on the per-mutant runner, one `go test` each, and
 the log names each one and why. So do the mutants of a package whose
 rewritten files don't build, and those that take tests from a package whose
 binary, on its first run with no mutant switched on, has a failing test or
 panics, crashes, or is too slow or uses too much memory. The coverage run
 already saw those tests pass, so it is the schema build that differs, and the
-default runner gives the verdict it would give without the flag. The run ends
+per-mutant runner gives the verdict it would give without the flag. The run ends
 with a count of both, such as `Schemata: 1776 mutant(s) ran against the
 schema build, 31 fell back to one build each`.
 
-## Results compared with the default runner
+## Results compared with the per-mutant runner
 
 One measurement, on Gremlins' own tree in December 2026 (1,815 mutants, a
 4-core machine), each run with an empty Go build cache and test map of its
-own and `--schemata` run first: the default runner took 25 minutes 38
+own and `--schemata` run first: the per-mutant runner took 25 minutes 38
 seconds and `--schemata` 14 minutes 6 seconds. 1,776 mutants ran against the
 build and 31 fell back to one build each, among them 25 operators in a
 constant expression and 5 floating-point `*`. Every mutant got the same
@@ -85,9 +87,9 @@ A test can still see a difference:
 - A test that runs the go command, such as `go build` or `go run`, gets the
   schema build's overlay in `GOFLAGS` and `GREMLINS_MUTANT` in its
   environment, so what it builds has the rewritten source, and the mutant
-  switched on. With the default runner it builds the original source.
+  switched on. With the per-mutant runner it builds the original source.
 - Each package's binary runs with that package's own timeout, where the
-  default runner's one `go test` over several packages has one bound for all.
+  per-mutant runner's one `go test` over several packages has one bound for all.
 - A mutant's run stops at the first package whose tests kill it, so
   `killed_by` in the [JSON report](index.md#output) names the tests of that
   one package.

@@ -2,7 +2,7 @@
 title: Invert assignments
 ---
 
-# Invert assignments <small>:material-sign-direction: default</small>
+# Invert assignments <small>:material-sign-direction: default</small> <small>[:material-layers-triple: schemata](../commands/unleash/schemata.md#sites-the-rewrite-cant-place-yet)</small> <small>[:material-numeric-1-box-multiple: per-mutant](../commands/unleash/schemata.md#which-mutants-run-against-the-build)</small>
 
 _Invert assignments_ will perform inversions on basic arithmetic operations, and it assigns the result of the two left
 and right operands to the left operand.

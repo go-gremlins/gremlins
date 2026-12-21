@@ -2,7 +2,7 @@
 title: Invert loop
 ---
 
-# Invert loop control
+# Invert loop control <small>[:material-layers-triple: schemata](../commands/unleash/schemata.md#sites-the-rewrite-cant-place-yet)</small> <small>[:material-numeric-1-box-multiple: per-mutant](../commands/unleash/schemata.md#which-mutants-run-against-the-build)</small>
 
 _Invert loop control_ will perform inversions on control operations, which means a `continue` will become a `break`.
 

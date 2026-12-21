@@ -11,20 +11,23 @@ When Gremlins scans the source code under test, it looks for mutations and for e
 A _mutant_ is the "gremlin" that actually changes the source code.
 
 Each _mutant type_ can be enabled or disabled, and only a subset of mutations is enabled by default.
+The Schemata and Per-mutant columns say which [runners](../commands/unleash/schemata.md#which-mutants-run-against-the-build)
+can test a type's mutants. A schemata mutant can still fall back to the per-mutant runner at a
+[site the rewrite can't place](../commands/unleash/schemata.md#sites-the-rewrite-cant-place-yet).
 
-| MutationType                                           | Default |
-|--------------------------------------------------------|:-------:|
-| [ARITHMETIC BASE](arithmetic_base.md)                  |   YES   |
-| [CONDITIONALS BOUNDARY](conditionals_boundary.md)      |   YES   |
-| [CONDITIONALS NEGATION](conditionals_negation.md)      |   YES   |
-| [INCREMENT DECREMENT](increment_decrement.md)          |   YES   |
-| [INVERT NEGATIVES ](invert_negatives.md)               |   YES   |
-| [INVERT LOGICAL ](invert_logical.md)                   |   YES   |
-| [INVERT LOOP CTRL ](invert_loop.md)                    |  FALSE  |
-| [INVERT ASSIGNMENTS ](invert_assignments.md)           |   YES   |
-| [INVERT BITWISE ](invert_bitwise.md)                   |  FALSE  |
-| [INVERT BWASSIGN ](invert_bitwise_assignments.md)      |   YES   |
-| [REMOVE_SELF_ASSIGNMENTS ](remove_self_assignments.md) |   YES   |
+| MutationType                                           | Default | Schemata | Per-mutant |
+|--------------------------------------------------------|:-------:|:--------:|:----------:|
+| [ARITHMETIC BASE](arithmetic_base.md)                  |   YES   |   YES    |    YES     |
+| [CONDITIONALS BOUNDARY](conditionals_boundary.md)      |   YES   |   YES    |    YES     |
+| [CONDITIONALS NEGATION](conditionals_negation.md)      |   YES   |   YES    |    YES     |
+| [INCREMENT DECREMENT](increment_decrement.md)          |   YES   |   YES    |    YES     |
+| [INVERT NEGATIVES ](invert_negatives.md)               |   YES   |   YES    |    YES     |
+| [INVERT LOGICAL ](invert_logical.md)                   |   YES   |   YES    |    YES     |
+| [INVERT LOOP CTRL ](invert_loop.md)                    |  FALSE  |   YES    |    YES     |
+| [INVERT ASSIGNMENTS ](invert_assignments.md)           |   YES   |   YES    |    YES     |
+| [INVERT BITWISE ](invert_bitwise.md)                   |  FALSE  |   YES    |    YES     |
+| [INVERT BWASSIGN ](invert_bitwise_assignments.md)      |   YES   |   YES    |    YES     |
+| [REMOVE_SELF_ASSIGNMENTS ](remove_self_assignments.md) |   YES   |   YES    |    YES     |
 
 ## Mutants Gremlins does not generate
 
