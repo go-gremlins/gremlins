@@ -2,7 +2,7 @@
 title: Invert bitwise
 ---
 
-# Invert bitwise
+# Invert bitwise <small>[:material-layers-triple: schemata](../commands/unleash/schemata.md#sites-the-rewrite-cant-place-yet)</small> <small>[:material-numeric-1-box-multiple: per-mutant](../commands/unleash/schemata.md#which-mutants-run-against-the-build)</small>
 
 _Invert bitwise_ will perform inversions on basic bit operations.
 
