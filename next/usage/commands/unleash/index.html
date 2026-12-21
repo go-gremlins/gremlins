@@ -2950,8 +2950,8 @@ its package's timeout.</p>
 </table>
 <p>With <code>--cross-package</code> the map covers the whole module, since a test that reaches the mutant can
 be anywhere; without it, only the scanned packages are mapped. With <code>--diff</code> the map covers only
-the packages of the changed files, which are the only ones that hold mutants, and with
-<code>--cross-package</code> their dependents, whose tests can be selected for them.</p>
+the packages of the changed files under the run's targets, which are the only ones that hold
+mutants, and with <code>--cross-package</code> their dependents, whose tests can be selected for them.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>Selection is used only where the map is complete. A package whose tests cannot all be mapped
