@@ -2283,7 +2283,8 @@ the format of GitHub's <code>$GITHUB_OUTPUT</code> file, and the flag is meant f
 it to expose the results as step outputs:</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--ci-output<span class="w"> </span><span class="s2">"</span><span class="nv">$GITHUB_OUTPUT</span><span class="s2">"</span>
 </code></pre></div>
-<p>The file is appended to, never truncated, and gets lines like these:</p>
+<p>Relative paths start in the directory where you run Gremlins.
+The file is appended to, never truncated, and gets lines like these:</p>
 <div class="highlight"><pre><span></span><code>test-efficacy=85.71
 mutations-coverage=92.30
 mutants-total=40
