@@ -152,7 +152,7 @@ func TestSitesOfStatements(t *testing.T) {
 	}
 	muts := []mutator.Mutator{
 		fakeMutant{pos: at("++"), typ: mutator.IncrementDecrement},
-		fakeMutant{pos: at("break"), typ: mutator.InvertLoopCtrl},
+		fakeMutant{pos: at("break"), typ: mutator.InvertLoopControl},
 	}
 	p := &preparer{mod: gomodule.GoModule{Root: "/"}, muts: muts, reasons: make([]string, len(muts))}
 	sites := p.sites(&packages.Package{Fset: fset, Syntax: []*ast.File{f}}, []int{0, 1})

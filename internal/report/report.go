@@ -218,8 +218,8 @@ func reportMutatorType(m mutator.Mutator, rep *reportStatus) {
 		rep.mutatorStatistics.InvertBitwise++
 	case mutator.InvertLogical:
 		rep.mutatorStatistics.InvertLogical++
-	case mutator.InvertLoopCtrl:
-		rep.mutatorStatistics.InvertLoopCtrl++
+	case mutator.InvertLoopControl:
+		rep.mutatorStatistics.InvertLoopControl++
 	case mutator.InvertNegatives:
 		rep.mutatorStatistics.InvertNegatives++
 	case mutator.RemoveSelfAssignments:

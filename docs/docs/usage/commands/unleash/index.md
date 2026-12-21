@@ -620,12 +620,14 @@ gremlins unleash --invert-bitwise
 
 ### Invert bitwise assignments
 
-:material-flag: `--invert-bwassign` · :material-sign-direction: Default: `true`
+:material-flag: `--invert-bitwise-assignments` · :material-sign-direction: Default: `true`
 
-Enables/disables the [INVERT BWASSIGN](../../mutations/invert_bitwise_assignments.md) mutant type.
+Formerly `--invert-bwassign`, which is [deprecated](../../../upgrading.md#deprecated-names) and works until 2.0.
+
+Enables/disables the [INVERT BITWISE ASSIGNMENTS](../../mutations/invert_bitwise_assignments.md) mutant type.
 
 ```shell
-gremlins unleash --invert-bwassign
+gremlins unleash --invert-bitwise-assignments=false
 ```
 
 ### Invert logical operators
@@ -640,12 +642,14 @@ gremlins unleash --invert_logical
 
 ### Invert loop control
 
-:material-flag: `--invert-loopctrl` · :material-sign-direction: Default: `false`
+:material-flag: `--invert-loop-control` · :material-sign-direction: Default: `false`
 
-Enables/disables the [INVERT LOOP](../../mutations/invert_loop.md) mutant type.
+Formerly `--invert-loopctrl`, which is [deprecated](../../../upgrading.md#deprecated-names) and works until 2.0.
+
+Enables/disables the [INVERT LOOP CONTROL](../../mutations/invert_loop.md) mutant type.
 
 ```shell
-gremlins unleash --invert-loopctrl
+gremlins unleash --invert-loop-control
 ```
 
 ### Invert negatives

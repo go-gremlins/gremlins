@@ -23,6 +23,8 @@ import (
 	"strings"
 
 	"github.com/spf13/viper"
+
+	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
 // Renamed is a setting whose old name still works, with a warning, until the
@@ -62,11 +64,28 @@ func oldKeys(table []Renamed) []string {
 // renamedSettings lists every deprecated name. An entry stays until the next
 // major release, then its old key moves to removedKeys. Each one is listed in
 // the docs, under "Deprecated names" in upgrading.md.
-var renamedSettings = []Renamed{
+var renamedSettings = append([]Renamed{
 	{OldFlag: "threshold-mcover", NewFlag: "threshold-mutant-coverage"},
 	{OldKey: "cache-dir", NewKey: UnleashTestMapDirKey},
 	{OldKey: "unleash.map-workers", NewKey: UnleashTestMapWorkersKey, OldFlag: "map-workers", NewFlag: "test-map-workers"},
 	{OldShorthand: "S", NewFlag: "output-statuses"},
+}, renamedMutators()...)
+
+// renamedMutators renames the flag, the config key and the variable of each
+// mutator type with an old name.
+func renamedMutators() []Renamed {
+	table := make([]Renamed, 0, len(mutator.RenamedTypes))
+	for _, r := range mutator.RenamedTypes {
+		oldName, newName := typeConfigName(r.Old), typeConfigName(r.Type.String())
+		table = append(table, Renamed{
+			OldKey:  "mutants." + oldName + ".enabled",
+			NewKey:  MutantTypeEnabledKey(r.Type),
+			OldFlag: oldName,
+			NewFlag: newName,
+		})
+	}
+
+	return table
 }
 
 // removedKeys maps a config key that no longer works to the one that replaced

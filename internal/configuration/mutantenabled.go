@@ -29,7 +29,7 @@ var mutationEnabled = map[mutator.Type]bool{
 	mutator.InvertBitwise:            false,
 	mutator.InvertBitwiseAssignments: true,
 	mutator.InvertLogical:            true,
-	mutator.InvertLoopCtrl:           false,
+	mutator.InvertLoopControl:        false,
 	mutator.InvertNegatives:          true,
 	mutator.RemoveSelfAssignments:    true,
 }

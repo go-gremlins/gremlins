@@ -233,7 +233,7 @@ func TestSchemataMatchesTheDefaultRunner(t *testing.T) {
 	run := func(extra ...string) ([]string, string) {
 		mod := copyFixture(t, "every")
 		out := filepath.Join(t.TempDir(), "results.json")
-		args := append([]string{"unleash", "--workers", "2", "--test-selection", "--output", out, "--invert-bitwise", "--invert-loopctrl"}, extra...)
+		args := append([]string{"unleash", "--workers", "2", "--test-selection", "--output", out, "--invert-bitwise", "--invert-loop-control"}, extra...)
 		cmd := exec.Command(gremlinsBin, append(args, ".")...) //nolint:gosec // the binary this test built
 		cmd.Dir = mod
 		var log bytes.Buffer

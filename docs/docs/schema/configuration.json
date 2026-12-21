@@ -455,8 +455,8 @@
           },
           "additionalProperties": false
         },
-        "invert-loopctrl": {
-          "title": "The invert-loopctrl Schema",
+        "invert-loop-control": {
+          "title": "The invert-loop-control Schema",
           "type": "object",
           "required": [
             "enabled"
@@ -469,6 +469,22 @@
             }
           },
           "additionalProperties": false
+        },
+        "invert-loopctrl": {
+          "title": "The invert-loopctrl Schema (deprecated)",
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "title": "The enabled Schema",
+              "type": "boolean",
+              "default": false,
+              "description": "Deprecated, works until 2.0: use mutants.invert-loop-control.enabled",
+              "deprecated": true
+            }
+          },
+          "additionalProperties": false,
+          "description": "Deprecated, works until 2.0: use mutants.invert-loop-control.enabled",
+          "deprecated": true
         },
         "invert-assignments": {
           "title": "The invert-assignments Schema",
@@ -500,8 +516,8 @@
           },
           "additionalProperties": false
         },
-        "invert-bwassign": {
-          "title": "The invert-bwassign Schema",
+        "invert-bitwise-assignments": {
+          "title": "The invert-bitwise-assignments Schema",
           "type": "object",
           "required": [
             "enabled"
@@ -514,6 +530,22 @@
             }
           },
           "additionalProperties": false
+        },
+        "invert-bwassign": {
+          "title": "The invert-bwassign Schema (deprecated)",
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "title": "The enabled Schema",
+              "type": "boolean",
+              "default": true,
+              "description": "Deprecated, works until 2.0: use mutants.invert-bitwise-assignments.enabled",
+              "deprecated": true
+            }
+          },
+          "additionalProperties": false,
+          "description": "Deprecated, works until 2.0: use mutants.invert-bitwise-assignments.enabled",
+          "deprecated": true
         },
         "remove-self-assignments": {
           "title": "The remove-self-assignments Schema",

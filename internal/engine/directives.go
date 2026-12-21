@@ -17,11 +17,14 @@
 package engine
 
 import (
+	"fmt"
 	"go/ast"
 	"go/token"
 	"strings"
+	"sync"
 	"unicode"
 
+	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
@@ -192,6 +195,13 @@ func parseDirective(set *token.FileSet, c *ast.Comment) (directiveScope, bool) {
 		}
 		mt, ok := mutatorTypeByConfigKey(name)
 		if !ok {
+			mt, ok = mutatorTypeByOldConfigKey(name)
+			if ok {
+				warnOnce(configuration.DeprecationWarning(name,
+					fmt.Sprintf(" in the //nomutant directive at %s", pos), configKeyForType(mt), false))
+			}
+		}
+		if !ok {
 			log.Errorf("ignoring unknown mutator type %q in //nomutant directive at %s\n", name, pos)
 
 			continue
@@ -243,6 +253,29 @@ func mutatorTypeByConfigKey(name string) (mutator.Type, bool) {
 	for _, mt := range mutator.Types {
 		if configKeyForType(mt) == name {
 			return mt, true
+		}
+	}
+
+	return 0, false
+}
+
+// warned holds the warnings already logged: a run can read a file more than
+// once, as --mutant does to find its mutants.
+var warned sync.Map
+
+// warnOnce logs warning unless it was logged before.
+func warnOnce(warning string) {
+	if _, seen := warned.LoadOrStore(warning, struct{}{}); !seen {
+		log.Warnf("%s\n", warning)
+	}
+}
+
+// mutatorTypeByOldConfigKey maps the old name of a mutator type, such as
+// "invert-bwassign", to the type.
+func mutatorTypeByOldConfigKey(name string) (mutator.Type, bool) {
+	for _, r := range mutator.RenamedTypes {
+		if strings.ToLower(strings.ReplaceAll(r.Old, "_", "-")) == name {
+			return r.Type, true
 		}
 	}
 

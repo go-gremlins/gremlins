@@ -148,7 +148,7 @@ func TestNewRewriter(t *testing.T) {
 		"unary_not":                   {src: "func f(a bool) bool { return !a }", tok: token.NOT, muts: []mutator.Type{ab}, refusal: "unary !"},
 		"inc_tok_mismatch":            {src: "func f(a int) { a++ }", tok: token.INC, siteTok: token.DEC, muts: []mutator.Type{id}, refusal: "site token"},
 		"assign_tok_mismatch":         {src: "func f(a int) { a += 1 }", tok: token.ADD_ASSIGN, siteTok: token.SUB_ASSIGN, muts: []mutator.Type{mutator.InvertAssignments}, refusal: "site token"},
-		"branch_tok_mismatch":         {src: "func f() { for { break } }", tok: token.BREAK, siteTok: token.CONTINUE, muts: []mutator.Type{mutator.InvertLoopCtrl}, refusal: "site token"},
+		"branch_tok_mismatch":         {src: "func f() { for { break } }", tok: token.BREAK, siteTok: token.CONTINUE, muts: []mutator.Type{mutator.InvertLoopControl}, refusal: "site token"},
 		"assign_define":               {src: "func f() int { a := 1; return a }", tok: token.DEFINE, muts: []mutator.Type{mutator.InvertAssignments}, refusal: "assignment :="},
 		"neg_tok_mismatch":            {src: "func f(a int) int { return -a }", tok: token.SUB, siteTok: token.ADD, muts: []mutator.Type{ab}, refusal: "site token"},
 		"add_no_types":                {src: "func f(a, b int) int { return a + b }", tok: token.ADD, muts: []mutator.Type{ab}, noTypes: true, refusal: "without type information"},

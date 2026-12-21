@@ -98,7 +98,7 @@ func TestNewRewriterAssign(t *testing.T) {
 // TestNewRewriterBranch is TestNewRewriter for the break and continue form.
 func TestNewRewriterBranch(t *testing.T) {
 	t.Parallel()
-	lc := mutator.InvertLoopCtrl
+	lc := mutator.InvertLoopControl
 	cases := map[string]rewriterCase{
 		"break_in_for":      {src: "func f() { for { break } }", tok: token.BREAK, muts: []mutator.Type{lc}, want: "if _zzXor(1, false) { continue } else { break }"},
 		"continue_in_for":   {src: "func f(x int) { for x < 3 { continue } }", tok: token.CONTINUE, muts: []mutator.Type{lc}, want: "if _zzXor(1, false) { break } else { continue }"},

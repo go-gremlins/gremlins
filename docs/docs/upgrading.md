@@ -32,10 +32,30 @@ These names are deprecated and work until 2.0:
 | Configuration key | `cache-dir` (top level) | `unleash.test-map-dir` |
 | Variable | `GREMLINS_CACHE_DIR` | `GREMLINS_UNLEASH_TEST_MAP_DIR` |
 | Short flag | `-S` | `--output-statuses` |
+| Flag | `--invert-bwassign` | `--invert-bitwise-assignments` |
+| Configuration key | `mutants.invert-bwassign.enabled` | `mutants.invert-bitwise-assignments.enabled` |
+| Variable | `GREMLINS_MUTANTS_INVERT_BWASSIGN_ENABLED` | `GREMLINS_MUTANTS_INVERT_BITWISE_ASSIGNMENTS_ENABLED` |
+| `//nomutant` directive | `invert-bwassign` | `invert-bitwise-assignments` |
+| `--mutant` ID | `INVERT_BWASSIGN` | `INVERT_BITWISE_ASSIGNMENTS` |
+| Flag | `--invert-loopctrl` | `--invert-loop-control` |
+| Configuration key | `mutants.invert-loopctrl.enabled` | `mutants.invert-loop-control.enabled` |
+| Variable | `GREMLINS_MUTANTS_INVERT_LOOPCTRL_ENABLED` | `GREMLINS_MUTANTS_INVERT_LOOP_CONTROL_ENABLED` |
+| `//nomutant` directive | `invert-loopctrl` | `invert-loop-control` |
+| `--mutant` ID | `INVERT_LOOPCTRL` | `INVERT_LOOP_CONTROL` |
 
 `unleash.cache-dir`, the verdict cache, keeps its name.
 
 ## 0.10.0
+
+### Breaking changes
+
+- **Two mutators have new names in the [JSON report](usage/commands/unleash/index.md#output).** `INVERT_BWASSIGN` is
+  now `INVERT_BITWISE_ASSIGNMENTS` and `INVERT_LOOPCTRL` is now `INVERT_LOOP_CONTROL`, in each mutant's `type` and
+  `id`, in the console, and in `--ci-output`. In `mutator_statistics`, `invert_loop_ctrl` is now `invert_loop_control`.
+  A script that matches the old names must use the new ones. Their old names still work as input: see
+  [Deprecated names](#deprecated-names).
+- **The [verdict cache](usage/commands/unleash/index.md#cache-dir) misses once for these two mutators**, since their
+  mutant IDs changed: their mutants run again on the first run after upgrading.
 
 ### Your scores may change
 

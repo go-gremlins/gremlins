@@ -184,11 +184,13 @@ func bindEnv() error {
 //	 		mutant-name:
 //	 			enabled: [bool]
 func MutantTypeEnabledKey(mt mutator.Type) string {
-	m := mt.String()
-	m = strings.ReplaceAll(m, "_", "-")
-	m = strings.ToLower(m)
+	return fmt.Sprintf("mutants.%s.enabled", typeConfigName(mt.String()))
+}
 
-	return fmt.Sprintf("mutants.%s.enabled", m)
+// typeConfigName is the name of a mutator type in config keys and flags, such
+// as "arithmetic-base" for ARITHMETIC_BASE.
+func typeConfigName(name string) string {
+	return strings.ToLower(strings.ReplaceAll(name, "_", "-"))
 }
 
 func isSpecificFile(cPaths []string) bool {

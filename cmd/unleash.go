@@ -316,6 +316,10 @@ func mutantPrefixes() ([]string, error) {
 	var prefixes []string
 	for _, p := range strings.Split(flag, ",") {
 		if p = strings.TrimSpace(p); p != "" {
+			p, warning := engine.CurrentMutantID(p)
+			if warning != "" {
+				log.Warnf("%s\n", warning)
+			}
 			prefixes = append(prefixes, p)
 		}
 	}

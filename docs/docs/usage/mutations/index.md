@@ -15,19 +15,19 @@ The Schemata and Per-mutant columns say which [runners](../commands/unleash/sche
 can test a type's mutants. A schemata mutant can still fall back to the per-mutant runner at a
 [site the rewrite can't place](../commands/unleash/schemata.md#sites-the-rewrite-cant-place-yet).
 
-| MutationType                                           | Default | Schemata | Per-mutant |
-|--------------------------------------------------------|:-------:|:--------:|:----------:|
-| [ARITHMETIC BASE](arithmetic_base.md)                  |   YES   |   YES    |    YES     |
-| [CONDITIONALS BOUNDARY](conditionals_boundary.md)      |   YES   |   YES    |    YES     |
-| [CONDITIONALS NEGATION](conditionals_negation.md)      |   YES   |   YES    |    YES     |
-| [INCREMENT DECREMENT](increment_decrement.md)          |   YES   |   YES    |    YES     |
-| [INVERT NEGATIVES ](invert_negatives.md)               |   YES   |   YES    |    YES     |
-| [INVERT LOGICAL ](invert_logical.md)                   |   YES   |   YES    |    YES     |
-| [INVERT LOOP CTRL ](invert_loop.md)                    |  FALSE  |   YES    |    YES     |
-| [INVERT ASSIGNMENTS ](invert_assignments.md)           |   YES   |   YES    |    YES     |
-| [INVERT BITWISE ](invert_bitwise.md)                   |  FALSE  |   YES    |    YES     |
-| [INVERT BWASSIGN ](invert_bitwise_assignments.md)      |   YES   |   YES    |    YES     |
-| [REMOVE_SELF_ASSIGNMENTS ](remove_self_assignments.md) |   YES   |   YES    |    YES     |
+| MutationType                                                | Default | Schemata | Per-mutant |
+|-------------------------------------------------------------|:-------:|:--------:|:----------:|
+| [ARITHMETIC BASE](arithmetic_base.md)                       |   YES   |   YES    |    YES     |
+| [CONDITIONALS BOUNDARY](conditionals_boundary.md)           |   YES   |   YES    |    YES     |
+| [CONDITIONALS NEGATION](conditionals_negation.md)           |   YES   |   YES    |    YES     |
+| [INCREMENT DECREMENT](increment_decrement.md)               |   YES   |   YES    |    YES     |
+| [INVERT NEGATIVES ](invert_negatives.md)                    |   YES   |   YES    |    YES     |
+| [INVERT LOGICAL ](invert_logical.md)                        |   YES   |   YES    |    YES     |
+| [INVERT LOOP CONTROL](invert_loop.md)                       |  FALSE  |   YES    |    YES     |
+| [INVERT ASSIGNMENTS ](invert_assignments.md)                |   YES   |   YES    |    YES     |
+| [INVERT BITWISE ](invert_bitwise.md)                        |  FALSE  |   YES    |    YES     |
+| [INVERT BITWISE ASSIGNMENTS](invert_bitwise_assignments.md) |   YES   |   YES    |    YES     |
+| [REMOVE_SELF_ASSIGNMENTS ](remove_self_assignments.md)      |   YES   |   YES    |    YES     |
 
 ## Mutants Gremlins does not generate
 
@@ -40,7 +40,7 @@ the result compiles also depends on things the token does not carry:
   token whose operands forbid the mutation.
 - **The constant values around it.** `7 * 24` rewritten to `7 / 24` is the constant `0`, and a
   division by it further down the file no longer compiles.
-- **The statements the enclosing function admits.** [invert loop ctrl](invert_loop.md) can turn a
+- **The statements the enclosing function admits.** [invert loop control](invert_loop.md) can turn a
   `break` in a `switch` into a `continue` outside any loop, or leave a function missing a return.
 
 Gremlins type-checks each candidate mutant's whole package before emitting it. A package that does

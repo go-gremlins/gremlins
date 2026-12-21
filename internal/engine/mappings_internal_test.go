@@ -82,7 +82,7 @@ var documentedMutations = map[mutator.Type]map[token.Token]token.Token{
 		token.LAND: token.LOR,
 		token.LOR:  token.LAND,
 	},
-	mutator.InvertLoopCtrl: {
+	mutator.InvertLoopControl: {
 		token.CONTINUE: token.BREAK,
 		token.BREAK:    token.CONTINUE,
 	},

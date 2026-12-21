@@ -92,7 +92,7 @@ make clean
 - Types: `ArithmeticBase`, `ConditionalsBoundary`,
   `ConditionalsNegation`, `IncrementDecrement`, `InvertAssignments`,
   `InvertBitwise`, `InvertBitwiseAssignments`, `InvertLogical`,
-  `InvertLoopCtrl`, `InvertNegatives`, `RemoveSelfAssignments`
+  `InvertLoopControl`, `InvertNegatives`, `RemoveSelfAssignments`
 - Status values: `NotCovered`, `Runnable`, `Skipped`, `Lived`,
   `Killed`, `NotViable`, `TimedOut`
 - Each mutator implements: `Apply(dir)` (writes the mutated file and a

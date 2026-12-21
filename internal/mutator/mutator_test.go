@@ -140,9 +140,9 @@ func TestTypeString(t *testing.T) {
 			mutantType: mutator.ArithmeticBase,
 		},
 		{
-			name:       "INVERT_LOOPCTRL",
-			expected:   "INVERT_LOOPCTRL",
-			mutantType: mutator.InvertLoopCtrl,
+			name:       "INVERT_LOOP_CONTROL",
+			expected:   "INVERT_LOOP_CONTROL",
+			mutantType: mutator.InvertLoopControl,
 		},
 		{
 			name:       "INVERT_ASSIGNMENTS",
@@ -155,8 +155,8 @@ func TestTypeString(t *testing.T) {
 			mutantType: mutator.InvertBitwise,
 		},
 		{
-			name:       "INVERT_BWASSIGN",
-			expected:   "INVERT_BWASSIGN",
+			name:       "INVERT_BITWISE_ASSIGNMENTS",
+			expected:   "INVERT_BITWISE_ASSIGNMENTS",
 			mutantType: mutator.InvertBitwiseAssignments,
 		},
 		{
