@@ -27,6 +27,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"testing/fstest"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -61,7 +62,7 @@ func FuzzMutantsStayValid(f *testing.F) {
 }
 
 // FuzzMutantIDsSurviveGofmt checks that reformatting a file does not change
-// its mutant IDs, which users pass to --mutant, and that no two collide.
+// its mutant IDs when build eligibility stays the same, and that no two collide.
 func FuzzMutantIDsSurviveGofmt(f *testing.F) {
 	addGoSeeds(f)
 	f.Fuzz(func(t *testing.T, src []byte) {
@@ -74,10 +75,23 @@ func FuzzMutantIDsSurviveGofmt(f *testing.F) {
 		}
 		before := sortedUniqueIDs(t, src)
 		after := sortedUniqueIDs(t, formatted)
-		if !slices.Equal(before, after) {
+		// gofmt can rewrite a malformed build constraint. The engine keeps
+		// files with invalid constraints but honors valid ones, so this can
+		// change which files it considers without changing any mutant ID.
+		if !slices.Equal(before, after) && fuzzSourceBuilds(src) == fuzzSourceBuilds(formatted) {
 			t.Errorf("IDs changed by gofmt:\n%v\nbecame\n%v\nfor\n%s", before, after, formatted)
 		}
 	})
+}
+
+// fuzzSourceBuilds checks the same path and build context as discoverMutants.
+func fuzzSourceBuilds(src []byte) bool {
+	eng := Engine{
+		fs:    fstest.MapFS{fuzzSourcePath: {Data: src}},
+		build: buildContext(""),
+	}
+
+	return eng.builds(fuzzSourcePath)
 }
 
 // sortedUniqueIDs returns the IDs of src's mutants, sorted, failing t on a
