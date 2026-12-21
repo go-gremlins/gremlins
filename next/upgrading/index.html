@@ -1774,7 +1774,54 @@ release. A run that uses it prints a warning on the standard error that names th
 <li><a href="../usage/commands/#silent"><code>--silent</code></a> hides the warnings.</li>
 <li>After the next major release, the old configuration key fails the run with an error that names its replacement.</li>
 </ul>
-<p>No name is deprecated at the moment.</p>
+<p>These names are deprecated and work until 2.0:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Deprecated</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Flag</td>
+<td><code>--threshold-mcover</code></td>
+<td><code>--threshold-mutant-coverage</code></td>
+</tr>
+<tr>
+<td>Flag</td>
+<td><code>--map-workers</code></td>
+<td><code>--test-map-workers</code></td>
+</tr>
+<tr>
+<td>Configuration key</td>
+<td><code>unleash.map-workers</code></td>
+<td><code>unleash.test-map-workers</code></td>
+</tr>
+<tr>
+<td>Variable</td>
+<td><code>GREMLINS_UNLEASH_MAP_WORKERS</code></td>
+<td><code>GREMLINS_UNLEASH_TEST_MAP_WORKERS</code></td>
+</tr>
+<tr>
+<td>Configuration key</td>
+<td><code>cache-dir</code> (top level)</td>
+<td><code>unleash.test-map-dir</code></td>
+</tr>
+<tr>
+<td>Variable</td>
+<td><code>GREMLINS_CACHE_DIR</code></td>
+<td><code>GREMLINS_UNLEASH_TEST_MAP_DIR</code></td>
+</tr>
+<tr>
+<td>Short flag</td>
+<td><code>-S</code></td>
+<td><code>--output-statuses</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>unleash.cache-dir</code>, the verdict cache, keeps its name.</p>
 <h2 id="0100">0.10.0<a class="headerlink" href="#0100" title="Permanent link">&para;</a></h2>
 <h3 id="your-scores-may-change">Your scores may change<a class="headerlink" href="#your-scores-may-change" title="Permanent link">&para;</a></h3>
 <ul>
@@ -1788,10 +1835,15 @@ release. A run that uses it prints a warning on the standard error that names th
 </ul>
 <h3 id="other-changes">Other changes<a class="headerlink" href="#other-changes" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong><a href="../usage/commands/unleash/#map-workers"><code>--map-workers</code></a> defaults to half the CPUs.</strong> The test-selection map
-  runs that many of a package's tests at once, so a cold map builds faster. A test that fails or skips beside others is
-  run again alone, and the map keeps that run. An explicit <code>map-workers: 0</code>, which used to mean one, now means half the
-  CPUs too. Set <code>--map-workers=1</code> to map one test at a time as before.</li>
+<li><strong>Some names changed.</strong> The old ones still work, with a warning: see <a href="#deprecated-names">Deprecated names</a>. The test
+  map stays in <code>gremlins/testmap</code> under the directory you set, so a map you already cache is still used.</li>
+<li><strong>The <code>config</code> object of the <a href="../usage/commands/unleash/#output">JSON report</a> uses the new key names</strong>, whichever
+  name set the value: <code>unleash.test-map-dir</code> instead of <code>cache-dir</code>, and <code>unleash.test-map-workers</code> instead of
+  <code>unleash.map-workers</code>.</li>
+<li><strong><a href="../usage/commands/unleash/#test-map-workers"><code>--test-map-workers</code></a>, formerly <code>--map-workers</code>, defaults to half the
+  CPUs.</strong> The test-selection map runs that many of a package's tests at once, so a cold map builds faster. A test that
+  fails or skips beside others is run again alone, and the map keeps that run. An explicit <code>0</code>, which used to mean one,
+  now means half the CPUs too. Set <code>--test-map-workers=1</code> to map one test at a time as before.</li>
 </ul>
 <h2 id="090">0.9.0<a class="headerlink" href="#090" title="Permanent link">&para;</a></h2>
 <h3 id="breaking-changes">Breaking changes<a class="headerlink" href="#breaking-changes" title="Permanent link">&para;</a></h3>

@@ -1650,7 +1650,6 @@ A config file that is not valid YAML is an error too. A renamed key keeps
 working for a while, with a warning: see
 <a href="../../upgrading/#deprecated-names">Deprecated names</a>.</p>
 <div class="highlight"><pre><span></span><code><span class="nt">silent</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
-<span class="nt">cache-dir</span><span class="p">:</span><span class="w"> </span><span class="s">""</span><span class="w"> </span><span class="c1">#(15)</span>
 <span class="nt">unleash</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">integration</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
 <span class="w">  </span><span class="nt">dry-run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
@@ -1674,7 +1673,8 @@ working for a while, with a warning: see
 <span class="w">  </span><span class="nt">compile-allowance</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2m0s</span><span class="w"> </span><span class="c1">#(10)</span>
 <span class="w">  </span><span class="nt">retry-timed-out</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span><span class="w"> </span><span class="c1">#(14)</span>
 <span class="w">  </span><span class="nt">test-memory-limit</span><span class="p">:</span><span class="w"> </span><span class="s">""</span>
-<span class="w">  </span><span class="nt">map-workers</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span><span class="w"> </span><span class="c1">#(8)</span>
+<span class="w">  </span><span class="nt">test-map-dir</span><span class="p">:</span><span class="w"> </span><span class="s">""</span><span class="w"> </span><span class="c1">#(15)</span>
+<span class="w">  </span><span class="nt">test-map-workers</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span><span class="w"> </span><span class="c1">#(8)</span>
 <span class="w">  </span><span class="nt">cache-dir</span><span class="p">:</span><span class="w"> </span><span class="s">""</span><span class="w"> </span><span class="c1">#(13)</span>
 <span class="w">  </span><span class="nt">cache-salt</span><span class="p">:</span><span class="w"> </span><span class="s">""</span>
 <span class="w">  </span><span class="nt">cache-env-ignore</span><span class="p">:</span><span class="w"> </span><span class="s">""</span>
@@ -1726,7 +1726,8 @@ working for a while, with a warning: see
    values are <code>timed-out</code>, <code>errored</code> and <code>flaky</code>, comma-separated.</li>
 <li>By default <code>0</code>: the test map of <code>test-selection</code> runs half as many of a
    package's tests at once as there are CPUs, at least one. <code>1</code> runs them one
-   at a time. See <a href="../commands/unleash/#map-workers">Map workers</a>.</li>
+   at a time. See <a href="../commands/unleash/#test-map-workers">Test map workers</a>.
+   Formerly <code>map-workers</code>, which is deprecated and works until 2.0.</li>
 <li>By default <code>0s</code>, which means no ceiling. A value needs a unit, such as <code>2m</code>.</li>
 <li>By default <code>2m0s</code>: how long building a mutant's tests may take on top of
     its timeout. <code>0s</code> uses the default.</li>
@@ -1738,9 +1739,10 @@ working for a while, with a warning: see
 <li>By default <code>false</code>. Set to <code>true</code> to run a mutant that times out once
     more, alone, before it is reported.</li>
 <li>By default empty, which means the user cache directory (<code>os.UserCacheDir</code>, such as <code>~/.cache</code>
-    on Linux). Set it, or the <code>GREMLINS_CACHE_DIR</code> environment variable, to keep the test map in one
-    fixed place, for example to save and restore it in CI. This is the test map cache; <code>unleash.cache-dir</code>
-    is the separate mutant verdict cache.</li>
+    on Linux). Set it to keep the test map in one fixed place, for example to save and restore it in CI.
+    The map goes in <code>gremlins/testmap</code> under this directory. <code>unleash.cache-dir</code> is the separate mutant
+    verdict cache. See <a href="../commands/unleash/#test-map-dir">Test map dir</a>. Formerly the top-level <code>cache-dir</code>,
+    set by <code>GREMLINS_CACHE_DIR</code>; both are deprecated and work until 2.0.</li>
 </ol>
 <p>For further information check the specific command documentation.</p>
 <div class="admonition tip">
@@ -1782,7 +1784,8 @@ example.com/app/billing: efficacy 50.00% (1/2) is below 100.00%
   moved package cannot drop its threshold. A run that does not reach a key's
   packages, such as <code>gremlins unleash ./cmd</code> or a <code>--diff</code> run, skips it.</li>
 <li>With <code>--diff</code>, a package may have a mutant or two in the run, so one LIVED
-  mutant reads as 0% or 50%. <code>min-mutants</code> holds a package to its thresholds
+  mutant reads as 0% or 50%. <code>min-mutants</code>, or
+  <code>--threshold-min-mutants</code>, holds a package to its thresholds
   only when it has at least that many mutants (KILLED, LIVED or NOT COVERED);
   by default <code>0</code>, every package is held.</li>
 </ul>

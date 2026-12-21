@@ -1883,17 +1883,6 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#map-workers" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Map workers
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
   <a href="#mutant" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1960,6 +1949,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#test-map-dir" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Test map dir
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#test-map-workers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Test map workers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#test-memory-limit" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1986,6 +1997,17 @@
     <span class="md-ellipsis">
       
         Threshold efficacy
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#threshold-min-mutants" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Threshold min mutants
       
     </span>
   </a>
@@ -2124,7 +2146,7 @@ only count as not covered. To test such a file, run Gremlins where it is built, 
 </tr>
 <tr>
 <td>11</td>
-<td>Mutator coverage is below <code>--threshold-mcover</code>, or a package's is below its threshold</td>
+<td>Mutator coverage is below <code>--threshold-mutant-coverage</code>, or a package's is below its threshold</td>
 </tr>
 <tr>
 <td>12</td>
@@ -2224,7 +2246,7 @@ mutants, and writes it as <code>coverage_reason</code> in the <a href="#output">
 derived from the content of everything the verdict depends on. A later run over the same content
 reuses the verdict instead of running the mutant's tests again.</p>
 <p>To set the directory without this flag, use <code>unleash.cache-dir</code> in the configuration file or
-<code>GREMLINS_UNLEASH_CACHE_DIR</code>. The <a href="#test-selection">test-selection map</a> has its own settings.</p>
+<code>GREMLINS_UNLEASH_CACHE_DIR</code>. The test map has its own setting, <a href="#test-map-dir"><code>--test-map-dir</code></a>.</p>
 <p>The key holds the Gremlins binary, the Go toolchain and its build environment, every variable of
 the environment but <code>PWD</code>, <code>OLDPWD</code>, <code>SHLVL</code>, <code>_</code>, <code>GOTMPDIR</code> and those
 <a href="#cache-env-ignore"><code>--cache-env-ignore</code></a> names, <a href="#cache-salt"><code>--cache-salt</code></a>, <code>--tags</code>,
@@ -2429,7 +2451,7 @@ covered by tests.</p>
 </ul>
 <p>If the changes touch no mutant, for example a change to docs or tests only, no mutant is tested: the run says so
 and exits with code 0, whatever the thresholds. Mutants of the changes that are not covered still fail
-<code>--threshold-mcover</code>.</p>
+<code>--threshold-mutant-coverage</code>.</p>
 <p>If the diff changes Go files but none of them is a file the run walks, for example because the paths do not meet,
 the run lists them and exits with code 20. Without <code>--fail-on</code>, a <code>--diff</code> run can pass while its changed mutants
 time out or error, so Gremlins warns about it.</p>
@@ -2453,7 +2475,8 @@ gremlins<span class="w"> </span>unleash<span class="w"> </span>--diff<span class
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--dry-run
 </code></pre></div>
 <h3 id="statuses-output">Statuses output<a class="headerlink" href="#statuses-output" title="Permanent link">&para;</a></h3>
-<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--output-statuses</code>/<code>-S</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty - show all</p>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--output-statuses</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty - show all</p>
+<p>The short form <code>-S</code> is <a href="../../../upgrading/#deprecated-names">deprecated</a> and works until 2.0.</p>
 <p>Filters stdout to print only statuses from flag. Useful to filter important findings in big project output.
 Alternative to <code>gremlins r | grep LIVED</code> configured from file.</p>
 <p>Flag do not change json file and stats report content.</p>
@@ -2466,7 +2489,7 @@ Alternative to <code>gremlins r | grep LIVED</code> configured from file.</p>
    NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
 </code></pre></div>
 <h4 id="filter-out-out-skipped-killed">Filter out out <code>SKIPPED</code>, <code>KILLED</code>.<a class="headerlink" href="#filter-out-out-skipped-killed" title="Permanent link">&para;</a></h4>
-<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--S<span class="w"> </span>lctv
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output-statuses<span class="w"> </span>lctv
 </code></pre></div>
 <p>Output</p>
 <div class="highlight"><pre><span></span><code>         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
@@ -2567,19 +2590,6 @@ slightly different results depending on your test suite.</p>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--invert-negatives</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>true</code></p>
 <p>Enables/disables the <a href="../../mutations/invert_negatives/">INVERT NEGATIVES</a> mutant type.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--invert_negatives<span class="o">=</span><span class="nb">false</span>
-</code></pre></div>
-<h3 id="map-workers">Map workers<a class="headerlink" href="#map-workers" title="Permanent link">&para;</a></h3>
-<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--map-workers</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>0</code> (half the CPUs)</p>
-<p>How many of a package's tests the <a href="#test-selection">test-selection</a> map runs at once, each in
-its own process. <code>0</code> means half the CPUs, at least one; <code>1</code> maps one test at a time.</p>
-<p>Above one, each mapping run passes <code>-test.v</code> so that Gremlins can see a skip. A test that fails
-or skips beside others is run again alone, and that run is the one the map keeps, so tests that
-share a port, a database or a file in the module cannot change the map by running side by side;
-they only cost a second run. If a test still fails alone, its package runs its whole suite for
-every mutant, as it does with one worker.</p>
-<p>Lower it when the tests are heavy enough that several at once would exhaust memory or a shared
-service:</p>
-<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--map-workers<span class="o">=</span><span class="m">1</span>
 </code></pre></div>
 <h3 id="mutant">Mutant<a class="headerlink" href="#mutant" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--mutant</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
@@ -2820,6 +2830,34 @@ twice, so each one costs a second timeout.</p>
 A negative value is rejected.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--test-cpu<span class="o">=</span><span class="m">1</span>
 </code></pre></div>
+<h3 id="test-map-dir">Test map dir<a class="headerlink" href="#test-map-dir" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--test-map-dir</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>""</code> (the user cache directory)</p>
+<p>The test map records which of your tests execute which lines, so that <a href="#test-selection"><code>--test-selection</code></a> can pick
+the tests to run for each mutant.</p>
+<p>This flag names the directory Gremlins keeps the map <strong>under</strong>, not the map's own directory: the files go in
+<code>gremlins/testmap</code> inside it. With <code>--test-map-dir=/var/cache</code>, they are in <code>/var/cache/gremlins/testmap</code>. By default
+that directory is the user cache directory, such as <code>~/.cache</code> on Linux.</p>
+<p>Set it to keep the map in a fixed place, for example to save and restore it in CI:</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--test-map-dir<span class="o">=</span><span class="s2">"</span><span class="nv">$RUNNER_TEMP</span><span class="s2">/gremlins-cache"</span>
+</code></pre></div>
+<p>To set it without this flag, use <code>unleash.test-map-dir</code> in the configuration file or <code>GREMLINS_UNLEASH_TEST_MAP_DIR</code>.
+It does not turn on the verdict cache, which is <a href="#cache-dir"><code>--cache-dir</code></a>.</p>
+<p>The top-level key <code>cache-dir</code> and the variable <code>GREMLINS_CACHE_DIR</code> are
+<a href="../../../upgrading/#deprecated-names">deprecated</a> and work until 2.0.</p>
+<h3 id="test-map-workers">Test map workers<a class="headerlink" href="#test-map-workers" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--test-map-workers</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>0</code> (half the CPUs)</p>
+<p>Formerly <code>--map-workers</code>, which is <a href="../../../upgrading/#deprecated-names">deprecated</a> and works until 2.0.</p>
+<p>How many of a package's tests the <a href="#test-map-dir">test map</a> runs at once, each in
+its own process. <code>0</code> means half the CPUs, at least one; <code>1</code> maps one test at a time.</p>
+<p>Above one, each mapping run passes <code>-test.v</code> so that Gremlins can see a skip. A test that fails
+or skips beside others is run again alone, and that run is the one the map keeps, so tests that
+share a port, a database or a file in the module cannot change the map by running side by side;
+they only cost a second run. If a test still fails alone, its package runs its whole suite for
+every mutant, as it does with one worker.</p>
+<p>Lower it when the tests are heavy enough that several at once would exhaust memory or a shared
+service:</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--test-map-workers<span class="o">=</span><span class="m">1</span>
+</code></pre></div>
 <h3 id="test-memory-limit">Test memory limit<a class="headerlink" href="#test-memory-limit" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--test-memory-limit</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>""</code> (no limit)</p>
 <p>A cap on the memory each mutant's test run may use. A mutant can turn a loop
@@ -2851,9 +2889,10 @@ pattern. When a mutant survives, the report names the tests that ran against it:
 </code></pre></div>
 <p>Go's coverage profile does not record which test executed a block, so Gremlins builds a map
 first: it compiles each package's test binary once and runs each test on its own with coverage.
-The map is cached under <code>gremlins/testmap</code> in the user cache directory. To put that subdirectory
-under a fixed path (for example, in CI), set the top-level <code>cache-dir</code> in the configuration file
-or <code>GREMLINS_CACHE_DIR</code>. Neither setting enables <a href="#cache-dir">verdict caching</a>.
+This is the test map: "test" here means your tests, while in <code>--test-cpu</code> and <code>--test-memory-limit</code>
+it means the process that runs them. The map is cached under <code>gremlins/testmap</code> in the user cache
+directory, or in the one <a href="#test-map-dir"><code>--test-map-dir</code></a> names, and
+<a href="#test-map-workers"><code>--test-map-workers</code></a> sets how many tests run at once to build it.
 The map keeps one file per package of each module checkout, so a run scoped to one package keeps
 the rest of the map. A package is re-mapped only when what its test binary is built from or a file
 under its <code>testdata</code> directory
@@ -2932,8 +2971,16 @@ has no efficacy and does not fail this threshold. The value must be between 0 an
 <p>The <em>test efficacy</em> is calculated as <code>KILLED / (KILLED + LIVED)</code> and assesses how effective are the tests.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--threshold-efficacy<span class="w"> </span><span class="m">80</span>
 </code></pre></div>
+<h3 id="threshold-min-mutants">Threshold min mutants<a class="headerlink" href="#threshold-min-mutants" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--threshold-min-mutants</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: 0</p>
+<p>How many mutants (KILLED, LIVED or NOT COVERED) a package listed under <code>unleash.threshold.packages</code> needs before its
+own thresholds hold. It has no effect on the thresholds of the run as a whole. By default it is zero, which holds every
+listed package. See <a href="../../configuration/#package-thresholds">Package thresholds</a>.</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--diff<span class="w"> </span>origin/main<span class="w"> </span>--threshold-min-mutants<span class="w"> </span><span class="m">5</span>
+</code></pre></div>
 <h3 id="threshold-mutant-coverage">Threshold mutant coverage<a class="headerlink" href="#threshold-mutant-coverage" title="Permanent link">&para;</a></h3>
-<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--threshold-mcover</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: 0</p>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--threshold-mutant-coverage</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: 0</p>
+<p>Formerly <code>--threshold-mcover</code>, which is <a href="../../../upgrading/#deprecated-names">deprecated</a> and works until 2.0.</p>
 <p>When set, it makes Gremlins exit with an error (code 11) if the
 <em>mutant coverage</em> is below the threshold. The threshold is satisfied when the
 actual coverage is greater than or equal to the configured value. By default
@@ -2941,7 +2988,7 @@ it is zero, which means Gremlins never exits with an error. A run with no
 killed, lived or not covered mutant does not fail this threshold. The value must be between 0 and 100.</p>
 <p>The <em>mutant coverage</em> is calculated as <code>(KILLED + LIVED) / (KILLED + LIVED + NOT_COVERED)</code> and assesses how many mutants
 are covered by tests.</p>
-<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--threshold-mcover<span class="w"> </span><span class="m">80</span>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--threshold-mutant-coverage<span class="w"> </span><span class="m">80</span>
 </code></pre></div>
 <p>Both thresholds can also be set for single packages in the configuration
 file: see <a href="../../configuration/#package-thresholds">Package thresholds</a>.</p>
