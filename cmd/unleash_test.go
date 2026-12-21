@@ -183,11 +183,6 @@ func TestUnleash(t *testing.T) {
 			defValue: "true",
 		},
 		{
-			name:     "map-workers",
-			flagType: "int",
-			defValue: "0",
-		},
-		{
 			name:      "output",
 			shorthand: "o",
 			flagType:  "string",
@@ -215,12 +210,27 @@ func TestUnleash(t *testing.T) {
 			defValue: "0",
 		},
 		{
+			name:     "test-map-dir",
+			flagType: "string",
+			defValue: "",
+		},
+		{
+			name:     "test-map-workers",
+			flagType: "int",
+			defValue: "0",
+		},
+		{
 			name:     "threshold-efficacy",
 			flagType: "float64",
 			defValue: "0",
 		},
 		{
-			name:     "threshold-mcover",
+			name:     "threshold-min-mutants",
+			flagType: "int",
+			defValue: "0",
+		},
+		{
+			name:     "threshold-mutant-coverage",
 			flagType: "float64",
 			defValue: "0",
 		},
@@ -375,7 +385,7 @@ func TestUnleashFlagsPropagateToConfiguration(t *testing.T) {
 		t.Fatal("newUnleashCmd should not fail")
 	}
 	c.cmd.RunE = func(_ *cobra.Command, _ []string) error { return nil }
-	c.cmd.SetArgs([]string{"--threshold-efficacy", "50", "--threshold-mcover", "25", "--workers", "4", "--timeout-min", "90s", "--cross-package"})
+	c.cmd.SetArgs([]string{"--threshold-efficacy", "50", "--threshold-mutant-coverage", "25", "--workers", "4", "--timeout-min", "90s", "--cross-package"})
 	if err := c.cmd.Execute(); err != nil {
 		t.Fatal("Execute should not fail")
 	}
@@ -1127,7 +1137,7 @@ func TestTestMapCacheDir(t *testing.T) {
 
 	t.Run("the configured cache directory", func(t *testing.T) {
 		dir := t.TempDir()
-		viper.Set(configuration.GremlinsCacheDirKey, dir)
+		viper.Set(configuration.UnleashTestMapDirKey, dir)
 		defer viper.Reset()
 
 		got, err := testMapCacheDir()
@@ -1139,7 +1149,7 @@ func TestTestMapCacheDir(t *testing.T) {
 	t.Run("a relative cache directory is made absolute", func(t *testing.T) {
 		root := t.TempDir()
 		t.Chdir(root)
-		viper.Set(configuration.GremlinsCacheDirKey, "cache")
+		viper.Set(configuration.UnleashTestMapDirKey, "cache")
 		defer viper.Reset()
 
 		got, err := testMapCacheDir()
@@ -1174,7 +1184,7 @@ func TestRunCreatesTheTestMapCacheDirBeforeTheTests(t *testing.T) {
 		}
 	}
 	t.Chdir(root)
-	viper.Set(configuration.GremlinsCacheDirKey, cache)
+	viper.Set(configuration.UnleashTestMapDirKey, cache)
 	viper.Set(configuration.UnleashWorkersKey, 1)
 	viper.Set(configuration.MutantTypeEnabledKey(mutator.ArithmeticBase), true)
 	defer viper.Reset()

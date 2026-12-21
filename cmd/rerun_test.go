@@ -171,7 +171,7 @@ func TestUnleashRerunsOneMutantByID(t *testing.T) {
 			viper.Set(configuration.UnleashTestSelectionKey, tc.selection)
 			// One map worker, so the log has no "tests at a time" line to
 			// miscount as a tested mutant.
-			viper.Set(configuration.UnleashMapWorkersKey, 1)
+			viper.Set(configuration.UnleashTestMapWorkersKey, 1)
 			if tc.selection {
 				// A fresh test map cache, keeping Go's build cache where it was.
 				gocache, err := exec.Command("go", "env", "GOCACHE").Output()

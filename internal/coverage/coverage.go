@@ -162,7 +162,7 @@ func New(workdir string, mod gomodule.GoModule, opts ...Option) *Coverage {
 	return NewWithCmd(exec.Command, workdir, mod, opts...)
 }
 
-// mapWorkersFrom reads --map-workers: 0 is half the CPUs, and the result is at
+// mapWorkersFrom reads --test-map-workers: 0 is half the CPUs, and the result is at
 // least 1. A test that fails or skips beside others is re-run alone, so running
 // tests side by side cannot change the map.
 func mapWorkersFrom(n int) int {
@@ -183,7 +183,7 @@ func NewWithCmd(cmdContext execContext, workdir string, mod gomodule.GoModule, o
 	profileElapsed := configuration.Get[string](configuration.UnleashCoverageElapsedKey)
 	profileOut := configuration.Get[string](configuration.UnleashCoverageProfileOutKey)
 	root, _ := filepath.Abs(mod.Root)
-	mapWorkers := mapWorkersFrom(configuration.Get[int](configuration.UnleashMapWorkersKey))
+	mapWorkers := mapWorkersFrom(configuration.Get[int](configuration.UnleashTestMapWorkersKey))
 
 	// The test map's binaries run in their package directories, so the paths
 	// it hands them need an absolute work dir.

@@ -114,7 +114,7 @@ var errorMapping = map[ErrorType]int{
 // meanings say what each exit code tells a script or an agent, for --help.
 var meanings = map[ErrorType]string{
 	EfficacyThreshold:       "test efficacy is below --threshold-efficacy, or a package's is below its threshold",
-	MutantCoverageThreshold: "mutator coverage is below --threshold-mcover, or a package's is below its threshold",
+	MutantCoverageThreshold: "mutator coverage is below --threshold-mutant-coverage, or a package's is below its threshold",
 	FailOnStatus:            "a mutant ended in a status listed in --fail-on",
 	MutantLived:             "--mutant: a mutant LIVED",
 	MutantNotCovered:        "--mutant: a mutant is NOT COVERED",

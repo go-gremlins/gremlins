@@ -24,25 +24,47 @@ import (
 	"github.com/go-gremlins/gremlins/internal/configuration"
 )
 
-// SetRenamed registers the old flag of each setting in table, hidden, with the
-// type of the new one, which must be in all. It is not bound to the
-// configuration: ApplyRenamed passes its value on.
+// oldFlag is a deprecated way to write a flag.
+type oldFlag struct {
+	name      string // in the flag set
+	shorthand string
+	typed     string // on the command line
+}
+
+// oldFlags returns the old flags of r: its old name, and the letter it lost.
+func oldFlags(r configuration.Renamed) []oldFlag {
+	var old []oldFlag
+	if r.OldFlag != "" {
+		old = append(old, oldFlag{name: r.OldFlag, typed: "--" + r.OldFlag})
+	}
+	if r.OldShorthand != "" {
+		// pflag refuses a long flag starting with a dash, so this name cannot be
+		// typed: only the letter works.
+		name := "-" + r.OldShorthand
+		old = append(old, oldFlag{name: name, shorthand: r.OldShorthand, typed: name})
+	}
+
+	return old
+}
+
+// SetRenamed registers the old flags of each setting in table, hidden, with the
+// type of the new one, which must be in all. They are not bound to the
+// configuration: ApplyRenamed passes their value on.
 func SetRenamed(fs *pflag.FlagSet, all []*Flag, table []configuration.Renamed) error {
 	byName := make(map[string]*Flag, len(all))
 	for _, f := range all {
 		byName[f.Name] = f
 	}
 	for _, r := range table {
-		if r.OldFlag == "" {
-			continue
-		}
-		f, ok := byName[r.NewFlag]
-		if !ok {
-			return fmt.Errorf("--%s is renamed to --%s, which is not a flag", r.OldFlag, r.NewFlag)
-		}
-		define(&Flag{Name: r.OldFlag, DefaultV: f.DefaultV, Usage: f.Usage}, fs)
-		if err := fs.MarkHidden(r.OldFlag); err != nil {
-			return err
+		for _, old := range oldFlags(r) {
+			f, ok := byName[r.NewFlag]
+			if !ok {
+				return fmt.Errorf("%s is renamed to --%s, which is not a flag", old.typed, r.NewFlag)
+			}
+			define(&Flag{Name: old.name, Shorthand: old.shorthand, DefaultV: f.DefaultV, Usage: f.Usage}, fs)
+			if err := fs.MarkHidden(old.name); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -55,17 +77,19 @@ func SetRenamed(fs *pflag.FlagSet, all []*Flag, table []configuration.Renamed) e
 func ApplyRenamed(fs *pflag.FlagSet, table []configuration.Renamed) []string {
 	var warnings []string
 	for _, r := range table {
-		if r.OldFlag == "" || !fs.Changed(r.OldFlag) {
-			continue
+		for _, old := range oldFlags(r) {
+			if !fs.Changed(old.name) {
+				continue
+			}
+			newFlag := fs.Lookup(r.NewFlag)
+			ignored := newFlag.Changed
+			if !ignored {
+				// The configuration reads the flag itself, so it sees the new value.
+				newFlag.Value = fs.Lookup(old.name).Value
+				newFlag.Changed = true
+			}
+			warnings = append(warnings, configuration.DeprecationWarning(old.typed, "", "--"+r.NewFlag, ignored))
 		}
-		oldFlag, newFlag := fs.Lookup(r.OldFlag), fs.Lookup(r.NewFlag)
-		ignored := newFlag.Changed
-		if !ignored {
-			// The configuration reads the flag itself, so it sees the new value.
-			newFlag.Value = oldFlag.Value
-			newFlag.Changed = true
-		}
-		warnings = append(warnings, configuration.DeprecationWarning("--"+r.OldFlag, "", "--"+r.NewFlag, ignored))
 	}
 
 	return warnings

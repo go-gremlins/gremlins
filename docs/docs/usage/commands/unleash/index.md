@@ -36,7 +36,7 @@ Every exit code `unleash` uses. Scripts and agents can rely on them: a code keep
 | 0    | The run passed, or no mutant was in scope (the report says nothing was tested); with `--mutant`, every mutant was KILLED |
 | 1    | Gremlins could not run (see below)                                                                                       |
 | 10   | Test efficacy is below `--threshold-efficacy`, or a package's is below its threshold                                     |
-| 11   | Mutator coverage is below `--threshold-mcover`, or a package's is below its threshold                                    |
+| 11   | Mutator coverage is below `--threshold-mutant-coverage`, or a package's is below its threshold                           |
 | 12   | A mutant ended in a status listed in `--fail-on`                                                                         |
 | 13   | `--mutant`: a mutant LIVED                                                                                               |
 | 14   | `--mutant`: a mutant is NOT COVERED                                                                                      |
@@ -125,7 +125,7 @@ derived from the content of everything the verdict depends on. A later run over 
 reuses the verdict instead of running the mutant's tests again.
 
 To set the directory without this flag, use `unleash.cache-dir` in the configuration file or
-`GREMLINS_UNLEASH_CACHE_DIR`. The [test-selection map](#test-selection) has its own settings.
+`GREMLINS_UNLEASH_CACHE_DIR`. The test map has its own setting, [`--test-map-dir`](#test-map-dir).
 
 The key holds the Gremlins binary, the Go toolchain and its build environment, every variable of
 the environment but `PWD`, `OLDPWD`, `SHLVL`, `_`, `GOTMPDIR` and those
@@ -419,7 +419,7 @@ How the base is read depends on the repository:
 
 If the changes touch no mutant, for example a change to docs or tests only, no mutant is tested: the run says so
 and exits with code 0, whatever the thresholds. Mutants of the changes that are not covered still fail
-`--threshold-mcover`.
+`--threshold-mutant-coverage`.
 
 If the diff changes Go files but none of them is a file the run walks, for example because the paths do not meet,
 the run lists them and exits with code 20. Without `--fail-on`, a `--diff` run can pass while its changed mutants
@@ -464,7 +464,9 @@ gremlins unleash --dry-run
 
 ### Statuses output
 
-:material-flag: `--output-statuses`/`-S` · :material-sign-direction: Default: empty - show all
+:material-flag: `--output-statuses` · :material-sign-direction: Default: empty - show all
+
+The short form `-S` is [deprecated](../../../upgrading.md#deprecated-names) and works until 2.0.
 
 Filters stdout to print only statuses from flag. Useful to filter important findings in big project output.
 Alternative to `gremlins r | grep LIVED` configured from file.
@@ -489,7 +491,7 @@ Output
 #### Filter out out `SKIPPED`, `KILLED`.
 
 ```shell
-gremlins unleash --S lctv
+gremlins unleash --output-statuses lctv
 ```
 
 Output
@@ -654,26 +656,6 @@ Enables/disables the [INVERT NEGATIVES](../../mutations/invert_negatives.md) mut
 
 ```shell
 gremlins unleash --invert_negatives=false
-```
-
-### Map workers
-
-:material-flag: `--map-workers` · :material-sign-direction: Default: `0` (half the CPUs)
-
-How many of a package's tests the [test-selection](#test-selection) map runs at once, each in
-its own process. `0` means half the CPUs, at least one; `1` maps one test at a time.
-
-Above one, each mapping run passes `-test.v` so that Gremlins can see a skip. A test that fails
-or skips beside others is run again alone, and that run is the one the map keeps, so tests that
-share a port, a database or a file in the module cannot change the map by running side by side;
-they only cost a second run. If a test still fails alone, its package runs its whole suite for
-every mutant, as it does with one worker.
-
-Lower it when the tests are heavy enough that several at once would exhaust memory or a shared
-service:
-
-```shell
-gremlins unleash --map-workers=1
 ```
 
 ### Mutant
@@ -963,6 +945,51 @@ A negative value is rejected.
 gremlins unleash --test-cpu=1
 ```
 
+### Test map dir
+
+:material-flag: `--test-map-dir` · :material-sign-direction: Default: `""` (the user cache directory)
+
+The test map records which of your tests execute which lines, so that [`--test-selection`](#test-selection) can pick
+the tests to run for each mutant.
+
+This flag names the directory Gremlins keeps the map **under**, not the map's own directory: the files go in
+`gremlins/testmap` inside it. With `--test-map-dir=/var/cache`, they are in `/var/cache/gremlins/testmap`. By default
+that directory is the user cache directory, such as `~/.cache` on Linux.
+
+Set it to keep the map in a fixed place, for example to save and restore it in CI:
+
+```shell
+gremlins unleash --test-map-dir="$RUNNER_TEMP/gremlins-cache"
+```
+
+To set it without this flag, use `unleash.test-map-dir` in the configuration file or `GREMLINS_UNLEASH_TEST_MAP_DIR`.
+It does not turn on the verdict cache, which is [`--cache-dir`](#cache-dir).
+
+The top-level key `cache-dir` and the variable `GREMLINS_CACHE_DIR` are
+[deprecated](../../../upgrading.md#deprecated-names) and work until 2.0.
+
+### Test map workers
+
+:material-flag: `--test-map-workers` · :material-sign-direction: Default: `0` (half the CPUs)
+
+Formerly `--map-workers`, which is [deprecated](../../../upgrading.md#deprecated-names) and works until 2.0.
+
+How many of a package's tests the [test map](#test-map-dir) runs at once, each in
+its own process. `0` means half the CPUs, at least one; `1` maps one test at a time.
+
+Above one, each mapping run passes `-test.v` so that Gremlins can see a skip. A test that fails
+or skips beside others is run again alone, and that run is the one the map keeps, so tests that
+share a port, a database or a file in the module cannot change the map by running side by side;
+they only cost a second run. If a test still fails alone, its package runs its whole suite for
+every mutant, as it does with one worker.
+
+Lower it when the tests are heavy enough that several at once would exhaust memory or a shared
+service:
+
+```shell
+gremlins unleash --test-map-workers=1
+```
+
 ### Test memory limit
 
 :material-flag: `--test-memory-limit` · :material-sign-direction: Default: `""` (no limit)
@@ -1008,9 +1035,10 @@ pattern. When a mutant survives, the report names the tests that ran against it:
 
 Go's coverage profile does not record which test executed a block, so Gremlins builds a map
 first: it compiles each package's test binary once and runs each test on its own with coverage.
-The map is cached under `gremlins/testmap` in the user cache directory. To put that subdirectory
-under a fixed path (for example, in CI), set the top-level `cache-dir` in the configuration file
-or `GREMLINS_CACHE_DIR`. Neither setting enables [verdict caching](#cache-dir).
+This is the test map: "test" here means your tests, while in `--test-cpu` and `--test-memory-limit`
+it means the process that runs them. The map is cached under `gremlins/testmap` in the user cache
+directory, or in the one [`--test-map-dir`](#test-map-dir) names, and
+[`--test-map-workers`](#test-map-workers) sets how many tests run at once to build it.
 The map keeps one file per package of each module checkout, so a run scoped to one package keeps
 the rest of the map. A package is re-mapped only when what its test binary is built from or a file
 under its `testdata` directory
@@ -1084,9 +1112,23 @@ The _test efficacy_ is calculated as `KILLED / (KILLED + LIVED)` and assesses ho
 gremlins unleash --threshold-efficacy 80
 ```
 
+### Threshold min mutants
+
+:material-flag: `--threshold-min-mutants` · :material-sign-direction: Default: 0
+
+How many mutants (KILLED, LIVED or NOT COVERED) a package listed under `unleash.threshold.packages` needs before its
+own thresholds hold. It has no effect on the thresholds of the run as a whole. By default it is zero, which holds every
+listed package. See [Package thresholds](../../configuration.md#package-thresholds).
+
+```shell
+gremlins unleash --diff origin/main --threshold-min-mutants 5
+```
+
 ### Threshold mutant coverage
 
-:material-flag: `--threshold-mcover` · :material-sign-direction: Default: 0
+:material-flag: `--threshold-mutant-coverage` · :material-sign-direction: Default: 0
+
+Formerly `--threshold-mcover`, which is [deprecated](../../../upgrading.md#deprecated-names) and works until 2.0.
 
 When set, it makes Gremlins exit with an error (code 11) if the
 _mutant coverage_ is below the threshold. The threshold is satisfied when the
@@ -1098,7 +1140,7 @@ The _mutant coverage_ is calculated as `(KILLED + LIVED) / (KILLED + LIVED + NOT
 are covered by tests.
 
 ```shell
-gremlins unleash --threshold-mcover 80
+gremlins unleash --threshold-mutant-coverage 80
 ```
 
 Both thresholds can also be set for single packages in the configuration

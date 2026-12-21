@@ -32,12 +32,9 @@ import (
 const maxSuggestionDistance = 3
 
 // knownKeys returns every key a config file or environment variable may set.
-// Only cache-dir has no unleash flag behind it: it is the test map cache root,
-// set by the cache-dir key or GREMLINS_CACHE_DIR.
 func knownKeys() []string {
 	keys := []string{
 		GremlinsSilentKey,
-		GremlinsCacheDirKey,
 		UnleashDryRunKey,
 		UnleashOutputStatusesKey,
 		UnleashOutputKey,
@@ -58,7 +55,8 @@ func knownKeys() []string {
 		UnleashIntegrationMode,
 		UnleashCrossPackageKey,
 		UnleashTestSelectionKey,
-		UnleashMapWorkersKey,
+		UnleashTestMapDirKey,
+		UnleashTestMapWorkersKey,
 		UnleashFailOnKey,
 		UnleashConfirmKillsKey,
 		UnleashExcludeFiles,

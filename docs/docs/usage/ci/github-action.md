@@ -144,10 +144,17 @@ runs:
           cache: true
 ```
 
-The action restores the map before the run and saves it after, even when the run fails its thresholds. It points
-`GREMLINS_CACHE_DIR` at `$RUNNER_TEMP/gremlins-cache`, or caches your own `GREMLINS_CACHE_DIR` if the workflow sets
-it. The variable takes precedence over a `cache-dir` set in `.gremlins.yaml`, so with `cache: true` Gremlins keeps its
-caches in the cached directory. Pull requests restore maps saved on their base branch, so runs on `main` warm the cache for every pull request.
+The action restores the map before the run and saves it after, even when the run fails its thresholds. It sets the
+variable your Gremlins version reads, `GREMLINS_UNLEASH_TEST_MAP_DIR`, to `$RUNNER_TEMP/gremlins-cache`, or caches your
+own directory if the workflow sets that variable. The variable takes precedence over an `unleash.test-map-dir` set in
+`.gremlins.yaml`, so with `cache: true` Gremlins keeps its map in the cached directory. Don't pass
+[`--test-map-dir`](../commands/unleash/index.md#test-map-dir) in `args` with `cache: true`: the flag wins over the
+variable, and the action would cache the wrong directory.
+
+If the workflow sets `GREMLINS_CACHE_DIR`, the variable's [deprecated](../../upgrading.md#deprecated-names) name, the
+action still caches that directory, and Gremlins prints a warning about it.
+
+Pull requests restore maps saved on their base branch, so runs on `main` warm the cache for every pull request.
 
 Each run saves a new cache entry, and GitHub evicts the oldest once the repository reaches its cache limit (10 GB by
 default). Only the test map is cached: the verdict cache ([`--cache-dir`](../commands/unleash/index.md#cache-dir))
@@ -177,7 +184,7 @@ too low, pass Gremlins' thresholds in `args`:
 ```yaml
       - uses: go-gremlins/gremlins-action@v2
         with:
-          args: --threshold-efficacy 80 --threshold-mcover 70
+          args: --threshold-efficacy 80 --threshold-mutant-coverage 70
 ```
 
 Gremlins exits with an error when test efficacy or mutant coverage (in percent) is below the given value.
