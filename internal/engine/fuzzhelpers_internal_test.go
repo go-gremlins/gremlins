@@ -165,7 +165,7 @@ func renderDirective(s directiveScope) string {
 	if !s.all {
 		keys := make([]string, 0, len(s.types))
 		for mt := range s.types {
-			keys = append(keys, configKeyForType(mt))
+			keys = append(keys, configuration.TypeConfigName(mt.String()))
 		}
 		slices.Sort(keys)
 		list = strings.Join(keys, ",")

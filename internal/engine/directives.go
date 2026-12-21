@@ -198,7 +198,7 @@ func parseDirective(set *token.FileSet, c *ast.Comment) (directiveScope, bool) {
 			mt, ok = mutatorTypeByOldConfigKey(name)
 			if ok {
 				warnOnce(configuration.DeprecationWarning(name,
-					fmt.Sprintf(" in the //nomutant directive at %s", pos), configKeyForType(mt), false))
+					fmt.Sprintf(" in the //nomutant directive at %s", pos), configuration.TypeConfigName(mt.String()), false))
 			}
 		}
 		if !ok {
@@ -251,7 +251,7 @@ func splitTypeListAndReason(rest string) (string, string) {
 // to its mutator.Type.
 func mutatorTypeByConfigKey(name string) (mutator.Type, bool) {
 	for _, mt := range mutator.Types {
-		if configKeyForType(mt) == name {
+		if configuration.TypeConfigName(mt.String()) == name {
 			return mt, true
 		}
 	}
@@ -274,18 +274,12 @@ func warnOnce(warning string) {
 // "invert-bwassign", to the type.
 func mutatorTypeByOldConfigKey(name string) (mutator.Type, bool) {
 	for _, r := range mutator.RenamedTypes {
-		if strings.ToLower(strings.ReplaceAll(r.Old, "_", "-")) == name {
+		if configuration.TypeConfigName(r.Old) == name {
 			return r.Type, true
 		}
 	}
 
 	return 0, false
-}
-
-func configKeyForType(mt mutator.Type) string {
-	s := strings.ReplaceAll(mt.String(), "_", "-")
-
-	return strings.ToLower(s)
 }
 
 // collectTokenLines returns the lines on which a node starts or ends, so a

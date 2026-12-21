@@ -743,11 +743,8 @@ func mutantTypeFlags() []*flags.Flag {
 	fls := make([]*flags.Flag, 0, len(mutator.Types))
 	for _, mt := range mutator.Types {
 		name := mt.String()
-		param := strings.ReplaceAll(name, "_", "-")
-		param = strings.ToLower(param)
-
 		fls = append(fls, &flags.Flag{
-			Name:     param,
+			Name:     configuration.TypeConfigName(name),
 			CfgKey:   configuration.MutantTypeEnabledKey(mt),
 			DefaultV: configuration.IsDefaultEnabled(mt),
 			Usage:    fmt.Sprintf("enable %q mutants", name),

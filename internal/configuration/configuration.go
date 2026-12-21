@@ -184,12 +184,12 @@ func bindEnv() error {
 //	 		mutant-name:
 //	 			enabled: [bool]
 func MutantTypeEnabledKey(mt mutator.Type) string {
-	return fmt.Sprintf("mutants.%s.enabled", typeConfigName(mt.String()))
+	return fmt.Sprintf("mutants.%s.enabled", TypeConfigName(mt.String()))
 }
 
-// typeConfigName is the name of a mutator type in config keys and flags, such
+// TypeConfigName is the name of a mutator type in config keys and flags, such
 // as "arithmetic-base" for ARITHMETIC_BASE.
-func typeConfigName(name string) string {
+func TypeConfigName(name string) string {
 	return strings.ToLower(strings.ReplaceAll(name, "_", "-"))
 }
 

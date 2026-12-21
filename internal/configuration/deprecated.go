@@ -76,7 +76,7 @@ var renamedSettings = append([]Renamed{
 func renamedMutators() []Renamed {
 	table := make([]Renamed, 0, len(mutator.RenamedTypes))
 	for _, r := range mutator.RenamedTypes {
-		oldName, newName := typeConfigName(r.Old), typeConfigName(r.Type.String())
+		oldName, newName := TypeConfigName(r.Old), TypeConfigName(r.Type.String())
 		table = append(table, Renamed{
 			OldKey:  "mutants." + oldName + ".enabled",
 			NewKey:  MutantTypeEnabledKey(r.Type),

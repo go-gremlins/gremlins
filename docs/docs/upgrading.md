@@ -20,6 +20,8 @@ WARNING: --old-name is deprecated, use --new-name
   names are set in the same place, the new one wins and the warning says so.
 - [`--silent`](usage/commands/index.md#silent) hides the warnings.
 - After the next major release, the old configuration key fails the run with an error that names its replacement.
+- After the next major release, an old mutator name in a `//nomutant` directive is reported as an unknown type and
+  ignored, so the mutants it suppressed are tested again, and an old `--mutant` ID matches no mutant and fails the run.
 
 These names are deprecated and work until 2.0:
 
@@ -45,7 +47,7 @@ These names are deprecated and work until 2.0:
 
 `unleash.cache-dir`, the verdict cache, keeps its name.
 
-## 0.10.0
+## 0.11.0
 
 ### Breaking changes
 
@@ -54,8 +56,8 @@ These names are deprecated and work until 2.0:
   `id`, in the console, and in `--ci-output`. In `mutator_statistics`, `invert_loop_ctrl` is now `invert_loop_control`.
   A script that matches the old names must use the new ones. Their old names still work as input: see
   [Deprecated names](#deprecated-names).
-- **The [verdict cache](usage/commands/unleash/index.md#cache-dir) misses once for these two mutators**, since their
-  mutant IDs changed: their mutants run again on the first run after upgrading.
+
+## 0.10.0
 
 ### Your scores may change
 
