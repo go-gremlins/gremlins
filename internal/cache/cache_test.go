@@ -387,9 +387,14 @@ func TestStoreFailsToWrite(t *testing.T) {
 	if len(entries) != 1 {
 		t.Errorf("the temporary file was left behind: %v", entries)
 	}
-	// Its directory taken by a file cannot be made.
-	k2 := strings.Repeat("ab", 32)
-	writeFile(t, c.dir, "ab", "")
+	// Its directory taken by a file cannot be made. The first key's own
+	// directory, whose name comes from a hash, must not be the one taken.
+	prefix := "ab"
+	if strings.HasPrefix(k, prefix) {
+		prefix = "cd"
+	}
+	k2 := strings.Repeat(prefix, 32)
+	writeFile(t, c.dir, prefix, "")
 	if _, err := c.Store(k2, testPkg, mutator.Lived, ev); err == nil {
 		t.Error("stored under a file")
 	}
@@ -772,5 +777,33 @@ func TestAnInputEditedDuringTheRunIsNotStored(t *testing.T) {
 	}
 	if stored, err := c.Store(k, testPkg, mutator.Lived, ev); err != nil || stored {
 		t.Fatalf("an input edited during the run was stored: %v %v", stored, err)
+	}
+}
+
+func TestPathFormsResolvesALinkOnTheWay(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "real")
+	if err := os.Mkdir(target, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, target, "f.txt", "")
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+	resolved, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"f.txt", "missing.txt"} {
+		got := pathForms(filepath.Join(link, name))
+		want := []string{filepath.Join(link, name), filepath.Join(resolved, name)}
+		if !slices.Equal(got, want) {
+			t.Errorf("pathForms(link/%s) = %v, want %v", name, got, want)
+		}
+	}
+	plain := filepath.Join(resolved, "f.txt")
+	if got := pathForms(plain); !slices.Equal(got, []string{plain}) {
+		t.Errorf("pathForms(%s) = %v, want the path alone", plain, got)
 	}
 }
