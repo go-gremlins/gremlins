@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"go/token"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -1224,6 +1225,54 @@ func TestUnleashHelpListsTheExitCodes(t *testing.T) {
 	for _, want := range []string{"Exit codes:", "\n    0  ", "\n    1  ", execution.Explain(), "\n  130  "} {
 		if !strings.Contains(c.cmd.Long, want) {
 			t.Errorf("unleash --help lacks %q:\n%s", want, c.cmd.Long)
+		}
+	}
+}
+
+func TestUnleashWritesCIOutputInTheCallingDirectory(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go tool")
+	}
+	dir := filepath.Join(rerunModule(t), "other")
+	t.Chdir(dir)
+	viper.Set(configuration.UnleashCIOutputKey, "ci.out")
+	viper.Set(configuration.MutantTypeEnabledKey(mutator.ConditionalsNegation), true)
+	defer viper.Reset()
+
+	if err := runUnleash(context.Background())(nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	data, err := fs.ReadFile(os.DirFS(dir), "ci.out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "mutants-total=") {
+		t.Errorf("want the mutant count in ci.out, got %s", data)
+	}
+}
+
+// --ci-output resolves a relative path the same way as --output, so the two
+// agree on a path with .. or a trailing separator.
+func TestUnleashResolvesCIOutputLikeOutput(t *testing.T) {
+	defer viper.Reset()
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	for _, path := range []string{filepath.FromSlash("sub/../out.txt"), filepath.FromSlash("out.txt/")} {
+		viper.Set(configuration.UnleashOutputKey, path)
+		viper.Set(configuration.UnleashCIOutputKey, path)
+		if err := clearOutput(); err != nil {
+			t.Fatal(err)
+		}
+		if err := resolveCIOutput(); err != nil {
+			t.Fatal(err)
+		}
+		want := filepath.Join(dir, "out.txt")
+		if got := configuration.Get[string](configuration.UnleashOutputKey); got != want {
+			t.Errorf("--output %s: want %s, got %s", path, want, got)
+		}
+		if got := configuration.Get[string](configuration.UnleashCIOutputKey); got != want {
+			t.Errorf("--ci-output %s: want %s, got %s", path, want, got)
 		}
 	}
 }

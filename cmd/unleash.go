@@ -175,6 +175,9 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if err := clearOutput(); err != nil {
 			return err
 		}
+		if err := resolveCIOutput(); err != nil {
+			return err
+		}
 		log.Infoln("Starting...")
 		if memoryLimit != 0 && !engine.MemoryLimitEnforced { //nomutant:conditionals-negation only Windows gets here, and its tests kill it
 			log.Infof("--%s is not enforced on %s: test runs have no memory limit\n", paramTestMemoryLimit, runtime.GOOS)
@@ -238,6 +241,22 @@ func warnDeprecated(fs *pflag.FlagSet, table []configuration.Renamed) {
 	for _, w := range append(flags.ApplyRenamed(fs, table), configuration.DeprecationWarnings()...) {
 		log.Warnf("%s\n", w)
 	}
+}
+
+// resolveCIOutput makes --ci-output absolute before the coverage run changes
+// directory, the same way clearOutput does for --output.
+func resolveCIOutput() error {
+	output := configuration.Get[string](configuration.UnleashCIOutputKey)
+	if output == "" {
+		return nil
+	}
+	abs, err := filepath.Abs(output)
+	if err != nil {
+		return fmt.Errorf("cannot resolve --%s: %w", paramCIOutput, err)
+	}
+	configuration.Set(configuration.UnleashCIOutputKey, abs)
+
+	return nil
 }
 
 // clearOutput makes --output absolute, since the coverage run changes
