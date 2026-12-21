@@ -1083,8 +1083,8 @@ The two flags compose:
 
 With `--cross-package` the map covers the whole module, since a test that reaches the mutant can
 be anywhere; without it, only the scanned packages are mapped. With `--diff` the map covers only
-the packages of the changed files, which are the only ones that hold mutants, and with
-`--cross-package` their dependents, whose tests can be selected for them.
+the packages of the changed files under the run's targets, which are the only ones that hold
+mutants, and with `--cross-package` their dependents, whose tests can be selected for them.
 
 [//]: # (@formatter:off)
 !!! note
