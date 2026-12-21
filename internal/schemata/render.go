@@ -65,6 +65,9 @@ type siteNode struct {
 	start, end int
 	children   []*siteNode
 	rendered   string
+	// fallback is set when the rewrite failed and rendered is the site's
+	// original text, with its nested sites rendered.
+	fallback bool
 }
 
 // Render returns src, the bytes of file, with each site replaced by its rewrite.
@@ -74,20 +77,28 @@ type siteNode struct {
 // (-x gives ARITHMETIC_BASE and INVERT_NEGATIVES), so the caller merges them
 // into one Site's Muts, and a second Site on the same node is reported.
 func Render(fset *token.FileSet, file *token.File, src []byte, sites []Site, rw Rewriter) ([]byte, []SiteError) {
+	out, _, errs := render(fset, file, src, sites, rw)
+
+	return out, errs
+}
+
+// render is Render, also returning the rendered byte range of every placed
+// site.
+func render(fset *token.FileSet, file *token.File, src []byte, sites []Site, rw Rewriter) ([]byte, []renderedSpan, []SiteError) {
 	if file == nil || file.Size() != len(src) {
 		errs := make([]SiteError, 0, len(sites))
 		for _, s := range sites {
 			errs = append(errs, SiteError{Site: s, Err: errSourceSize})
 		}
 
-		return src, errs
+		return src, nil, errs
 	}
 	roots, errs := buildForest(fset, file, sites)
 	for _, r := range roots {
 		errs = renderNode(fset, file, src, r, rw, errs)
 	}
 
-	return []byte(splice(src, 0, len(src), roots)), errs
+	return []byte(splice(src, 0, len(src), roots)), layoutSpans(roots), errs
 }
 
 // buildForest nests each site under the smallest site containing it.
@@ -154,9 +165,11 @@ func renderNode(fset *token.FileSet, file *token.File, src []byte, n *siteNode, 
 	case err != nil:
 		errs = append(errs, SiteError{Site: n.site, Err: err})
 		text = original
+		n.fallback = true
 	case strings.Count(text, "\n") != strings.Count(string(src[n.start:n.end]), "\n"):
 		errs = append(errs, SiteError{Site: n.site, Err: errNewlineChanged})
 		text = original
+		n.fallback = true
 	}
 	n.rendered = text
 
@@ -214,4 +227,51 @@ func nodeRange(fset *token.FileSet, file *token.File, n ast.Node) (int, int, err
 	}
 
 	return file.Offset(n.Pos()), file.Offset(n.End()), nil
+}
+
+// renderedSpan is a placed site's byte range in its rendered file.
+type renderedSpan struct {
+	site       Site
+	start, end int
+}
+
+// layoutSpans returns the rendered byte range of every placed site of a
+// file rendered from roots. Text outside the sites is unchanged by Render, so
+// a root, or a site nested in a site whose rewrite failed (and which kept its
+// original text), lies at its original offset moved by the length change of
+// the sites before it. A site nested in a rewritten site lies wherever the
+// rewrite put its rendered text: the rewrite forms pass operands in their
+// original order, so each child is found by searching the parent's text from
+// the end of the previous child. A child that is not found gets no span, nor
+// do its descendants, and an error in its text falls to the parent.
+func layoutSpans(roots []*siteNode) []renderedSpan {
+	var out []renderedSpan
+	layoutChildren(roots, 0, 0, false, "", &out)
+
+	return out
+}
+
+// layoutChildren places nodes, the children of a site rendered at base whose
+// original text started at origStart. rewritten says the parent's text is a
+// rewrite (text), not its original text with the children spliced in.
+func layoutChildren(nodes []*siteNode, base, origStart int, rewritten bool, text string, out *[]renderedSpan) {
+	delta, cursor := 0, 0
+	for _, n := range nodes {
+		var start int
+		if rewritten {
+			i := strings.Index(text[cursor:], n.rendered)
+			if i < 0 {
+				continue
+			}
+			start = base + cursor + i
+			cursor += i + len(n.rendered)
+		} else {
+			start = base + n.start - origStart + delta
+			delta += len(n.rendered) - (n.end - n.start)
+		}
+		if !n.fallback {
+			*out = append(*out, renderedSpan{site: n.site, start: start, end: start + len(n.rendered)})
+		}
+		layoutChildren(n.children, start, n.start, !n.fallback, n.rendered, out)
+	}
 }

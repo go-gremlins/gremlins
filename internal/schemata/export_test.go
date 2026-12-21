@@ -29,3 +29,24 @@ var (
 
 // ErrNewlineChanged exposes errNewlineChanged.
 var ErrNewlineChanged = errNewlineChanged
+
+// RewriterFactory exposes rewriterFactory, for tests that force a rewrite.
+type RewriterFactory = rewriterFactory
+
+// RewritePackageWith exposes rewritePackage with an injected rewriter.
+var RewritePackageWith = rewritePackage
+
+// BinaryNames exposes binaryNames.
+var BinaryNames = binaryNames
+
+// BuildFunc exposes buildFunc, the seam a test builds a package through.
+type BuildFunc = buildFunc
+
+// BuildTest exposes buildTest, the build BuildAll uses.
+var BuildTest BuildFunc = buildTest
+
+// BuildAllWith exposes buildAll, BuildAll with an injected build.
+var BuildAllWith = buildAll
+
+// PrepareWith exposes prepare, Prepare with an injected build.
+var PrepareWith = prepare

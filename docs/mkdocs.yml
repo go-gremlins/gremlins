@@ -51,6 +51,7 @@ nav:
             - usage/commands/unleash/index.md
             - usage/commands/unleash/workers.md
             - usage/commands/unleash/progress.md
+            - usage/commands/unleash/schemata.md
       - usage/configuration.md
       - usage/nomutant-directive.md
       - Coding agents: usage/agents.md

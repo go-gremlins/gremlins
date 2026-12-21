@@ -1,0 +1,62 @@
+package red
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestAdd(t *testing.T) {
+	if Add(2, 1) != 3 {
+		t.Fatal("wrong sum")
+	}
+}
+
+// TestSub also fails in a binary built with a rewrite of this package laid
+// over it, as the schema build's binaries are: the schema build's null run of
+// this package is red, so both its mutants run on the default runner, which
+// judges them as it would without --schemata.
+func TestSub(t *testing.T) {
+	if rewritten(t) {
+		t.Fatal("runs against the schema build")
+	}
+	if Sub(2, 1) != 1 {
+		t.Fatal("wrong difference")
+	}
+}
+
+// rewritten reports whether the last -overlay in GOFLAGS, the one the go
+// command uses, replaces a file of this package.
+func rewritten(t *testing.T) bool {
+	t.Helper()
+	var path string
+	for _, f := range strings.Fields(os.Getenv("GOFLAGS")) {
+		if v, ok := strings.CutPrefix(strings.Trim(f, `'"`), "-overlay="); ok {
+			path = v
+		}
+	}
+	if path == "" {
+		return false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var overlay struct{ Replace map[string]string }
+	if err := json.Unmarshal(data, &overlay); err != nil {
+		t.Fatal(err)
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for file := range overlay.Replace {
+		if filepath.Dir(file) == wd {
+			return true
+		}
+	}
+
+	return false
+}

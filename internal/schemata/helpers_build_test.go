@@ -252,26 +252,6 @@ func fixtureMain(t *testing.T, sites []site) (string, [][]int) {
 	return b.String(), ids
 }
 
-// writeModule creates a throwaway module holding files and returns its dir.
-func writeModule(t *testing.T, files map[string][]byte) string {
-	t.Helper()
-	dir := t.TempDir()
-	if _, ok := files["go.mod"]; !ok {
-		files["go.mod"] = []byte("module fixture\n\ngo 1.22\n")
-	}
-	for name, content := range files {
-		path := filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, content, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	return dir
-}
-
 // goCmd runs the go tool in dir with a clean module environment.
 func goCmd(t *testing.T, dir string, env []string, args ...string) ([]byte, error) {
 	t.Helper()

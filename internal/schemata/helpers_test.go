@@ -208,3 +208,18 @@ func TestHelperFileWithEveryHelperTypeChecks(t *testing.T) {
 		t.Errorf("%v\n%s", err, src)
 	}
 }
+
+// TestBadMutantPanicIsWhatActivePanics holds BadMutantPanic, which the
+// engine looks for in a schema binary's output, to the panic Active raises.
+func TestBadMutantPanicIsWhatActivePanics(t *testing.T) {
+	t.Parallel()
+	h := &schemata.HelperSet{}
+	h.Use("Xor")
+	f, err := h.File("p", testPrefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(f), `panic("`+schemata.BadMutantPanic+`"`) {
+		t.Errorf("Active does not panic with %q:\n%s", schemata.BadMutantPanic, f)
+	}
+}

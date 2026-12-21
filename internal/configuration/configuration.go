@@ -58,9 +58,13 @@ const (
 	// over its run bound, to build the tests.
 	UnleashCompileAllowanceKey = "unleash.compile-allowance"
 	UnleashRetryTimedOutKey    = "unleash.retry-timed-out"
-	UnleashIntegrationMode     = "unleash.integration"
-	UnleashCrossPackageKey     = "unleash.cross-package"
-	UnleashTestSelectionKey    = "unleash.test-selection"
+	// UnleashSchemataKey runs the mutants against one schema build.
+	UnleashSchemataKey = "unleash.schemata"
+	// UnleashSchemataBuildTimeoutKey bounds a --schemata run's one build.
+	UnleashSchemataBuildTimeoutKey = "unleash.schemata-build-timeout"
+	UnleashIntegrationMode         = "unleash.integration"
+	UnleashCrossPackageKey         = "unleash.cross-package"
+	UnleashTestSelectionKey        = "unleash.test-selection"
 	// UnleashTestMapDirKey is the directory the test map is kept under, in
 	// gremlins/testmap, instead of the user cache directory.
 	UnleashTestMapDirKey         = "unleash.test-map-dir"

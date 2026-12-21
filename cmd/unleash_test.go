@@ -49,25 +49,9 @@ import (
 	"github.com/go-gremlins/gremlins/internal/report"
 )
 
-func TestUnleash(t *testing.T) {
-	c, err := newUnleashCmd(context.Background())
-	if err != nil {
-		t.Fatal("newUnleashCmd should no fail")
-	}
-	cmd := c.cmd
-
-	if cmd.Name() != "unleash" {
-		t.Errorf("expected 'unleash', got %q", cmd.Name())
-	}
-
-	flags := cmd.Flags()
-
-	testCases := []struct {
-		name      string
-		shorthand string
-		flagType  string
-		defValue  string
-	}{
+// unleashFlagCases is each flag unleash registers, with its type and default.
+func unleashFlagCases() []unleashFlagCase {
+	return []unleashFlagCase{
 		{
 			name:     "arithmetic-base",
 			flagType: "bool",
@@ -260,11 +244,40 @@ func TestUnleash(t *testing.T) {
 			defValue: "2m0s",
 		},
 		{
+			name:     "schemata-build-timeout",
+			flagType: "duration",
+			defValue: "0s",
+		},
+		{
 			name:     "workers",
 			flagType: "int",
 			defValue: "0",
 		},
 	}
+}
+
+// unleashFlagCase is one flag TestUnleash checks.
+type unleashFlagCase struct {
+	name      string
+	shorthand string
+	flagType  string
+	defValue  string
+}
+
+func TestUnleash(t *testing.T) {
+	c, err := newUnleashCmd(context.Background())
+	if err != nil {
+		t.Fatal("newUnleashCmd should no fail")
+	}
+	cmd := c.cmd
+
+	if cmd.Name() != "unleash" {
+		t.Errorf("expected 'unleash', got %q", cmd.Name())
+	}
+
+	flags := cmd.Flags()
+
+	testCases := unleashFlagCases()
 
 	for _, tc := range testCases {
 		tc := tc
@@ -569,6 +582,16 @@ func TestUnleashRejectsACompileAllowanceWithoutAUnit(t *testing.T) {
 	err := runUnleash(context.Background())(nil, []string{t.TempDir()})
 	if err == nil || !strings.Contains(err.Error(), "compile-allowance") {
 		t.Errorf("expected a compile-allowance error, got %v", err)
+	}
+}
+
+func TestUnleashRejectsASchemataBuildTimeoutWithoutAUnit(t *testing.T) {
+	viper.Set(configuration.UnleashSchemataBuildTimeoutKey, 30)
+	defer viper.Reset()
+
+	err := runUnleash(context.Background())(nil, []string{t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "schemata-build-timeout") {
+		t.Errorf("expected a schemata-build-timeout error, got %v", err)
 	}
 }
 

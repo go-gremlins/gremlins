@@ -537,6 +537,18 @@ var _ firstRunShortener = (*MutantExecutorDealer)(nil)
 const poolName = "mutator"
 
 func (mu *Engine) executeTests(ctx context.Context) report.Results {
+	queue := mu.walkAhead()
+	newExecutor := mu.jDealer.NewExecutor
+	s, ok := mu.jDealer.(schemaDealer)
+	if ok && s.schemataOn() {
+		// The schema build needs every mutant before any of them runs.
+		all, done := queue.drain(ctx)
+		if !done {
+			return results(nil)
+		}
+		newExecutor = s.schemaExecutors(ctx, all)
+		queue = closedQueue(all)
+	}
 	pool := workerpool.Initialize(poolName)
 	pool.Start()
 
@@ -551,7 +563,6 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 	var mutants []mutator.Mutator
 	outCh := make(chan mutator.Mutator)
 	wg := &sync.WaitGroup{}
-	queue := mu.walkAhead()
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -567,7 +578,7 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 				break
 			}
 			wg.Add(1)
-			pool.AppendExecutor(mu.jDealer.NewExecutor(mut, outCh, wg))
+			pool.AppendExecutor(newExecutor(mut, outCh, wg))
 		}
 	}()
 
@@ -587,7 +598,12 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 		mu.logger.Mutant(m)
 		mutants = append(mutants, m)
 	}
-	mu.retryAlone(ctx, timedOut)
+	mu.retryAlone(ctx, timedOut, newExecutor)
+	if ok {
+		if line := s.schemaSummary(); line != "" {
+			log.Infoln(line)
+		}
+	}
 
 	res := results(append(mutants, timedOut...))
 	res.Workers = pool.ActiveWorkers()
@@ -598,7 +614,7 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 // retryAlone runs each TIMED OUT or RUN TIMED OUT mutant once more, one at a
 // time, now that no other mutant is running, and keeps that run's verdict. An
 // interrupted run keeps the first.
-func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator) {
+func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator, newExecutor newExecutorFunc) {
 	if len(timedOut) == 0 {
 		return
 	}
@@ -611,7 +627,7 @@ func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator) {
 			out := make(chan mutator.Mutator, 1)
 			wg := &sync.WaitGroup{}
 			wg.Add(1)
-			mu.jDealer.NewExecutor(m, out, wg).Start(worker)
+			newExecutor(m, out, wg).Start(worker)
 			if m.Status() == mutator.Skipped {
 				m.SetStatus(first)
 				m.SetOutcome(firstOutcome)
@@ -660,6 +676,30 @@ func (q *mutantQueue) close() {
 	q.closed = true
 	q.cond.L.Unlock()
 	q.cond.Signal()
+}
+
+// closedQueue is a closed queue holding mutants, in order.
+func closedQueue(mutants []mutator.Mutator) *mutantQueue {
+	return &mutantQueue{cond: sync.NewCond(&sync.Mutex{}), mutants: mutants, closed: true}
+}
+
+// drain waits for every mutant of the queue, and reports false, without
+// waiting for the rest, if ctx ends first: the walk does not watch ctx.
+func (q *mutantQueue) drain(ctx context.Context) ([]mutator.Mutator, bool) {
+	done := make(chan []mutator.Mutator, 1)
+	go func() {
+		var all []mutator.Mutator
+		for m, more := q.pop(); more; m, more = q.pop() {
+			all = append(all, m)
+		}
+		done <- all
+	}()
+	select {
+	case all := <-done:
+		return all, true
+	case <-ctx.Done():
+		return nil, false
+	}
 }
 
 // pop waits for the next mutant; false means the queue is closed and empty.

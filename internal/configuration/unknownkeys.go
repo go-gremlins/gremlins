@@ -52,6 +52,8 @@ func knownKeys() []string {
 		UnleashTimeoutMaxKey,
 		UnleashCompileAllowanceKey,
 		UnleashRetryTimedOutKey,
+		UnleashSchemataKey,
+		UnleashSchemataBuildTimeoutKey,
 		UnleashIntegrationMode,
 		UnleashCrossPackageKey,
 		UnleashTestSelectionKey,
