@@ -1499,7 +1499,7 @@ can test a type's mutants. A schemata mutant can still fall back to the per-muta
 <td style="text-align: center;">YES</td>
 </tr>
 <tr>
-<td><a href="invert_loop/">INVERT LOOP CTRL </a></td>
+<td><a href="invert_loop/">INVERT LOOP CONTROL</a></td>
 <td style="text-align: center;">FALSE</td>
 <td style="text-align: center;">YES</td>
 <td style="text-align: center;">YES</td>
@@ -1517,7 +1517,7 @@ can test a type's mutants. A schemata mutant can still fall back to the per-muta
 <td style="text-align: center;">YES</td>
 </tr>
 <tr>
-<td><a href="invert_bitwise_assignments/">INVERT BWASSIGN </a></td>
+<td><a href="invert_bitwise_assignments/">INVERT BITWISE ASSIGNMENTS</a></td>
 <td style="text-align: center;">YES</td>
 <td style="text-align: center;">YES</td>
 <td style="text-align: center;">YES</td>
@@ -1540,7 +1540,7 @@ the result compiles also depends on things the token does not carry:</p>
   token whose operands forbid the mutation.</li>
 <li><strong>The constant values around it.</strong> <code>7 * 24</code> rewritten to <code>7 / 24</code> is the constant <code>0</code>, and a
   division by it further down the file no longer compiles.</li>
-<li><strong>The statements the enclosing function admits.</strong> <a href="invert_loop/">invert loop ctrl</a> can turn a
+<li><strong>The statements the enclosing function admits.</strong> <a href="invert_loop/">invert loop control</a> can turn a
   <code>break</code> in a <code>switch</code> into a <code>continue</code> outside any loop, or leave a function missing a return.</li>
 </ul>
 <p>Gremlins type-checks each candidate mutant's whole package before emitting it. A package that does

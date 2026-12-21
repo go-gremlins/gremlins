@@ -1685,7 +1685,8 @@ took effect by reading the report.</p>
 </code></pre></div>
 <p>The type names are the same as the configuration keys for each mutator type —
 see <a href="../configuration/">Configuration</a> for the full list (e.g.
-<code>arithmetic-base</code>, <code>conditionals-boundary</code>, <code>invert-bwassign</code>).</p>
+<code>arithmetic-base</code>, <code>conditionals-boundary</code>, <code>invert-bitwise-assignments</code>). A mutator's
+<a href="../../upgrading/#deprecated-names">deprecated</a> old name still works, with a warning, until 2.0.</p>
 <p>Either form may be followed by a reason, separated by whitespace:</p>
 <div class="highlight"><pre><span></span><code><span class="k">return</span><span class="w"> </span><span class="nx">a</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="nx">b</span><span class="w"> </span><span class="c1">//nomutant:arithmetic-base a is always 0 here, see #42</span>
 </code></pre></div>

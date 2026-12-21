@@ -1547,6 +1547,10 @@
 
 <h1 id="invert-loop-control-schemata-per-mutant">Invert loop control <small><a href="../../commands/unleash/schemata/#sites-the-rewrite-cant-place-yet"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 0 3 7l1.63 1.27L12 14l7.36-5.73L21 7zm7.37 10.73L12 16.47l-7.38-5.73L3 12l9 7 9-7zm0 5L12 21.47l-7.38-5.73L3 17l9 7 9-7z"/></svg></span> schemata</a></small> <small><a href="../../commands/unleash/schemata/#which-mutants-run-against-the-build"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 5v16h16v2H3a2 2 0 0 1-2-2V5zm18-4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2zm-7 14h2V5h-4v2h2z"/></svg></span> per-mutant</a></small><a class="headerlink" href="#invert-loop-control-schemata-per-mutant" title="Permanent link">&para;</a></h1>
 <p><em>Invert loop control</em> will perform inversions on control operations, which means a <code>continue</code> will become a <code>break</code>.</p>
+<p>It is <code>INVERT_LOOP_CONTROL</code> in the <a href="../../commands/unleash/#output">JSON report</a> and in mutant IDs,
+and <code>invert-loop-control</code> in flags, config keys and <a href="../../nomutant-directive/"><code>//nomutant</code></a> directives.
+Its old names, <code>INVERT_LOOPCTRL</code> and <code>invert-loopctrl</code>, are <a href="../../../upgrading/#deprecated-names">deprecated</a>: they
+still work in flags, config keys, directives and <code>--mutant</code> until 2.0.</p>
 <h2 id="mutation-table">Mutation table<a class="headerlink" href="#mutation-table" title="Permanent link">&para;</a></h2>
 <table>
 <thead>

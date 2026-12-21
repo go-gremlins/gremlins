@@ -421,6 +421,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#0110" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.11.0
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="0.11.0">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#breaking-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Breaking changes
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0100" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -472,7 +500,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes" class="md-nav__link">
+  <a href="#breaking-changes_1" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -511,7 +539,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_1" class="md-nav__link">
+  <a href="#breaking-changes_2" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -550,7 +578,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_2" class="md-nav__link">
+  <a href="#breaking-changes_3" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -1623,6 +1651,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#0110" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.11.0
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="0.11.0">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#breaking-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Breaking changes
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0100" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1674,7 +1730,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes" class="md-nav__link">
+  <a href="#breaking-changes_1" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -1713,7 +1769,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_1" class="md-nav__link">
+  <a href="#breaking-changes_2" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -1752,7 +1808,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_2" class="md-nav__link">
+  <a href="#breaking-changes_3" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -1803,6 +1859,8 @@ release. A run that uses it prints a warning on the standard error that names th
   names are set in the same place, the new one wins and the warning says so.</li>
 <li><a href="../usage/commands/#silent"><code>--silent</code></a> hides the warnings.</li>
 <li>After the next major release, the old configuration key fails the run with an error that names its replacement.</li>
+<li>After the next major release, an old mutator name in a <code>//nomutant</code> directive is reported as an unknown type and
+  ignored, so the mutants it suppressed are tested again, and an old <code>--mutant</code> ID matches no mutant and fails the run.</li>
 </ul>
 <p>These names are deprecated and work until 2.0:</p>
 <table>
@@ -1849,9 +1907,68 @@ release. A run that uses it prints a warning on the standard error that names th
 <td><code>-S</code></td>
 <td><code>--output-statuses</code></td>
 </tr>
+<tr>
+<td>Flag</td>
+<td><code>--invert-bwassign</code></td>
+<td><code>--invert-bitwise-assignments</code></td>
+</tr>
+<tr>
+<td>Configuration key</td>
+<td><code>mutants.invert-bwassign.enabled</code></td>
+<td><code>mutants.invert-bitwise-assignments.enabled</code></td>
+</tr>
+<tr>
+<td>Variable</td>
+<td><code>GREMLINS_MUTANTS_INVERT_BWASSIGN_ENABLED</code></td>
+<td><code>GREMLINS_MUTANTS_INVERT_BITWISE_ASSIGNMENTS_ENABLED</code></td>
+</tr>
+<tr>
+<td><code>//nomutant</code> directive</td>
+<td><code>invert-bwassign</code></td>
+<td><code>invert-bitwise-assignments</code></td>
+</tr>
+<tr>
+<td><code>--mutant</code> ID</td>
+<td><code>INVERT_BWASSIGN</code></td>
+<td><code>INVERT_BITWISE_ASSIGNMENTS</code></td>
+</tr>
+<tr>
+<td>Flag</td>
+<td><code>--invert-loopctrl</code></td>
+<td><code>--invert-loop-control</code></td>
+</tr>
+<tr>
+<td>Configuration key</td>
+<td><code>mutants.invert-loopctrl.enabled</code></td>
+<td><code>mutants.invert-loop-control.enabled</code></td>
+</tr>
+<tr>
+<td>Variable</td>
+<td><code>GREMLINS_MUTANTS_INVERT_LOOPCTRL_ENABLED</code></td>
+<td><code>GREMLINS_MUTANTS_INVERT_LOOP_CONTROL_ENABLED</code></td>
+</tr>
+<tr>
+<td><code>//nomutant</code> directive</td>
+<td><code>invert-loopctrl</code></td>
+<td><code>invert-loop-control</code></td>
+</tr>
+<tr>
+<td><code>--mutant</code> ID</td>
+<td><code>INVERT_LOOPCTRL</code></td>
+<td><code>INVERT_LOOP_CONTROL</code></td>
+</tr>
 </tbody>
 </table>
 <p><code>unleash.cache-dir</code>, the verdict cache, keeps its name.</p>
+<h2 id="0110">0.11.0<a class="headerlink" href="#0110" title="Permanent link">&para;</a></h2>
+<h3 id="breaking-changes">Breaking changes<a class="headerlink" href="#breaking-changes" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Two mutators have new names in the <a href="../usage/commands/unleash/#output">JSON report</a>.</strong> <code>INVERT_BWASSIGN</code> is
+  now <code>INVERT_BITWISE_ASSIGNMENTS</code> and <code>INVERT_LOOPCTRL</code> is now <code>INVERT_LOOP_CONTROL</code>, in each mutant's <code>type</code> and
+  <code>id</code>, in the console, and in <code>--ci-output</code>. In <code>mutator_statistics</code>, <code>invert_loop_ctrl</code> is now <code>invert_loop_control</code>.
+  A script that matches the old names must use the new ones. Their old names still work as input: see
+  <a href="#deprecated-names">Deprecated names</a>.</li>
+</ul>
 <h2 id="0100">0.10.0<a class="headerlink" href="#0100" title="Permanent link">&para;</a></h2>
 <h3 id="your-scores-may-change">Your scores may change<a class="headerlink" href="#your-scores-may-change" title="Permanent link">&para;</a></h3>
 <ul>
@@ -1876,7 +1993,7 @@ release. A run that uses it prints a warning on the standard error that names th
   now means half the CPUs too. Set <code>--test-map-workers=1</code> to map one test at a time as before.</li>
 </ul>
 <h2 id="090">0.9.0<a class="headerlink" href="#090" title="Permanent link">&para;</a></h2>
-<h3 id="breaking-changes">Breaking changes<a class="headerlink" href="#breaking-changes" title="Permanent link">&para;</a></h3>
+<h3 id="breaking-changes_1">Breaking changes<a class="headerlink" href="#breaking-changes_1" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong><code>mutants_total</code> counts every mutant.</strong> In the <a href="../usage/commands/unleash/#output">JSON report</a> and in
   <a href="../usage/commands/unleash/#ci-output"><code>--ci-output</code></a> (<code>mutants-total</code>), the total used to count only LIVED,
@@ -1900,7 +2017,7 @@ release. A run that uses it prints a warning on the standard error that names th
   being NOT COVERED.</li>
 </ul>
 <h2 id="080">0.8.0<a class="headerlink" href="#080" title="Permanent link">&para;</a></h2>
-<h3 id="breaking-changes_1">Breaking changes<a class="headerlink" href="#breaking-changes_1" title="Permanent link">&para;</a></h3>
+<h3 id="breaking-changes_2">Breaking changes<a class="headerlink" href="#breaking-changes_2" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Homebrew moved to a cask</strong>, and the old formula no longer receives updates. See <a href="../install/#macos">MacOS</a> for the
   commands to switch.</li>
@@ -1916,7 +2033,7 @@ release. A run that uses it prints a warning on the standard error that names th
 <li>Files under <code>testdata/</code> and <code>vendor/</code> are no longer mutated, since <code>go test ./...</code> skips them too.</li>
 </ul>
 <h2 id="070">0.7.0<a class="headerlink" href="#070" title="Permanent link">&para;</a></h2>
-<h3 id="breaking-changes_2">Breaking changes<a class="headerlink" href="#breaking-changes_2" title="Permanent link">&para;</a></h3>
+<h3 id="breaking-changes_3">Breaking changes<a class="headerlink" href="#breaking-changes_3" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Go 1.27 or later</strong> is needed to build or <code>go install</code> Gremlins.</li>
 <li><strong>Threshold flags take effect.</strong> <a href="../usage/commands/unleash/#threshold-efficacy"><code>--threshold-efficacy</code></a> and
