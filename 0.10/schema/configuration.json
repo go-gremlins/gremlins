@@ -1,0 +1,553 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema",
+  "$id": "https://gremlins.dev/schema/configuration.json",
+  "title": "The Gremlins configuration schema",
+  "type": "object",
+  "properties": {
+    "silent": {
+      "title": "Silent mode",
+      "description": "All the STDOUT output is suppressed",
+      "type": "boolean",
+      "default": false
+    },
+    "cache-dir": {
+      "title": "Cache directory (deprecated)",
+      "description": "Deprecated, works until 2.0: use unleash.test-map-dir",
+      "type": "string",
+      "default": "",
+      "examples": [
+        "/var/cache/gremlins"
+      ],
+      "deprecated": true
+    },
+    "unleash": {
+      "type": "object",
+      "properties": {
+        "dry-run": {
+          "title": "Dry-run mode",
+          "description": "Searches for mutants but doesn't execute the tests",
+          "type": "boolean",
+          "default": false
+        },
+        "tags": {
+          "title": "Tags",
+          "description": "The build tags for the Go module to be tested",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "tag1,tag2,tag4"
+          ]
+        },
+        "coverpkg": {
+          "title": "Cover packages",
+          "description": "Apply coverage analysis in each test to packages matching the patterns",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "./internal/log,./pkg/..."
+          ]
+        },
+        "coverage-profile": {
+          "title": "Coverage profile",
+          "description": "Reuse a pre-computed coverage profile instead of gathering coverage",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "coverage.out"
+          ]
+        },
+        "coverage-elapsed": {
+          "title": "Coverage elapsed",
+          "description": "How long the test run that produced the coverage profile took",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "2m42s"
+          ]
+        },
+        "coverage-profile-out": {
+          "title": "Coverage profile out",
+          "description": "Save the coverage profile of a green run here, with a fingerprint of the tree",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "coverage.out"
+          ]
+        },
+        "output": {
+          "title": "Output",
+          "description": "The output file for machine readable results",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "output.json"
+          ]
+        },
+        "cache-dir": {
+          "title": "Cache dir",
+          "description": "A directory outside the module in which each mutant's verdict is kept and reused while nothing it depends on changes; empty means no cache",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "/home/user/.cache/gremlins"
+          ]
+        },
+        "cache-salt": {
+          "title": "Cache salt",
+          "description": "A string entered into every verdict cache key, for anything outside Gremlins' view that can change a verdict",
+          "type": "string",
+          "default": ""
+        },
+        "cache-env-ignore": {
+          "title": "Cache env ignore",
+          "description": "A comma-separated list of environment variables, by name or by a prefix ending in '*', left out of every verdict cache key",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "GITHUB_RUN_*,CI_JOB_ID"
+          ]
+        },
+        "ci-output": {
+          "title": "CI output",
+          "description": "Append the results as key=value lines to this file, for CI step outputs. Environment variables are not expanded here: pass $GITHUB_OUTPUT through the --ci-output flag",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "gremlins-output.txt"
+          ]
+        },
+        "test-map-dir": {
+          "title": "Test map dir",
+          "description": "The directory the test map is kept under, in gremlins/testmap; empty means the user cache directory",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "/var/cache"
+          ]
+        },
+        "test-map-workers": {
+          "title": "Test map workers",
+          "description": "How many of a package's tests the test map runs at once; 0 means half the CPUs",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0
+        },
+        "map-workers": {
+          "title": "Map workers (deprecated)",
+          "description": "Deprecated, works until 2.0: use unleash.test-map-workers",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "deprecated": true
+        },
+        "threshold": {
+          "title": "Thresholds",
+          "description": "The thresholds under which Gremlins exits with an error",
+          "type": "object",
+          "default": {},
+          "required": [],
+          "properties": {
+            "efficacy": {
+              "title": "Test efficacy",
+              "description": "Test efficacy threshold",
+              "type": "number",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 100,
+              "examples": [
+                81.2,
+                10
+              ]
+            },
+            "mutant-coverage": {
+              "title": "Mutant-coverage",
+              "description": "Mutant coverage threshold",
+              "type": "number",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 100,
+              "examples": [
+                81.2,
+                10
+              ]
+            },
+            "min-mutants": {
+              "title": "Minimum mutants",
+              "description": "How many mutants a package in the packages map needs before its thresholds hold",
+              "type": "integer",
+              "default": 0,
+              "minimum": 0,
+              "examples": [
+                0,
+                5
+              ]
+            },
+            "packages": {
+              "title": "Package thresholds",
+              "description": "Thresholds for single packages, keyed by import path; a key ending in /... matches the package and every package below it, the most specific key wins, and a threshold left out is the run-wide one",
+              "type": "object",
+              "default": {},
+              "additionalProperties": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "efficacy": {
+                    "title": "Test efficacy",
+                    "description": "Test efficacy threshold for the package",
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "examples": [
+                      100
+                    ]
+                  },
+                  "mutant-coverage": {
+                    "title": "Mutant-coverage",
+                    "description": "Mutant coverage threshold for the package",
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "examples": [
+                      100
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "examples": [
+                {
+                  "github.com/acme/app/internal/billing/...": {
+                    "efficacy": 100,
+                    "mutant-coverage": 100
+                  }
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "integration": {
+          "title": "Integration mode",
+          "description": "Runs the whole test suite for each mutant",
+          "type": "boolean",
+          "default": false
+        },
+        "diff": {
+          "title": "Diff",
+          "description": "Tests only the mutants in code changed against this git branch or commit",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "origin/main"
+          ]
+        },
+        "output-statuses": {
+          "title": "Output statuses",
+          "description": "Prints only mutants with these statuses, from the letters 'lctkvsre'",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "lt"
+          ]
+        },
+        "output-diff-statuses": {
+          "title": "Output diff statuses",
+          "description": "Prints a diff for mutants with these statuses, from the letters 'lk'",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "l"
+          ]
+        },
+        "workers": {
+          "title": "Workers",
+          "description": "The number of workers; 0 uses the number of CPUs",
+          "type": "integer",
+          "default": 0
+        },
+        "test-cpu": {
+          "title": "Test CPU",
+          "description": "The number of CPUs each test run may use; 0 enforces none",
+          "type": "integer",
+          "default": 0
+        },
+        "timeout-coefficient": {
+          "title": "Timeout coefficient",
+          "description": "The coefficient by which the timeout is increased; 0 uses the default",
+          "type": "integer",
+          "default": 0
+        },
+        "timeout-min": {
+          "title": "Timeout min",
+          "description": "The floor under each mutant's timeout, with a unit",
+          "type": "string",
+          "default": "0s",
+          "examples": [
+            "30s"
+          ]
+        },
+        "timeout-max": {
+          "title": "Timeout max",
+          "description": "The ceiling over each mutant's timeout, with a unit; 0s means none",
+          "type": "string",
+          "default": "0s",
+          "examples": [
+            "2m"
+          ]
+        },
+        "compile-allowance": {
+          "title": "Compile allowance",
+          "description": "How long a mutant's tests may take to build, on top of the timeout on their run, with a unit; 0s uses the default",
+          "type": "string",
+          "default": "2m0s",
+          "examples": [
+            "5m"
+          ]
+        },
+        "retry-timed-out": {
+          "title": "Retry timed out",
+          "description": "Runs each TIMED OUT or RUN TIMED OUT mutant once more, alone, once the others are done, and reports that run's verdict; a mutant that already ran alone is not run again",
+          "type": "boolean",
+          "default": false
+        },
+        "schemata": {
+          "title": "Schemata",
+          "description": "Builds every mutant into one set of test binaries, switched on one at a time at run time, instead of building the tests once per mutant",
+          "type": "boolean",
+          "default": false
+        },
+        "schemata-build-timeout": {
+          "title": "Schemata build timeout",
+          "description": "With schemata, the bound on building every test binary once; 0s means compile-allowance for each package built, at least 10 minutes",
+          "type": "string",
+          "default": "0s",
+          "examples": [
+            "20m"
+          ]
+        },
+        "test-memory-limit": {
+          "title": "Test memory limit",
+          "description": "The cap on each mutant's test memory, in bytes with an optional M or G suffix",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "2G"
+          ]
+        },
+        "fail-on": {
+          "title": "Fail on",
+          "description": "A comma-separated list of statuses that fail the run, from 'timed-out', 'errored' and 'flaky'",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "timed-out,errored"
+          ]
+        },
+        "confirm-kills": {
+          "title": "Confirm kills",
+          "description": "How many more times a KILLED mutant's tests run; a mutant a rerun passes is FLAKY, and one a rerun reaches no verdict on keeps that status",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0
+        },
+        "cross-package": {
+          "title": "Cross package",
+          "description": "Also runs the tests of the packages that depend on the mutated one",
+          "type": "boolean",
+          "default": false
+        },
+        "test-selection": {
+          "title": "Test selection",
+          "description": "Runs only the tests that execute the mutated line",
+          "type": "boolean",
+          "default": true
+        },
+        "exclude-files": {
+          "title": "Exclude files",
+          "description": "File path regular expressions to leave out of the run",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "mutants": {
+      "title": "Supported mutants",
+      "type": "object",
+      "properties": {
+        "arithmetic-base": {
+          "title": "The arithmetic-base Schema",
+          "type": "object",
+          "required": [
+            "enabled"
+          ],
+          "properties": {
+            "enabled": {
+              "title": "The enabled Schema",
+              "type": "boolean",
+              "default": true
+            }
+          },
+          "additionalProperties": false
+        },
+        "conditionals-boundary": {
+          "title": "The conditionals-boundary Schema",
+          "type": "object",
+          "required": [
+            "enabled"
+          ],
+          "properties": {
+            "enabled": {
+              "title": "The enabled Schema",
+              "type": "boolean",
+              "default": true
+            }
+          },
+          "additionalProperties": false
+        },
+        "conditionals-negation": {
+          "title": "The conditionals-negation Schema",
+          "type": "object",
+          "required": [
+            "enabled"
+          ],
+          "properties": {
+            "enabled": {
+              "title": "The enabled Schema",
+              "type": "boolean",
+              "default": true
+            }
+          },
+          "additionalProperties": false
+        },
+        "increment-decrement": {
+          "title": "The increment-decrement Schema",
+          "type": "object",
+          "required": [
+            "enabled"
+          ],
+          "properties": {
+            "enabled": {
+              "title": "The enabled Schema",
+              "type": "boolean",
+              "default": true
+            }
+          },
+          "additionalProperties": false
+        },
+        "invert-negatives": {
+          "title": "The invert-negatives Schema",
+          "type": "object",
+          "required": [
+            "enabled"
+          ],
+          "properties": {
+            "enabled": {
+              "title": "The enabled Schema",
+              "type": "boolean",
+              "default": true
+            }
+          },
+          "additionalProperties": false
+        },
+        "invert-loopctrl": {
+          "title": "The invert-loopctrl Schema",
+          "type": "object",
+          "required": [
+            "enabled"
+          ],
+          "properties": {
+            "enabled": {
+              "title": "The enabled Schema",
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "invert-assignments": {
+          "title": "The invert-assignments Schema",
+          "type": "object",
+          "required": [
+            "enabled"
+          ],
+          "properties": {
+            "enabled": {
+              "title": "The enabled Schema",
+              "type": "boolean",
+              "default": true
+            }
+          },
+          "additionalProperties": false
+        },
+        "invert-bitwise": {
+          "title": "The invert-bitwise Schema",
+          "type": "object",
+          "required": [
+            "enabled"
+          ],
+          "properties": {
+            "enabled": {
+              "title": "The enabled Schema",
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "invert-bwassign": {
+          "title": "The invert-bwassign Schema",
+          "type": "object",
+          "required": [
+            "enabled"
+          ],
+          "properties": {
+            "enabled": {
+              "title": "The enabled Schema",
+              "type": "boolean",
+              "default": true
+            }
+          },
+          "additionalProperties": false
+        },
+        "remove-self-assignments": {
+          "title": "The remove-self-assignments Schema",
+          "type": "object",
+          "required": [
+            "enabled"
+          ],
+          "properties": {
+            "enabled": {
+              "title": "The enabled Schema",
+              "type": "boolean",
+              "default": true
+            }
+          },
+          "additionalProperties": false
+        },
+        "invert-logical": {
+          "title": "The invert-logical Schema",
+          "type": "object",
+          "required": [
+            "enabled"
+          ],
+          "properties": {
+            "enabled": {
+              "title": "The enabled Schema",
+              "type": "boolean",
+              "default": true
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
