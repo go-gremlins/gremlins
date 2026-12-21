@@ -7,6 +7,16 @@ pp. 139-148.
 
 [paper]: https://doi.org/10.1145/154183.154265
 
+## Which mutants run against the build
+
+Every mutator type is supported. With `--schemata`, a mutant runs against the
+schema build when the rewrite can place its site (see
+[Sites the rewrite can't place yet](#sites-the-rewrite-cant-place-yet)), its
+package builds rewritten, and every package its tests come from passes a
+first run with no mutant switched on. Every other mutant runs once on the
+default runner, one `go test` of its own, as without the flag, and the log
+says why. Without the flag, every mutant runs on the default runner.
+
 ## One build per run, not one per mutant
 
 Without the flag, each mutant's test run is a `go test` with that one mutant
@@ -35,8 +45,8 @@ separate from the per-mutant
 A site can only become a helper call where Go allows a function call:
 
 - an operator in a constant expression, whose value the compiler needs: a
-  `const` declaration, an array length such as `len` of an array, `iota`
-  arithmetic;
+  `const` declaration, `iota` arithmetic, or the length in an array type,
+  such as the `+` in `[n + 1]int`;
 - an operator in a type constraint, such as the `|` in `~int | ~string`;
 - an operator whose operands are both untyped without their context, such
   as `1<<n - 1` assigned to a `uint64`: as helper arguments they would be
@@ -46,25 +56,41 @@ A site can only become a helper call where Go allows a function call:
   ppc64le, s390x and riscv64), which a helper call would round twice;
 - an operand whose type the helper's constraint can't name.
 
-The mutants at such sites, and every mutant of a package whose rewritten
-files don't build, are tested as without the flag, one `go test` each, and
-the log names each one and why. The run ends with a count of both, such as
-`Schemata: 1617 mutant(s) ran against the schema build, 18 fell back to one
-build each`. So are the mutants of a package whose
-binary fails, or is too slow or uses too much memory, on its first run with
-no mutant switched on; a mutant whose selected tests fail with no mutant
-switched on reaches no verdict and is `ERRORED`.
+The mutants at such sites run on the default runner, one `go test` each, and
+the log names each one and why. So do the mutants of a package whose
+rewritten files don't build, and those that take tests from a package whose
+binary, on its first run with no mutant switched on, has a failing test or
+panics, crashes, or is too slow or uses too much memory. The coverage run
+already saw those tests pass, so it is the schema build that differs, and the
+default runner gives the verdict it would give without the flag. The run ends
+with a count of both, such as `Schemata: 1776 mutant(s) ran against the
+schema build, 31 fell back to one build each`.
 
 ## Results compared with the default runner
 
-On gremlins' own tree (1,819 mutants, a 4-core machine), the default runner
-took 22 minutes 46 seconds and `--schemata` 10 minutes 10 seconds. The
-rewrite placed 1,778 mutants; 30 fell back to one build each: 25 operators
-in a constant expression and 5 floating-point `*`. Every mutant got the same
-status from both runners.
+One measurement, on Gremlins' own tree in December 2026 (1,815 mutants, a
+4-core machine), each run with an empty Go build cache and test map of its
+own and `--schemata` run first: the default runner took 25 minutes 38
+seconds and `--schemata` 14 minutes 6 seconds. 1,776 mutants ran against the
+build and 31 fell back to one build each, among them 25 operators in a
+constant expression and 5 floating-point `*`. Every mutant got the same
+status from both runners. The figures depend on the module and the machine;
+the CI job below prints both run times on every change.
 
 Gremlins checks this on every change to its main branch: a CI job runs its
 own mutation tests with each runner and fails if any status differs.
+
+A test can still see a difference:
+
+- A test that runs the go command, such as `go build` or `go run`, gets the
+  schema build's overlay in `GOFLAGS` and `GREMLINS_MUTANT` in its
+  environment, so what it builds has the rewritten source, and the mutant
+  switched on. With the default runner it builds the original source.
+- Each package's binary runs with that package's own timeout, where the
+  default runner's one `go test` over several packages has one bound for all.
+- A mutant's run stops at the first package whose tests kill it, so
+  `killed_by` in the [JSON report](index.md#output) names the tests of that
+  one package.
 
 ## Limits
 

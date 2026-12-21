@@ -545,10 +545,9 @@ func TestPrepareRelativeRoot(t *testing.T) {
 
 // TestARedNullRunNamesItsTestsAndOverridesOtherReasons fails a's null run every
 // time, as a test red with no mutant does. Every mutant of a is then netted for
-// that, including the two += mutants that would otherwise go to the
-// per-mutant path as unsupported sites, where the red test would "kill" them;
-// each entry names the red package, and the log
-// names the failing test.
+// that, including the two += mutants that would otherwise be netted as
+// unsupported sites: each entry names the red package, and the log names the
+// failing test.
 //
 // It is not parallel: it captures the process-wide log.
 func TestARedNullRunNamesItsTestsAndOverridesOtherReasons(t *testing.T) {
@@ -578,7 +577,7 @@ func TestARedNullRunNamesItsTestsAndOverridesOtherReasons(t *testing.T) {
 			continue
 		}
 		n++
-		if !schemata.NoVerdict(e.Reason) || e.Red != a {
+		if !schemata.NullRunFailed(e.Reason) || e.Red != a {
 			t.Errorf("%s at %s: reason %q, red %q; want a null-run reason naming %s",
 				e.Mutator.Type(), e.Mutator.Position(), e.Reason, e.Red, a)
 		}
@@ -622,7 +621,7 @@ func TestANullRunThatCouldNotStartIsNotARedTest(t *testing.T) {
 			continue
 		}
 		n++
-		if schemata.NoVerdict(e.Reason) || e.Red != "" || !strings.Contains(e.Reason, "disk full") {
+		if schemata.NullRunFailed(e.Reason) || e.Red != "" || !strings.Contains(e.Reason, "disk full") {
 			t.Errorf("%s: reason %q, red %q; want the setup failure, not a red test", e.Mutator.Type(), e.Reason, e.Red)
 		}
 	}

@@ -18,8 +18,7 @@ package engine
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -78,17 +77,6 @@ func TestSchemaExecutorsWithNothingRunnable(t *testing.T) {
 	}
 }
 
-// TestWriteOverlayFileIntoAMissingDirectory checks that an overlay file that
-// cannot be written is an error.
-func TestWriteOverlayFileIntoAMissingDirectory(t *testing.T) {
-	t.Parallel()
-	missing := filepath.Join(t.TempDir(), "missing")
-	b := &schemata.Build{Dir: "/b", Src: "/s", Rewritten: []string{"a/a.go"}}
-	if path, err := writeOverlayFile(b, "/r", missing); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("writeOverlayFile = %q, %v; want the missing directory's error", path, err)
-	}
-}
-
 // TestSchemaRunsOverTheMemoryLimit checks that a mutant's run, and a null
 // run, that go over --test-memory-limit are ended: the mutant is ERRORED with
 // the limit as its reason, and the null run says the package has none.
@@ -113,10 +101,30 @@ func TestSchemaRunsOverTheMemoryLimit(t *testing.T) {
 			testMemoryLimit: 1 << 20,
 		}
 		targets := schemaTargets{dirs: map[string]string{dir: "example.com/a"}}
-		run := d.schemaNullRun(t.Context(), "/r", t.TempDir(), &overlayCache{}, targets)
+		run := d.schemaNullRun(t.Context(), targets)
 		err := run(&schemata.Build{Dir: "/b", Src: "/s"}, "a.test", dir)
 		if !errors.Is(err, schemata.ErrNoNullRun) || !strings.Contains(err.Error(), "--test-memory-limit") {
 			t.Errorf("null run = %v, want no null run, ended by the memory limit", err)
 		}
 	})
+}
+
+// TestSchemaNullRunTakesAFirstRunsBound checks that with short first runs the
+// null run gets the bound of a mutant's first run, not the full one.
+func TestSchemaNullRunTakesAFirstRunsBound(t *testing.T) {
+	setFake(t, "pass")
+	dir := t.TempDir()
+	fake := &fakeSchemaBinary{}
+	d := &MutantExecutorDealer{
+		wdDealer: workdir.NewCachedDealer(t.TempDir()), execContext: fake.execContext, testExecutionTime: time.Minute,
+		pkgTimeouts:    map[string]time.Duration{"example.com/a": 4 * time.Second},
+		shortFirstRuns: true, firstTimeouts: map[string]time.Duration{"example.com/a": time.Second},
+	}
+	targets := schemaTargets{dirs: map[string]string{dir: "example.com/a"}}
+	if err := d.schemaNullRun(t.Context(), targets)(&schemata.Build{}, "a.test", dir); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.args) != 1 || !slices.Contains(fake.args[0], "1s") {
+		t.Errorf("args %q, want -test.timeout 1s", fake.args)
+	}
 }

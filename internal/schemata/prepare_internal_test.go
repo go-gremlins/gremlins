@@ -66,8 +66,7 @@ func TestNetFailedChecksTheMutantsOwnPackage(t *testing.T) {
 			need: map[string][]string{"m/p": {"m/dep"}, "m/q": {"m/q"}},
 			want: []string{"", "", ""},
 		},
-		// The build failure of p would send its mutants down the
-		// per-mutant path, where dep's red test would "kill" them.
+		// The red package is the likelier cause, and the one logged.
 		"a_red_selected_package_wins_over_an_earlier_build_failure": {
 			need:    map[string][]string{"m/p": {"m/dep"}, "m/q": {"m/q"}},
 			failed:  map[string]string{"m/p": "build failed", "m/dep": nullFailed + "--- FAIL: TestX"},

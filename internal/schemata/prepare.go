@@ -48,7 +48,7 @@ type NetEntry struct {
 	Mutator mutator.Mutator
 	Reason  string
 	// Red is the package whose tests failed with no mutant switched on, when
-	// that is why the mutant was netted (NoVerdict(Reason) holds), else "".
+	// that is why the mutant was netted (NullRunFailed(Reason) holds), else "".
 	Red string
 }
 
@@ -70,16 +70,17 @@ type NullRunFunc func(b *Build, bin, pkgDir string) error
 // nullFailed prefixes the reason of a mutant netted by a failing null run.
 const nullFailed = "null-mutant run failed: "
 
-// ErrNoNullRun marks a NullRunFunc error from before the binary ran, such as
-// no overlay. It says nothing about the tests, so the package's mutants take
-// the per-mutant path instead of being read as having red tests.
+// ErrNoNullRun marks a NullRunFunc error that says nothing about the tests:
+// the binary did not start, crashed, ran too long or used too much memory.
+// The package's mutants take the per-mutant path, and it is not red.
 var ErrNoNullRun = errors.New("no null run")
 
-// NoVerdict reports whether reason nets a mutant because a package it selects
-// has tests that fail with no mutant switched on. Such a mutant has no verdict
-// to reach anywhere: on the per-mutant path the failing test would "kill" it,
-// a detection that never happened. NetEntry.Red names the package.
-func NoVerdict(reason string) bool {
+// NullRunFailed reports whether reason nets a mutant because a package it
+// selects has tests that fail against the schema build with no mutant switched
+// on. The coverage run saw them pass, so it is the schema build that differs:
+// the mutant goes through the per-mutant path like any other netted one.
+// NetEntry.Red names the package.
+func NullRunFailed(reason string) bool {
 	return strings.HasPrefix(reason, nullFailed)
 }
 
@@ -170,8 +171,8 @@ func prepare(ctx context.Context, mod gomodule.GoModule, workDir, tags string, r
 		if r := p.reasons[i]; r != "" {
 			plan.Netted = append(plan.Netted, NetEntry{Mutator: m, Reason: r, Red: p.red[i]})
 			short := shortReason(r)
-			if NoVerdict(r) {
-				log.Errorf("schemata: %s at %s reaches no verdict: the tests of %s it selects fail with no mutant: %s\n",
+			if NullRunFailed(r) {
+				log.Errorf("schemata: %s at %s goes through the per-mutant path: the tests of %s it selects fail against the schema build with no mutant: %s\n",
 					m.Type(), m.Position(), p.red[i], strings.TrimPrefix(short, nullFailed))
 			} else {
 				log.Errorf("schemata: %s at %s goes through the per-mutant path: %s\n", m.Type(), m.Position(), short)
@@ -386,7 +387,7 @@ func (p *preparer) sites(lp *packages.Package, idx []int) []Site {
 
 // nullCheck runs every built binary once with no mutant selected, and once
 // more on failure; a second failure marks the package failed, and red unless
-// the run could not start (ErrNoNullRun).
+// the run said nothing about the tests (ErrNoNullRun).
 func (p *preparer) nullCheck(ctx context.Context, b *Build, failed map[string]string, red map[string]bool, nullRun NullRunFunc) error {
 	for _, pkg := range slices.Sorted(maps.Keys(b.Binaries)) {
 		if err := ctx.Err(); err != nil {
@@ -440,9 +441,9 @@ func (p *preparer) netUnselected(need map[string][]string) {
 // package, and then no binary compiles its mutants in.
 //
 // A red package (one whose tests failed with no mutant) wins over every other
-// reason, an earlier one included: the per-mutant path that other reasons
-// lead to would run the red test too, and "kill" the mutant with it.
-// Otherwise the first failed package's reason nets a mutant that has none yet.
+// reason, an earlier one included: it is the likelier cause, and the one the
+// log names. Otherwise the first failed package's reason nets a mutant that
+// has none yet.
 func (p *preparer) netFailed(need map[string][]string, failed map[string]string, red map[string]bool) {
 	for i := range p.muts {
 		own := p.pkgOf[i]

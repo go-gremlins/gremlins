@@ -472,11 +472,10 @@ func byPkg(plan schemata.Plan) planByPkg {
 }
 
 // nettedLine is the error line Prepare logs for netted mutant n with its
-// reason's short form: no verdict for a red package, named; the per-mutant
-// path for any other reason.
+// reason's short form, naming the red package when there is one.
 func nettedLine(n schemata.NetEntry, short string) string {
-	if schemata.NoVerdict(n.Reason) {
-		return fmt.Sprintf("schemata: %s at %s reaches no verdict: the tests of %s it selects fail with no mutant: %s\n",
+	if schemata.NullRunFailed(n.Reason) {
+		return fmt.Sprintf("schemata: %s at %s goes through the per-mutant path: the tests of %s it selects fail against the schema build with no mutant: %s\n",
 			n.Mutator.Type(), n.Mutator.Position(), n.Red, strings.TrimPrefix(short, "null-mutant run failed: "))
 	}
 

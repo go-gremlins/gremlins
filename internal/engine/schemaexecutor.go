@@ -40,12 +40,11 @@ import (
 // executor for its configuration and selection, and as the fallback for a
 // mutant it cannot run.
 type schemaExecutor struct {
-	legacy   *mutantExecutor
-	build    *schemata.Build
-	overlays *overlayCache
-	tally    *schemaTally
-	root     string
-	id       int
+	legacy *mutantExecutor
+	build  *schemata.Build
+	tally  *schemaTally
+	root   string
+	id     int
 }
 
 // goBadMutantID starts what a schema binary prints when it refuses the
@@ -68,10 +67,6 @@ func (s *schemaExecutor) Start(w *workerpool.Worker) {
 	m.mutant.SetWorkdir(filepath.Join(s.root, m.module.CallingDir))
 	sel := m.selectTests(m.mutant.Pkg())
 	runs, err := s.plan(sel)
-	var overlay string
-	if err == nil {
-		overlay, err = s.overlays.get(s.build, s.root, m.wdDealer.WorkDir())
-	}
 	if err != nil {
 		log.Errorf("mutant at %s runs through go test instead of the schema binaries: %v\n", m.mutant.Position(), err)
 		s.tally.record(m.mutant, pathGoTest)
@@ -82,7 +77,7 @@ func (s *schemaExecutor) Start(w *workerpool.Worker) {
 	s.tally.record(m.mutant, pathSchema)
 	defer m.wg.Done()
 	all := func() (mutator.Status, mutator.Outcome) {
-		return s.runAll(overlay, sel.tests, runs)
+		return s.runAll(s.build.Overlay, sel.tests, runs)
 	}
 	status, outcome := m.confirmKill(sel, all, all)
 	// A rerun that did not confirm the kill leaves the names of the first run.
@@ -202,15 +197,11 @@ func (s *schemaExecutor) runOne(overlay string, tests []string, r binaryRun) run
 	out := &outputScanner{}
 	cmd.Stdout = out
 	cmd.Stderr = out
-	cmd.WaitDelay = 2 * time.Second
+	cmd.WaitDelay = binaryWaitDelay
 	procgroup.Setup(cmd)
 
 	used, err := run(ctx, cmd, m.testMemoryLimit)
 
-	exitCode := -1 // signalled, or never started
-	if cmd.ProcessState != nil {
-		exitCode = cmd.ProcessState.ExitCode()
-	}
 	switch {
 	case err != nil && m.runCtx.Err() != nil:
 		return runResult{status: mutator.Skipped}
@@ -223,7 +214,11 @@ func (s *schemaExecutor) runOne(overlay string, tests []string, r binaryRun) run
 		return runResult{status: mutator.RunTimedOut, outcome: mutator.Outcome{Reason: mutator.ReasonTimeout}}
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return runResult{status: mutator.TimedOut, outcome: mutator.Outcome{Reason: mutator.ReasonTimeout}}
-	case exitCode < 0:
+	case cmd.ProcessState == nil:
+		log.Errorf("test run for %s in %s did not start: %v\n", pos, r.pkg, err)
+
+		return runResult{status: mutator.Errored, outcome: mutator.Outcome{Reason: mutator.ReasonStartFailed, Detail: fmt.Sprint(err)}}
+	case cmd.ProcessState.ExitCode() < 0: // signalled
 		log.Errorf("test run for %s in %s reached no verdict: %v\n", pos, r.pkg, err)
 
 		return runResult{status: mutator.Errored, outcome: mutator.Outcome{Reason: mutator.ReasonSignal, Detail: fmt.Sprint(err)}}
@@ -233,7 +228,7 @@ func (s *schemaExecutor) runOne(overlay string, tests []string, r binaryRun) run
 		log.Errorf("test run for %s in %s refused its mutant ID: %s\n", pos, r.pkg, out.outputHead())
 
 		return runResult{status: mutator.Errored, outcome: mutator.Outcome{Reason: mutator.ReasonStartFailed, Detail: out.outputHead()}}
-	case exitCode == 0:
+	case cmd.ProcessState.ExitCode() == 0:
 		return runResult{status: mutator.Lived}
 	default:
 		m.mutant.SetKilledBy(out.failedTestsIn(r.pkg))

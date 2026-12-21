@@ -1009,6 +1009,9 @@ var goSignalPrefix = []byte("signal: ")
 // subprocess ("    x_test.go:12: run: signal: killed") does not match.
 var goToolSignalled = regexp.MustCompile(`^\S.*: signal: [a-z][a-z ()]*$`)
 
+// goPanic starts what a Go program prints when it panics.
+var goPanic = []byte("panic: ")
+
 // goRunTimedOut starts what a test binary prints when its -timeout expires.
 var goRunTimedOut = []byte("panic: test timed out after ")
 
@@ -1034,6 +1037,7 @@ type outputScanner struct {
 	runTimedOut bool
 	failedTest  bool
 	badMutantID bool
+	panicked    bool
 	// failing holds the top-level tests that failed in the binary whose
 	// output is being read, until go's FAIL line names its package.
 	failing  []string
@@ -1081,6 +1085,8 @@ func (s *outputScanner) endLine() {
 		case goFailedTest.Match(l):
 			s.failedTest = true
 			s.noteFailing(l)
+		case bytes.HasPrefix(l, goPanic):
+			s.panicked = true
 		case goToolSignalled.Match(l):
 			s.toolKilled = true
 		}
@@ -1165,6 +1171,15 @@ func (s *outputScanner) sawFailedTest() bool {
 	defer s.mu.Unlock()
 
 	return s.failedTest
+}
+
+// sawPanic reports whether a test binary panicked, other than at its
+// -timeout or on a refused mutant ID.
+func (s *outputScanner) sawPanic() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.panicked
 }
 
 // sawBuildFailure reports whether go said a package did not compile.

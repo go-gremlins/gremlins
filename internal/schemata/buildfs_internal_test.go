@@ -31,7 +31,7 @@ import (
 func noBuild(t *testing.T) buildFunc {
 	t.Helper()
 
-	return func(context.Context, string, string, string, string, string, string) error {
+	return func(context.Context, string, string, string, string, string, string, int) error {
 		t.Error("a package was built")
 
 		return nil
@@ -112,8 +112,12 @@ func TestBuildAllKeepsThePackagesWhoseFilesWereWritten(t *testing.T) {
 		"m/r": {filepath.Join(root, "r", "r.go"): []byte("package r\n")},
 	}
 	var built []string
-	build := func(_ context.Context, _, _, _, bin, _, pkg string) error {
+	var gotProcs []int
+	var overlays []string
+	build := func(_ context.Context, _, _, overlay, bin, _, pkg string, procs int) error {
 		built = append(built, pkg)
+		overlays = append(overlays, overlay)
+		gotProcs = append(gotProcs, procs)
 
 		return os.WriteFile(bin, nil, 0o600)
 	}
@@ -126,5 +130,12 @@ func TestBuildAllKeepsThePackagesWhoseFilesWereWritten(t *testing.T) {
 	}
 	if want := filepath.Join("p", "p.go"); len(b.Rewritten) != 1 || b.Rewritten[0] != want || b.Binaries["m/p"] == "" || errs["m/p"] != nil {
 		t.Errorf("rewritten %v, binaries %v, built %v; want only %s, and p built", b.Rewritten, b.Binaries, built, want)
+	}
+	if len(overlays) != 1 || b.Overlay != overlays[0] {
+		t.Errorf("Build.Overlay %q, want the overlay p was built with, %v", b.Overlay, overlays)
+	}
+	// GOMAXPROCS builds at once share the CPUs: one build step each.
+	if len(gotProcs) != 1 || gotProcs[0] != 1 {
+		t.Errorf("built with -p %v, want 1", gotProcs)
 	}
 }

@@ -16,3 +16,9 @@ func TestClamp(t *testing.T) {
 		t.Fatal("wrong clamp")
 	}
 }
+
+func TestSum(t *testing.T) {
+	if Sum(4) != 6 {
+		t.Fatal("wrong sum")
+	}
+}

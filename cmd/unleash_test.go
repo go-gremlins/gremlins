@@ -49,25 +49,9 @@ import (
 	"github.com/go-gremlins/gremlins/internal/report"
 )
 
-func TestUnleash(t *testing.T) {
-	c, err := newUnleashCmd(context.Background())
-	if err != nil {
-		t.Fatal("newUnleashCmd should no fail")
-	}
-	cmd := c.cmd
-
-	if cmd.Name() != "unleash" {
-		t.Errorf("expected 'unleash', got %q", cmd.Name())
-	}
-
-	flags := cmd.Flags()
-
-	testCases := []struct {
-		name      string
-		shorthand string
-		flagType  string
-		defValue  string
-	}{
+// unleashFlagCases is each flag unleash registers, with its type and default.
+func unleashFlagCases() []unleashFlagCase {
+	return []unleashFlagCase{
 		{
 			name:     "arithmetic-base",
 			flagType: "bool",
@@ -270,6 +254,30 @@ func TestUnleash(t *testing.T) {
 			defValue: "0",
 		},
 	}
+}
+
+// unleashFlagCase is one flag TestUnleash checks.
+type unleashFlagCase struct {
+	name      string
+	shorthand string
+	flagType  string
+	defValue  string
+}
+
+func TestUnleash(t *testing.T) {
+	c, err := newUnleashCmd(context.Background())
+	if err != nil {
+		t.Fatal("newUnleashCmd should no fail")
+	}
+	cmd := c.cmd
+
+	if cmd.Name() != "unleash" {
+		t.Errorf("expected 'unleash', got %q", cmd.Name())
+	}
+
+	flags := cmd.Flags()
+
+	testCases := unleashFlagCases()
 
 	for _, tc := range testCases {
 		tc := tc

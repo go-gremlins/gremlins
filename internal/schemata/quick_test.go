@@ -76,7 +76,7 @@ func TestPrepareWithoutBuilding(t *testing.T) {
 	})
 	mod := gomodule.GoModule{Name: "fixture", Root: dir, CallingDir: "."}
 	in := streamMutants(t, mod)
-	build := func(_ context.Context, _, _, overlay, bin, _, _ string) error {
+	build := func(_ context.Context, _, _, overlay, bin, _, _ string, _ int) error {
 		if _, err := os.Stat(overlay); err != nil {
 			return err
 		}

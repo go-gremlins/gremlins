@@ -18,7 +18,6 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -41,6 +40,10 @@ import (
 // killed. The binary is already built, so only its run needs bounding; the
 // grace lets the binary's own timeout fire first and say so.
 const schemaBackstopGrace = 5 * time.Second
+
+// binaryWaitDelay bounds how long a schema binary that ended may hold its
+// output open through a child it started.
+const binaryWaitDelay = 2 * time.Second
 
 // prepareFunc has the signature of schemata.Prepare, which the tests replace.
 type prepareFunc func(ctx context.Context, mod gomodule.GoModule, workDir, tags string, runnable []mutator.Mutator,
@@ -103,6 +106,12 @@ func (m *MutantExecutorDealer) schemaExecutors(ctx context.Context, all []mutato
 	if err == nil {
 		workDir, err = filepath.Abs(workDir)
 	}
+	if err == nil {
+		// The overlay file goes in a directory under workDir whose name
+		// has no space or quote, so workDir decides whether GOFLAGS can
+		// name it.
+		_, err = overlayFlag(workDir)
+	}
 	if err != nil {
 		log.Errorf("schemata: %v; every mutant runs through go test\n", err)
 
@@ -113,9 +122,8 @@ func (m *MutantExecutorDealer) schemaExecutors(ctx context.Context, all []mutato
 	mod := m.mod
 	mod.Root = root
 	targets := m.schemaTargets(mod, runnable)
-	overlays := &overlayCache{}
 	plan, err := m.prepare(ctx, mod, workDir, m.buildTags, runnable, targets.testPkgs, m.compileAllowance, m.schemataBuildTimeout,
-		m.schemaNullRun(ctx, root, workDir, overlays, targets))
+		m.schemaNullRun(ctx, targets))
 	if err != nil {
 		// Only the run ending stops Prepare early; the executors see it too.
 		return goTest
@@ -125,29 +133,16 @@ func (m *MutantExecutorDealer) schemaExecutors(ctx context.Context, all []mutato
 	for _, p := range plan.Placed {
 		ids[p.Mutator] = p.ID
 	}
-	red := map[mutator.Mutator]string{}
-	for _, e := range plan.Netted {
-		if e.Red != "" {
-			red[e.Mutator] = e.Red
-		}
-	}
 	build := &plan.Build
 
 	return func(mut mutator.Mutator, outCh chan<- mutator.Mutator, wg *sync.WaitGroup) workerpool.Executor {
 		legacy, _ := m.NewExecutor(mut, outCh, wg).(*mutantExecutor)
 		if id, ok := ids[mut]; ok {
-			return &schemaExecutor{legacy: legacy, build: build, overlays: overlays, root: root, id: id, tally: tally}
+			return &schemaExecutor{legacy: legacy, build: build, root: root, id: id, tally: tally}
 		}
-		// A failing test would "kill" the mutant on the per-mutant path. A
-		// mutant netted for another mutant's selection of the red package
-		// selects only packages that passed.
-		if pkg, ok := red[mut]; ok {
-			if sel, _ := legacy.selection(mut.Pkg()); slices.Contains(sel.pkgs, pkg) {
-				tally.record(mut, pathRed)
-
-				return erroredExecutor{legacy}
-			}
-		}
+		// Netted, for whatever reason -- a red null run included: the
+		// coverage run saw the tests pass, so the schema build is what
+		// differs -- the mutant runs once on the default runner.
 		tally.record(mut, pathGoTest)
 
 		return legacy
@@ -166,8 +161,6 @@ const (
 	pathSchema schemaPath = iota
 	// pathGoTest fell back to go test, one build for the mutant.
 	pathGoTest
-	// pathRed booked the mutant ERRORED: tests it selects fail without it.
-	pathRed
 )
 
 // schemaTally records how each mutant of a --schemata run was tested; a
@@ -198,31 +191,15 @@ func (t *schemaTally) summary() string {
 	for _, p := range t.paths {
 		counts[p]++
 	}
-	line := fmt.Sprintf("Schemata: %d mutant(s) ran against the schema build, %d fell back to one build each",
-		counts[pathSchema], counts[pathGoTest])
-	if n := counts[pathRed]; n > 0 {
-		line += fmt.Sprintf(", %d ERRORED by tests that fail without a mutant", n)
-	}
 
-	return line
+	return fmt.Sprintf("Schemata: %d mutant(s) ran against the schema build, %d fell back to one build each",
+		counts[pathSchema], counts[pathGoTest])
 }
 
 // testable reports whether a mutant with status s is about to be tested: a
 // first run, or the retry of one that timed out.
 func testable(s mutator.Status) bool {
 	return s == mutator.Runnable || s == mutator.TimedOut || s == mutator.RunTimedOut
-}
-
-// erroredExecutor records its mutant as ERRORED without running anything:
-// tests of a package it selects fail with no mutant switched on.
-type erroredExecutor struct {
-	*mutantExecutor
-}
-
-func (e erroredExecutor) Start(_ *workerpool.Worker) {
-	defer e.wg.Done()
-	e.mutant.SetStatus(mutator.Errored)
-	e.outCh <- e.mutant
 }
 
 // schemaTargets is what the executors of a run's mutants will select,
@@ -298,27 +275,28 @@ func (m *mutantExecutor) runTimeout(pkg string, tests []string) time.Duration {
 // schemaNullRun is Prepare's null run: each binary runs, with no mutant
 // switched on, the tests targets selects in its package, in the package's
 // directory, with the overlay, flags and bounds a mutant's run gets.
-func (m *MutantExecutorDealer) schemaNullRun(ctx context.Context, root, workDir string, overlays *overlayCache,
-	targets schemaTargets,
-) schemata.NullRunFunc {
-	ex := mutantExecutor{pkgTimeouts: m.pkgTimeouts, testExecutionTime: m.testExecutionTime}
+func (m *MutantExecutorDealer) schemaNullRun(ctx context.Context, targets schemaTargets) schemata.NullRunFunc {
+	// A mutant's first run's bounds: the null run must fit them.
+	pkgTimeouts, floor := m.pkgTimeouts, m.pkgFloor
+	if m.shortFirstRuns {
+		pkgTimeouts, floor = m.firstTimeouts, m.firstFloor
+	}
+	ex := mutantExecutor{pkgTimeouts: pkgTimeouts, testExecutionTime: m.testExecutionTime, testMap: m.testMap, rule: m.rule, floor: floor}
 
 	return func(b *schemata.Build, bin, pkgDir string) error {
-		overlay, err := overlays.get(b, root, workDir)
-		if err != nil {
-			return fmt.Errorf("%s in %s: %w: %w", filepath.Base(bin), pkgDir, schemata.ErrNoNullRun, err)
-		}
 		pkg := targets.dirs[filepath.Clean(pkgDir)]
-		timeout := ex.packageTimeout(pkg)
+		// The bound of a mutant's run of the same tests, so that a pass
+		// shows the binary fits it.
+		timeout := ex.runTimeout(pkg, targets.tests[pkg])
 		runCtx, cancel := context.WithTimeout(ctx, timeout+schemaBackstopGrace)
 		defer cancel()
 		cmd := m.execContext(runCtx, bin, testBinaryArgs(timeout, m.testCPU, targets.tests[pkg])...)
 		cmd.Dir = pkgDir
-		cmd.Env = binaryEnv(m.wdDealer.WorkDir(), pkgDir, overlay)
+		cmd.Env = binaryEnv(m.wdDealer.WorkDir(), pkgDir, b.Overlay)
 		out := &outputScanner{}
 		cmd.Stdout = out
 		cmd.Stderr = out
-		cmd.WaitDelay = 2 * time.Second
+		cmd.WaitDelay = binaryWaitDelay
 		procgroup.Setup(cmd)
 
 		used, err := run(runCtx, cmd, m.testMemoryLimit)
@@ -334,6 +312,10 @@ func (m *MutantExecutorDealer) schemaNullRun(ctx context.Context, root, workDir 
 		case cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 0:
 			// exec.ErrWaitDelay: the binary passed, a child held its output.
 			return nil
+		case !out.sawFailedTest() && !out.sawPanic():
+			// A crash, a signal or a binary that never started says nothing
+			// about the tests: only a failing test or a panic is red.
+			return fmt.Errorf("%s in %s: %w: %w; its output began: %s", filepath.Base(bin), pkgDir, schemata.ErrNoNullRun, err, out.outputHead())
 		}
 
 		return fmt.Errorf("%s in %s: %w; its output began: %s", filepath.Base(bin), pkgDir, err, out.outputHead())
@@ -345,12 +327,13 @@ func (m *MutantExecutorDealer) schemaNullRun(ctx context.Context, root, workDir 
 // overlay in GOFLAGS, so that a test running the go command builds what the
 // binary was built from.
 func binaryEnv(workDir, dir, overlay string) []string {
+	flag, _ := overlayFlag(overlay) // checked before any binary runs
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		return strings.HasPrefix(kv, "GREMLINS_MUTANT=")
 	})
 
 	return append(env,
-		"GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" -overlay="+overlay),
+		"GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" "+flag),
 		"GOTMPDIR="+workDir,
 		"PWD="+dir,
 	)
@@ -371,47 +354,20 @@ func testBinaryArgs(timeout time.Duration, cpu int, tests []string) []string {
 	return args
 }
 
-// overlayCache holds the overlay file of a schema build, written once.
-type overlayCache struct {
-	err  error
-	path string
-	mu   sync.Mutex
-	done bool
-}
-
-// get returns the overlay file that points each rewritten file of build, under
-// root and under build.Dir, at the build's copy of it, writing it into tmpDir
-// the first time. A failure is returned again, not retried.
-func (c *overlayCache) get(build *schemata.Build, root, tmpDir string) (string, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.done {
-		c.path, c.err = writeOverlayFile(build, root, tmpDir)
-		c.done = true
+// overlayFlag is the -overlay flag naming path, quoted as the go command
+// splits GOFLAGS (go 1.21, the oldest a schema build takes, and later): bare
+// without spaces or quotes, otherwise in the quote path does not hold.
+func overlayFlag(path string) (string, error) {
+	flag := "-overlay=" + path
+	if !strings.ContainsAny(flag, " \t\n\r'\"") {
+		return flag, nil
+	}
+	switch {
+	case !strings.Contains(flag, "'"):
+		return "'" + flag + "'", nil
+	case !strings.Contains(flag, `"`):
+		return `"` + flag + `"`, nil
 	}
 
-	return c.path, c.err
-}
-
-// writeOverlayFile writes the overlay file of build into tmpDir. build.Dir is
-// in it because the binaries were built there: runtime.Caller in a test names
-// a file under it. Both are normally the module root.
-func writeOverlayFile(build *schemata.Build, root, tmpDir string) (string, error) {
-	replace := make(map[string]string, 2*len(build.Rewritten))
-	for _, rel := range build.Rewritten {
-		replace[filepath.Join(root, rel)] = filepath.Join(build.Src, rel)
-		replace[filepath.Join(build.Dir, rel)] = filepath.Join(build.Src, rel)
-	}
-	// A map of strings always encodes.
-	data, _ := json.Marshal(struct{ Replace map[string]string }{replace}) //nolint:errchkjson // see above
-	path := filepath.Join(tmpDir, "overlay.json")
-	// GOFLAGS is split on spaces and has no quoting.
-	if strings.ContainsAny(path, " \t\n") {
-		return "", fmt.Errorf("overlay path %q has whitespace and cannot go in GOFLAGS", path)
-	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		return "", fmt.Errorf("overlay: %w", err)
-	}
-
-	return path, nil
+	return "", fmt.Errorf("overlay path %q holds both quotes and cannot go in GOFLAGS", path)
 }

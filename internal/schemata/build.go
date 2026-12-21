@@ -67,6 +67,9 @@ type Build struct {
 	// NoTests holds each package that built without test files: it has no
 	// binary, and its run passes without reaching any mutant.
 	NoTests map[string]bool
+	// Overlay is the go command's overlay file the binaries were built with:
+	// a test that runs the go command needs it to build the same source.
+	Overlay string
 }
 
 // BuildAll writes the rewritten files into workDir -- rewritten maps a
@@ -91,9 +94,10 @@ func BuildAll(ctx context.Context, modRoot, workDir, tags string, rewritten map[
 }
 
 // buildFunc compiles the test binary of pkg, in the module dir with the
-// overlay file laid over it, to bin, with goTmp as the go command's GOTMPDIR:
-// buildTest's signature, and the seam the tests replace it through.
-type buildFunc func(ctx context.Context, dir, goTmp, overlay, bin, tags, pkg string) error
+// overlay file laid over it, to bin, with goTmp as the go command's GOTMPDIR,
+// running at most procs build steps at once: buildTest's signature, and the
+// seam the tests replace it through.
+type buildFunc func(ctx context.Context, dir, goTmp, overlay, bin, tags, pkg string, procs int) error
 
 // buildAll is BuildAll with the build of each package done by build.
 func buildAll(ctx context.Context, modRoot, workDir, tags string, rewritten map[string]map[string][]byte,
@@ -153,6 +157,7 @@ func buildAll(ctx context.Context, modRoot, workDir, tags string, rewritten map[
 	if err != nil {
 		return failAll(err)
 	}
+	b.Overlay = overlay
 
 	names := binaryNames(testPkgs)
 	var mu sync.Mutex
@@ -164,6 +169,9 @@ func buildAll(ctx context.Context, modRoot, workDir, tags string, rewritten map[
 		failed := map[string]error{}
 		var wg sync.WaitGroup
 		sem := make(chan struct{}, parallel)
+		// parallel builds at once share the CPUs, rather than each
+		// running GOMAXPROCS steps of its own.
+		procs := max(1, runtime.GOMAXPROCS(0)/parallel)
 		for _, p := range pkgs {
 			wg.Add(1)
 			go func() {
@@ -171,7 +179,7 @@ func buildAll(ctx context.Context, modRoot, workDir, tags string, rewritten map[
 				sem <- struct{}{}
 				defer func() { <-sem }()
 				bin := filepath.Join(binDir, names[p])
-				err := build(ctx, dir, goTmp, overlay, bin, tags, p)
+				err := build(ctx, dir, goTmp, overlay, bin, tags, p, procs)
 				mu.Lock()
 				defer mu.Unlock()
 				switch {
@@ -355,15 +363,15 @@ var (
 )
 
 // buildTest compiles the test binary of pkg, in the module dir with the
-// overlay file laid over it, to bin, with goTmp as the go command's GOTMPDIR.
-// The go command runs in its own process group, and the deadline kills the
+// overlay file laid over it, to bin, with goTmp as the go command's GOTMPDIR
+// and -p procs. The go command runs in its own process group, and the deadline kills the
 // whole group: killing only the go command would leave its compile and link
 // processes running, competing with whatever runs next.
-func buildTest(ctx context.Context, dir, goTmp, overlay, bin, tags, pkg string) error {
+func buildTest(ctx context.Context, dir, goTmp, overlay, bin, tags, pkg string, procs int) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("schemata: build %s: %w", pkg, err)
 	}
-	args := []string{"test", "-c", "-vet=off", "-tags=" + tags, "-overlay=" + overlay, "-o", bin, pkg}
+	args := []string{"test", "-c", "-vet=off", "-p=" + strconv.Itoa(procs), "-tags=" + tags, "-overlay=" + overlay, "-o", bin, pkg}
 	cmd := exec.CommandContext(ctx, "go", args...) //nolint:gosec // G204: a fixed tool, the package list is the caller's
 	cmd.Dir = dir
 	// PWD, because the go command takes its working directory from it when it

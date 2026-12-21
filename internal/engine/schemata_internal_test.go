@@ -19,7 +19,6 @@ package engine
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -99,6 +98,9 @@ func TestSchemaFakeBinary(_ *testing.T) {
 	case "timeout":
 		_, _ = fmt.Fprintln(os.Stdout, "panic: test timed out after 1s")
 		os.Exit(2)
+	case "panic":
+		_, _ = fmt.Fprintln(os.Stderr, "panic: boom")
+		os.Exit(2)
 	case "badid":
 		// What the schema's init prints for a GREMLINS_MUTANT it refuses.
 		_, _ = fmt.Fprintln(os.Stderr, "panic: "+schemata.BadMutantPanic+`"x" is not a mutant ID`)
@@ -139,11 +141,16 @@ func lastOverlay(flags string) string {
 type fakeSchemaBinary struct {
 	mu   sync.Mutex
 	args [][]string
+	// left is how long each run had before its context's deadline.
+	left []time.Duration
 }
 
 func (f *fakeSchemaBinary) execContext(ctx context.Context, name string, args ...string) *exec.Cmd {
 	f.mu.Lock()
 	f.args = append(f.args, append([]string{name}, args...))
+	if d, ok := ctx.Deadline(); ok {
+		f.left = append(f.left, time.Until(d))
+	}
 	f.mu.Unlock()
 
 	return exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSchemaFakeBinary$") //nolint:gosec // the test binary itself
@@ -205,9 +212,10 @@ func newTestSchemaExecutor(t *testing.T, fake *fakeSchemaBinary) (*schemaExecuto
 	build := &schemata.Build{
 		Dir: root, Src: t.TempDir(), Rewritten: []string{"a/a.go"},
 		Binaries: map[string]string{"example.com/a": "a.test"}, NoTests: map[string]bool{"example.com/empty": true},
+		Overlay: filepath.Join(t.TempDir(), "overlay.json"),
 	}
 
-	return &schemaExecutor{legacy: legacy, build: build, overlays: &overlayCache{}, root: root, id: 7}, outCh
+	return &schemaExecutor{legacy: legacy, build: build, root: root, id: 7}, outCh
 }
 
 func TestSchemaRunVerdicts(t *testing.T) {
@@ -245,8 +253,8 @@ func TestSchemaRunOfABinaryThatCannotStartHasNoVerdict(t *testing.T) {
 	s, _ := newTestSchemaExecutor(t, &fakeSchemaBinary{})
 	missing := filepath.Join(t.TempDir(), "missing")
 	got := s.runOne("", nil, binaryRun{pkg: "example.com/a", bin: "a.test", dir: missing})
-	if got.status != mutator.Errored {
-		t.Errorf("got %s, want ERRORED", got.status)
+	if got.status != mutator.Errored || got.outcome.Reason != mutator.ReasonStartFailed {
+		t.Errorf("got %s (reason %q), want ERRORED for a run that did not start", got.status, got.outcome.Reason)
 	}
 }
 
@@ -439,12 +447,27 @@ func TestSchemaExecutorFallsBackToGoTest(t *testing.T) {
 	// No binary was built for a package the mutant selects.
 	s.legacy.dependents = dependentsFunc(func(string) []string { return []string{"example.com/b"} })
 	s.Start(workerpool.NewWorker(1, "w"))
+	s.legacy.wg.Wait()
 
-	<-outCh
 	// go test's executor then applies the mutant, which this fake module
-	// has no source for, so it runs nothing either.
-	if len(fake.args) != 0 {
-		t.Errorf("runs %q, want no schema binary", fake.args)
+	// has no source for: it runs nothing either, and says why.
+	got := <-outCh
+	if got.Status() != mutator.Errored || got.Outcome().Reason != mutator.ReasonApplyFailed {
+		t.Errorf("got %s (reason %q), want go test's ERRORED for the source it cannot apply", got.Status(), got.Outcome().Reason)
+	}
+	if len(outCh) != 0 || len(fake.args) != 0 {
+		t.Errorf("%d more results and runs %q, want one result and no schema binary", len(outCh), fake.args)
+	}
+}
+
+func TestSchemaRunIsBoundedPastItsOwnTimeout(t *testing.T) {
+	setFake(t, "pass")
+	fake := &fakeSchemaBinary{}
+	s, _ := newTestSchemaExecutor(t, fake)
+	s.runOne("", nil, binaryRun{pkg: "example.com/a", bin: "a.test", dir: t.TempDir()})
+	// The run's own -test.timeout is 3s; the backstop kills it 5s later.
+	if len(fake.left) != 1 || fake.left[0] <= 7*time.Second || fake.left[0] > 8*time.Second {
+		t.Errorf("runs had %v before their deadline, want one with 8s", fake.left)
 	}
 }
 
@@ -463,41 +486,19 @@ type dependentsFunc func(pkg string) []string
 
 func (f dependentsFunc) Dependents(pkg string) []string { return f(pkg) }
 
-func TestWriteOverlayFile(t *testing.T) {
-	build := &schemata.Build{Dir: "/build", Src: "/src", Rewritten: []string{"a/a.go"}}
-	c := &overlayCache{}
-	dir := t.TempDir()
-	path, err := c.get(build, "/root", dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(path) //nolint:gosec // the file the test just had written
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got struct{ Replace map[string]string }
-	if err := json.Unmarshal(data, &got); err != nil {
-		t.Fatal(err)
-	}
-	src := filepath.Join("/src", "a/a.go")
-	want := map[string]string{filepath.Join("/root", "a/a.go"): src, filepath.Join("/build", "a/a.go"): src}
-	if len(got.Replace) != len(want) || got.Replace[filepath.Join("/root", "a/a.go")] != src || got.Replace[filepath.Join("/build", "a/a.go")] != src {
-		t.Errorf("overlay %v, want %v", got.Replace, want)
-	}
-	if again, _ := c.get(build, "/root", t.TempDir()); again != path {
-		t.Errorf("second get wrote %s, want the first, %s", again, path)
-	}
-
-	spaced := filepath.Join(t.TempDir(), "a b")
-	if err := os.Mkdir(spaced, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	c = &overlayCache{}
-	if _, err := c.get(build, "/root", spaced); err == nil {
-		t.Error("an overlay path with a space was accepted; GOFLAGS cannot hold it")
-	}
-	if _, err := c.get(build, "/root", dir); err == nil {
-		t.Error("a failed overlay was tried again")
+func TestOverlayFlag(t *testing.T) {
+	for path, want := range map[string]string{
+		"/w/o.json":         "-overlay=/w/o.json",
+		"/a b/o.json":       "'-overlay=/a b/o.json'",
+		"/a\tb/o.json":      "'-overlay=/a\tb/o.json'",
+		"/it's/o.json":      `"-overlay=/it's/o.json"`,
+		`/say "a b"/o.json`: `'-overlay=/say "a b"/o.json'`,
+		`/it's "x"/o.json`:  "",
+	} {
+		got, err := overlayFlag(path)
+		if got != want || (err != nil) != (want == "") {
+			t.Errorf("overlayFlag(%q) = %q, %v; want %q", path, got, err, want)
+		}
 	}
 }
 
@@ -555,7 +556,7 @@ func TestSchemaNullRun(t *testing.T) {
 	t.Run("a pass is no error", func(t *testing.T) {
 		setFake(t, "pass")
 		fake := &fakeSchemaBinary{}
-		run := newDealer(fake).schemaNullRun(t.Context(), "/r", t.TempDir(), &overlayCache{}, targets)
+		run := newDealer(fake).schemaNullRun(t.Context(), targets)
 		if err := run(build, "a.test", dir); err != nil {
 			t.Fatal(err)
 		}
@@ -568,7 +569,7 @@ func TestSchemaNullRun(t *testing.T) {
 		setFake(t, "pass")
 		fake := &fakeSchemaBinary{}
 		whole := schemaTargets{dirs: map[string]string{dir: "example.com/a"}, tests: map[string][]string{}}
-		if err := newDealer(fake).schemaNullRun(t.Context(), "/r", t.TempDir(), &overlayCache{}, whole)(build, "a.test", dir); err != nil {
+		if err := newDealer(fake).schemaNullRun(t.Context(), whole)(build, "a.test", dir); err != nil {
 			t.Fatal(err)
 		}
 		if slices.Contains(fake.args[0], "-test.run") {
@@ -577,13 +578,13 @@ func TestSchemaNullRun(t *testing.T) {
 	})
 	t.Run("a pass whose child holds the output is no error", func(t *testing.T) {
 		setFake(t, "orphan")
-		if err := newDealer(&fakeSchemaBinary{}).schemaNullRun(t.Context(), "/r", t.TempDir(), &overlayCache{}, targets)(build, "a.test", dir); err != nil {
+		if err := newDealer(&fakeSchemaBinary{}).schemaNullRun(t.Context(), targets)(build, "a.test", dir); err != nil {
 			t.Error(err)
 		}
 	})
 	t.Run("a failure says what failed", func(t *testing.T) {
 		setFake(t, "fail")
-		run := newDealer(&fakeSchemaBinary{}).schemaNullRun(t.Context(), "/r", t.TempDir(), &overlayCache{}, targets)
+		run := newDealer(&fakeSchemaBinary{}).schemaNullRun(t.Context(), targets)
 		err := run(build, "a.test", dir)
 		if err == nil || !strings.Contains(err.Error(), "--- FAIL: TestX") || errors.Is(err, schemata.ErrNoNullRun) {
 			t.Errorf("got %v, want the failing test, not ErrNoNullRun", err)
@@ -591,23 +592,29 @@ func TestSchemaNullRun(t *testing.T) {
 	})
 	t.Run("a slow binary is no null run", func(t *testing.T) {
 		setFake(t, "timeout")
-		err := newDealer(&fakeSchemaBinary{}).schemaNullRun(t.Context(), "/r", t.TempDir(), &overlayCache{}, targets)(build, "a.test", dir)
+		err := newDealer(&fakeSchemaBinary{}).schemaNullRun(t.Context(), targets)(build, "a.test", dir)
 		if !errors.Is(err, schemata.ErrNoNullRun) {
 			t.Errorf("got %v, want ErrNoNullRun: its tests are slow, not red", err)
 		}
 	})
-	t.Run("no overlay is no null run", func(t *testing.T) {
-		setFake(t, "pass")
-		fake := &fakeSchemaBinary{}
-		bad := filepath.Join(t.TempDir(), "a b")
-		if err := os.Mkdir(bad, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		err := newDealer(fake).schemaNullRun(t.Context(), "/r", bad, &overlayCache{}, targets)(build, "a.test", dir)
-		if !errors.Is(err, schemata.ErrNoNullRun) || len(fake.args) != 0 {
-			t.Errorf("got %v after %d runs, want ErrNoNullRun and none", err, len(fake.args))
-		}
-	})
+	// Only a failing test or a panic is red: a crash says nothing about the
+	// tests, and the package's mutants run on the default runner.
+	for mode, red := range map[string]bool{"panic": true, "other": false, "signal": false, "nostart": false} {
+		t.Run("a "+mode+" run", func(t *testing.T) {
+			if mode == "signal" && runtime.GOOS == "windows" {
+				t.Skip("a killed process exits 1 on Windows")
+			}
+			setFake(t, mode)
+			at := dir
+			if mode == "nostart" {
+				at = filepath.Join(t.TempDir(), "missing")
+			}
+			err := newDealer(&fakeSchemaBinary{}).schemaNullRun(t.Context(), targets)(build, "a.test", at)
+			if err == nil || errors.Is(err, schemata.ErrNoNullRun) == red {
+				t.Errorf("got %v; want red %v", err, red)
+			}
+		})
+	}
 }
 
 func TestSchemaExecutorsRouteEachMutant(t *testing.T) {
@@ -650,26 +657,16 @@ func TestSchemaExecutorsRouteEachMutant(t *testing.T) {
 	if _, ok := newExecutor(placed, nil, wg).(*schemaExecutor); !ok {
 		t.Error("the placed mutant does not run against the build")
 	}
-	if _, ok := newExecutor(red, nil, wg).(erroredExecutor); !ok {
-		t.Error("a mutant whose tests fail without it is not ERRORED")
-	}
-	for _, m := range []mutator.Mutator{netted, notCovered, redElsewhere} {
+	for _, m := range []mutator.Mutator{red, netted, notCovered, redElsewhere} {
 		if _, ok := newExecutor(m, nil, wg).(*mutantExecutor); !ok {
 			t.Errorf("a %s mutant does not go through go test", m.Status())
 		}
 	}
 
 	// The placed mutant is tallied when it runs; the not covered one never.
-	want := "Schemata: 0 mutant(s) ran against the schema build, 2 fell back to one build each, 1 ERRORED by tests that fail without a mutant"
+	want := "Schemata: 0 mutant(s) ran against the schema build, 3 fell back to one build each"
 	if got := d.schemaSummary(); got != want {
 		t.Errorf("summary %q, want %q", got, want)
-	}
-
-	out := make(chan mutator.Mutator, 1)
-	wg.Add(1)
-	newExecutor(red, out, wg).Start(nil)
-	if got := <-out; got.Status() != mutator.Errored {
-		t.Errorf("red mutant got %s, want ERRORED", got.Status())
 	}
 }
 
@@ -885,16 +882,10 @@ func TestSchemaTallySummary(t *testing.T) {
 	fellBack.SetStatus(mutator.TimedOut)
 	tally.record(fellBack, pathGoTest)
 	notCovered.SetStatus(mutator.NotCovered)
-	tally.record(notCovered, pathRed)
+	tally.record(notCovered, pathGoTest)
 	want := "Schemata: 2 mutant(s) ran against the schema build, 1 fell back to one build each"
 	if got := tally.summary(); got != want {
 		t.Errorf("got %q, want %q", got, want)
-	}
-
-	red := schemaTestMutant(t)
-	tally.record(red, pathRed)
-	if got := tally.summary(); got != want+", 1 ERRORED by tests that fail without a mutant" {
-		t.Errorf("got %q, want the red mutant counted", got)
 	}
 }
 

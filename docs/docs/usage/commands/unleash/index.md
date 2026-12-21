@@ -940,14 +940,14 @@ mutants ran against the schema build and how many fell back to a build of
 their own.
 
 Before any mutant runs, each binary runs once with no mutant switched on,
-with every test the run's mutants select in its package. A mutant that
-selects a package whose tests fail then can reach no verdict, so it is
-`ERRORED`. A mutant the rewrite cannot place, whose package does not build
-rewritten, or whose package's binary is too slow or uses too much memory on
-that first run, is tested as without this flag; the log says why. The flag
-has no effect in [integration mode](#integration-mode) or a dry run, and the
-[verdict cache](#cache-dir) serves only the mutants tested without it. The
-one build has its own bound,
+with every test the run's mutants select in its package, within the bound a
+mutant's run of them gets. A mutant the rewrite cannot place, whose package
+does not build rewritten, or that selects a package whose binary fails that
+first run (a failing test, a panic, a crash, too slow or too much memory)
+is tested as without this flag, one `go test` of its own; the log says why.
+The flag has no effect in [integration mode](#integration-mode) or a dry run,
+and the [verdict cache](#cache-dir) serves only the mutants tested without
+it. The one build has its own bound,
 [`--schemata-build-timeout`](#schemata-build-timeout).
 
 A mutant is switched on through the `GREMLINS_MUTANT` environment variable,

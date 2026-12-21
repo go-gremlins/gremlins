@@ -52,6 +52,11 @@ jobs:
   compare-runners:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    # One comparison at a time: a run finishes, and of the pushes waiting
+    # behind it only the newest, which has every change, runs next.
+    concurrency:
+      group: compare-runners-${{ github.ref }}
+      cancel-in-progress: false
     # Both runs, about 25 and 10 minutes.
     timeout-minutes: 75
     steps:
@@ -79,7 +84,7 @@ jobs:
           "$RUNNER_TEMP/gremlins" unleash -o "$RUNNER_TEMP/default/report.json" > "$RUNNER_TEMP/default/log.txt" 2>&1
           echo $? > "$RUNNER_TEMP/default/exit"
         env:
-          GREMLINS_CACHE_DIR: ${{ runner.temp }}/gremlins-cache
+          GREMLINS_UNLEASH_TEST_MAP_DIR: ${{ runner.temp }}/gremlins-cache
       - name: Run Gremlins with --schemata
         run: |
           mkdir -p "$RUNNER_TEMP/schemata"
@@ -87,7 +92,7 @@ jobs:
           "$RUNNER_TEMP/gremlins" unleash --schemata -o "$RUNNER_TEMP/schemata/report.json" > "$RUNNER_TEMP/schemata/log.txt" 2>&1
           echo $? > "$RUNNER_TEMP/schemata/exit"
         env:
-          GREMLINS_CACHE_DIR: ${{ runner.temp }}/gremlins-cache
+          GREMLINS_UNLEASH_TEST_MAP_DIR: ${{ runner.temp }}/gremlins-cache
       - name: Compare the runs
         run: .github/scripts/compare-runners.sh "$RUNNER_TEMP/default" "$RUNNER_TEMP/schemata"
       - name: Keep the logs and reports

@@ -53,7 +53,7 @@ type fakeBuilds struct {
 	realOnNil  bool
 }
 
-func (f *fakeBuilds) build(ctx context.Context, dir, goTmp, overlay, bin, tags, pkg string) error {
+func (f *fakeBuilds) build(ctx context.Context, dir, goTmp, overlay, bin, tags, pkg string, procs int) error {
 	f.mu.Lock()
 	if f.calls == nil {
 		f.calls = map[string]int{}
@@ -73,7 +73,7 @@ func (f *fakeBuilds) build(ctx context.Context, dir, goTmp, overlay, bin, tags, 
 		return err
 	}
 
-	return schemata.BuildTest(ctx, dir, goTmp, overlay, bin, tags, pkg)
+	return schemata.BuildTest(ctx, dir, goTmp, overlay, bin, tags, pkg, procs)
 }
 
 func (f *fakeBuilds) callsOf(pkg string) int {

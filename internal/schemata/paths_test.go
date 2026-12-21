@@ -82,7 +82,7 @@ func TestPrepareStopsWhenTheRunEnds(t *testing.T) {
 			in := streamMutants(t, mod)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			build := func(_ context.Context, _, _, _, bin, _, _ string) error {
+			build := func(_ context.Context, _, _, _, bin, _, _ string, _ int) error {
 				if during == "build" {
 					cancel()
 				}

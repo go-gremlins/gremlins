@@ -233,7 +233,7 @@ func TestSchemataMatchesTheDefaultRunner(t *testing.T) {
 	run := func(extra ...string) ([]string, string) {
 		mod := copyFixture(t, "every")
 		out := filepath.Join(t.TempDir(), "results.json")
-		args := append([]string{"unleash", "--workers", "2", "--output", out, "--invert-bitwise", "--invert-loopctrl"}, extra...)
+		args := append([]string{"unleash", "--workers", "2", "--test-selection", "--output", out, "--invert-bitwise", "--invert-loopctrl"}, extra...)
 		cmd := exec.Command(gremlinsBin, append(args, ".")...) //nolint:gosec // the binary this test built
 		cmd.Dir = mod
 		var log bytes.Buffer
@@ -258,12 +258,20 @@ func TestSchemataMatchesTheDefaultRunner(t *testing.T) {
 			t.Errorf("the fixture has no %s mutant: %q", mt, want)
 		}
 	}
-	for _, status := range []string{" KILLED", " LIVED"} {
+	for _, status := range []string{" KILLED", " LIVED", " NOT COVERED", " RUN TIMED OUT"} {
 		if !slices.ContainsFunc(want, func(m string) bool { return strings.HasSuffix(m, status) }) {
 			t.Errorf("no mutant is%s: %q", status, want)
 		}
 	}
-	if line := fmt.Sprintf("Schemata: %d mutant(s) ran against the schema build, 0 fell back", len(want)); !strings.Contains(log, line) {
+	// Package red's null run fails against the schema build, though each of
+	// its two mutants selects only one test: both run on the default runner.
+	tested := len(want)
+	for _, m := range want {
+		if strings.HasSuffix(m, " NOT COVERED") {
+			tested--
+		}
+	}
+	if line := fmt.Sprintf("Schemata: %d mutant(s) ran against the schema build, 2 fell back", tested-2); !strings.Contains(log, line) {
 		t.Errorf("log lacks %q:\n%s", line, log)
 	}
 }
