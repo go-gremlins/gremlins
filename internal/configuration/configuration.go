@@ -35,12 +35,8 @@ import (
 )
 
 // This is the list of the keys available in config files and as flags.
-// cache-dir is the exception: it is set from the config file or GREMLINS_CACHE_DIR, and has no flag.
 const (
-	GremlinsSilentKey = "silent"
-	// GremlinsCacheDirKey is where Gremlins keeps its caches, instead of the
-	// user cache directory. Viper reads it from GREMLINS_CACHE_DIR as well.
-	GremlinsCacheDirKey          = "cache-dir"
+	GremlinsSilentKey            = "silent"
 	UnleashDryRunKey             = "unleash.dry-run"
 	UnleashOutputStatusesKey     = "unleash.output-statuses"
 	UnleashOutputKey             = "unleash.output"
@@ -69,13 +65,16 @@ const (
 	UnleashIntegrationMode         = "unleash.integration"
 	UnleashCrossPackageKey         = "unleash.cross-package"
 	UnleashTestSelectionKey        = "unleash.test-selection"
-	UnleashMapWorkersKey           = "unleash.map-workers"
-	UnleashFailOnKey               = "unleash.fail-on"
-	UnleashConfirmKillsKey         = "unleash.confirm-kills"
-	UnleashExcludeFiles            = "unleash.exclude-files"
-	UnleashDiffRef                 = "unleash.diff"
-	UnleashThresholdEfficacyKey    = "unleash.threshold.efficacy"
-	UnleashThresholdMCoverageKey   = "unleash.threshold.mutant-coverage"
+	// UnleashTestMapDirKey is the directory the test map is kept under, in
+	// gremlins/testmap, instead of the user cache directory.
+	UnleashTestMapDirKey         = "unleash.test-map-dir"
+	UnleashTestMapWorkersKey     = "unleash.test-map-workers"
+	UnleashFailOnKey             = "unleash.fail-on"
+	UnleashConfirmKillsKey       = "unleash.confirm-kills"
+	UnleashExcludeFiles          = "unleash.exclude-files"
+	UnleashDiffRef               = "unleash.diff"
+	UnleashThresholdEfficacyKey  = "unleash.threshold.efficacy"
+	UnleashThresholdMCoverageKey = "unleash.threshold.mutant-coverage"
 	// UnleashThresholdPackagesKey maps import paths to their own thresholds.
 	UnleashThresholdPackagesKey = "unleash.threshold.packages"
 	// UnleashThresholdMinMutantsKey is how many mutants a package needs before

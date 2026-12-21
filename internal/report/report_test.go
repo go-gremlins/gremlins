@@ -1232,30 +1232,29 @@ func TestMutantLogSaysWhyAMutantIsNotCovered(t *testing.T) {
 }
 
 func TestReportSaysWhenTheBaselineIsNotVerified(t *testing.T) {
-	for name, unverified := range map[string]bool{"verified": false, "not_verified": true} {
+	for name, reason := range map[string]string{"verified": "", "not_verified": "the reused coverage profile has no Gremlins fingerprint"} {
 		t.Run(name, func(t *testing.T) {
 			out := &bytes.Buffer{}
 			log.Init(out, &bytes.Buffer{})
 			defer log.Reset()
 			output := filepath.Join(t.TempDir(), "out.json")
 			viper.Set(configuration.UnleashOutputKey, output)
-			viper.Set(configuration.UnleashCoverageProfileKey, "coverage.out")
 			defer viper.Reset()
 
 			data := report.Results{
 				Mutants: []mutator.Mutator{
 					stubMutant{status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: fakePosition},
 				},
-				BaselineUnverified: unverified,
+				BaselineUnverified: reason,
 				Elapsed:            1 * time.Minute,
 			}
 			if err := report.Do(data); err != nil {
 				t.Fatal(err)
 			}
 
-			said := strings.Contains(out.String(), "Baseline: not verified, the reused coverage profile has no Gremlins fingerprint")
-			if said != unverified {
-				t.Errorf("said the baseline is not verified: %v, want %v:\n%s", said, unverified, out.String())
+			said := strings.Contains(out.String(), "Baseline: not verified, "+reason)
+			if said != (reason != "") {
+				t.Errorf("said the baseline is not verified: %v, want %v:\n%s", said, reason != "", out.String())
 			}
 			//nolint:gosec // test output file
 			raw, err := os.ReadFile(output)
@@ -1266,8 +1265,8 @@ func TestReportSaysWhenTheBaselineIsNotVerified(t *testing.T) {
 			if err := json.Unmarshal(raw, &got); err != nil {
 				t.Fatal(err)
 			}
-			if got.BaselineVerified == unverified {
-				t.Errorf("baseline_verified = %v, want %v", got.BaselineVerified, !unverified)
+			if got.BaselineVerified != (reason == "") {
+				t.Errorf("baseline_verified = %v, want %v", got.BaselineVerified, reason == "")
 			}
 		})
 	}

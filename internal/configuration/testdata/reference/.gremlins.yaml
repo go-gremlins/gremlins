@@ -23,7 +23,7 @@ unleash:
   schemata: false #(16)
   schemata-build-timeout: 0s #(17)
   test-memory-limit: ""
-  map-workers: 0 #(8)
+  test-map-workers: 0 #(8)
   cache-dir: "" #(13)
   cache-salt: ""
   cache-env-ignore: ""

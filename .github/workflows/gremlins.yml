@@ -37,7 +37,7 @@ jobs:
       - name: Run Gremlins
         run: '"$RUNNER_TEMP/gremlins" unleash --silent'
         env:
-          GREMLINS_CACHE_DIR: ${{ runner.temp }}/gremlins-cache
+          GREMLINS_UNLEASH_TEST_MAP_DIR: ${{ runner.temp }}/gremlins-cache
       # A run that fails its thresholds still builds a valid map.
       - name: Save the test map
         if: ${{ !cancelled() }}

@@ -76,7 +76,8 @@ const (
 	paramTestMemoryLimit    = "test-memory-limit"
 	paramCrossPackage       = "cross-package"
 	paramTestSelection      = "test-selection"
-	paramMapWorkers         = "map-workers"
+	paramTestMapDir         = "test-map-dir"
+	paramTestMapWorkers     = "test-map-workers"
 	paramFailOn             = "fail-on"
 	paramConfirmKills       = "confirm-kills"
 	paramTimeoutMin         = "timeout-min"
@@ -91,8 +92,9 @@ const (
 	paramCacheEnvIgnore     = "cache-env-ignore"
 
 	// Thresholds.
-	paramThresholdEfficacy  = "threshold-efficacy"
-	paramThresholdMCoverage = "threshold-mcover"
+	paramThresholdEfficacy   = "threshold-efficacy"
+	paramThresholdMCoverage  = "threshold-mutant-coverage"
+	paramThresholdMinMutants = "threshold-min-mutants"
 )
 
 func newUnleashCmd(ctx context.Context) (*unleashCmd, error) {
@@ -180,6 +182,9 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if err := clearOutput(); err != nil {
 			return err
 		}
+		if err := resolveCIOutput(); err != nil {
+			return err
+		}
 		log.Infoln("Starting...")
 		if memoryLimit != 0 && !engine.MemoryLimitEnforced { //nomutant:conditionals-negation only Windows gets here, and its tests kill it
 			log.Infof("--%s is not enforced on %s: test runs have no memory limit\n", paramTestMemoryLimit, runtime.GOOS)
@@ -243,6 +248,22 @@ func warnDeprecated(fs *pflag.FlagSet, table []configuration.Renamed) {
 	for _, w := range append(flags.ApplyRenamed(fs, table), configuration.DeprecationWarnings()...) {
 		log.Warnf("%s\n", w)
 	}
+}
+
+// resolveCIOutput makes --ci-output absolute before the coverage run changes
+// directory, the same way clearOutput does for --output.
+func resolveCIOutput() error {
+	output := configuration.Get[string](configuration.UnleashCIOutputKey)
+	if output == "" {
+		return nil
+	}
+	abs, err := filepath.Abs(output)
+	if err != nil {
+		return fmt.Errorf("cannot resolve --%s: %w", paramCIOutput, err)
+	}
+	configuration.Set(configuration.UnleashCIOutputKey, abs)
+
+	return nil
 }
 
 // clearOutput makes --output absolute, since the coverage run changes
@@ -406,11 +427,10 @@ func guardWorkers(changed []string) {
 	configuration.Set(configuration.UnleashWorkersKey, 1)
 }
 
-// testMapCacheDir is the configured cache directory (cache-dir, or
-// GREMLINS_CACHE_DIR), made absolute so it still points at the same place
-// after coverage moves into the module root, or "" when it is unset.
+// testMapCacheDir is --test-map-dir, made absolute so it still points at the
+// same place after coverage moves into the module root, or "" when it is unset.
 func testMapCacheDir() (string, error) {
-	dir := configuration.Get[string](configuration.GremlinsCacheDirKey)
+	dir := configuration.Get[string](configuration.UnleashTestMapDirKey)
 	if dir == "" {
 		return "", nil
 	}
@@ -666,7 +686,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 
 	fls := []*flags.Flag{
 		{Name: paramDryRun, CfgKey: configuration.UnleashDryRunKey, Shorthand: "d", DefaultV: false, Usage: "find mutations but do not executes tests"},
-		{Name: paramOutputStatuses, CfgKey: configuration.UnleashOutputStatusesKey, Shorthand: "S", DefaultV: "", Usage: "print only statuses from this flag, allowed values - 'lctkvsref'"},
+		{Name: paramOutputStatuses, CfgKey: configuration.UnleashOutputStatusesKey, DefaultV: "", Usage: "print only statuses from this flag, allowed values - 'lctkvsref'"},
 		{Name: paramOutputDiffStatuses, CfgKey: configuration.UnleashOutputDiffStatusesKey, DefaultV: "", Usage: "print diff for mutants with these statuses, allowed values - 'lk'"},
 		{Name: paramBuildTags, CfgKey: configuration.UnleashTagsKey, Shorthand: "t", DefaultV: "", Usage: "a comma-separated list of build tags"},
 		{Name: paramCoverPackages, CfgKey: configuration.UnleashCoverPkgKey, DefaultV: "", Usage: "a comma-separated list of package patterns"},
@@ -680,6 +700,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramExcludeFiles, CfgKey: configuration.UnleashExcludeFiles, Shorthand: "E", DefaultV: []string{}, Usage: "exclude files from Gremlins run by filepath regexp"},
 		{Name: paramThresholdEfficacy, CfgKey: configuration.UnleashThresholdEfficacyKey, DefaultV: float64(0), Usage: "threshold for code-efficacy percent"},
 		{Name: paramThresholdMCoverage, CfgKey: configuration.UnleashThresholdMCoverageKey, DefaultV: float64(0), Usage: "threshold for mutant-coverage percent"},
+		{Name: paramThresholdMinMutants, CfgKey: configuration.UnleashThresholdMinMutantsKey, DefaultV: 0, Usage: "how many mutants a package in unleash.threshold.packages needs before its thresholds hold; 0 holds every package"},
 		{Name: paramWorkers, CfgKey: configuration.UnleashWorkersKey, DefaultV: 0, Usage: "the number of workers to use in mutation testing"},
 		{Name: paramTestCPU, CfgKey: configuration.UnleashTestCPUKey, DefaultV: 0, Usage: "the number of CPUs to allow each test run to use"},
 		{Name: paramTimeoutCoefficient, CfgKey: configuration.UnleashTimeoutCoefficientKey, DefaultV: 0, Usage: "the coefficient by which the timeout is increased"},
@@ -688,7 +709,8 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramConfirmKills, CfgKey: configuration.UnleashConfirmKillsKey, DefaultV: 0, Usage: "run a KILLED mutant's tests this many more times; a mutant a rerun passes is FLAKY instead, and one a rerun reaches no verdict on keeps that status. 0 is off"},
 		{Name: paramCrossPackage, CfgKey: configuration.UnleashCrossPackageKey, DefaultV: false, Usage: "also run the tests of the packages that depend on the mutated one"},
 		{Name: paramTestSelection, CfgKey: configuration.UnleashTestSelectionKey, DefaultV: true, Usage: "run only the tests that execute the mutated line"},
-		{Name: paramMapWorkers, CfgKey: configuration.UnleashMapWorkersKey, DefaultV: 0, Usage: "how many of a package's tests --test-selection's map runs at once, each in its own process; 0 means half the CPUs; above 1, a test that fails or skips beside others is re-run alone"},
+		{Name: paramTestMapDir, CfgKey: configuration.UnleashTestMapDirKey, DefaultV: "", Usage: "keep the map of which tests execute which lines, which --test-selection uses, under this directory, in gremlins/testmap; empty means the user cache directory"},
+		{Name: paramTestMapWorkers, CfgKey: configuration.UnleashTestMapWorkersKey, DefaultV: 0, Usage: "how many of a package's tests --test-selection's map runs at once, each in its own process; 0 means half the CPUs; above 1, a test that fails or skips beside others is re-run alone"},
 		{Name: paramMutant, CfgKey: configuration.UnleashMutantKey, DefaultV: "", Usage: "test only the mutant with this ID (or unique ID prefix), as printed after each mutant; exits 0 only if it is killed"},
 		{Name: paramCacheDir, CfgKey: configuration.UnleashCacheDirKey, DefaultV: "", Usage: "keep each mutant's verdict in this directory, outside the module, and reuse it while nothing it depends on changes; empty means no cache"},
 		{Name: paramCacheSalt, CfgKey: configuration.UnleashCacheSaltKey, DefaultV: "", Usage: "a string entered into every verdict cache key, for anything outside Gremlins' view that can change a verdict"},

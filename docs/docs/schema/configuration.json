@@ -11,13 +11,14 @@
       "default": false
     },
     "cache-dir": {
-      "title": "Cache directory",
-      "description": "Where Gremlins keeps its caches, instead of the user cache directory. Can be set with GREMLINS_CACHE_DIR",
+      "title": "Cache directory (deprecated)",
+      "description": "Deprecated, works until 2.0: use unleash.test-map-dir",
       "type": "string",
       "default": "",
       "examples": [
         "/var/cache/gremlins"
-      ]
+      ],
+      "deprecated": true
     },
     "unleash": {
       "type": "object",
@@ -115,12 +116,29 @@
             "gremlins-output.txt"
           ]
         },
-        "map-workers": {
-          "title": "Map workers",
-          "description": "How many of a package's tests the test-selection map runs at once; 0 means half the CPUs",
+        "test-map-dir": {
+          "title": "Test map dir",
+          "description": "The directory the test map is kept under, in gremlins/testmap; empty means the user cache directory",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "/var/cache"
+          ]
+        },
+        "test-map-workers": {
+          "title": "Test map workers",
+          "description": "How many of a package's tests the test map runs at once; 0 means half the CPUs",
           "type": "integer",
           "default": 0,
           "minimum": 0
+        },
+        "map-workers": {
+          "title": "Map workers (deprecated)",
+          "description": "Deprecated, works until 2.0: use unleash.test-map-workers",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "deprecated": true
         },
         "threshold": {
           "title": "Thresholds",
