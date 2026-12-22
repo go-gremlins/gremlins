@@ -158,7 +158,7 @@ func (v *TypeViability) ViableEdits(file string, edits []mutator.Edit) bool {
 
 		return true
 	}
-	f, err := parser.ParseFile(pkg.fset, file, mutator.ApplyEdits(src, edits), parser.ParseComments|parser.SkipObjectResolution)
+	f, err := parser.ParseFile(pkg.fset, file, mutator.ApplyEdits(src, edits), parser.SkipObjectResolution)
 	if err != nil {
 		return false
 	}
