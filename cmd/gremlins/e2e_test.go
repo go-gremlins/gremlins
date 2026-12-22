@@ -309,9 +309,12 @@ func TestFixtureToolchain(t *testing.T) {
 		cmd := exec.Command("go", "env", "GOVERSION")
 		cmd.Dir = copyFixture(t, fixture)
 		cmd.Env = fixtureEnv()
-		out, err := cmd.CombinedOutput()
+		// Not CombinedOutput: go reports a toolchain download on stderr.
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
 		if err != nil {
-			t.Fatalf("go env in %s: %v\n%s", fixture, err, out)
+			t.Fatalf("go env in %s: %v\n%s", fixture, err, stderr.String())
 		}
 		if got := strings.TrimSpace(string(out)); got != want {
 			t.Errorf("fixture %s is tested with %s, want %s", fixture, got, want)
