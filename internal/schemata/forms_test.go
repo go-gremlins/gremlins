@@ -70,6 +70,7 @@ func (fixtureImporter) Import(path string) (*types.Package, error) {
 func newInfo() *types.Info {
 	return &types.Info{
 		Types:      map[ast.Expr]types.TypeAndValue{},
+		Defs:       map[*ast.Ident]types.Object{},
 		Uses:       map[*ast.Ident]types.Object{},
 		Instances:  map[*ast.Ident]types.Instance{},
 		Selections: map[*ast.SelectorExpr]*types.Selection{},
@@ -152,6 +153,7 @@ func TestNewRewriter(t *testing.T) {
 		"assign_define":               {src: "func f() int { a := 1; return a }", tok: token.DEFINE, muts: []mutator.Type{mutator.InvertAssignments}, refusal: "assignment :="},
 		"neg_tok_mismatch":            {src: "func f(a int) int { return -a }", tok: token.SUB, siteTok: token.ADD, muts: []mutator.Type{ab}, refusal: "site token"},
 		"add_no_types":                {src: "func f(a, b int) int { return a + b }", tok: token.ADD, muts: []mutator.Type{ab}, noTypes: true, refusal: "without type information"},
+		"no_types_element":            {src: "func g() int { return 1 }\nfunc f(a []int) int { return a[0] + 1 - g() }", tok: token.ADD, muts: []mutator.Type{ab}, noTypes: true, refusal: "type information"},
 		"shl_no_types":                {src: "func f(a, b int) int { return a << b }", tok: token.SHL, muts: []mutator.Type{mutator.InvertBitwise}, noTypes: true, refusal: "without type information"},
 		"inc_no_types":                {src: "func f(a int) { a++ }", tok: token.INC, muts: []mutator.Type{id}, noTypes: true, refusal: "without type information"},
 		"assign_no_types":             {src: "func f(a int) { a += 1 }", tok: token.ADD_ASSIGN, muts: []mutator.Type{mutator.InvertAssignments}, noTypes: true, refusal: "without type information"},
