@@ -97,8 +97,22 @@ homebrew_casks:
           on_macos do
             run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/gremlins"]
           end
+# One SPDX file per archive, made by Syft. The checksums list them, so the
+# signature below covers them too.
+sboms:
+  - artifacts: archive
 checksum:
   name_template: 'checksums.txt'
+# Keyless: cosign signs with the release workflow's GitHub OIDC identity, so
+# there is no key to keep. Signing the checksums covers every file they list.
+signs:
+  - cmd: cosign
+    signature: '${artifact}.sigstore.json'
+    args: [ 'sign-blob', '--bundle=${signature}', '${artifact}', '--yes' ]
+    artifacts: checksum
+docker_signs:
+  - cmd: cosign
+    args: [ 'sign', '${artifact}@${digest}', '--yes' ]
 source:
   enabled: true
 changelog:

@@ -52,6 +52,17 @@ func SetPersistent(cmd *cobra.Command, flag *Flag) error {
 }
 
 func setFlags(flag *Flag, fs *pflag.FlagSet) error {
+	define(flag, fs)
+	err := viper.BindPFlag(flag.CfgKey, fs.Lookup(flag.Name))
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// define adds flag to fs with the type of its default, without binding it.
+func define(flag *Flag, fs *pflag.FlagSet) {
 	switch dv := flag.DefaultV.(type) {
 	// TODO: add a case for all the supported types
 	case bool:
@@ -67,12 +78,6 @@ func setFlags(flag *Flag, fs *pflag.FlagSet) error {
 	case time.Duration:
 		setDuration(flag, fs, dv)
 	}
-	err := viper.BindPFlag(flag.CfgKey, fs.Lookup(flag.Name))
-	if err != nil {
-		return err
-	}
-
-	return nil
 }
 
 func setDuration(flag *Flag, flags *pflag.FlagSet, dv time.Duration) {

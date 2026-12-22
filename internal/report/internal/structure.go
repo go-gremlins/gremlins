@@ -136,7 +136,7 @@ type MutatorType struct {
 	InvertBitwise            int `json:"invert_bitwise,omitempty"`
 	InvertBitwiseAssignments int `json:"invert_bitwise_assignments,omitempty"`
 	InvertLogical            int `json:"invert_logical,omitempty"`
-	InvertLoopCtrl           int `json:"invert_loop_ctrl,omitempty"`
+	InvertLoopControl        int `json:"invert_loop_control,omitempty"`
 	InvertNegatives          int `json:"invert_negatives,omitempty"`
 	RemoveSelfAssignments    int `json:"remove_self_assignments,omitempty"`
 	ReturnBool               int `json:"return_bool,omitempty"`

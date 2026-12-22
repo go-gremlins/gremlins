@@ -31,8 +31,8 @@ var TokenMutantType = map[token.Token][]mutator.Type{
 	token.AND_ASSIGN:     {mutator.RemoveSelfAssignments, mutator.InvertBitwiseAssignments},
 	token.AND_NOT:        {mutator.InvertBitwise},
 	token.AND_NOT_ASSIGN: {mutator.RemoveSelfAssignments, mutator.InvertBitwiseAssignments},
-	token.BREAK:          {mutator.InvertLoopCtrl},
-	token.CONTINUE:       {mutator.InvertLoopCtrl},
+	token.BREAK:          {mutator.InvertLoopControl},
+	token.CONTINUE:       {mutator.InvertLoopControl},
 	token.DEC:            {mutator.IncrementDecrement},
 	token.EQL:            {mutator.ConditionalsNegation},
 	token.GEQ:            {mutator.ConditionalsBoundary, mutator.ConditionalsNegation},
@@ -132,7 +132,7 @@ var tokenMutations = map[mutator.Type]map[token.Token]token.Token{
 		token.LAND: token.LOR,
 		token.LOR:  token.LAND,
 	},
-	mutator.InvertLoopCtrl: {
+	mutator.InvertLoopControl: {
 		token.BREAK:    token.CONTINUE,
 		token.CONTINUE: token.BREAK,
 	},
@@ -152,4 +152,11 @@ var tokenMutations = map[mutator.Type]map[token.Token]token.Token{
 		token.SUB_ASSIGN:     token.ASSIGN,
 		token.XOR_ASSIGN:     token.ASSIGN,
 	},
+}
+
+// TokenMutation returns the token mt rewrites tok to, and false when mt does not apply to tok.
+func TokenMutation(mt mutator.Type, tok token.Token) (token.Token, bool) {
+	to, ok := tokenMutations[mt][tok]
+
+	return to, ok
 }

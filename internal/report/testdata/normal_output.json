@@ -26,7 +26,7 @@
     "invert_bitwise": 1,
     "invert_bitwise_assignments": 1,
     "invert_logical": 1,
-    "invert_loop_ctrl": 1,
+    "invert_loop_control": 1,
     "invert_negatives": 1,
     "remove_self_assignments": 1
   },
@@ -85,7 +85,7 @@
           "column": 3,
           "end_line": 20,
           "end_column": 4,
-          "type": "INVERT_LOOPCTRL",
+          "type": "INVERT_LOOP_CONTROL",
           "status": "NOT COVERED"
         },
         {
@@ -117,7 +117,7 @@
           "column": 4,
           "end_line": 10,
           "end_column": 5,
-          "type": "INVERT_BWASSIGN",
+          "type": "INVERT_BITWISE_ASSIGNMENTS",
           "status": "KILLED"
         },
         {

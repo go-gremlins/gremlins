@@ -1,0 +1,6 @@
+package red
+
+// Add and Sub are each tested by their own test.
+func Add(a, b int) int { return a + b }
+
+func Sub(a, b int) int { return a - b }

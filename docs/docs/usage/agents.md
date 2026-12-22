@@ -11,8 +11,9 @@ another agent or a script.
 ## The plugin
 
 The plugin lives in [go-gremlins/gremlins-agent-plugin](https://github.com/go-gremlins/gremlins-agent-plugin). It
-needs Gremlins 0.9.0 or later on the `PATH`. A build from source (`gremlins --version` prints `dev`) also works, but
-the plugin can't check its version.
+needs Gremlins on the `PATH`. A build from source (`gremlins --version` prints `dev`) also works, but the plugin can't
+check its version. A [Go tool dependency](../install.md#as-a-tool-dependency) alone does not satisfy that check.
+If you're scripting the loop without the plugin, replace `gremlins` in the commands below with `go tool gremlins`.
 
 [//]: # (@formatter:off)
 === "Claude Code"
@@ -51,7 +52,9 @@ Then ask the agent whether your tests are good enough, or to run Gremlins on you
 1. checks that Gremlins is installed and recent enough. If it isn't and [mise](https://mise.jdx.dev/) is available,
    the agent offers to install it with mise, and waits for your answer;
 2. runs Gremlins on what your branch changed, against the trunk or the base you name, in a git repository or a jj
-   repository colocated with git;
+   repository colocated with git. Ask for the whole module, or name packages, and it runs on those instead: it tells
+   you how many mutants that is and asks before starting, then reports the results by package and asks where to
+   begin. If your change has nothing to test, it asks whether to run on the whole module;
 3. writes or strengthens a test for each mutant that LIVED, and reruns that mutant to prove the test kills it;
 4. reruns the whole change, then reports the numbers from the report, the mutants it killed and with which tests, and
    the ones it left alone and why.
@@ -75,6 +78,10 @@ which are all in the report, and keeps errors and the progress line. `-o` writes
 [JSON report](commands/unleash/index.md#output) to a file, here outside the repo so that it doesn't end up in the
 change. `-o -` writes it to stdout instead, but agents' shells often merge stdout and stderr, so a file is safer.
 
+To test the whole module, or some packages, pass their paths instead of `--diff`; they must all be in the same
+module. Such a run can take far longer than a change: add [`--dry-run`](commands/unleash/index.md#dry-run) first,
+whose report counts the mutants (`mutants_runnable`, `mutants_not_covered`) without running any test.
+
 ### 2. Read the report
 
 Each entry of `files[]` has a `file_name` and its `mutations[]`. The fields an agent needs for each mutant:
@@ -85,7 +92,7 @@ Each entry of `files[]` has a `file_name` and its `mutations[]`. The fields an a
 | `status` | `LIVED`, `KILLED`, `NOT COVERED`, `TIMED OUT`, `RUN TIMED OUT`, `NOT VIABLE`, `ERRORED`, `FLAKY` or `SKIPPED`. |
 | `line`, `column`, `function` | Where the mutant is. |
 | `original`, `mutated` | The line before and after the change. |
-| `tests_run` | With `--test-selection`, the tests that reached the mutant and still passed: the first ones to strengthen. |
+| `tests_run` | With `--test-selection` on (the default), the tests that reached the mutant and still passed: the first ones to strengthen. |
 | `coverage_reason` | For a `NOT COVERED` mutant, why no test reaches it, and whether a test or a code change fixes that. |
 | `killed_by` | For a `KILLED` mutant, the tests that failed against it. After `--mutant`, it shows whether the new test is the one that killed it. |
 | `reason`, `reason_detail` | Why the mutant has its status when the status alone doesn't say: `timeout`, `memory_limit`, `build_failed`, `not_in_diff`, `suppressed` and so on, with the specifics. |

@@ -22,6 +22,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -101,23 +102,37 @@ func (h *cacheHarness) buildIn(callingDir, helper, buildIDs string, opts ...cove
 	return tm
 }
 
+// compiled returns the packages whose tests the last build compiled, sorted.
+func (h *cacheHarness) compiled() []string {
+	h.t.Helper()
+
+	return h.logged("compile ")
+}
+
 // testsRun returns the tests the last build actually executed, sorted.
 func (h *cacheHarness) testsRun() []string {
+	h.t.Helper()
+
+	return h.logged("run ")
+}
+
+// logged returns what the last build logged under prefix, sorted.
+func (h *cacheHarness) logged(prefix string) []string {
 	h.t.Helper()
 
 	data, err := os.ReadFile(h.logPath)
 	if err != nil {
 		return nil
 	}
-	var run []string
+	var got []string
 	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-		if name, ok := strings.CutPrefix(line, "run "); ok {
-			run = append(run, name)
+		if name, ok := strings.CutPrefix(line, prefix); ok {
+			got = append(got, name)
 		}
 	}
-	sort.Strings(run)
+	sort.Strings(got)
 
-	return run
+	return got
 }
 
 // cacheFile is the file holding importPath's mapping, found by its content so
@@ -200,18 +215,21 @@ func TestMapCacheIsCountedInTheSummary(t *testing.T) {
 	}
 }
 
-// The build ID is computed over the package's own source AND every dependency's,
-// so a change anywhere beneath a package invalidates exactly the binaries that
-// link it — which is what this stands for.
-func TestMapCacheRemapsOnlyThePackageWhoseBuildIDChanged(t *testing.T) {
+// A change to one package's files re-maps that package and leaves the others
+// served from the cache.
+func TestMapCacheRemapsOnlyThePackageThatChanged(t *testing.T) {
 	h := newCacheHarness(t)
 
 	h.build("TestTestMapHelperProcess", "")
-	h.build("TestTestMapHelperProcess", "example.com/vm=changed-by-a-dependency")
+	h.edit("root/notes.txt", "a\n")
+	h.build("TestTestMapHelperProcess", "example.com=changed-by-an-edit")
 
-	want := []string{"TestSizeAscending"}
+	want := []string{"TestRangeAscending", "TestRangeDescending"}
 	if diff := cmp.Diff(want, h.testsRun()); diff != "" {
 		t.Errorf("only the changed package should be re-mapped (-want +got):\n%s", diff)
+	}
+	if got := h.compiled(); !slices.Equal(got, []string{"example.com"}) {
+		t.Errorf("want only example.com compiled, got %v", got)
 	}
 }
 
@@ -282,6 +300,57 @@ func TestMapCacheSurvivesTheRoundTripExactly(t *testing.T) {
 	}
 	if diff := cmp.Diff(first.Union(), second.Union()); diff != "" {
 		t.Errorf("the cached union differs (-want +got):\n%s", diff)
+	}
+}
+
+func TestMapCacheKeepsEachTestsTime(t *testing.T) {
+	h := newCacheHarness(t)
+
+	first := h.build("TestTestMapHelperProcess", "")
+	second := h.build("TestTestMapHelperProcess", "")
+
+	for _, name := range []string{"TestRangeAscending", "TestRangeDescending"} {
+		want, _ := first.RunTime("example.com", []string{name})
+		got, ok := second.RunTime("example.com", []string{name})
+		if !ok || got != want {
+			t.Errorf("%s: cached time %s (%t), want %s", name, got, ok, want)
+		}
+	}
+}
+
+// An entry written before times were kept still maps its tests; their mutants
+// keep the package's timeout.
+func TestMapCacheEntryWithoutTimesHasNoTime(t *testing.T) {
+	h := newCacheHarness(t)
+
+	h.build("TestTestMapHelperProcess", "")
+	file := h.cacheFile("example.com")
+	data, err := os.ReadFile(file) //nolint:gosec // G304: a directory this test created
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entry map[string]any
+	if err := json.Unmarshal(data, &entry); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := entry["times"]; !ok {
+		t.Fatalf("want times in the cache entry, got %s", data)
+	}
+	delete(entry, "times")
+	data, _ = json.Marshal(entry)
+	if err := os.WriteFile(file, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tm := h.build("TestTestMapHelperProcess", "")
+	if got := h.testsRun(); len(got) != 0 {
+		t.Errorf("want the entry reused, got %v run", got)
+	}
+	if _, ok := tm.RunTime("example.com", []string{"TestRangeAscending"}); ok {
+		t.Error("want no time from an entry that has none")
+	}
+	if _, ok := tm.RunTime("example.com/vm", []string{"TestSizeAscending"}); !ok {
+		t.Error("want the time of a package whose entry has one")
 	}
 }
 
@@ -474,8 +543,10 @@ func TestMapCacheIsNotUsedWithAnEmptyBuildID(t *testing.T) {
 		h.env = quietCoverage(t)
 		h.build("TestTestMapHelperProcess", emptyIDs)
 
-		if diff := cmp.Diff(allTests(), h.testsRun()); diff != "" {
-			t.Errorf("want every test run (-want +got):\n%s", diff)
+		// The other package's entry is intact and nothing under it changed.
+		want := []string{"TestRangeAscending", "TestRangeDescending"}
+		if diff := cmp.Diff(want, h.testsRun()); diff != "" {
+			t.Errorf("want the package with the emptied entry re-mapped (-want +got):\n%s", diff)
 		}
 	})
 }
@@ -522,5 +593,47 @@ func TestMapIsBuiltWithoutACacheDirectory(t *testing.T) {
 	}
 	if tm.Len() != 3 {
 		t.Errorf("want 3 tests mapped, got %d", tm.Len())
+	}
+}
+
+// A map limited to some packages maps those alone, and leaves the rest
+// unmapped, so their mutants run their whole suites.
+func TestMapIsLimitedToTheMapPackages(t *testing.T) {
+	testCases := map[string]struct {
+		only        []string
+		wantRun     []string
+		wantMapped  []string
+		wantMissing []string
+	}{
+		"one package": {
+			only:        []string{"example.com/vm", "example.com/gone"},
+			wantRun:     []string{"TestSizeAscending"},
+			wantMapped:  []string{"example.com/vm"},
+			wantMissing: []string{"example.com", "example.com/empty"},
+		},
+		"none": {
+			wantMissing: []string{"example.com", "example.com/vm", "example.com/empty"},
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			h := newCacheHarness(t)
+
+			tm := h.buildWith("TestTestMapHelperProcess", "", coverage.WithMapPackages(tc.only...))
+
+			if diff := cmp.Diff(tc.wantRun, h.testsRun()); diff != "" {
+				t.Errorf("tests run (-want +got):\n%s", diff)
+			}
+			for _, pkg := range tc.wantMapped {
+				if !tm.Mapped(pkg) {
+					t.Errorf("want %s mapped", pkg)
+				}
+			}
+			for _, pkg := range tc.wantMissing {
+				if tm.Mapped(pkg) {
+					t.Errorf("want %s left unmapped", pkg)
+				}
+			}
+		})
 	}
 }

@@ -63,7 +63,7 @@ func TestMutantDefaultStatus(t *testing.T) {
 			expected:   true,
 		},
 		{
-			mutantType: mutator.InvertLoopCtrl,
+			mutantType: mutator.InvertLoopControl,
 			expected:   false,
 		},
 		{

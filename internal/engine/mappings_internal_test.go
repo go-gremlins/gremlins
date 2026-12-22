@@ -82,7 +82,7 @@ var documentedMutations = map[mutator.Type]map[token.Token]token.Token{
 		token.LAND: token.LOR,
 		token.LOR:  token.LAND,
 	},
-	mutator.InvertLoopCtrl: {
+	mutator.InvertLoopControl: {
 		token.CONTINUE: token.BREAK,
 		token.BREAK:    token.CONTINUE,
 	},
@@ -158,5 +158,20 @@ func TestTokenMutantTypeAndTokenMutationsAgree(t *testing.T) {
 				t.Errorf("tokenMutations rewrites %s under %s, but TokenMutantType never discovers it", tok, mt)
 			}
 		}
+	}
+}
+
+func TestTokenMutationReadsTheRewriteTable(t *testing.T) {
+	t.Parallel()
+
+	for mt, table := range documentedMutations {
+		for from, want := range table {
+			if got, ok := TokenMutation(mt, from); !ok || got != want {
+				t.Errorf("TokenMutation(%s, %s) = %s, %v; want %s, true", mt, from, got, ok, want)
+			}
+		}
+	}
+	if got, ok := TokenMutation(mutator.InvertNegatives, token.ADD); ok || got != token.ILLEGAL {
+		t.Errorf("TokenMutation(INVERT_NEGATIVES, +) = %s, %v; want ILLEGAL, false", got, ok)
 	}
 }

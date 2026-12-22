@@ -242,17 +242,17 @@ var mutationsTests = []mutationsTest{
 		mutStatus:  mutator.NotCovered,
 	},
 	{
-		name:       "it recognizes INVERT_LOOPCTRL with CONTINUE",
+		name:       "it recognizes INVERT_LOOP_CONTROL with CONTINUE",
 		fixture:    "testdata/fixtures/loop_continue_go",
-		mutantType: mutator.InvertLoopCtrl,
+		mutantType: mutator.InvertLoopControl,
 		token:      token.CONTINUE,
 		covResult:  notCoveredPosition("testdata/fixtures/loop_continue_go"),
 		mutStatus:  mutator.NotCovered,
 	},
 	{
-		name:       "it recognizes INVERT_LOOPCTRL with BREAK",
+		name:       "it recognizes INVERT_LOOP_CONTROL with BREAK",
 		fixture:    "testdata/fixtures/loop_break_go",
-		mutantType: mutator.InvertLoopCtrl,
+		mutantType: mutator.InvertLoopControl,
 		token:      token.BREAK,
 		covResult:  notCoveredPosition("testdata/fixtures/loop_break_go"),
 		mutStatus:  mutator.NotCovered,
@@ -436,9 +436,9 @@ var mutationsTests = []mutationsTest{
 		covResult:  notCoveredPosition("testdata/fixtures/and_not_assign_go"),
 		mutStatus:  mutator.NotCovered,
 	},
-	// INVERT_BWASSIGN
+	// INVERT_BITWISE_ASSIGNMENTS
 	{
-		name:       "it recognizes INVERT_BWASSIGN with AND_ASSIGN",
+		name:       "it recognizes INVERT_BITWISE_ASSIGNMENTS with AND_ASSIGN",
 		fixture:    "testdata/fixtures/and_assign_go",
 		mutantType: mutator.InvertBitwiseAssignments,
 		token:      token.AND_ASSIGN,
@@ -446,7 +446,7 @@ var mutationsTests = []mutationsTest{
 		mutStatus:  mutator.NotCovered,
 	},
 	{
-		name:       "it recognizes INVERT_BWASSIGN with OR_ASSIGN",
+		name:       "it recognizes INVERT_BITWISE_ASSIGNMENTS with OR_ASSIGN",
 		fixture:    "testdata/fixtures/or_assign_go",
 		mutantType: mutator.InvertBitwiseAssignments,
 		token:      token.OR_ASSIGN,
@@ -454,7 +454,7 @@ var mutationsTests = []mutationsTest{
 		mutStatus:  mutator.NotCovered,
 	},
 	{
-		name:       "it recognizes INVERT_BWASSIGN with XOR_ASSIGN",
+		name:       "it recognizes INVERT_BITWISE_ASSIGNMENTS with XOR_ASSIGN",
 		fixture:    "testdata/fixtures/xor_assign_go",
 		mutantType: mutator.InvertBitwiseAssignments,
 		token:      token.XOR_ASSIGN,
@@ -462,7 +462,7 @@ var mutationsTests = []mutationsTest{
 		mutStatus:  mutator.NotCovered,
 	},
 	{
-		name:       "it recognizes INVERT_BWASSIGN with AND_NOT_ASSIGN",
+		name:       "it recognizes INVERT_BITWISE_ASSIGNMENTS with AND_NOT_ASSIGN",
 		fixture:    "testdata/fixtures/and_not_assign_go",
 		mutantType: mutator.InvertBitwiseAssignments,
 		token:      token.AND_NOT_ASSIGN,
@@ -470,7 +470,7 @@ var mutationsTests = []mutationsTest{
 		mutStatus:  mutator.NotCovered,
 	},
 	{
-		name:       "it recognizes INVERT_BWASSIGN with SHL_ASSIGN",
+		name:       "it recognizes INVERT_BITWISE_ASSIGNMENTS with SHL_ASSIGN",
 		fixture:    "testdata/fixtures/shl_assign_go",
 		mutantType: mutator.InvertBitwiseAssignments,
 		token:      token.SHL_ASSIGN,
@@ -478,7 +478,7 @@ var mutationsTests = []mutationsTest{
 		mutStatus:  mutator.NotCovered,
 	},
 	{
-		name:       "it recognizes INVERT_BWASSIGN with SHR_ASSIGN",
+		name:       "it recognizes INVERT_BITWISE_ASSIGNMENTS with SHR_ASSIGN",
 		fixture:    "testdata/fixtures/shr_assign_go",
 		mutantType: mutator.InvertBitwiseAssignments,
 		token:      token.SHR_ASSIGN,
@@ -643,14 +643,17 @@ func TestSkipTestAndNonGoFiles(t *testing.T) {
 	}
 }
 
-// TestDiscoverSurvivesAMissingRoot finds nothing, without failing, when the
-// walk cannot read its root.
-func TestDiscoverSurvivesAMissingRoot(t *testing.T) {
+// A root the walk cannot read is an error, not an empty module.
+func TestDiscoverReturnsTheWalkError(t *testing.T) {
 	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
 	missing := os.DirFS(filepath.Join(t.TempDir(), "missing"))
 	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(missing))
 
-	if got := mut.Discover(); len(got) != 0 {
+	got, err := mut.Discover()
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("want the missing root's error, got %v", err)
+	}
+	if len(got) != 0 {
 		t.Errorf("found %d mutants under a missing root, want none", len(got))
 	}
 }

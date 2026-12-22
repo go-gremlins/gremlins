@@ -40,6 +40,9 @@ func TestLevenshtein(t *testing.T) {
 }
 
 func TestUnknownKeysError(t *testing.T) {
+	renamed := []Renamed{{OldKey: "unleash.old-name", NewKey: "unleash.new-name"}}
+	removed := map[string]string{"unleash.gone": "unleash.new-name", "unleash.dropped": ""}
+
 	testCases := []struct {
 		name            string
 		keys            []string
@@ -90,6 +93,37 @@ func TestUnknownKeysError(t *testing.T) {
 			wantContains: []string{`"unleash.threshold.package.github.com/acme/app.efficacy"`},
 		},
 		{
+			name: "a renamed key",
+			keys: []string{"unleash.old-name"},
+		},
+		{
+			name:            "a removed key names its replacement",
+			keys:            []string{"unleash.gone"},
+			wantErr:         true,
+			wantContains:    []string{`"unleash.gone" was removed, use "unleash.new-name"`},
+			wantNotContains: []string{"unknown"},
+		},
+		{
+			name:            "a removed key without a replacement",
+			keys:            []string{"unleash.dropped"},
+			wantErr:         true,
+			wantContains:    []string{`"unleash.dropped" was removed`},
+			wantNotContains: []string{"unknown", "use"},
+		},
+		{
+			name:         "a removed key beside an unknown one",
+			keys:         []string{"unleash.gone", "unleash.worker"},
+			wantErr:      true,
+			wantContains: []string{`"unleash.gone" was removed`, `unknown keys in config: "unleash.worker"`},
+		},
+		{
+			name:            "a typo is never offered a renamed key",
+			keys:            []string{"unleash.old-nam"},
+			wantErr:         true,
+			wantContains:    []string{`"unleash.old-nam"`},
+			wantNotContains: []string{"did you mean"},
+		},
+		{
 			name:            "no close known key",
 			keys:            []string{"totally-unrelated"},
 			wantErr:         true,
@@ -100,7 +134,7 @@ func TestUnknownKeysError(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := unknownKeysError(tc.keys)
+			err := unknownKeysError(tc.keys, renamed, removed)
 			if !tc.wantErr {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
@@ -126,7 +160,7 @@ func TestUnknownKeysError(t *testing.T) {
 }
 
 func TestUnknownKeysErrorReportsAllSorted(t *testing.T) {
-	err := unknownKeysError([]string{"zzz", "aaa"})
+	err := unknownKeysError([]string{"zzz", "aaa"}, nil, nil)
 	if err == nil {
 		t.Fatal("expected an error")
 	}

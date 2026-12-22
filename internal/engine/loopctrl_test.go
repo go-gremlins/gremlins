@@ -26,16 +26,16 @@ import (
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
-// TestInvertLoopCtrlSkipsTailBranches checks that a `continue` or `break` that ends a switch or
+// TestInvertLoopControlSkipsTailBranches checks that a `continue` or `break` that ends a switch or
 // select case, with nothing after it in the loop body, gets no mutant: swapping one for the other
 // starts the next iteration either way. Every other branch statement still gets one.
-func TestInvertLoopCtrlSkipsTailBranches(t *testing.T) {
+func TestInvertLoopControlSkipsTailBranches(t *testing.T) {
 	t.Parallel()
 
 	const fixture = "testdata/fixtures/loopctrl_tail_go"
 	viperSet(map[string]any{
-		configuration.UnleashDryRunKey:                             true,
-		configuration.MutantTypeEnabledKey(mutator.InvertLoopCtrl): true,
+		configuration.UnleashDryRunKey:                                true,
+		configuration.MutantTypeEnabledKey(mutator.InvertLoopControl): true,
 	})
 	defer viperReset()
 
@@ -48,7 +48,7 @@ func TestInvertLoopCtrlSkipsTailBranches(t *testing.T) {
 
 	var got []int
 	for _, m := range res.Mutants {
-		if m.Type() == mutator.InvertLoopCtrl {
+		if m.Type() == mutator.InvertLoopControl {
 			got = append(got, m.Position().Line)
 		}
 	}
@@ -58,6 +58,6 @@ func TestInvertLoopCtrlSkipsTailBranches(t *testing.T) {
 	// ends a loop of its own. 75 and 95: a statement follows the if or the switch.
 	want := []int{27, 41, 49, 54, 67, 75, 95}
 	if !slices.Equal(got, want) {
-		t.Errorf("want %s mutants on lines %v, got %v", mutator.InvertLoopCtrl, want, got)
+		t.Errorf("want %s mutants on lines %v, got %v", mutator.InvertLoopControl, want, got)
 	}
 }

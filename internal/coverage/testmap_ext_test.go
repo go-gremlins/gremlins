@@ -282,6 +282,27 @@ func TestBuildTestMap(t *testing.T) {
 			t.Error("expected an unknown package to report as unmapped")
 		}
 	})
+
+	t.Run("knows how long each test took, added up", func(t *testing.T) {
+		asc, okAsc := tm.RunTime("example.com", []string{"TestRangeAscending"})
+		desc, okDesc := tm.RunTime("example.com", []string{"TestRangeDescending"})
+		both, ok := tm.RunTime("example.com", []string{"TestRangeAscending", "TestRangeDescending"})
+		if !okAsc || !okDesc || !ok || asc <= 0 || desc <= 0 || both != asc+desc {
+			t.Errorf("got %s (%t) + %s (%t) = %s (%t), want two times and their sum", asc, okAsc, desc, okDesc, both, ok)
+		}
+	})
+
+	t.Run("a name the package has no test of adds nothing", func(t *testing.T) {
+		if got, ok := tm.RunTime("example.com/vm", []string{"TestRangeAscending"}); !ok || got != 0 {
+			t.Errorf("got %s (%t), want 0 (true)", got, ok)
+		}
+	})
+
+	t.Run("a package that was not mapped has no time", func(t *testing.T) {
+		if _, ok := tm.RunTime("example.com/absent", []string{"TestRangeAscending"}); ok {
+			t.Error("want no time for an unmapped package")
+		}
+	})
 }
 
 func TestBuildTestMapLeavesAPackageUnmappedWhenATestCannotBeRun(t *testing.T) {
@@ -602,6 +623,7 @@ func respondAsGo(t *testing.T, f fault) {
 			os.Exit(1) // skipcq: RVV-A0003
 		}
 		editOnCompile(root)
+		recordInvocation("compile " + flagValue(os.Args, "-coverpkg"))
 		writeOrDie(out, "#!/bin/false\n")
 		os.Exit(0) // skipcq: RVV-A0003
 	}

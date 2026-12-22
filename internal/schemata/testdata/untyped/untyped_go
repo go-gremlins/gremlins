@@ -1,0 +1,30 @@
+package untyped
+
+// Mask is 1<<n - 1 in a uint64 context. With the shift no site, the - is
+// refused: as helper arguments, 1<<n and 1 would both be int.
+func Mask(n uint) uint64 {
+	var m uint64 = 1<<n - 1
+	return m
+}
+
+// Third is 1<<n / 3 in a uint8 context, 0 for n = 8, where int would give 85.
+func Third(n uint) uint8 {
+	return 1<<n / 3
+}
+
+// Neg negates a shift of an untyped constant, refused like Mask.
+func Neg(n uint) int64 {
+	return -(1 << n)
+}
+
+// Typed subtracts x from a shift of an untyped constant: x gives the helper
+// its type, so the site is rewritten.
+func Typed(n uint, x uint64) uint64 {
+	return 1<<n - x
+}
+
+// Len is the length of an array: a constant, which i+1 inside it must stay.
+func Len(rows [3][4]int, i int) int {
+	var buf [len(rows[i+1])]byte
+	return len(buf) + i
+}

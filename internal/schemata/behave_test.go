@@ -1,0 +1,131 @@
+//go:build !gremlins
+
+/*
+ * Copyright 2026 The Gremlins Authors
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
+ */
+
+package schemata_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"os/exec"
+	"strconv"
+	"testing"
+	"time"
+)
+
+// TestSchemaMatchesPlain runs each fixture's own test in the original, in the
+// schema with no mutant on, and under each mutant in the schema and in its plain
+// build. The schema must print what the other prints, and exit as it does.
+func TestSchemaMatchesPlain(t *testing.T) {
+	skipBuilds(t)
+	t.Parallel()
+	for _, fx := range fixtures {
+		t.Run(fx.name, func(t *testing.T) {
+			t.Parallel()
+			h := harnessOf(t, fx)
+			checkMutants(t, fx, h)
+			original := runFixture(t, h.Original)
+			if again := runFixture(t, h.Original); !bytes.Equal(again, original) {
+				t.Fatalf("the original printed\n%s\nand then\n%s", original, again)
+			}
+			for _, line := range fx.prints {
+				if !bytes.Contains(original, []byte(line+"\n")) {
+					t.Errorf("the original does not print %q:\n%s", line, original)
+				}
+			}
+			t.Run("id0", func(t *testing.T) {
+				t.Parallel()
+				got := runFixture(t, h.Schema)
+				if !bytes.Equal(got, original) {
+					t.Errorf("the schema without a mutant printed\n%s\nthe original printed\n%s", got, original)
+				}
+			})
+			for _, m := range h.Mutants {
+				t.Run(m.String(), func(t *testing.T) {
+					t.Parallel()
+					want := runFixture(t, m.Plain)
+					got := runFixture(t, h.Schema, "GREMLINS_MUTANT="+strconv.Itoa(m.ID))
+					if !bytes.Equal(got, want) {
+						t.Errorf("the schema printed\n%s\nthe plain mutant printed\n%s", got, want)
+					}
+				})
+			}
+		})
+	}
+}
+
+// checkMutants requires h to hold the mutants fx says it does, and to refuse
+// only the ones fx says it does.
+func checkMutants(t *testing.T, fx fixture, h *harness) {
+	t.Helper()
+	count := map[string]int{}
+	for _, m := range h.Mutants {
+		count[m.Type.String()]++
+		count[m.Function+" "+m.Type.String()]++
+	}
+	for _, mt := range fx.mutators {
+		if count[mt.String()] == 0 {
+			t.Errorf("the schema runs no %s mutant: give it a form, or a reason in perMutantOnly", mt)
+		}
+	}
+	for site, want := range fx.mutants {
+		if count[site] != want {
+			t.Errorf("the schema runs %d mutants of %s, want %d", count[site], site, want)
+		}
+	}
+	if !maps.Equal(h.Refused, fx.refused) {
+		t.Errorf("the schema has no form for %v, want %v", h.Refused, fx.refused)
+	}
+}
+
+// runFixture runs TestPrint in the fixture test binary bin and returns its output ending
+// in its exit code, which gremlins judges a mutant by: a mutant that panics
+// or exits must do so in the schema as in the plain mutant.
+func runFixture(t *testing.T, bin string, env ...string) []byte {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "-test.run=^TestPrint$", "-test.timeout=20s")
+	cmd.Env = append(withoutMutant(), env...)
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if err != nil && (ctx.Err() != nil || !errors.As(err, &exit)) {
+		t.Fatalf("run %s: %v\n%s", bin, err, out)
+	}
+
+	if cmd.ProcessState.ExitCode() == memoryExit || bytes.Contains(out, []byte("panic: test timed out")) {
+		t.Fatalf("%s does not end: a fixture's functions must, under every mutant\n%.2000s", bin, out)
+	}
+
+	// A panic's stack differs between two builds; its message does not.
+	if i := bytes.Index(out, []byte("\ngoroutine ")); i >= 0 {
+		out = out[:i+1]
+	}
+
+	return fmt.Appendf(out, "exit code %d\n", cmd.ProcessState.ExitCode())
+}
+
+// skipBuilds skips a test that builds and runs Go programs under -short.
+func skipBuilds(t testing.TB) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("builds and runs Go programs")
+	}
+}

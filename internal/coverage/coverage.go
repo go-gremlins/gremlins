@@ -24,6 +24,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -46,9 +47,9 @@ type Result struct {
 	// bounds and leaves out the build.
 	PackageElapsed map[string]time.Duration
 	Elapsed        time.Duration
-	// BaselineUnverified is set when the profile was reused without a
-	// fingerprint, so nothing shows the suite passed on this tree.
-	BaselineUnverified bool
+	// BaselineUnverified says why nothing shows the suite passed on this
+	// tree, empty when the coverage run or the profile's fingerprint does.
+	BaselineUnverified string
 }
 
 // Coverage is responsible for executing a Go test with coverage via the Run() method,
@@ -68,6 +69,9 @@ type Coverage struct {
 	integrationMode bool
 	packages        []string
 	withoutProfile  bool
+	// mapOnly, when mapScoped, is the import paths the test map is limited to.
+	mapOnly   map[string]bool
+	mapScoped bool
 	// mapWorkers is how many of a package's tests the test map runs at once.
 	mapWorkers int
 
@@ -101,6 +105,21 @@ type Option func(c *Coverage) *Coverage
 func WithTestMapCacheDir(dir string) Option {
 	return func(c *Coverage) *Coverage {
 		c.cacheDir = dir
+
+		return c
+	}
+}
+
+// WithMapPackages limits the test map to these import paths. A package left
+// out is not mapped, so a mutant there would run its whole suite. None means
+// nothing is mapped.
+func WithMapPackages(importPaths ...string) Option {
+	return func(c *Coverage) *Coverage {
+		c.mapScoped = true
+		c.mapOnly = make(map[string]bool, len(importPaths))
+		for _, p := range importPaths {
+			c.mapOnly[p] = true
+		}
 
 		return c
 	}
@@ -143,6 +162,17 @@ func New(workdir string, mod gomodule.GoModule, opts ...Option) *Coverage {
 	return NewWithCmd(exec.Command, workdir, mod, opts...)
 }
 
+// mapWorkersFrom reads --test-map-workers: 0 is half the CPUs, and the result is at
+// least 1. A test that fails or skips beside others is re-run alone, so running
+// tests side by side cannot change the map.
+func mapWorkersFrom(n int) int {
+	if n == 0 {
+		n = runtime.NumCPU() / 2
+	}
+
+	return max(n, 1)
+}
+
 // NewWithCmd instantiates a Coverage element given a custom execContext.
 func NewWithCmd(cmdContext execContext, workdir string, mod gomodule.GoModule, opts ...Option) *Coverage {
 	buildTags := configuration.Get[string](configuration.UnleashTagsKey)
@@ -153,7 +183,7 @@ func NewWithCmd(cmdContext execContext, workdir string, mod gomodule.GoModule, o
 	profileElapsed := configuration.Get[string](configuration.UnleashCoverageElapsedKey)
 	profileOut := configuration.Get[string](configuration.UnleashCoverageProfileOutKey)
 	root, _ := filepath.Abs(mod.Root)
-	mapWorkers := max(configuration.Get[int](configuration.UnleashMapWorkersKey), 1)
+	mapWorkers := mapWorkersFrom(configuration.Get[int](configuration.UnleashTestMapWorkersKey))
 
 	// The test map's binaries run in their package directories, so the paths
 	// it hands them need an absolute work dir.
@@ -207,7 +237,7 @@ func (c *Coverage) Run() (Result, error) {
 		return Result{}, fmt.Errorf("impossible to download modules: %w", err)
 	}
 	if c.withoutProfile {
-		return Result{}, nil
+		return Result{BaselineUnverified: "--mutant skips the coverage run"}, nil
 	}
 	log.Infof("Gathering coverage... ")
 	elapsed, out, err := c.executeCoverage()
@@ -341,7 +371,12 @@ func (c *Coverage) runFromProfile() (Result, error) {
 		return Result{}, fmt.Errorf("an error occurred while reading coverage profile %q: %w", c.profilePath, err)
 	}
 
-	return Result{Profile: profile, PackageElapsed: pkgElapsed, Elapsed: elapsed, BaselineUnverified: !found}, nil
+	var unverified string
+	if !found {
+		unverified = "the reused coverage profile has no Gremlins fingerprint"
+	}
+
+	return Result{Profile: profile, PackageElapsed: pkgElapsed, Elapsed: elapsed, BaselineUnverified: unverified}, nil
 }
 
 // verifyProfile refuses a profile saved from another tree or other settings.

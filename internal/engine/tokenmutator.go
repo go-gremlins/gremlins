@@ -18,6 +18,7 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"go/ast"
 	"go/printer"
@@ -25,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -51,8 +53,8 @@ type TokenMutator struct {
 	status     mutator.Status
 	mutantType mutator.Type
 
-	// span, when set, replaces a stretch of source in place of the token.
-	span *spanMutation
+	// edits, when set, are the mutation in place of a swap of the token.
+	edits []mutator.Edit
 
 	origSnippet    []byte
 	mutatedSnippet []byte
@@ -73,16 +75,15 @@ func NewTokenMutant(pkg string, set *token.FileSet, file *ast.File, node *NodeTo
 	}
 }
 
-// newSpanMutant initialises a TokenMutator that applies span: it is reported
-// at the span's start, and its end is the span's end.
-func newSpanMutant(pkg string, set *token.FileSet, file *ast.File, span spanMutation) *TokenMutator {
+// newStatementMutant initialises a TokenMutator that makes the edits of sm.
+func newStatementMutant(pkg string, set *token.FileSet, file *ast.File, sm StatementMutation) *TokenMutator {
 	return &TokenMutator{
 		pkg:        pkg,
 		fs:         set,
 		file:       file,
-		tokenNode:  &NodeToken{TokPos: span.start, TokEnd: span.end},
-		span:       &span,
-		mutantType: span.mt,
+		tokenNode:  &NodeToken{TokPos: sm.Pos, TokEnd: sm.End},
+		edits:      sm.Edits,
+		mutantType: sm.Type,
 	}
 }
 
@@ -141,6 +142,11 @@ func (m *TokenMutator) Pos() token.Pos {
 	return m.tokenNode.TokPos
 }
 
+// Edits returns the source edits of a statement mutant, nil for a token's.
+func (m *TokenMutator) Edits() []mutator.Edit {
+	return m.edits
+}
+
 // Pkg returns the package name to which the mutant belongs.
 func (m *TokenMutator) Pkg() string {
 	return m.pkg
@@ -167,19 +173,24 @@ func (m *TokenMutator) Apply(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	m.origSnippet = extractSnippet(orig, m.Position().Line, 3)
 	// From the source with the token swapped, not from the printed payload: the
 	// printer realigns comments and reindents, which would show lines the
 	// mutant never touched.
-	m.mutatedSnippet = extractSnippet(m.swappedSource(orig), m.Position().Line, 3)
+	edits := m.swapEdits(orig)
+	// Edits never add a newline, so one line range fits both snippets, and it
+	// reaches any parenthesis the swap adds lines away from the token.
+	first, last := lineOf(orig, edits[0].From), lineOf(orig, edits[len(edits)-1].To)
+	m.origSnippet = extractSnippet(orig, first, last, 3)
+	m.mutatedSnippet = extractSnippet(mutator.ApplyEdits(orig, edits), first, last, 3)
 
-	// A span edit leaves the rest of the source as it was.
-	payload := m.swappedSource(orig)
-	if m.span == nil {
+	// A statement's edits leave the rest of the source as it was.
+	payload := mutator.ApplyEdits(orig, edits)
+	if m.edits == nil {
 		payload = m.mutatedFile()
 	}
 
 	mutated := filepath.Join(dir, filepath.Base(filename))
+	//nolint:gosec // a source file's name, in the worker's own directory
 	if err := os.WriteFile(mutated, payload, 0o600); err != nil {
 		return "", err
 	}
@@ -187,15 +198,68 @@ func (m *TokenMutator) Apply(dir string) (string, error) {
 	return writeOverlay(dir, map[string]string{filename: mutated})
 }
 
-// swappedSource is src with the mutant's token replaced in place.
+// swappedSource is src with the mutant's token replaced in place, plus the
+// parentheses and spaces that make it parse to the program that was tested.
 func (m *TokenMutator) swappedSource(src []byte) []byte {
-	start, end := m.Position().Offset, m.EndPosition().Offset
-	if m.span != nil {
-		return slices.Concat(src[:start], []byte(m.span.text), src[end:])
-	}
-	mutated := tokenMutations[m.Type()][m.tokenNode.Tok()].String()
+	return mutator.ApplyEdits(src, m.swapEdits(src))
+}
 
-	return slices.Concat(src[:start], []byte(mutated), src[end:])
+// swapEdits are the edits swappedSource makes to src, in source order.
+func (m *TokenMutator) swapEdits(src []byte) []mutator.Edit {
+	if m.edits != nil {
+		return m.edits
+	}
+	start, end := m.Position().Offset, m.EndPosition().Offset
+	mutated := tokenMutations[m.Type()][m.tokenNode.Tok()]
+	edits := append(m.regroup(mutated), mutator.Edit{Text: unglued(src, start, end, mutated.String()), From: start, To: end})
+	// A parenthesis closed right before the token goes before it.
+	slices.SortFunc(edits, func(a, b mutator.Edit) int {
+		return cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To))
+	})
+
+	return edits
+}
+
+// unglued is op with a space on each side where it would otherwise merge with
+// the operator next to it, as a+-b would become a--b.
+func unglued(src []byte, start, end int, op string) string {
+	const operatorChars = "+-*/%&|^<>=!:."
+	if strings.IndexByte(operatorChars, src[start-1]) >= 0 {
+		op = " " + op
+	}
+	if strings.IndexByte(operatorChars, src[end]) >= 0 {
+		op += " "
+	}
+
+	return op
+}
+
+// regroup parenthesizes what the mutated operator would group differently:
+// the printer of the tested file adds the same parentheses.
+func (m *TokenMutator) regroup(mutated token.Token) []mutator.Edit {
+	expr := m.tokenNode.expr
+	if expr == nil {
+		return nil
+	}
+	now := mutated.Precedence()
+	var edits []mutator.Edit
+	if now < expr.Op.Precedence() {
+		edits = m.parenthesize(edits, expr)
+	}
+	if x, ok := expr.X.(*ast.BinaryExpr); ok && x.Op.Precedence() < now {
+		edits = m.parenthesize(edits, x)
+	}
+	if y, ok := expr.Y.(*ast.BinaryExpr); ok && y.Op.Precedence() <= now {
+		edits = m.parenthesize(edits, y)
+	}
+
+	return edits
+}
+
+func (m *TokenMutator) parenthesize(edits []mutator.Edit, n ast.Node) []mutator.Edit {
+	from, to := m.fs.Position(n.Pos()).Offset, m.fs.Position(n.End()).Offset
+
+	return append(edits, mutator.Edit{Text: "(", From: from, To: from}, mutator.Edit{Text: ")", From: to, To: to})
 }
 
 // mutatedFile prints the file with the token mutated, and puts the token back.
@@ -301,12 +365,14 @@ func (m *TokenMutator) SetRetried(retried bool) {
 	m.retried = retried
 }
 
-// CoverageReason says why the TokenMutator can't be covered, if it can't.
+// CoverageReason says why the coverage profile can't show a NOT COVERED
+// TokenMutator ran, if it can't.
 func (m *TokenMutator) CoverageReason() string {
 	return m.coverageReason
 }
 
-// SetCoverageReason records why the TokenMutator can't be covered.
+// SetCoverageReason records why the coverage profile can't show the
+// TokenMutator ran.
 func (m *TokenMutator) SetCoverageReason(reason string) {
 	m.coverageReason = reason
 }
@@ -326,12 +392,18 @@ func (m *TokenMutator) MutatedSnippet() []byte {
 	return m.mutatedSnippet
 }
 
-// extractSnippet extracts lines around the target line with the given context size.
-func extractSnippet(content []byte, targetLine, contextLines int) []byte {
+// lineOf returns the 1-based line of src that offset falls on.
+func lineOf(src []byte, offset int) int {
+	return bytes.Count(src[:offset], []byte("\n")) + 1
+}
+
+// extractSnippet extracts lines first to last, both 1-based, with
+// contextLines more on each side.
+func extractSnippet(content []byte, first, last, contextLines int) []byte {
 	lines := bytes.Split(content, []byte("\n"))
 
-	end := min(targetLine+contextLines, len(lines))
-	start := min(max(targetLine-contextLines-1, 0), end)
+	end := min(last+contextLines, len(lines))
+	start := min(max(first-contextLines-1, 0), end)
 
 	return bytes.Join(lines[start:end], []byte("\n"))
 }

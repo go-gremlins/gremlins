@@ -948,3 +948,44 @@ func F(a, b int) int {
 		t.Error("want a type no file directive names left alone")
 	}
 }
+
+// A directive keeps working under a mutator's old name until 2.0, with a warning.
+func TestBuildDirectiveIndex_OldMutatorName(t *testing.T) {
+	src := `package p
+
+func F(a, b int) int {
+	a &= b //nomutant:invert-bwassign
+	for {
+		break //nomutant:invert-loopctrl,arithmetic-base
+	}
+	return a
+}
+`
+	warned.Clear()
+	t.Cleanup(warned.Clear)
+	set, file := parseSrc(t, src)
+	var idx *directiveIndex
+	logged := captureLog(t, func() {
+		idx = buildDirectiveIndex(set, file)
+		// A --mutant run reads every file twice.
+		buildDirectiveIndex(set, file)
+	})
+
+	if pos := positionOf(t, set, src, "&="); !idx.isSuppressed(pos, mutator.InvertBitwiseAssignments) {
+		t.Errorf("want INVERT_BITWISE_ASSIGNMENTS suppressed on line %d", pos.Line)
+	}
+	if pos := positionOf(t, set, src, "break"); !idx.isSuppressed(pos, mutator.InvertLoopControl) {
+		t.Errorf("want INVERT_LOOP_CONTROL suppressed on line %d", pos.Line)
+	}
+	for _, want := range []string{
+		"WARNING: invert-bwassign in the //nomutant directive at src.go:4:9 is deprecated, use invert-bitwise-assignments\n",
+		"WARNING: invert-loopctrl in the //nomutant directive at src.go:6:9 is deprecated, use invert-loop-control\n",
+	} {
+		if n := strings.Count(logged, want); n != 1 {
+			t.Errorf("want %q once, got it %d times in:\n%s", want, n, logged)
+		}
+	}
+	if strings.Contains(logged, "unknown") {
+		t.Errorf("want no unknown type reported, got:\n%s", logged)
+	}
+}

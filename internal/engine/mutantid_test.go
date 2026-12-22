@@ -330,8 +330,12 @@ func TestDiscoverListsEveryMutant(t *testing.T) {
 	fsys := fstest.MapFS{"calc/calc.go": {Data: []byte(idSource)}}
 	mut := engine.New(mod, engine.CodeData{}, nil, engine.WithDirFs(fsys))
 
+	found, err := mut.Discover()
+	if err != nil {
+		t.Fatal(err)
+	}
 	var got []string
-	for _, m := range mut.Discover() {
+	for _, m := range found {
 		got = append(got, m.ID())
 	}
 	slices.Sort(got)
@@ -381,6 +385,31 @@ func TestMatchMutantID(t *testing.T) {
 			}
 			if err != nil || got != tc.want {
 				t.Errorf("want %q, got %q (%v)", tc.want, got, err)
+			}
+		})
+	}
+}
+
+// An ID, or a prefix, written with a mutator's old name still works until 2.0.
+func TestCurrentMutantID(t *testing.T) {
+	const bw = "INVERT_BWASSIGN in --mutant is deprecated, use INVERT_BITWISE_ASSIGNMENTS"
+	testCases := map[string]struct {
+		id, want, warning string
+	}{
+		"an old ID":                         {id: "m.go:F:INVERT_BWASSIGN#2", want: "m.go:F:INVERT_BITWISE_ASSIGNMENTS#2", warning: bw},
+		"an old ID of a method":             {id: "m.go:T.F:INVERT_BWASSIGN#1", want: "m.go:T.F:INVERT_BITWISE_ASSIGNMENTS#1", warning: bw},
+		"a prefix ending in the old name":   {id: "m.go:F:INVERT_LOOPCTRL", want: "m.go:F:INVERT_LOOP_CONTROL", warning: "INVERT_LOOPCTRL in --mutant is deprecated, use INVERT_LOOP_CONTROL"},
+		"a current ID":                      {id: "m.go:F:INVERT_LOOP_CONTROL#1", want: "m.go:F:INVERT_LOOP_CONTROL#1"},
+		"part of an old name":               {id: "m.go:F:INVERT_BW", want: "m.go:F:INVERT_BW"},
+		"a function named after an old one": {id: "m.go:INVERT_BWASSIGN", want: "m.go:INVERT_BWASSIGN"},
+		"a file":                            {id: "m.go", want: "m.go"},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			got, warning := engine.CurrentMutantID(tc.id)
+
+			if got != tc.want || warning != tc.warning {
+				t.Errorf("want %q with warning %q, got %q with %q", tc.want, tc.warning, got, warning)
 			}
 		})
 	}

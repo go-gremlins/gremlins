@@ -12,7 +12,7 @@ If you decrease this value, you may also try to increase the number of CPU cores
 run (`--test-cpu`). This is equivalent to the `-cpu` flag of the Go test tool, but for each mutation test. Gremlins
 doesn't enforce this by default.
 
-A rule of thumb may be setting it so that the sum of _workers_ and _test CPU_ is equal to the total number of cores of
+A rule of thumb may be setting it so that the sum of _workers_ and _test CPU_ is equal to the total number of cores
 of the machine.
 
 The symptom of a run excessively stressed is the number of mutants going into `TIMED OUT`. You should tweak the two
@@ -31,8 +31,8 @@ Before testing any mutant, Gremlins checks whether running the tests changed any
 they did, for example a test that creates a file in its package directory rather than in `t.TempDir()`, Gremlins logs
 what changed and runs one mutant at a time, so that those tests cannot collide.
 
-The check watches only the tests Gremlins runs before the mutants: the coverage run and, with `--test-selection`, the
-tests it maps. With [`--coverage-profile`](index.md#coverage-profile) the coverage run is skipped, so unless tests are
+The check watches only the tests Gremlins runs before the mutants: the coverage run and, unless `--test-selection=false`,
+the tests it maps. With [`--coverage-profile`](index.md#coverage-profile) the coverage run is skipped, so unless tests are
 mapped the check sees no change and the workers stay parallel. If your tests write into the module, pass
 `--workers 1` alongside `--coverage-profile`.
 

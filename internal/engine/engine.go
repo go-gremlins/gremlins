@@ -137,19 +137,22 @@ func WithProgress(p Progress) Option {
 	}
 }
 
-// Discover lists the mutants found, without testing them.
-func (mu *Engine) Discover() []mutator.Mutator {
+// Discover lists the mutants found, without testing them. The error is why
+// the root could not be walked.
+func (mu *Engine) Discover() ([]mutator.Mutator, error) {
 	mu.mutantStream = make(chan mutator.Mutator)
+	walkErr := make(chan error, 1)
 	go func() {
 		defer close(mu.mutantStream)
-		_, _ = mu.walk()
+		_, err := mu.walk()
+		walkErr <- err
 	}()
 	var mutants []mutator.Mutator
 	for m := range mu.mutantStream {
 		mutants = append(mutants, m)
 	}
 
-	return mutants
+	return mutants, <-walkErr
 }
 
 // Run executes the mutation testing.
@@ -327,6 +330,7 @@ func (mu *Engine) runOnFile(fileName string) {
 	skip := map[ast.Node]bool{}
 	for _, scope := range declScopes(file) {
 		ids.decl = scope.name
+		statements := StatementMutations(set.File(file.Pos()), scope.node)
 		ast.Inspect(scope.node, func(node ast.Node) bool {
 			if skip[node] {
 				return false
@@ -337,8 +341,8 @@ func (mu *Engine) runOnFile(fileName string) {
 			for _, b := range tailBranches(node) {
 				skip[b] = true
 			}
-			for _, span := range spanMutations(node) {
-				mu.findSpanMutation(fileName, set, file, span, evaluated, reasons, directives, ids)
+			for _, sm := range statements[node] {
+				mu.findStatementMutation(fileName, set, file, sm, evaluated, reasons, directives, ids)
 			}
 			n, ok := NewTokenNode(node)
 			if !ok {
@@ -433,26 +437,16 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 	}
 }
 
-// findSpanMutation sends the span mutant, when its type is enabled and the
-// edit compiles.
-func (mu *Engine) findSpanMutation(fileName string, set *token.FileSet, file *ast.File, span spanMutation, evaluated []span, reasons []reasonSpan, directives *directiveIndex, ids *mutantIDs) {
-	if !configuration.Get[bool](configuration.MutantTypeEnabledKey(span.mt)) {
+// findStatementMutation sends the mutant sm makes, when its type is enabled and
+// the edits compile.
+func (mu *Engine) findStatementMutation(fileName string, set *token.FileSet, file *ast.File, sm StatementMutation, evaluated []span, reasons []reasonSpan, directives *directiveIndex, ids *mutantIDs) {
+	if !configuration.Get[bool](configuration.MutantTypeEnabledKey(sm.Type)) {
 		return
 	}
-	tm := newSpanMutant(mu.pkgName(fileName), set, file, span)
+	tm := newStatementMutant(mu.pkgName(fileName), set, file, sm)
 	mu.emit(tm, evaluated, reasons, directives, ids, func(status mutator.Status) bool {
-		return mu.viableEdit(status, tm.Position(), tm.EndPosition(), span.text)
+		return !mu.judges(status) || mu.viability.ViableEdits(tm.Position().Filename, sm.Edits)
 	})
-}
-
-// viableEdit reports whether the span edit yields legal Go, asking only as
-// viable does for a token.
-func (mu *Engine) viableEdit(status mutator.Status, pos, end token.Position, text string) bool {
-	if mu.viability == nil || status == mutator.Skipped || len(mu.mutantIDs) > 0 {
-		return true
-	}
-
-	return mu.viability.ViableEdit(pos, end, text)
 }
 
 // emit gives tm its ID and status and sends it, unless the run selected other
@@ -490,11 +484,13 @@ func (mu *Engine) emit(tm *TokenMutator, evaluated []span, reasons []reasonSpan,
 // a whole package; nor is one the run selected by ID: the compiler judges it.
 // Nor is a mutation that always compiles where its token did.
 func (mu *Engine) viable(status mutator.Status, pos token.Position, tok token.Token, mt mutator.Type) bool {
-	if mu.viability == nil || status == mutator.Skipped || len(mu.mutantIDs) > 0 || !mayNotCompile(mt, tok) {
-		return true
-	}
+	return !mu.judges(status) || !mayNotCompile(mt, tok) || mu.viability.Viable(pos, tokenMutations[mt][tok])
+}
 
-	return mu.viability.Viable(pos, tokenMutations[mt][tok])
+// judges reports whether the type check, and not the compiler, says whether a
+// mutant with this status compiles.
+func (mu *Engine) judges(status mutator.Status) bool {
+	return mu.viability != nil && status != mutator.Skipped && len(mu.mutantIDs) == 0
 }
 
 // mayNotCompile reports whether mt can turn tok into code the compiler rejects:
@@ -504,7 +500,7 @@ func (mu *Engine) viable(status mutator.Status, pos token.Position, tok token.To
 // Every other mutation swaps an operator for one defined on the same operands.
 func mayNotCompile(mt mutator.Type, tok token.Token) bool {
 	switch mt {
-	case mutator.ArithmeticBase, mutator.InvertAssignments, mutator.InvertLoopCtrl:
+	case mutator.ArithmeticBase, mutator.InvertAssignments, mutator.InvertLoopControl:
 		return true
 	case mutator.InvertBitwise:
 		return tok == token.SHL || tok == token.SHR
@@ -554,17 +550,46 @@ func (mu *Engine) mutationStatus(pos token.Position, evaluated bool) mutator.Sta
 	return status
 }
 
+// firstRunShortener is an ExecutorDealer that can shorten each mutant's first
+// run when a TIMED OUT mutant is run again.
+type firstRunShortener interface {
+	ShortenFirstRuns()
+}
+
+// The run looks for the method with a type assertion, so a changed receiver
+// would turn the shortening off without a compile error.
+var _ firstRunShortener = (*MutantExecutorDealer)(nil)
+
 // poolName names the workers that test mutants.
 const poolName = "mutator"
 
 func (mu *Engine) executeTests(ctx context.Context) report.Results {
+	queue := mu.walkAhead()
+	newExecutor := mu.jDealer.NewExecutor
+	s, ok := mu.jDealer.(schemaDealer)
+	if ok && s.schemataOn() {
+		// The schema build needs every mutant before any of them runs.
+		all, done := queue.drain(ctx)
+		if !done {
+			return results(nil)
+		}
+		newExecutor = s.schemaExecutors(ctx, all)
+		queue = closedQueue(all)
+	}
 	pool := workerpool.Initialize(poolName)
 	pool.Start()
+
+	// A mutant that ran with no other beside it, with one worker or under
+	// --mutant, would only repeat its run.
+	retry := configuration.Get[bool](configuration.UnleashRetryTimedOutKey) &&
+		pool.ActiveWorkers() > 1 && len(mu.mutantIDs) == 0
+	if s, ok := mu.jDealer.(firstRunShortener); ok && retry {
+		s.ShortenFirstRuns()
+	}
 
 	var mutants []mutator.Mutator
 	outCh := make(chan mutator.Mutator)
 	wg := &sync.WaitGroup{}
-	queue := mu.walkAhead()
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -580,7 +605,7 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 				break
 			}
 			wg.Add(1)
-			pool.AppendExecutor(mu.jDealer.NewExecutor(mut, outCh, wg))
+			pool.AppendExecutor(newExecutor(mut, outCh, wg))
 		}
 	}()
 
@@ -589,10 +614,6 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 		close(outCh)
 	}()
 
-	// A mutant that ran with no other beside it, with one worker or under
-	// --mutant, would only repeat its run.
-	retry := configuration.Get[bool](configuration.UnleashRetryTimedOutKey) &&
-		pool.ActiveWorkers() > 1 && len(mu.mutantIDs) == 0
 	var timedOut []mutator.Mutator
 	for m := range outCh {
 		if retry && (m.Status() == mutator.TimedOut || m.Status() == mutator.RunTimedOut) {
@@ -604,15 +625,23 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 		mu.logger.Mutant(m)
 		mutants = append(mutants, m)
 	}
-	mu.retryAlone(ctx, timedOut)
+	mu.retryAlone(ctx, timedOut, newExecutor)
+	if ok {
+		if line := s.schemaSummary(); line != "" {
+			log.Infoln(line)
+		}
+	}
 
-	return results(append(mutants, timedOut...))
+	res := results(append(mutants, timedOut...))
+	res.Workers = pool.ActiveWorkers()
+
+	return res
 }
 
 // retryAlone runs each TIMED OUT or RUN TIMED OUT mutant once more, one at a
 // time, now that no other mutant is running, and keeps that run's verdict. An
 // interrupted run keeps the first.
-func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator) {
+func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator, newExecutor newExecutorFunc) {
 	if len(timedOut) == 0 {
 		return
 	}
@@ -625,7 +654,7 @@ func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator) {
 			out := make(chan mutator.Mutator, 1)
 			wg := &sync.WaitGroup{}
 			wg.Add(1)
-			mu.jDealer.NewExecutor(m, out, wg).Start(worker)
+			newExecutor(m, out, wg).Start(worker)
 			if m.Status() == mutator.Skipped {
 				m.SetStatus(first)
 				m.SetOutcome(firstOutcome)
@@ -683,6 +712,30 @@ func (q *mutantQueue) wake() {
 	select {
 	case q.ready <- struct{}{}:
 	default:
+	}
+}
+
+// closedQueue is a closed queue holding mutants, in order.
+func closedQueue(mutants []mutator.Mutator) *mutantQueue {
+	return &mutantQueue{ready: make(chan struct{}, 1), mutants: mutants, closed: true}
+}
+
+// drain waits for every mutant of the queue, and reports false, without
+// waiting for the rest, if ctx ends first: the walk does not watch ctx.
+func (q *mutantQueue) drain(ctx context.Context) ([]mutator.Mutator, bool) {
+	done := make(chan []mutator.Mutator, 1)
+	go func() {
+		var all []mutator.Mutator
+		for m, more := q.pop(); more; m, more = q.pop() {
+			all = append(all, m)
+		}
+		done <- all
+	}()
+	select {
+	case all := <-done:
+		return all, true
+	case <-ctx.Done():
+		return nil, false
 	}
 }
 

@@ -25,6 +25,9 @@ go test -race ./internal/engine/...
 # Run single test
 go test -race ./internal/engine/ -run TestEngineFindMutations
 
+# Fuzz one target (CI runs them weekly)
+go test -run '^$' -fuzz '^FuzzX$' -fuzztime 1m ./internal/engine/
+
 # Generate coverage report
 make cover                    # Creates coverage.out
 ```
@@ -89,7 +92,7 @@ make clean
 - Types: `ArithmeticBase`, `ConditionalsBoundary`,
   `ConditionalsNegation`, `IncrementDecrement`, `InvertAssignments`,
   `InvertBitwise`, `InvertBitwiseAssignments`, `InvertLogical`,
-  `InvertLoopCtrl`, `InvertNegatives`, `RemoveSelfAssignments`,
+  `InvertLoopControl`, `InvertNegatives`, `RemoveSelfAssignments`,
   `ReturnBool`
 - Status values: `NotCovered`, `Runnable`, `Skipped`, `Lived`,
   `Killed`, `NotViable`, `TimedOut`
@@ -144,12 +147,14 @@ make clean
 
 1. Add new constant to `mutator.Type` in `internal/mutator/mutator.go`
 2. Update `Types` slice and `String()` method
-3. Add token mappings in `internal/engine/mappings.go`
-   (`TokenMutantType`)
-4. Implement mutation logic in `internal/engine/tokenmutator.go`
-   (`ApplyMutation`)
+3. For an operator swap, add token mappings in
+   `internal/engine/mappings.go` (`TokenMutantType`, `tokenMutations`)
+4. For a change to a statement, list its source edits in
+   `StatementMutations` in `internal/engine/statements.go`
 5. Add configuration key in `internal/configuration/`
 6. Update flag registration in `cmd/unleash.go`
+7. Give it a schemata form and a fixture, or a reason to have none, as in
+   "Adding a mutator" in `docs/CONTRIBUTING.md`
 
 ### Important Patterns
 
@@ -198,7 +203,9 @@ internal/
   gomodule/            - Go module detection and info
   log/                 - Logging utilities
   mutator/             - Mutation definitions and interface
+  procgroup/           - Run a command in its own process group, kill the tree
   report/              - Result formatting and output
+  schemata/            - Mutant schemata: all mutants in one test build
 ```
 
 ## Quality Standards

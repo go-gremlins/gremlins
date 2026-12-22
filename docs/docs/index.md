@@ -6,15 +6,15 @@ Gremlins is a mutation testing tool for Go. It makes small changes to your code,
 reports the changes no test noticed. Use it on tests you write yourself, on tests a coding agent writes for you, and as a
 quality gate in CI.
 
-On large modules, [`--test-selection`](usage/commands/unleash/index.md#test-selection) runs only the tests that reach
-each mutant, and [`--diff`](usage/commands/unleash/index.md#diff) limits a run to the code a change touched.
+Each mutant runs only the tests that reach it ([test selection](usage/commands/unleash/index.md#test-selection)), and
+[`--diff`](usage/commands/unleash/index.md#diff) limits a run to the code a change touched.
 
 ![](assets/images/gremlins-term.webp)
 
 ## Use it with your coding agent
 
 The Gremlins plugin lets Claude Code, Codex, Antigravity CLI and Cursor run Gremlins on a change, write a test for
-each mutant that survived, and prove each test by rerunning that mutant. It needs Gremlins 0.9.0 or later.
+each mutant that survived, and prove each test by rerunning that mutant.
 
 ```text
 # Claude Code
@@ -74,7 +74,7 @@ Codex, Antigravity CLI and Cursor; [Using Gremlins with coding agents](usage/age
 
 ## Features
 
-- Tests only the mutants your tests reach, and with `--test-selection` runs only the tests that reach each one
+- Tests only the mutants your tests reach, and runs only the tests that reach each one
 - Limits a run to the code a change or a pull request touched, with `--diff`
 - Eleven [mutation types](usage/mutations/index.md), nine of them on by default
 - Gives each mutant a stable ID, so a single mutant can be rerun with `--mutant`

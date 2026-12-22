@@ -12,7 +12,7 @@ unleash:
   coverage-elapsed: ""
   coverage-profile-out: ""
   cross-package: false
-  test-selection: false
+  test-selection: true
   workers: 0 #(1)
   test-cpu: 0 #(2)
   timeout-coefficient: 0 #(3)
@@ -20,8 +20,10 @@ unleash:
   timeout-max: 0s #(9)
   compile-allowance: 2m0s #(10)
   retry-timed-out: false #(14)
+  schemata: false #(16)
+  schemata-build-timeout: 0s #(17)
   test-memory-limit: ""
-  map-workers: 1 #(8)
+  test-map-workers: 0 #(8)
   cache-dir: "" #(13)
   cache-salt: ""
   cache-env-ignore: ""
@@ -46,13 +48,13 @@ mutants:
     enabled: true
   invert-bitwise:
     enabled: false
-  invert-bwassign:
+  invert-bitwise-assignments:
     enabled: true
   invert-negatives:
     enabled: true
   invert-logical:
     enabled: true
-  invert-loopctrl:
+  invert-loop-control:
     enabled: false
   remove-self-assignments:
     enabled: true

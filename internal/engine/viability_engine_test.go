@@ -47,8 +47,8 @@ func (r *recordingViability) Viable(pos token.Position, _ token.Token) bool {
 	return false
 }
 
-func (r *recordingViability) ViableEdit(pos, _ token.Position, _ string) bool {
-	return r.Viable(pos, token.ILLEGAL)
+func (r *recordingViability) ViableEdits(file string, _ []mutator.Edit) bool {
+	return r.Viable(token.Position{Filename: file}, token.ILLEGAL)
 }
 
 // viabilityRun runs the engine over two copies of the add fixture with a

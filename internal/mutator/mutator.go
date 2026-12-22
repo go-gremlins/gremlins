@@ -143,7 +143,7 @@ const (
 	InvertBitwise
 	InvertBitwiseAssignments
 	InvertLogical
-	InvertLoopCtrl
+	InvertLoopControl
 	InvertNegatives
 	RemoveSelfAssignments
 	ReturnBool
@@ -159,7 +159,7 @@ var Types = []Type{
 	InvertBitwiseAssignments,
 	IncrementDecrement,
 	InvertLogical,
-	InvertLoopCtrl,
+	InvertLoopControl,
 	InvertNegatives,
 	RemoveSelfAssignments,
 	ReturnBool,
@@ -179,14 +179,14 @@ func (mt Type) String() string {
 		return "INVERT_NEGATIVES"
 	case ArithmeticBase:
 		return "ARITHMETIC_BASE"
-	case InvertLoopCtrl:
-		return "INVERT_LOOPCTRL"
+	case InvertLoopControl:
+		return "INVERT_LOOP_CONTROL"
 	case InvertAssignments:
 		return "INVERT_ASSIGNMENTS"
 	case InvertBitwise:
 		return "INVERT_BITWISE"
 	case InvertBitwiseAssignments:
-		return "INVERT_BWASSIGN"
+		return "INVERT_BITWISE_ASSIGNMENTS"
 	case RemoveSelfAssignments:
 		return "REMOVE_SELF_ASSIGNMENTS"
 	case ReturnBool:
@@ -195,6 +195,20 @@ func (mt Type) String() string {
 	default:
 		panic("this should not happen")
 	}
+}
+
+// RenamedType is the old name of a mutator type, which still works as input
+// until 2.0: as a flag, a config key, in a //nomutant directive and in a
+// mutant ID.
+type RenamedType struct {
+	Old  string
+	Type Type
+}
+
+// RenamedTypes lists the old names of the mutator types.
+var RenamedTypes = []RenamedType{
+	{Old: "INVERT_BWASSIGN", Type: InvertBitwiseAssignments},
+	{Old: "INVERT_LOOPCTRL", Type: InvertLoopControl},
 }
 
 // Mutator represents a possible mutation of the source code.
@@ -224,11 +238,16 @@ type Mutator interface {
 	// we can consider a refactoring to remove its use and only use Mutator.Pos.
 	Position() token.Position
 
-	// EndPosition returns the token.Position where the mutated token ends.
+	// EndPosition returns the token.Position where the mutated token, or the
+	// mutated part of a statement, ends.
 	EndPosition() token.Position
 
 	// Pos returns the token.Pos of the Mutator.
 	Pos() token.Pos
+
+	// Edits returns the source edits that make the mutant of a statement, in
+	// source order, or nil for the mutant that swaps the token at Position.
+	Edits() []Edit
 
 	// Pkg returns the package where the Mutator is fount.
 	Pkg() string

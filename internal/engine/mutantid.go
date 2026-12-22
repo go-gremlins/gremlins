@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
@@ -133,4 +134,29 @@ func specName(spec ast.Spec) string {
 	}
 
 	return ""
+}
+
+// CurrentMutantID returns id, an ID or an ID prefix, with the current name of
+// its mutator type, and a warning when it used an old one.
+func CurrentMutantID(id string) (string, string) {
+	// path:decl:TYPE#n: neither the path nor the declaration holds a colon.
+	parts := strings.SplitN(id, ":", 3)
+	if len(parts) < 3 {
+		return id, ""
+	}
+	typ, n, hasN := strings.Cut(parts[2], "#")
+	for _, r := range mutator.RenamedTypes {
+		if typ != r.Old {
+			continue
+		}
+		parts[2] = r.Type.String()
+		if hasN {
+			parts[2] += "#" + n
+		}
+		warning := configuration.DeprecationWarning(r.Old, " in --mutant", r.Type.String(), false)
+
+		return strings.Join(parts, ":"), warning
+	}
+
+	return id, ""
 }

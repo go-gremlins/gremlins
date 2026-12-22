@@ -2,7 +2,7 @@
 title: Return bool
 ---
 
-# Return bool
+# Return bool <small>[:material-layers-triple: schemata](../commands/unleash/schemata.md#which-mutants-run-against-the-build)</small> <small>[:material-numeric-1-box-multiple: per-mutant](../commands/unleash/schemata.md#which-mutants-run-against-the-build)</small>
 
 _Return bool_ replaces what a function whose one result is a `bool` returns
 with `true`, and in a second mutant with `false`. A suite that only ever sees a

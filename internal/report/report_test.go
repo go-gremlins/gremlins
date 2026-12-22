@@ -868,7 +868,7 @@ func TestReportToFile(t *testing.T) {
 		stubMutant{status: mutator.Lived, mutantType: mutator.ArithmeticBase, position: newPosition("file1.go", 8, 20)},
 		stubMutant{status: mutator.NotCovered, mutantType: mutator.IncrementDecrement, position: newPosition("file1.go", 7, 40), coverageReason: "outside a function body"},
 		stubMutant{status: mutator.NotViable, mutantType: mutator.InvertAssignments, position: newPosition("file1.go", 8, 10)},
-		stubMutant{status: mutator.NotCovered, mutantType: mutator.InvertLoopCtrl, position: newPosition("file2.go", 3, 20)},
+		stubMutant{status: mutator.NotCovered, mutantType: mutator.InvertLoopControl, position: newPosition("file2.go", 3, 20)},
 		stubMutant{status: mutator.Killed, mutantType: mutator.IncrementDecrement, position: newPosition("file2.go", 17, 44)},
 		stubMutant{status: mutator.NotCovered, mutantType: mutator.ConditionalsBoundary, position: newPosition("file2.go", 3, 500)},
 		stubMutant{status: mutator.Lived, mutantType: mutator.InvertBitwise, position: newPosition("file2.go", 3, 100)},
@@ -1137,6 +1137,8 @@ func (stubMutant) Apply(_ string) (string, error) {
 	panic("implement me")
 }
 
+func (stubMutant) Edits() []mutator.Edit { return nil }
+
 func (s stubMutant) OrigSnippet() []byte {
 	return s.originSnippet
 }
@@ -1267,7 +1269,7 @@ func TestMutantLogSaysWhyAMutantIsNotCovered(t *testing.T) {
 }
 
 func TestReportSaysWhenTheBaselineIsNotVerified(t *testing.T) {
-	for name, unverified := range map[string]bool{"verified": false, "not_verified": true} {
+	for name, reason := range map[string]string{"verified": "", "not_verified": "the reused coverage profile has no Gremlins fingerprint"} {
 		t.Run(name, func(t *testing.T) {
 			out := &bytes.Buffer{}
 			log.Init(out, &bytes.Buffer{})
@@ -1280,16 +1282,16 @@ func TestReportSaysWhenTheBaselineIsNotVerified(t *testing.T) {
 				Mutants: []mutator.Mutator{
 					stubMutant{status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: fakePosition},
 				},
-				BaselineUnverified: unverified,
+				BaselineUnverified: reason,
 				Elapsed:            1 * time.Minute,
 			}
 			if err := report.Do(data); err != nil {
 				t.Fatal(err)
 			}
 
-			said := strings.Contains(out.String(), "Baseline: not verified")
-			if said != unverified {
-				t.Errorf("said the baseline is not verified: %v, want %v:\n%s", said, unverified, out.String())
+			said := strings.Contains(out.String(), "Baseline: not verified, "+reason)
+			if said != (reason != "") {
+				t.Errorf("said the baseline is not verified: %v, want %v:\n%s", said, reason != "", out.String())
 			}
 			//nolint:gosec // test output file
 			raw, err := os.ReadFile(output)
@@ -1300,8 +1302,8 @@ func TestReportSaysWhenTheBaselineIsNotVerified(t *testing.T) {
 			if err := json.Unmarshal(raw, &got); err != nil {
 				t.Fatal(err)
 			}
-			if got.BaselineVerified == unverified {
-				t.Errorf("baseline_verified = %v, want %v", got.BaselineVerified, !unverified)
+			if got.BaselineVerified != (reason == "") {
+				t.Errorf("baseline_verified = %v, want %v", got.BaselineVerified, reason == "")
 			}
 		})
 	}
@@ -1646,18 +1648,21 @@ func TestReportCarriesTheRunsInputs(t *testing.T) {
 	}
 }
 
-// --workers 0 means one for each CPU, so the report says how many that was.
+// --workers 0 means one for each CPU, so the report says how many workers the
+// run used.
 func TestReportSaysHowManyWorkersTheRunUsed(t *testing.T) {
 	defer viper.Reset()
 	viper.Set(configuration.UnleashWorkersKey, 0)
+	results := ciOutputResults()
+	results.Workers = 5
 
-	got, err := reportJSON(t, ciOutputResults())
+	got, err := reportJSON(t, results)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if w := got.Config[configuration.UnleashWorkersKey]; w != float64(runtime.NumCPU()) {
-		t.Errorf("want the config to say %d workers, got %v", runtime.NumCPU(), w)
+	if w := got.Config[configuration.UnleashWorkersKey]; w != float64(5) {
+		t.Errorf("want the config to say 5 workers, got %v", w)
 	}
 }
 

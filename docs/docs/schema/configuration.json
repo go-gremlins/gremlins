@@ -11,13 +11,14 @@
       "default": false
     },
     "cache-dir": {
-      "title": "Cache directory",
-      "description": "Where Gremlins keeps its caches, instead of the user cache directory. Can be set with GREMLINS_CACHE_DIR",
+      "title": "Cache directory (deprecated)",
+      "description": "Deprecated, works until 2.0: use unleash.test-map-dir",
       "type": "string",
       "default": "",
       "examples": [
         "/var/cache/gremlins"
-      ]
+      ],
+      "deprecated": true
     },
     "unleash": {
       "type": "object",
@@ -99,7 +100,7 @@
         },
         "cache-env-ignore": {
           "title": "Cache env ignore",
-          "description": "A comma-separated list of environment variables, by name or by a prefix ending in '*', left out of every verdict cache key",
+          "description": "A comma-separated list of environment variables, by name or by a prefix ending in '*', left out of every verdict cache key and lookup",
           "type": "string",
           "default": "",
           "examples": [
@@ -115,12 +116,29 @@
             "gremlins-output.txt"
           ]
         },
-        "map-workers": {
-          "title": "Map workers",
-          "description": "How many of a package's tests the test-selection map runs at once",
+        "test-map-dir": {
+          "title": "Test map dir",
+          "description": "The directory the test map is kept under, in gremlins/testmap; empty means the user cache directory",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "/var/cache"
+          ]
+        },
+        "test-map-workers": {
+          "title": "Test map workers",
+          "description": "How many of a package's tests the test map runs at once; 0 means half the CPUs",
           "type": "integer",
-          "default": 1,
-          "minimum": 1
+          "default": 0,
+          "minimum": 0
+        },
+        "map-workers": {
+          "title": "Map workers (deprecated)",
+          "description": "Deprecated, works until 2.0: use unleash.test-map-workers",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "deprecated": true
         },
         "threshold": {
           "title": "Thresholds",
@@ -294,6 +312,21 @@
           "type": "boolean",
           "default": false
         },
+        "schemata": {
+          "title": "Schemata",
+          "description": "Builds every mutant into one set of test binaries, switched on one at a time at run time, instead of building the tests once per mutant",
+          "type": "boolean",
+          "default": false
+        },
+        "schemata-build-timeout": {
+          "title": "Schemata build timeout",
+          "description": "With schemata, the bound on building every test binary once; 0s means compile-allowance for each package built, at least 10 minutes",
+          "type": "string",
+          "default": "0s",
+          "examples": [
+            "20m"
+          ]
+        },
         "test-memory-limit": {
           "title": "Test memory limit",
           "description": "The cap on each mutant's test memory, in bytes with an optional M or G suffix",
@@ -329,7 +362,7 @@
           "title": "Test selection",
           "description": "Runs only the tests that execute the mutated line",
           "type": "boolean",
-          "default": false
+          "default": true
         },
         "exclude-files": {
           "title": "Exclude files",
@@ -422,8 +455,8 @@
           },
           "additionalProperties": false
         },
-        "invert-loopctrl": {
-          "title": "The invert-loopctrl Schema",
+        "invert-loop-control": {
+          "title": "The invert-loop-control Schema",
           "type": "object",
           "required": [
             "enabled"
@@ -436,6 +469,22 @@
             }
           },
           "additionalProperties": false
+        },
+        "invert-loopctrl": {
+          "title": "The invert-loopctrl Schema (deprecated)",
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "title": "The enabled Schema",
+              "type": "boolean",
+              "default": false,
+              "description": "Deprecated, works until 2.0: use mutants.invert-loop-control.enabled",
+              "deprecated": true
+            }
+          },
+          "additionalProperties": false,
+          "description": "Deprecated, works until 2.0: use mutants.invert-loop-control.enabled",
+          "deprecated": true
         },
         "invert-assignments": {
           "title": "The invert-assignments Schema",
@@ -467,8 +516,8 @@
           },
           "additionalProperties": false
         },
-        "invert-bwassign": {
-          "title": "The invert-bwassign Schema",
+        "invert-bitwise-assignments": {
+          "title": "The invert-bitwise-assignments Schema",
           "type": "object",
           "required": [
             "enabled"
@@ -481,6 +530,22 @@
             }
           },
           "additionalProperties": false
+        },
+        "invert-bwassign": {
+          "title": "The invert-bwassign Schema (deprecated)",
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "title": "The enabled Schema",
+              "type": "boolean",
+              "default": true,
+              "description": "Deprecated, works until 2.0: use mutants.invert-bitwise-assignments.enabled",
+              "deprecated": true
+            }
+          },
+          "additionalProperties": false,
+          "description": "Deprecated, works until 2.0: use mutants.invert-bitwise-assignments.enabled",
+          "deprecated": true
         },
         "remove-self-assignments": {
           "title": "The remove-self-assignments Schema",

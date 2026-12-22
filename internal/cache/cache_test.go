@@ -387,9 +387,14 @@ func TestStoreFailsToWrite(t *testing.T) {
 	if len(entries) != 1 {
 		t.Errorf("the temporary file was left behind: %v", entries)
 	}
-	// Its directory taken by a file cannot be made.
-	k2 := strings.Repeat("ab", 32)
-	writeFile(t, c.dir, "ab", "")
+	// Its directory taken by a file cannot be made. The first key's own
+	// directory, whose name comes from a hash, must not be the one taken.
+	prefix := "ab"
+	if strings.HasPrefix(k, prefix) {
+		prefix = "cd"
+	}
+	k2 := strings.Repeat(prefix, 32)
+	writeFile(t, c.dir, prefix, "")
 	if _, err := c.Store(k2, testPkg, mutator.Lived, ev); err == nil {
 		t.Error("stored under a file")
 	}
@@ -500,6 +505,42 @@ func TestAnEntryIsBelievedOnlyWhenItValidates(t *testing.T) {
 				t.Fatal("expected a miss")
 			}
 		})
+	}
+}
+
+// TestAReadOfAnIgnoredVariableIsNotCompared looks up a verdict whose tests read
+// variables the key leaves out: GOTMPDIR, which t.TempDir reads and every run
+// sets anew, and those --cache-env-ignore names. Any other read still counts,
+// and so does an ignored one once a run no longer ignores it.
+func TestAReadOfAnIgnoredVariableIsNotCompared(t *testing.T) {
+	s := newSandbox(t)
+	c := s.cache(t, Options{EnvIgnore: []string{"RUN_*"}})
+	env := func(run, probe string) []string {
+		return []string{"GOTMPDIR=/tmp/" + run, "RUN_ID=" + run, "PROBE=" + probe}
+	}
+	ev := Evidence{
+		Testlog:     completeLog(t, s, "getenv GOTMPDIR", "getenv RUN_ID", "getenv PROBE"),
+		Env:         env("1", "a"),
+		LogComplete: true,
+		ExitedZero:  true,
+		Started:     time.Now(),
+	}
+	k := key(t, c, s)
+	if stored, err := c.Store(k, testPkg, mutator.Lived, ev); err != nil || !stored {
+		t.Fatalf("store: %v %v", stored, err)
+	}
+	if _, hit := c.Lookup(k, env("2", "a")); !hit {
+		t.Error("another run's GOTMPDIR and RUN_ID make a miss")
+	}
+	if _, hit := c.Lookup(k, env("2", "b")); hit {
+		t.Error("a changed PROBE is a hit")
+	}
+	strict := s.cache(t, Options{})
+	if key(t, strict, s) != k {
+		t.Fatal("the ignore list alone changes the key")
+	}
+	if _, hit := strict.Lookup(k, env("2", "a")); hit {
+		t.Error("a changed RUN_ID is a hit for a run that does not ignore it")
 	}
 }
 
@@ -772,5 +813,48 @@ func TestAnInputEditedDuringTheRunIsNotStored(t *testing.T) {
 	}
 	if stored, err := c.Store(k, testPkg, mutator.Lived, ev); err != nil || stored {
 		t.Fatalf("an input edited during the run was stored: %v %v", stored, err)
+	}
+}
+
+func TestRelUnder(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "mod")
+	for p, want := range map[string]string{
+		root:                                 ".",
+		filepath.Join(root, "p", "x"):        filepath.Join("p", "x"),
+		filepath.Join(root, "..data"):        "..data",
+		filepath.Dir(root):                   "",
+		filepath.Join(root, "..", "modules"): "",
+	} {
+		if got, ok := relUnder([]string{root}, p); got != want || ok != (want != "") {
+			t.Errorf("relUnder(%s) = %q, %v, want %q", p, got, ok, want)
+		}
+	}
+}
+
+func TestPathFormsResolvesALinkOnTheWay(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "real")
+	if err := os.Mkdir(target, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, target, "f.txt", "")
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+	resolved, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"f.txt", "missing.txt"} {
+		got := pathForms(filepath.Join(link, name))
+		want := []string{filepath.Join(link, name), filepath.Join(resolved, name)}
+		if !slices.Equal(got, want) {
+			t.Errorf("pathForms(link/%s) = %v, want %v", name, got, want)
+		}
+	}
+	plain := filepath.Join(resolved, "f.txt")
+	if got := pathForms(plain); !slices.Equal(got, []string{plain}) {
+		t.Errorf("pathForms(%s) = %v, want the path alone", plain, got)
 	}
 }

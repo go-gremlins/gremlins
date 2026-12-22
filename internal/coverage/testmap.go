@@ -21,6 +21,7 @@ import (
 	"cmp"
 	"fmt"
 	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -49,7 +50,9 @@ func (t TestID) String() string {
 // blocks to tests, so it is built by running each test on its own.
 type TestMap struct {
 	profiles map[TestID]Profile
-	mapped   map[string]struct{}
+	// times is how long each test's mapping run took, where known.
+	times  map[TestID]time.Duration
+	mapped map[string]struct{}
 	// tests is how many tests mapping tried, reused how many came from the cache.
 	tests, reused int
 }
@@ -88,6 +91,29 @@ func (t *TestMap) TestsFor(pos token.Position) []TestID {
 	return found
 }
 
+// RunTime is how long the named tests of pkg took in their mapping runs, added
+// up. A name pkg has no test of adds nothing. It is false when pkg was not
+// mapped or one of its tests has no time, such as one from an older cache.
+func (t *TestMap) RunTime(pkg string, names []string) (time.Duration, bool) {
+	if !t.Mapped(pkg) {
+		return 0, false
+	}
+	var total time.Duration
+	for _, name := range names {
+		id := TestID{Pkg: pkg, Name: name}
+		if _, ok := t.profiles[id]; !ok {
+			continue
+		}
+		d, ok := t.times[id]
+		if !ok {
+			return 0, false
+		}
+		total += d
+	}
+
+	return total, true
+}
+
 // Union returns a Profile holding every block any test executed, including
 // lines only other packages' tests reach.
 func (t *TestMap) Union() Profile {
@@ -122,6 +148,9 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 	if err != nil {
 		return nil, err
 	}
+	if c.mapScoped {
+		pkgs = slices.DeleteFunc(pkgs, func(p testPackage) bool { return !c.mapOnly[p.importPath] })
+	}
 	for _, pkg := range pkgs {
 		if pkg.hasTests {
 			c.mapTargets = append(c.mapTargets, pkg.importPath)
@@ -136,6 +165,7 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 
 	tm := &TestMap{
 		profiles: make(map[TestID]Profile),
+		times:    make(map[TestID]time.Duration),
 		mapped:   make(map[string]struct{}),
 	}
 
@@ -174,7 +204,8 @@ type mapResult struct {
 }
 
 // mapPackage maps a package's tests, except those the cache holds and the
-// change since cannot have reached. An empty cacheDir means no cache.
+// change since cannot have reached. A package nothing has changed under is
+// served from the cache without compiling. An empty cacheDir means no cache.
 func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) mapResult {
 	// Read before compiling, so an edit made meanwhile reads as a change next run.
 	source := c.sourceOf(pkg)
@@ -182,6 +213,17 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 	if !testDataOK {
 		log.Errorf("cannot read the testdata of %s, so all its tests will be re-mapped\n", pkg.importPath)
 	}
+	var cached cachedPackage
+	hit := false
+	if cacheDir != "" {
+		cached, hit = loadCachedPackage(cacheDir, pkg.importPath)
+	}
+	// A test can read its testdata as it runs, so a change there can reach any test.
+	hit = hit && testDataOK && cached.TestData == testData
+	if hit && unchanged(cached, source) {
+		return c.serveCached(tm, pkg.importPath, cached)
+	}
+
 	binary, err := c.compileTests(pkg.importPath)
 	if err != nil {
 		log.Errorf("cannot compile the tests of %s, so it will run its whole suite: %v\n", pkg.importPath, err)
@@ -199,19 +241,19 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 		log.Errorf("cannot identify the test binary of %s, so its mapping will not be cached: %v\n",
 			pkg.importPath, err)
 	}
-	var cached cachedPackage
-	hit := false
-	if id != "" && cacheDir != "" {
-		cached, hit = loadCachedPackage(cacheDir, pkg.importPath)
-	}
-	// A test can read its testdata as it runs, so a change there can reach any test.
-	hit = hit && testDataOK && cached.TestData == testData
+	hit = hit && id != ""
 	if hit && cached.BuildID == id {
-		for name, profile := range c.fromCache(cached.Tests) {
-			tm.profiles[TestID{Pkg: pkg.importPath, Name: name}] = profile
+		// The same binary under another print (a file it is not built from)
+		// means the stored print is out of date: store this one, so the next
+		// run needs no compile. A print that could not be read is not stored.
+		if source.Shell != "" {
+			cached.Source = source
+			if err := cached.save(cacheDir); err != nil {
+				log.Errorf("cannot write the test map cache for %s: %v\n", pkg.importPath, err)
+			}
 		}
 
-		return mapResult{tests: len(cached.Tests), reused: len(cached.Tests), mapped: true}
+		return c.serveCached(tm, pkg.importPath, cached)
 	}
 
 	names, err := c.listTests(pkg)
@@ -234,11 +276,15 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 
 	complete, reused := true, 0
 	mapped := make(map[string]Profile, len(names))
+	times := make(map[string]time.Duration, len(names))
 	results := c.runTests(pkg, toRun)
 	// Read in the listed order, not the order the runs finished in.
 	for _, name := range names {
 		if profile, ok := kept[name]; ok {
 			mapped[name] = profile
+			if d, ok := cached.Times[name]; ok {
+				times[name] = d
+			}
 			reused++
 
 			continue
@@ -256,6 +302,7 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 			continue
 		}
 		mapped[name] = r.profile
+		times[name] = r.elapsed
 	}
 	// Selecting from half a package would skip the other half.
 	if !complete {
@@ -264,10 +311,11 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 	for name, profile := range mapped {
 		tm.profiles[TestID{Pkg: pkg.importPath, Name: name}] = profile
 	}
+	tm.addTimes(pkg.importPath, times)
 	if id != "" && cacheDir != "" && testDataOK {
 		entry := cachedPackage{
 			Version: cacheVersion, ImportPath: pkg.importPath, BuildID: id,
-			Source: source, Tests: c.toCache(mapped), TestData: testData,
+			Source: source, Tests: c.toCache(mapped), TestData: testData, Times: times,
 		}
 		if err := entry.save(cacheDir); err != nil {
 			log.Errorf("cannot write the test map cache for %s: %v\n", pkg.importPath, err)
@@ -275,6 +323,38 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 	}
 
 	return mapResult{tests: len(names), reused: reused, mapped: true}
+}
+
+// unchanged reports whether a cached entry can be served without compiling the
+// package's tests: its source print, positions included, and its build inputs
+// equal the ones it was mapped under. The binary would then differ from the one
+// the entry was mapped from only in what neither print sees: a toolchain edited
+// in place under the same GOVERSION, a module cache dependency edited in place
+// (-modcacherw), the files a GOFLAGS -overlay names (only its text is hashed),
+// or the flags compileTests passes, which change only with cacheVersion. A print that could not be read (see sourceOf)
+// is a change.
+func unchanged(cached cachedPackage, now sourcePrint) bool {
+	was := cached.Source
+
+	return cached.BuildID != "" && now.Shell != "" &&
+		was.Shell == now.Shell && was.Inputs == now.Inputs && maps.Equal(was.Decls, now.Decls)
+}
+
+// serveCached puts every mapping of a cached entry in the map.
+func (c *Coverage) serveCached(tm *TestMap, importPath string, cached cachedPackage) mapResult {
+	for name, profile := range c.fromCache(cached.Tests) {
+		tm.profiles[TestID{Pkg: importPath, Name: name}] = profile
+	}
+
+	tm.addTimes(importPath, cached.Times)
+
+	return mapResult{tests: len(cached.Tests), reused: len(cached.Tests), mapped: true}
+}
+
+func (t *TestMap) addTimes(pkg string, times map[string]time.Duration) {
+	for name, d := range times {
+		t.times[TestID{Pkg: pkg, Name: name}] = d
+	}
 }
 
 // sourceOf is the package's source print, empty when it cannot be read or a
@@ -312,13 +392,12 @@ func (c *Coverage) reusableFrom(cached cachedPackage, now sourcePrint) map[strin
 type testRun struct {
 	profile Profile
 	err     error
+	elapsed time.Duration
 	skipped bool
 }
 
 func (c *Coverage) runTest(pkg *testPackage, name string) testRun {
-	profile, skipped, err := c.profileForTest(pkg, name)
-
-	return testRun{profile: profile, err: err, skipped: skipped}
+	return c.profileForTest(pkg, name)
 }
 
 // runTests runs the named tests, at most mapWorkers at a time, each in its own
@@ -416,6 +495,8 @@ func parsePackageList(out string) []testPackage {
 }
 
 // compileTests builds the package's test binary, instrumented for coverage.
+// A change to the flags it passes needs a new cacheVersion: a package served
+// without compiling (see unchanged) never sees them.
 func (c *Coverage) compileTests(importPath string) (string, error) {
 	binary := filepath.Join(c.workDir, strings.NewReplacer("/", "_", ".", "_").Replace(importPath)+".test")
 	args := []string{"test", "-c", "-o", binary}
@@ -457,15 +538,16 @@ func parseTestNames(out string) []string {
 	return names
 }
 
-// profileForTest runs one test and records what it executed, and whether it
-// reported a skip. Only beside other tests is it run with -test.v, which a skip
-// report needs, so one worker runs the command it always ran.
-func (c *Coverage) profileForTest(pkg *testPackage, name string) (Profile, bool, error) {
+// profileForTest runs one test and records what it executed, how long its
+// binary ran, and whether it reported a skip. Only beside other tests is it run
+// with -test.v, which a skip report needs, so one worker runs the command it
+// always ran.
+func (c *Coverage) profileForTest(pkg *testPackage, name string) testRun {
 	// Each run gets a fresh directory under the absolute work dir: tests run at
 	// once, and one that writes no profile must find none.
 	dir, err := os.MkdirTemp(c.mapDir, "testmap-")
 	if err != nil {
-		return nil, false, err
+		return testRun{err: err}
 	}
 	defer func() {
 		_ = os.RemoveAll(dir)
@@ -485,15 +567,17 @@ func (c *Coverage) profileForTest(pkg *testPackage, name string) (Profile, bool,
 	cmd := c.cmdContext(pkg.binary, args...)
 	cmd.Dir = pkg.dir
 
+	start := time.Now()
 	out, err := cmd.CombinedOutput()
+	elapsed := time.Since(start)
 	if err != nil {
-		return nil, false, fmt.Errorf("%w\n%s", err, out)
+		return testRun{err: fmt.Errorf("%w\n%s", err, out)}
 	}
 	skipped := bytes.Contains(out, []byte("--- SKIP: "))
 
 	f, err := os.Open(file) //nolint:gosec // G304: the path is Gremlins' own working directory
 	if err != nil {
-		return nil, false, err
+		return testRun{err: err}
 	}
 	defer func(f *os.File) {
 		_ = f.Close()
@@ -501,7 +585,7 @@ func (c *Coverage) profileForTest(pkg *testPackage, name string) (Profile, bool,
 
 	profile, err := c.parse(f)
 
-	return profile, skipped, err
+	return testRun{profile: profile, err: err, elapsed: elapsed, skipped: skipped}
 }
 
 // testMapCoverPkg is the coverage scope a package's tests are mapped under: the

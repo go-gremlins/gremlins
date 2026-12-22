@@ -1,0 +1,50 @@
+package every
+
+// Ops has a site for every mutator.
+func Ops(a, b int, ok, on bool, xs []int) (int, bool) {
+	s := a + b
+	if a < b {
+		s = -s
+	}
+	s += a
+	m := a & b
+	m |= b
+	for _, x := range xs {
+		if x == 0 {
+			break
+		}
+		s++
+	}
+
+	return s + m, ok && on
+}
+
+// Clamp is tested away from its bound, so its boundary mutant lives.
+func Clamp(v int) int {
+	if v > 10 {
+		return 10
+	}
+
+	return v
+}
+
+// Sum adds 0..n-1. With i-- for i++ the loop never ends, and the test
+// binary's own timeout leaves that mutant RUN TIMED OUT.
+func Sum(n int) int {
+	s := 0
+	for i := 0; i < n; i++ {
+		s += i
+	}
+
+	return s
+}
+
+// Even is tested with an even number only, so its return true mutant lives.
+func Even(n int) bool {
+	return n%2 == 0
+}
+
+// Unused is never called by a test: its mutant is NOT COVERED.
+func Unused(a, b int) int {
+	return a * b
+}

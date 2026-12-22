@@ -47,9 +47,11 @@ goimports:
 fieldalignment:
 	fieldalignment -fix ./...
 
+# Signing needs the release workflow's OIDC identity and the SBOMs need Syft, so a
+# local snapshot skips both.
 .PHONY: snapshot
 snapshot:
-	${RELEASE} --snapshot --clean
+	${RELEASE} --snapshot --clean --skip=sign,sbom
 
 .PHONY: clean
 clean:

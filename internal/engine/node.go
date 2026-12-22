@@ -26,7 +26,10 @@ import (
 // NodeToken is the reference to the actualToken that will be mutated during
 // the mutation testing.
 type NodeToken struct {
-	tok    *token.Token
+	tok *token.Token
+	// expr is the binary expression the token is the operator of, nil for
+	// other nodes: the shown source needs it to keep the tested grouping.
+	expr   *ast.BinaryExpr
 	TokPos token.Pos
 	TokEnd token.Pos
 	unary  bool
@@ -42,6 +45,7 @@ type NodeToken struct {
 func NewTokenNode(n ast.Node) (*NodeToken, bool) {
 	var tok *token.Token
 	var pos token.Pos
+	var expr *ast.BinaryExpr
 	unary := false
 	switch n := n.(type) {
 	case *ast.AssignStmt:
@@ -50,6 +54,7 @@ func NewTokenNode(n ast.Node) (*NodeToken, bool) {
 	case *ast.BinaryExpr:
 		tok = &n.Op
 		pos = n.OpPos
+		expr = n
 	case *ast.BranchStmt:
 		tok = &n.Tok
 		pos = n.TokPos
@@ -66,6 +71,7 @@ func NewTokenNode(n ast.Node) (*NodeToken, bool) {
 
 	return &NodeToken{
 		tok:    tok,
+		expr:   expr,
 		TokPos: pos,
 		TokEnd: pos + token.Pos(len(tok.String())),
 		unary:  unary,

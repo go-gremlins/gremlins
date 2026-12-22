@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [ 'main' ]
+    # Patch releases are cut from release/ branches, so they get the same checks before the tag.
+    branches: [ 'main', 'release/**' ]
   pull_request:
 
 # A new push to a PR cancels its older run, so stale macOS jobs don't hold the scarce macOS runners.

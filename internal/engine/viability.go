@@ -30,6 +30,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/go-gremlins/gremlins/internal/log"
+	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
 // Viability answers whether rewriting one token leaves its package legal Go.
@@ -41,9 +42,9 @@ type Viability interface {
 	// token's package type-correct. It reports true whenever it cannot tell, so
 	// the compiler adjudicates the mutant as before.
 	Viable(pos token.Position, mutated token.Token) bool
-	// ViableEdit reports whether replacing the source from pos to end with
-	// text leaves the package type-correct, as Viable does for a token.
-	ViableEdit(pos, end token.Position, text string) bool
+	// ViableEdits reports whether edits to the source of file leave its package
+	// type-correct, as Viable does for a token.
+	ViableEdits(file string, edits []mutator.Edit) bool
 }
 
 // TypeViability answers Viable by type-checking the token's whole package with
@@ -132,11 +133,10 @@ func (v *TypeViability) Viable(pos token.Position, mutated token.Token) bool {
 	return pkg.typeChecks()
 }
 
-// ViableEdit implements Viability. The edited file is parsed again and
+// ViableEdits implements Viability. The edited file is parsed again and
 // type-checked in place of the original: an edit can leave a variable or an
 // import unused, which no token swap can.
-func (v *TypeViability) ViableEdit(pos, end token.Position, text string) bool {
-	file := pos.Filename
+func (v *TypeViability) ViableEdits(file string, edits []mutator.Edit) bool {
 	if !filepath.IsAbs(file) {
 		file = filepath.Join(v.root, file)
 	}
@@ -153,13 +153,12 @@ func (v *TypeViability) ViableEdit(pos, end token.Position, text string) bool {
 	})
 	//nolint:gosec // a file of the package the engine is walking
 	src, err := os.ReadFile(file)
-	if i < 0 || err != nil || end.Offset > len(src) {
+	if i < 0 || err != nil || edits[len(edits)-1].To > len(src) {
 		v.unchecked(file, "the loaded package does not hold the file as the engine read it")
 
 		return true
 	}
-	edited := slices.Concat(src[:pos.Offset], []byte(text), src[end.Offset:])
-	f, err := parser.ParseFile(pkg.fset, file, edited, parser.ParseComments|parser.SkipObjectResolution)
+	f, err := parser.ParseFile(pkg.fset, file, mutator.ApplyEdits(src, edits), parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
 		return false
 	}

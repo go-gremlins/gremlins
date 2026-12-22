@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -45,33 +46,39 @@ const (
 	helperProcess   = "TestTestMapHelperProcess"
 )
 
-// The default runs one test at a time: concurrent test processes multiply the
-// memory and connections a suite uses, and only its owner knows what it can take.
-func TestMapWorkersDefaultsToOne(t *testing.T) {
-	c := coverage.NewWithCmd(exec.Command, t.TempDir(), gomodule.GoModule{})
-	if got := coverage.MapWorkersOf(c); got != 1 {
-		t.Errorf("want 1, got %d", got)
+// The default, and 0, run half as many tests at once as there are CPUs, at
+// least one: a test that fails or skips beside others is re-run alone, so
+// running them side by side cannot change the map.
+func TestMapWorkersDefaultsToHalfTheCPUs(t *testing.T) {
+	t.Cleanup(func() { viper.Set(configuration.UnleashTestMapWorkersKey, nil) })
+	want := max(runtime.NumCPU()/2, 1)
+	for _, n := range []any{nil, 0} {
+		viper.Set(configuration.UnleashTestMapWorkersKey, n)
+		c := coverage.NewWithCmd(exec.Command, t.TempDir(), gomodule.GoModule{})
+		if got := coverage.MapWorkersOf(c); got != want {
+			t.Errorf("test-map-workers %v: want %d, got %d", n, want, got)
+		}
 	}
 }
 
 func TestMapWorkersIsReadFromTheConfiguration(t *testing.T) {
-	t.Cleanup(func() { viper.Set(configuration.UnleashMapWorkersKey, nil) })
-	viper.Set(configuration.UnleashMapWorkersKey, 4)
+	t.Cleanup(func() { viper.Set(configuration.UnleashTestMapWorkersKey, nil) })
+	viper.Set(configuration.UnleashTestMapWorkersKey, 4)
 	c := coverage.NewWithCmd(exec.Command, t.TempDir(), gomodule.GoModule{})
 	if got := coverage.MapWorkersOf(c); got != 4 {
 		t.Errorf("want 4, got %d", got)
 	}
 }
 
-// Zero or less is one, never "as many as there are tests".
-func TestMapWorkersBelowOneIsOne(t *testing.T) {
-	t.Cleanup(func() { viper.Set(configuration.UnleashMapWorkersKey, nil) })
+// Below zero is one, never "as many as there are tests".
+func TestMapWorkersBelowZeroIsOne(t *testing.T) {
+	t.Cleanup(func() { viper.Set(configuration.UnleashTestMapWorkersKey, nil) })
+	viper.Set(configuration.UnleashTestMapWorkersKey, -3)
+	c := coverage.NewWithCmd(exec.Command, t.TempDir(), gomodule.GoModule{})
+	if got := coverage.MapWorkersOf(c); got != 1 {
+		t.Errorf("test-map-workers -3: want 1, got %d", got)
+	}
 	for _, n := range []int{0, -3} {
-		viper.Set(configuration.UnleashMapWorkersKey, n)
-		c := coverage.NewWithCmd(exec.Command, t.TempDir(), gomodule.GoModule{})
-		if got := coverage.MapWorkersOf(c); got != 1 {
-			t.Errorf("map-workers %d: want 1, got %d", n, got)
-		}
 		c = coverage.NewWithCmd(exec.Command, t.TempDir(), gomodule.GoModule{}, coverage.WithMapWorkers(n))
 		if got := coverage.MapWorkersOf(c); got != 1 {
 			t.Errorf("WithMapWorkers(%d): want 1, got %d", n, got)
@@ -166,7 +173,7 @@ func TestMapWorkersRunTestsConcurrently(t *testing.T) {
 
 func TestOneMapWorkerRunsTestsOneAtATime(t *testing.T) {
 	dir := t.TempDir()
-	buildMapEnv(t, helperProcess, "", []string{concurrencyDirEnv + "=" + dir, extraTestEnv + "=1"})
+	buildMapEnv(t, helperProcess, "", []string{concurrencyDirEnv + "=" + dir, extraTestEnv + "=1"}, coverage.WithMapWorkers(1))
 	if peak := maxPeak(t, dir); peak != 1 {
 		t.Errorf("want 1 test running at once, saw %d", peak)
 	}
@@ -207,10 +214,18 @@ func cacheFiles(t *testing.T, opts ...coverage.Option) map[string]map[string]any
 }
 
 // Any number of workers gives the same map: no test is credited with
-// another's profile.
+// another's profile. Only the tests' times, measured anew each run, differ.
 func TestMapWorkersWriteTheSameCache(t *testing.T) {
 	serial := cacheFiles(t)
 	parallel := cacheFiles(t, coverage.WithMapWorkers(4))
+	for _, files := range []map[string]map[string]any{serial, parallel} {
+		for _, entry := range files {
+			times, _ := entry["times"].(map[string]any)
+			for name := range times {
+				times[name] = "measured"
+			}
+		}
+	}
 	if diff := cmp.Diff(serial, parallel); diff != "" {
 		t.Errorf("cache differs (-serial +parallel):\n%s", diff)
 	}
@@ -235,7 +250,7 @@ func TestAFailureBesideOtherTestsIsRerunAlone(t *testing.T) {
 // One worker re-runs nothing: a failure leaves the package unmapped.
 func TestOneMapWorkerDoesNotRerunAFailure(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "invocations")
-	tm := buildMapEnv(t, helperProcess, logPath, []string{failOnceEnv + "=" + rangeAscending})
+	tm := buildMapEnv(t, helperProcess, logPath, []string{failOnceEnv + "=" + rangeAscending}, coverage.WithMapWorkers(1))
 	if tm.Mapped(rootPkg) {
 		t.Error("want the package unmapped")
 	}
@@ -273,7 +288,7 @@ func TestASkipBesideOtherTestsIsRerunAlone(t *testing.T) {
 // One worker keeps a skip: it is what the test does alone.
 func TestOneMapWorkerKeepsASkip(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "invocations")
-	buildMapEnv(t, helperProcess, logPath, []string{skipOnceEnv + "=" + rangeDescending})
+	buildMapEnv(t, helperProcess, logPath, []string{skipOnceEnv + "=" + rangeDescending}, coverage.WithMapWorkers(1))
 	if n := countLines(t, logPath, "run", rangeDescending); n != 1 {
 		t.Errorf("want one run, got %d", n)
 	}
@@ -310,7 +325,7 @@ func TestOnlyConcurrentMappingRunsVerbose(t *testing.T) {
 		return n
 	}
 	serial := filepath.Join(t.TempDir(), "invocations")
-	buildMapEnv(t, helperProcess, serial, nil)
+	buildMapEnv(t, helperProcess, serial, nil, coverage.WithMapWorkers(1))
 	if n := verbose(serial); n != 0 {
 		t.Errorf("one worker: want no run with -test.v, got %d", n)
 	}
@@ -323,7 +338,7 @@ func TestOnlyConcurrentMappingRunsVerbose(t *testing.T) {
 
 // The log says how many tests run at once, and only when it is more than one.
 func TestMapWorkersAreLoggedAboveOne(t *testing.T) {
-	_, serial := buildMapLogged(t, helperProcess, "", nil)
+	_, serial := buildMapLogged(t, helperProcess, "", nil, coverage.WithMapWorkers(1))
 	if strings.Contains(serial, "Running up to") {
 		t.Errorf("one worker: want no workers line, got:\n%s", serial)
 	}

@@ -217,6 +217,8 @@ func (m *mutantStub) Apply(_ string) (string, error) {
 	return m.overlay, nil
 }
 
+func (*mutantStub) Edits() []mutator.Edit { return nil }
+
 func (*mutantStub) OrigSnippet() []byte {
 	return nil
 }

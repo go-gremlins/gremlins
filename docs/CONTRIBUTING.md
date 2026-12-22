@@ -52,8 +52,8 @@ Gremlins is released with semantic versioning and
 follows [GitHub flow](https://docs.github.com/en/get-started/quickstart/github-flow), with the only difference that we
 open release branches when there is a _fix version_ to release.
 
-When you open a _pull request_, a series of automatic checks kicks off. You can verify if your change makes those checks
-fail and adjust the code accordingly.
+When you open a _pull request_, a series of automatic checks kicks off: the linter, the test suite on Linux, macOS and
+Windows, CodeQL, and Gremlins run on its own code. A pull request is merged only when they pass.
 
 At this point, a member of the Gremlins team will review your code, possibly will
 discuss with you to understand it better, maybe ask for some changes and so on. Please expect that this process will be
@@ -67,12 +67,81 @@ Before a release, the code base will be frozen and no _pull request_ will be acc
 the only exception of bug fixes. If you send a _pull request_ during a code freeze, you will have to wait a little more
 before seeing it merged.
 
+### What a pull request needs
+
+- **Go style.** Code follows [Effective Go](https://go.dev/doc/effective_go) and
+  the [Go Code Review Comments](https://go.dev/wiki/CodeReviewComments). It is formatted with `gofmt`, and imports are
+  grouped with `make goimports`.
+- **A clean lint.** `make lint` passes: [golangci-lint](https://golangci-lint.run) with the repository's
+  [`.golangci.yml`](https://github.com/go-gremlins/gremlins/blob/main/.golangci.yml), with no new `//nolint` unless the
+  comment next to it says why.
+- **Tests.** Every change comes with tests: a bug fix with a test that fails without it, a feature with tests for its
+  behaviour. `make test` (the whole suite, with the race detector) passes. Fixtures go in `testdata/` directories.
+- **Docs.** A change to a flag, a config key, the report, an exit code or anything else users see updates the docs in
+  `docs/docs` in the same pull request.
+- **One topic.** A pull request does one thing. Unrelated fixes go in their own.
+
+`make all` runs the lint, the tests and the build in one go.
+
+### Adding a mutator
+
+A mutant must behave the same whether it runs in a build of its own or in the one build
+of [`--schemata`](https://gremlins.dev/latest/usage/commands/unleash/schemata/). A new type in `mutator.Types` brings:
+
+1. **The plain mutant**: what `Apply` writes, which the per-mutant runner tests. A mutator that swaps one operator is an
+   entry in `internal/engine/mappings.go`. One that changes a statement is a case in `StatementMutations`, in
+   `internal/engine/statements.go`: it lists the edits to the statement's source, and both runners make the mutant from
+   that list.
+2. **Its schemata form**, in `internal/schemata`: code that does what the source does, or what the plain mutant does when
+   the mutant is switched on. A site the form can't handle is refused with `ErrUnsupported`, and its mutant runs on the
+   per-mutant runner. If the mutator has no form at all, add it to `perMutantOnly` in `internal/schemata/mutators_test.go`
+   with the reason, and skip the next step. The Schemata column of the table in `docs/docs/usage/mutations/index.md` says
+   which of the two it is, and a test holds it to that list.
+3. **A fixture**: a module in `internal/schemata/testdata/<name>/` with `go.mod`, the package in `<name>_go`, and a
+   `TestPrint` in `<name>_test_go` that prints what each function returns for chosen values. Add it to `fixtures` in
+   `mutators_test.go` with the mutators it covers, or add functions to a fixture that is there.
+
+`TestEveryMutatorHasAFixture` fails for a type with neither a fixture nor a reason. There is no other test to write:
+`TestSchemaMatchesPlain` runs the fixture's `TestPrint` under every mutant in both builds and compares the output, and
+`FuzzSchemaMatchesPlain` calls its functions with random values. For those to work:
+
+- Functions take their operands as parameters: numbers, strings, booleans, and slices, arrays, maps, structs, pointers and
+  parameterless functions of them. A `func() int` parameter prints its name when it is called, so the output shows the
+  order of evaluation. At least one function with a mutant of the new type needs such parameters.
+- Functions keep no state between calls, and end under every mutant. A loop that a mutant could run forever needs a second
+  condition.
+
+### If the fuzz job fails
+
+The [Fuzz workflow](https://github.com/go-gremlins/gremlins/actions/workflows/fuzz.yml) runs each fuzz target for 20
+minutes twice a week. When a target finds an input that fails it, the job uploads the input as an artifact named
+`fuzz-<Target>` and opens an issue, `Fuzz: <Target> found a failing input`, or comments on it if it is already open.
+
+1. Download the input into the package's corpus and reproduce it:
+
+   ```shell
+   gh run download <run-id> -n fuzz-FuzzSchemaTypeChecks -D internal/schemata/testdata/fuzz/
+   go test -run 'FuzzSchemaTypeChecks/<file>' ./internal/schemata/
+   ```
+
+2. Decide what is wrong: the code, or the target's own check. A target can expect something that doesn't hold.
+3. Fix it with the input committed under `testdata/fuzz/<Target>/` in the same pull request. `go test` runs every file
+   there, so the input fails before the fix and guards against the bug coming back after it. When the target's check was
+   wrong, fix the check and commit the input anyway.
+4. Shrink the input by hand to the smallest case that still fails, and put that case in the issue.
+
+An input of `FuzzSchemaMatchesPlain` starts with the hash of the function it calls, so it keeps its meaning until that
+function is renamed. The failure names the function and its values: add the call to the fixture's `TestPrint` too.
+
+To fuzz a target locally, run `go test -run '^$' -fuzz '^FuzzX$' -fuzztime 1m ./internal/engine/`.
+
 ### Commit messages
 
-Commit messages follow a convention. Here is an example:
+Commit messages, and the titles of pull requests, follow [Conventional Commits](https://www.conventionalcommits.org).
+Here is an example:
 
 ```
-area: do a specific thing
+fix(engine): stop a mutant's tests when its build is killed
 
 Expand on what and how it is done, possibly spanning multiple lines and
 being descriptive.
@@ -82,11 +151,13 @@ Fixes #123
 
 #### First line
 
-This is a short one line summary of what has been done in the commit, prefixed by the package affected (ex. `mutator`
-, `docs`, etc.). The commit message should be written as it is answering the question "This commit changes Gremlins to
-..."
+The first line is `type(scope): summary`. The type is one of `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`,
+`ci` or `chore`; the scope, which is optional, is the package or area affected (`engine`, `report`, `unleash`, ...).
+The summary is short and written as if it answered the question "This commit changes Gremlins to ...". A breaking
+change adds `!` after the scope: `feat(unleash)!: ...`.
 
-The first line is separated from the rest by a blank line.
+The first line is separated from the rest by a blank line. Pull requests are squashed when merged, and the pull
+request's title becomes the first line of the commit, so the title follows the same format.
 
 #### Message body
 
