@@ -88,6 +88,7 @@ unleash:
     min-mutants: 0
     packages: {} #(11)
   exclude-files: [] #(6)
+  exclude-calls: [] #(18)
 
 mutants:
   arithmetic-base:
@@ -152,6 +153,9 @@ mutants:
 17. By default `0s`: with `schemata`, the one build may take
     `compile-allowance` for each package it builds, and at least 10 minutes.
     See the [`unleash` command](commands/unleash/index.md#schemata-build-timeout).
+18. By default empty. List functions, such as `log.*` and `log/slog.*`, to skip the
+    mutants inside the arguments of calls to them. See the
+    [`unleash` command](commands/unleash/index.md#exclude-calls).
 
 For further information check the specific command documentation.
 

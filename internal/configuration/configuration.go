@@ -72,6 +72,7 @@ const (
 	UnleashFailOnKey             = "unleash.fail-on"
 	UnleashConfirmKillsKey       = "unleash.confirm-kills"
 	UnleashExcludeFiles          = "unleash.exclude-files"
+	UnleashExcludeCalls          = "unleash.exclude-calls"
 	UnleashDiffRef               = "unleash.diff"
 	UnleashThresholdEfficacyKey  = "unleash.threshold.efficacy"
 	UnleashThresholdMCoverageKey = "unleash.threshold.mutant-coverage"
