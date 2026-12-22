@@ -185,6 +185,66 @@ func (m *TokenMutator) swappedSource(src []byte) []byte {
 	return applyEdits(src, m.swapEdits(src))
 }
 
+// swapped returns the absolute path of the mutant's file and its source with
+// the token swapped in place, so every line keeps its number, which the
+// printed file of Apply does not promise.
+func (m *TokenMutator) swapped() (string, []byte, error) {
+	name := m.Position().Filename
+	filename, err := filepath.Abs(filepath.Join(m.workDir, name))
+	if err != nil {
+		return "", nil, err
+	}
+	//nolint:gosec // filename is internally constructed, not user input
+	src, err := os.ReadFile(filename)
+	if err != nil {
+		return "", nil, err
+	}
+	// Another mutant of the file may have its token mutated right now.
+	fileLock(name).Lock()
+	defer fileLock(name).Unlock()
+
+	return filename, m.swappedSource(src), nil
+}
+
+// compiledInPlace reports whether the mutant is in the body of a function
+// that the compiler turns into code whole when it compiles the package. A
+// generic function's body is compiled where it is instantiated, and a constant
+// or a type can reach other packages without leaving a trace in its own.
+func (m *TokenMutator) compiledInPlace() bool {
+	pos := m.tokenNode.TokPos
+	for _, d := range m.file.Decls {
+		if fn, ok := d.(*ast.FuncDecl); ok && fn.Body != nil && inSpans([]span{{fn.Body.Pos(), fn.Body.End()}}, pos) {
+			return !isGeneric(fn)
+		}
+	}
+
+	return false
+}
+
+// isGeneric reports whether fn has type parameters, of its own or of its
+// receiver.
+func isGeneric(fn *ast.FuncDecl) bool {
+	if fn.Type.TypeParams != nil {
+		return true
+	}
+	if fn.Recv == nil {
+		return false
+	}
+	generic := false
+	// A receiver is a type name, with a * or parentheses at most: only its
+	// type parameters are in brackets.
+	ast.Inspect(fn.Recv, func(n ast.Node) bool {
+		switch n.(type) {
+		case *ast.IndexExpr, *ast.IndexListExpr:
+			generic = true
+		}
+
+		return true
+	})
+
+	return generic
+}
+
 // swapEdits are the edits swappedSource makes to src, in source order.
 func (m *TokenMutator) swapEdits(src []byte) []edit {
 	start, end := m.Position().Offset, m.EndPosition().Offset

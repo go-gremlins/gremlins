@@ -17,7 +17,7 @@ import (
 
 // The error names every letter ParseFilter accepts.
 func TestErrInvalidFilterNamesEveryLetter(t *testing.T) {
-	letters := "lctkvsref"
+	letters := "lctkvsrefq"
 	if _, err := report.ParseFilter(letters); err != nil {
 		t.Fatalf("ParseFilter(%q) = %v", letters, err)
 	}

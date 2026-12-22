@@ -72,6 +72,7 @@ const (
 	UnleashTestMapWorkersKey     = "unleash.test-map-workers"
 	UnleashFailOnKey             = "unleash.fail-on"
 	UnleashConfirmKillsKey       = "unleash.confirm-kills"
+	UnleashDetectEquivalentKey   = "unleash.detect-equivalent"
 	UnleashExcludeFiles          = "unleash.exclude-files"
 	UnleashExcludeCalls          = "unleash.exclude-calls"
 	UnleashDiffRef               = "unleash.diff"

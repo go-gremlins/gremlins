@@ -41,6 +41,8 @@ import (
 //     ran past their -timeout: they started, and did not finish.
 //   - Flaky means that the tests killed the TokenMutant, but a rerun of them
 //     with --confirm-kills passed.
+//   - Equivalent means that the TokenMutant lived, and --detect-equivalent found
+//     that it compiles to the same code as the original, so no test can kill it.
 type Status int
 
 // Currently supported MutantStatus.
@@ -55,6 +57,7 @@ const (
 	Errored
 	RunTimedOut
 	Flaky
+	Equivalent
 )
 
 // Statuses allows to iterate over Status.
@@ -69,6 +72,7 @@ var Statuses = []Status{
 	Errored,
 	RunTimedOut,
 	Flaky,
+	Equivalent,
 }
 
 func (ms Status) String() string {
@@ -93,6 +97,8 @@ func (ms Status) String() string {
 		return "RUN TIMED OUT"
 	case Flaky:
 		return "FLAKY"
+	case Equivalent:
+		return "EQUIVALENT"
 	default:
 		panic("this should not happen")
 	}
