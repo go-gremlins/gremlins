@@ -19,6 +19,7 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"testing"
@@ -47,9 +48,12 @@ func TestGremlinsVersionIsTheOneInTheBinary(t *testing.T) {
 
 // A shard whose code cannot be read could not be told from one of other code.
 func TestShardNeedsAReadableModule(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("a file's mode does not stop it from being read")
+	}
 	root := t.TempDir()
-	if err := os.Symlink(filepath.Join(root, "missing"), filepath.Join(root, "a.go")); err != nil {
-		t.Skip("cannot create a symbolic link:", err)
+	if err := os.WriteFile(filepath.Join(root, "a.go"), nil, 0o000); err != nil {
+		t.Fatal(err)
 	}
 
 	if _, tree, err := origin(root, shard.Shard{}); err != nil || tree != "" {
@@ -57,6 +61,20 @@ func TestShardNeedsAReadableModule(t *testing.T) {
 	}
 	if _, _, err := origin(root, shard.Shard{Index: 1, Count: 2}); err == nil || !strings.Contains(err.Error(), "cannot hash the module for --shard") {
 		t.Errorf("want the shard refused, got %v", err)
+	}
+}
+
+// Both can change what the tests do: -short skips some, and cgo picks files.
+func TestEnvironmentHasTheSettingsOfTheGoCommand(t *testing.T) {
+	t.Setenv("GOFLAGS", "-short")
+	t.Setenv("CGO_ENABLED", "0")
+
+	env, err := environment(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env.GoFlags != "-short" || env.CgoEnabled != "0" {
+		t.Errorf("want -short and 0, got %q and %q", env.GoFlags, env.CgoEnabled)
 	}
 }
 

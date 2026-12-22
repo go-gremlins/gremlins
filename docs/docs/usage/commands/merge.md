@@ -27,11 +27,15 @@ workers, `--silent`, the coverage profile, and where the test map and the verdic
 - a shard's report is missing, or given twice;
 - a shard's unmutated tests failed, or it was interrupted;
 - the shards are not of the same run: their code, the paths they test, their `--diff`, any other setting not listed
-  above, or their platform, Go version or Gremlins version differ;
+  above, their platform, Go version, `GOFLAGS`, `CGO_ENABLED` or Gremlins version differ;
 - the shards have a setting this version of Gremlins doesn't know.
 
 The code is every Go file, `go.mod`, `go.sum` and what is under `testdata`, outside hidden directories. A change to
-another file your tests read, such as an embedded template, goes unnoticed: run every shard on the same commit.
+another file your tests read, such as an embedded template or one in a directory that a symbolic link leads to, goes
+unnoticed: run every shard on the same commit.
+
+Each shard reads the code before its tests run. If your tests write into `testdata`, shards that run one after the other
+in the same checkout see different code, and `merge` refuses them: restore the checkout before each shard.
 
 In the merged report, `elapsed_time` is that of the slowest shard, `timeout` and `package_timeouts` are the longest any
 shard allowed, and `config`, `environment` and `test_map` are those of the first report given.

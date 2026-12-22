@@ -81,6 +81,10 @@ type Environment struct {
 	Arch     string `json:"arch"`
 	Go       string `json:"go"`
 	Gremlins string `json:"gremlins"`
+	// GoFlags and CgoEnabled are GOFLAGS and CGO_ENABLED, which can change what
+	// the tests do.
+	GoFlags    string `json:"goflags"`
+	CgoEnabled string `json:"cgo_enabled"`
 }
 
 // The Status values of a Baseline.

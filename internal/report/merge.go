@@ -223,7 +223,7 @@ func environmentOf(s shardReport) string {
 		return "an unknown system"
 	}
 
-	return fmt.Sprintf("%s/%s with %s and Gremlins %s", e.OS, e.Arch, e.Go, e.Gremlins)
+	return fmt.Sprintf("%s/%s with %s, Gremlins %s, GOFLAGS=%q and CGO_ENABLED=%s", e.OS, e.Arch, e.Go, e.Gremlins, e.GoFlags, e.CgoEnabled)
 }
 
 // settingsOf are the settings of either shard that both must share, sorted.

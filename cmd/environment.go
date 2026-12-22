@@ -29,7 +29,7 @@ import (
 // environment is what a run in the module at root tests with. The go command
 // there picks the toolchain, whatever built Gremlins.
 func environment(root string) (*report.Environment, error) {
-	cmd := exec.Command("go", "env", "-json", "GOOS", "GOARCH", "GOVERSION")
+	cmd := exec.Command("go", "env", "-json", "GOOS", "GOARCH", "GOVERSION", "GOFLAGS", "CGO_ENABLED")
 	cmd.Dir = root
 	out, err := cmd.Output()
 	if err != nil {
@@ -44,6 +44,9 @@ func environment(root string) (*report.Environment, error) {
 		Arch:     env["GOARCH"],
 		Go:       env["GOVERSION"],
 		Gremlins: gremlinsVersion(debug.ReadBuildInfo()),
+
+		GoFlags:    env["GOFLAGS"],
+		CgoEnabled: env["CGO_ENABLED"],
 	}, nil
 }
 

@@ -61,6 +61,7 @@ type scores struct {
 	Lived        int            `json:"mutants_lived"`
 	NotViable    int            `json:"mutants_not_viable"`
 	NotCovered   int            `json:"mutants_not_covered"`
+	Equivalent   int            `json:"mutants_equivalent"`
 	TimedOut     int            `json:"mutants_timed_out"`
 	RunTimedOut  int            `json:"mutants_run_timed_out"`
 	Errored      int            `json:"mutants_errored"`

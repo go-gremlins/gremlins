@@ -850,7 +850,7 @@ The output file in JSON format and has the following structure:
   //(23)
   "shard": {"index": 2, "count": 5, "digest": "9f86d081884c7d65..."},
   //(24)
-  "environment": {"os": "linux", "arch": "amd64", "go": "go1.27.5", "gremlins": "v0.11.0"},
+  "environment": {"os": "linux", "arch": "amd64", "go": "go1.27.5", "gremlins": "v0.11.0", "goflags": "", "cgo_enabled": "1"},
   //(25)
   "diff": {
     "base": "origin/main",
@@ -1005,8 +1005,8 @@ The output file in JSON format and has the following structure:
 24. Only with [`--shard`](#shard): the share of the mutants this report holds. `digest` covers the module's code and
     the mutants of every shard, so shards of the same run have the same one. A shard isn't judged, so its report has no
     `verdict`, unless the shard itself failed: that of the [merged report](../merge.md) is the run's.
-25. What the run tested with: the platform and the Go version, as `go env` gives them in the module, and the version of
-    Gremlins, `(devel)` for a build that recorded none.
+25. What the run tested with: the platform, the Go version, `GOFLAGS` and `CGO_ENABLED`, as `go env` gives them in the
+    module, and the version of Gremlins, `(devel)` for a build that recorded none.
 
 [//]: # (@formatter:off)
 !!! warning

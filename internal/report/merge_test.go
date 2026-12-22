@@ -65,11 +65,19 @@ func splitMutants() []mutator.Mutator {
 	}
 }
 
+// environment is that of splitRun, with a change.
+func environment(change func(*report.Environment)) *report.Environment {
+	e := &report.Environment{OS: "linux", Arch: "amd64", Go: "go1.27.5", Gremlins: "v0.11.0", CgoEnabled: "1"}
+	change(e)
+
+	return e
+}
+
 // splitRun is the run of splitMutants, or shard i of n of it with the i-th mutant.
 func splitRun(i, n int) report.Results {
 	r := report.Results{
 		Module:          "example.com",
-		Environment:     &report.Environment{OS: "linux", Arch: "amd64", Go: "go1.27.5", Gremlins: "v0.11.0"},
+		Environment:     environment(func(*report.Environment) {}),
 		Mutants:         splitMutants(),
 		Elapsed:         time.Minute,
 		Timeout:         10 * time.Second,
@@ -290,9 +298,24 @@ func TestMergeRefusesWhatIsNotOneWholeRun(t *testing.T) {
 		"a shard twice":  {first, "are both shard 1/2"},
 		"another module": {second(func(r *report.Results) { r.Module = "example.org" }), "the modules example.com and example.org"},
 		"other code":     {second(func(r *report.Results) { r.Digest = "other" }), "the module's code or the paths to test are not the same"},
-		"another Go": {second(func(r *report.Results) {
-			r.Environment = &report.Environment{OS: "linux", Arch: "amd64", Go: "go1.26.1", Gremlins: "v0.11.0"}
-		}), "one ran on linux/amd64 with go1.27.5 and Gremlins v0.11.0, the other on linux/amd64 with go1.26.1 and Gremlins v0.11.0"},
+		"another Go": {
+			second(func(r *report.Results) {
+				r.Environment = environment(func(e *report.Environment) { e.Go = "go1.26.1" })
+			}),
+			`one ran on linux/amd64 with go1.27.5, Gremlins v0.11.0, GOFLAGS="" and CGO_ENABLED=1, the other on linux/amd64 with go1.26.1,`,
+		},
+		"another GOFLAGS": {
+			second(func(r *report.Results) {
+				r.Environment = environment(func(e *report.Environment) { e.GoFlags = "-short" })
+			}),
+			`GOFLAGS="-short"`,
+		},
+		"another CGO_ENABLED": {
+			second(func(r *report.Results) {
+				r.Environment = environment(func(e *report.Environment) { e.CgoEnabled = "0" })
+			}),
+			"CGO_ENABLED=0",
+		},
 		"no environment": {second(func(r *report.Results) { r.Environment = nil }), "the other on an unknown system"},
 		"a setting it does not know": {
 			raw(`{"schema_version": 1, "shard": {"index": 2, "count": 2}, "config": {"unleash.newer": 1}}`), "the setting unleash.newer, which",
