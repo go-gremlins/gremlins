@@ -245,6 +245,11 @@ func TestADependencysTestFilesStayOutOfTheKey(t *testing.T) {
 	if key(t, s.cache(t, Options{}), s) != base {
 		t.Error("a package outside the closure changes the key")
 	}
+	writeFile(t, s.mod, "dep/dep.go", "package dep\n\nimport \"example.com/lib\"\n\nfunc H() int { return lib.G() + 1 }\n")
+	if key(t, s.cache(t, Options{}), s) == base {
+		t.Error("a dependency inside the module, listed after one outside it, does not change the key")
+	}
+	base = key(t, s.cache(t, Options{}), s)
 	writeFile(t, lib, "lib.go", "package lib\n\nfunc G() int { return 2 }\n")
 	if key(t, s.cache(t, Options{}), s) == base {
 		t.Error("a dependency outside the module does not change the key")
