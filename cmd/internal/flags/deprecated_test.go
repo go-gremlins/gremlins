@@ -111,6 +111,27 @@ func TestApplyRenamed(t *testing.T) {
 	}
 }
 
+// An old name left alone does not end the search for the others.
+func TestApplyRenamedReadsEveryOldName(t *testing.T) {
+	flag := &Flag{Name: "new-name", CfgKey: newKey, DefaultV: 1, Usage: "test usage"}
+	table := []configuration.Renamed{{OldFlag: "old-name", OldShorthand: "o", NewFlag: "new-name"}}
+	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	define(flag, fs)
+	if err := SetRenamed(fs, []*Flag{flag}, table); err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.Parse([]string{"-o", "4"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := ApplyRenamed(fs, table); len(got) != 1 {
+		t.Errorf("want one warning, got %q", got)
+	}
+	if got, _ := fs.GetInt("new-name"); got != 4 {
+		t.Errorf("want 4, got %d", got)
+	}
+}
+
 func getAs[T any]() any { return configuration.Get[T](newKey) }
 
 func TestSetRenamedHidesTheOldNameFromHelp(t *testing.T) {

@@ -61,6 +61,16 @@ func Double(n int) int { return n * 2 }
 func init() {}
 
 func init() {}
+
+func Triple(n int) int { return n * 3 }
+`)
+	writeFile(t, filepath.Join(dir, "calc_test.go"), `package calc
+
+import "testing"
+
+func check(t *testing.T) {}
+
+func TestDouble(t *testing.T) { check(t) }
 `)
 	writeFile(t, filepath.Join(dir, "sub", "x.txt"), "below the package\n")
 
@@ -73,6 +83,12 @@ func init() {}
 	// Two inits in one file cannot be told apart, so neither is attributed.
 	if _, ok := sp.Decls["calc/calc.go:init"]; ok {
 		t.Error("want the two inits left in the shell")
+	}
+	// What cannot be attributed hides nothing declared after it.
+	for _, key := range []string{"calc/calc.go:Triple", "test:TestDouble"} {
+		if _, ok := sp.Decls[key]; !ok {
+			t.Errorf("want %s attributed, got %v", key, sp.Decls)
+		}
 	}
 }
 

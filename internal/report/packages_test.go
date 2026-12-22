@@ -403,6 +403,14 @@ func TestPackageThresholds(t *testing.T) {
 			wantOut:    []string{"example.com/app/internal/billing: efficacy 50.00% (1/2), mutator coverage 100.00% (2/2), not held: fewer than 3 mutants\n"},
 		},
 		{
+			name:       "a package too small to hold does not hide the next one",
+			minMutants: 2,
+			packages:   map[string]any{modName + "/internal/...": map[string]any{"efficacy": 100}},
+			mutants:    append(halfKilled(billing), mutantIn(api, mutator.Lived)),
+			wantErrOut: []string{"example.com/app/internal/billing: efficacy 50.00% (1/2) is below 100.00%\n"},
+			wantCode:   10,
+		},
+		{
 			name:       "a package with min-mutants mutants is held to its floor",
 			minMutants: 2,
 			packages:   map[string]any{modName + "/internal/billing": map[string]any{"efficacy": 100}},
