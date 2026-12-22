@@ -4,7 +4,7 @@ What to check when you move to a newer Gremlins, release by release. If you skip
 between the version you have and the one you install, oldest first.
 
 Each section lists changes that can break a script, a CI job or a configuration, and changes that can move your scores
-and so trip a threshold that passed before.
+and so trip a threshold that passed before. [What stays stable](stability.md) says what a release may and may not break.
 
 ## Deprecated names
 
