@@ -518,17 +518,14 @@ func (r *rewriter) fusesInto(op token.Token, e ast.Expr, operands ...ast.Expr) e
 
 // isMul reports whether x is a *, under any parentheses and unary + or -.
 func isMul(x ast.Expr) bool {
-	x = ast.Unparen(x)
-	for {
-		u, ok := x.(*ast.UnaryExpr)
-		if !ok || (u.Op != token.SUB && u.Op != token.ADD) {
-			break
-		}
-		x = ast.Unparen(u.X)
+	switch x := ast.Unparen(x).(type) {
+	case *ast.UnaryExpr:
+		return (x.Op == token.SUB || x.Op == token.ADD) && isMul(x.X)
+	case *ast.BinaryExpr:
+		return x.Op == token.MUL
+	default:
+		return false
 	}
-	b, ok := x.(*ast.BinaryExpr)
-
-	return ok && b.Op == token.MUL
 }
 
 // isFloat reports whether e has a floating-point or complex type, or is a
