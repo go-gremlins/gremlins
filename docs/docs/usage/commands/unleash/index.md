@@ -102,7 +102,10 @@ mutants, and writes it as `coverage_reason` in the [JSON output](#output):
   clause or the default shows that `b+1` was evaluated. A test that reaches one fixes it, or give the expression a
   case of its own.
 
-A NOT COVERED mutant with no reason needs a test that runs its line.
+A NOT COVERED mutant with no reason needs a test that runs its line. With [`--schemata`](#schemata), one whose `reason`
+is `not_reached` is in a block the coverage run did run, but its own code didn't run: a condition such as the `a` of
+`a && b+1 > 0` stopped before it, or the tests that run it weren't the ones picked for the mutant. See
+[A mutant the tests never reach](schemata.md#a-mutant-the-tests-never-reach).
 
 ## Flags
 
@@ -889,8 +892,10 @@ The output file in JSON format and has the following structure:
     for NOT VIABLE; `suppressed` for one a
     [`//nomutant`](../../nomutant-directive.md) directive SKIPPED, with the directive's note in `reason_detail`;
     `not_in_diff` for one SKIPPED because `--diff` did not change its line; `cached` for one whose status came from
-    the [verdict cache](#cache-dir), with no run to time.
-    `reason_detail` otherwise holds the signal, the memory used, the error or the first line of go's output.
+    the [verdict cache](#cache-dir), with no run to time; `not_reached` for one whose tests ran with
+    [`--schemata`](#schemata) and never reached its code: NOT COVERED when they passed, ERRORED when they failed.
+    `reason_detail` otherwise holds the signal, the memory used, the error, the tests that failed or the first line
+    of go's output.
 21. Present only when the status comes from a second run, after the first
     timed out. See [Retry timed out](#retry-timed-out).
 22. Whether the unmutated tests passed: `passed`, `failed`, or `not_verified` when nothing showed them passing, with
@@ -990,9 +995,11 @@ place yet and how its results compare with the per-mutant runner.
 The binaries run in the module's own package directories, as `go test` runs
 them, so tests that read their testdata see what they always see. A mutant's
 status comes from its tests, as without the flag: `KILLED` when one fails,
-`LIVED` when they all pass. At the end of the run the log says how many
-mutants ran against the schema build and how many fell back to a build of
-their own.
+`LIVED` when they all pass. If the mutant's code never ran, a pass is
+`NOT COVERED` and a failure `ERRORED`: see
+[A mutant the tests never reach](schemata.md#a-mutant-the-tests-never-reach).
+At the end of the run the log says how many mutants ran against the schema
+build and how many fell back to a build of their own.
 
 Before any mutant runs, each binary runs once with no mutant switched on,
 with every test the run's mutants select in its package, within the bound a

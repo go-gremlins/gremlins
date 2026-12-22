@@ -37,10 +37,14 @@ ID. The build that used to happen per mutant now happens once per package per
 run.
 
 A mutant's status comes from its tests, as with the per-mutant runner: `KILLED`
-when one of them fails, `LIVED` when they all pass. The build has a bound of
-its own, [`--schemata-build-timeout`](index.md#schemata-build-timeout),
-separate from the per-mutant
-[`--compile-allowance`](index.md#compile-allowance).
+when one of them fails, `LIVED` when they all pass. The helper also records
+that the switched-on mutant's code ran, so a run that never got there isn't
+taken for either: see
+[A mutant the tests never reach](#a-mutant-the-tests-never-reach).
+
+The build has a bound of its own,
+[`--schemata-build-timeout`](index.md#schemata-build-timeout), separate from
+the per-mutant [`--compile-allowance`](index.md#compile-allowance).
 
 ## Sites the rewrite can't place yet
 
@@ -76,13 +80,52 @@ own and `--schemata` run first: the per-mutant runner took 25 minutes 38
 seconds and `--schemata` 14 minutes 6 seconds. 1,776 mutants ran against the
 build and 31 fell back to one build each, among them 25 operators in a
 constant expression and 5 floating-point `*`. Every mutant got the same
-status from both runners. The figures depend on the module and the machine;
-the CI job below prints both run times on every change.
+status from both runners, before `--schemata` recorded reach. The figures
+depend on the module and the machine; the CI job below prints both run times
+on every change.
 
 Gremlins checks this on every change to its main branch: a CI job runs its
-own mutation tests with each runner and fails if any status differs.
+own mutation tests with each runner and fails if any status differs for a
+reason other than the next one.
 
-A test can still see a difference:
+### A mutant the tests never reach
+
+The per-mutant runner only sees whether the tests passed. With `--schemata`,
+Gremlins also knows whether the mutant's code ran, and two statuses differ
+when it didn't:
+
+| The mutant's tests | Per-mutant runner | `--schemata` |
+|---|---|---|
+| pass without running its code | `LIVED` | `NOT COVERED` |
+| fail before running its code | `KILLED` | `ERRORED` |
+
+- **`NOT COVERED`**: the coverage run counted the code as run, but the
+  mutant's tests don't run it. There are three causes:
+    - Go counts coverage per block, not per expression. In
+      `if a && b+1 > 0`, where `a` is always false, the `+` counts as covered
+      and no test evaluates it. Write a test that gets past `a`.
+    - The tests picked for the mutant are the wrong ones: without
+      [`--cross-package`](index.md#cross-package), only the mutant's own
+      package is tested, though a test of another package may be what covers
+      it.
+    - The tests don't run the code every time.
+- **`ERRORED`**: the tests failed for some other reason, such as a flaky test,
+  so the failure says nothing about the mutant. The log names the tests that
+  failed.
+
+Both have `not_reached` as their `reason` in the [JSON report](index.md#output).
+A mutant with tests in several packages is `LIVED` once one package's tests
+reach it and none fails. A timeout, a crash or a run over the memory limit
+keeps its own status, whether or not the code ran.
+
+These statuses count as they always do: a `NOT COVERED` mutant lowers mutator
+coverage instead of test efficacy, and an `ERRORED` one counts toward neither.
+A run can therefore meet a threshold, or stop on
+[`--fail-on`](index.md#fail-on), with one runner and not the other.
+
+### Other differences
+
+A test can also see a difference:
 
 - A test that runs the go command, such as `go build` or `go run`, gets the
   schema build's overlay in `GOFLAGS` and `GREMLINS_MUTANT` in its
@@ -101,4 +144,5 @@ A test can still see a difference:
 - The [verdict cache](index.md#cache-dir) serves only the mutants tested
   without schemata.
 - A test that starts a copy of its own binary, or a program built from the
-  module, with an environment of its own runs that copy without the mutant.
+  module, with an environment of its own runs that copy without the mutant, and
+  the mutant's code running there isn't recorded.
