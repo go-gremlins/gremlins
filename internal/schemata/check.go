@@ -82,9 +82,9 @@ func HelperFileName(prefix string) string {
 // type-checks. A type error inside no placed site drops every site of the
 // package with ErrUnattributable. Every input mutant ends in exactly one of
 // placed and dropped: those of one constant expression at one site (see
-// GroupConstantSites), and one that does not compile at a site of its own. When no site is placed, files is empty. The
-// type-checks load packages under ctx; once it ends, every site still placed
-// is dropped.
+// GroupConstantSites), and one that does not compile at a site of its own. When
+// no site is placed, files is empty. The type-checks load packages under ctx;
+// once it ends, every site still placed is dropped.
 func RewritePackage(ctx context.Context, pkg *packages.Package, sites []Site, tags string) (map[string][]byte, []Site, []SiteError) {
 	return rewritePackage(ctx, pkg, sites, tags, NewRewriter)
 }
@@ -114,7 +114,7 @@ func rewritePackage(ctx context.Context, pkg *packages.Package, sites []Site, ta
 	}
 
 	sites, notViable := dropNotViable(ctx, pkg, sites)
-	sites = GroupConstantSites(pkg.TypesInfo, pkg.Syntax, sites)
+	sites = GroupConstantSites(pkg.Fset, pkg.TypesInfo, pkg.Syntax, sites)
 	files, dropped := groupSites(pkg, sites)
 	dropped = append(notViable, dropped...)
 	// Every round drops a site, and a site dropped for a type error is

@@ -1,0 +1,32 @@
+package compiletime
+
+import (
+	"fmt"
+	"testing"
+)
+
+func list(v ...any) []any { return v }
+
+func TestPrint(t *testing.T) {
+	fmt.Println("Outside:", outside, len(grid{}), Param([2]int{}))
+	fmt.Println("Init:", started)
+	fmt.Println("Literal:", Literal(1))
+	fmt.Println("Local:", Local(3))
+	fmt.Println("Lengths:", list(Lengths()))
+	fmt.Println("Iota:", list(Iota()))
+	fmt.Println("Index:", list(Index()))
+	fmt.Println("Flags:", list(Flags()))
+	fmt.Println("Method:", num(1).Method(1, ""))
+	fmt.Println("Generic:", Generic[string, int]("x", 1, 2, 3))
+	fmt.Println("Recovered:", Recovered())
+	fmt.Println("Labels:", Labels(3), Labels(30))
+	fmt.Println("Nested:", Nested(7))
+	fmt.Println("Lines:", list(Lines()))
+	fmt.Println("LineAfter:", LineAfter())
+	fmt.Println("Reuse:", list(Reuse(7)))
+	fmt.Println("Tight:", Tight(1))
+	var out []int
+	NoResult(&out)
+	OneLine(&out)
+	fmt.Println("NoResult:", out)
+}

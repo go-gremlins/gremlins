@@ -30,6 +30,12 @@ func TestScaled(t *testing.T) {
 	}
 }
 
+func TestSlots(t *testing.T) {
+	if n, ok := Slots(2); n != 6 || !ok {
+		t.Fatalf("got %d, %v", n, ok)
+	}
+}
+
 func TestSign(t *testing.T) {
 	if n, k, q, v := Sign(-1, [4]int{7}); n != "neg" || k != "neg" || q != 0 || v != 7 {
 		t.Fatalf("got %s, %s, %d, %d", n, k, q, v)

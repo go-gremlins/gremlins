@@ -1,0 +1,200 @@
+package compiletime
+
+import (
+	"fmt"
+	"runtime"
+	"strings"
+)
+
+// No function encloses these: they stay on the per-mutant runner.
+const outside = 2 + 2
+
+type grid [3 * 2]int
+
+func Param(a [1 + 1]int) int { return len(a) }
+
+// started is set by init, which nothing can call.
+var started int
+
+func init() {
+	const n = 7 - 2
+	started = n
+}
+
+// Literal is a function literal no declaration encloses.
+var Literal = func(x int) int {
+	const k = 3 * 2
+	return x + k
+}
+
+// Local uses one constant as a length and as a value.
+func Local(x int) int {
+	const w = 2*2 + 1
+	var a [w]int
+	return x*w + len(a)
+}
+
+// Lengths has a length in a type, a conversion and a literal.
+func Lengths() (int, string) {
+	type pair [1 + 1]int8
+	var p pair
+	b := [4 / 2]string{"a", "b"}
+	return len(p), fmt.Sprintf("%T %d", b, len(b))
+}
+
+// Iota repeats one operator over a group.
+func Iota() (int, int, int) {
+	const (
+		a = iota*3 + 1
+		b
+		c
+	)
+	return a, b, c
+}
+
+// Index has constant indexes in a slice, an array and a nested literal.
+func Index() (int, int, [][]int) {
+	s := []string{2 + 1: "x"}
+	a := [...]bool{8 - 3: true}
+	return len(s), len(a), [][]int{1 << 1: {1 | 2: 4}}
+}
+
+// Flags has constant conditions and a negative constant.
+func Flags() (bool, int) {
+	const on, neg = 3 > 2 && 1 != 2, -5
+	return on, neg
+}
+
+type num int
+
+// Method has unnamed and blank parameters.
+func (num) Method(_ int, _ string) (n int) {
+	const k = 1 + 3
+	defer func() { n *= 2 }()
+	return k
+}
+
+// Generic has a blank type parameter.
+func Generic[T any, _ any](x T, more ...int) string {
+	const k = 2 + 2
+	return fmt.Sprintf("%v %d %d", x, k, len(more))
+}
+
+// Recovered stops a panic with a function that itself calls recover.
+func Recovered() (msg string) {
+	defer rescue(&msg)
+	panic("boom")
+}
+
+func rescue(msg *string) {
+	const k = 5 - 1
+	*msg = fmt.Sprint(recover(), k)
+}
+
+// Labels jumps with break, continue and goto, one label also in a literal.
+func Labels(n int) (total int) {
+	const step = 3 - 1
+	rows := make([][6]int, n)
+outer:
+	for range rows {
+		for j := range rows[0] {
+			switch {
+			case j > step:
+				continue outer
+			case total > 20:
+				break outer
+			}
+			total += j
+		}
+	}
+	func() {
+	outer:
+		for {
+			total++
+			break outer
+		}
+	}()
+	if total < 40 {
+		total += 10
+		goto done
+	}
+	total = -total
+done:
+	return total
+}
+
+// Nested has a site in a literal, one around it, and one inside the operand of
+// a run-time operator.
+func Nested(x int) int {
+	const k = 1 + 1
+	f := func(y int) int {
+		const m = 5 * 1
+		return y - m
+	}
+	return f(x) + func() int { const p = 4 - 3; return p + x }()*k
+}
+
+// Lines spreads a constant over lines and reports the lines after it, and its
+// caller, which an extra stack frame would change.
+func Lines() (int, int, string, int) {
+	const n = 1 + // one
+		/* two */ 2 -
+		(3 *
+			4)
+	_, _, first, _ := runtime.Caller(0)
+	pc, _, _, _ := runtime.Caller(1)
+	caller := runtime.FuncForPC(pc).Name()
+	_, _, second, _ := runtime.Caller(0)
+	return n, first, caller[strings.LastIndex(caller, ".")+1:], second
+}
+
+// LineAfter is a line further down.
+func LineAfter() int {
+	_, _, line, _ := runtime.Caller(0)
+	return line
+}
+
+// NoResult falls off its end, which a comment closes.
+func NoResult(out *[]int) {
+	const n = 6 / 3
+	*out = append(*out, n)
+	// done
+}
+
+// OneLine falls off its end on one line.
+func OneLine(out *[]int) { const n = 6 % 4; *out = append(*out, n) }
+
+// Reuse assigns its parameter and results in declarations that also declare a
+// variable, which a nested block would declare anew.
+func Reuse(x int) (n int, err error) {
+	const k = 2 + 3
+	defer func() { n = n * 10; err = fmt.Errorf("deferred %w", err) }()
+	x, y := k, x
+	n, z := split(x)
+	if y > 0 {
+		n, w := split(y)
+		z += n + w
+	}
+	n += z
+	goto last
+last:
+	_, err, q := n, error(fail("k")), 1
+	x, err, r := q, fail(fmt.Sprint(x)), 2
+	n += x + r
+	return
+}
+
+type fail string
+
+func (f fail) Error() string { return string(f) }
+
+func split(x int) (int, int) { return x / 2, x % 2 }
+
+// Tight is not formatted: its first statement touches the brace.
+func Tight(x int) int {x++; const n = 1 + 1; return x + n}
+
+// Uncalled is reached by no test.
+func Uncalled() int {
+	const n = 1 + 1
+	return n
+}

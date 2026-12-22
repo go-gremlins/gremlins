@@ -89,6 +89,6 @@ func discover(f *ast.File) []schemata.Site {
 
 // discoverGrouped is discover's sites, those in one constant gathered as the
 // rewrite of a package gathers them.
-func discoverGrouped(f *ast.File, info *types.Info) []schemata.Site {
-	return schemata.GroupConstantSites(info, []*ast.File{f}, discover(f))
+func discoverGrouped(fset *token.FileSet, f *ast.File, info *types.Info) []schemata.Site {
+	return schemata.GroupConstantSites(fset, info, []*ast.File{f}, discover(f))
 }

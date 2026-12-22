@@ -54,6 +54,15 @@ func Scaled(v uint8) (int, uint8, bool) {
 	return n, v & mask, unit > 5
 }
 
+// Slots holds sites in constants the compiler needs. The array is only looked
+// at for being there, so its length's mutant lives.
+func Slots(v int) (int, bool) {
+	const n = 2*2 - 1
+	var a [n + 1]int
+
+	return v * n, len(a) > 0
+}
+
 // Sign holds constants whose mutants don't compile: an equal case and key, a
 // division by zero and an index past the end.
 func Sign(x int, a [4]int) (string, string, int, int) {

@@ -345,10 +345,15 @@ func workerCalls(fx fixture, src []byte) ([]harnessCall, error) {
 			bodies[fn.Name.Name] = fn
 		}
 	}
+	for name := range fx.noFuzz {
+		if bodies[name] == nil {
+			return nil, fmt.Errorf("noFuzz names %s, which the fixture does not have", name)
+		}
+	}
 	var calls []harnessCall
 	for _, name := range slices.Sorted(maps.Keys(bodies)) {
 		obj, ok := info.Defs[bodies[name].Name].(*types.Func)
-		if !ok {
+		if _, skip := fx.noFuzz[name]; !ok || skip {
 			continue
 		}
 		reaches := map[string]bool{}
