@@ -160,8 +160,7 @@ func (v *TypeViability) load(dir, file string) *viabilityPackage {
 
 	fset := token.NewFileSet()
 	cfg := &packages.Config{
-		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles |
-			packages.NeedImports | packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesSizes,
+		Mode: packages.NeedImports | packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesSizes,
 		Dir:  dir,
 		Fset: fset,
 	}
@@ -192,7 +191,7 @@ func (v *TypeViability) load(dir, file string) *viabilityPackage {
 
 func newViabilityPackage(fset *token.FileSet, loaded *packages.Package) *viabilityPackage {
 	pkg := &viabilityPackage{
-		path:     loaded.PkgPath,
+		path:     loaded.Types.Path(),
 		fset:     fset,
 		files:    loaded.Syntax,
 		importer: dependencyImporter(loaded),
