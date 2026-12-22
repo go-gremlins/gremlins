@@ -114,10 +114,8 @@ func (r *rewriter) outermostConstant(n ast.Node) ast.Expr {
 // only a constant, or returns "". A map's key may be any value.
 func (r *rewriter) compileTime(c ast.Node) string {
 	child := c
-	for n, ok := r.parent(c); ok; child, n = n, r.parents[n] {
+	for n, _ := r.parent(c); n != nil; child, n = n, r.parents[n] {
 		switch n := n.(type) {
-		case nil:
-			return ""
 		case *ast.GenDecl:
 			if n.Tok == token.CONST {
 				return "a const declaration"
@@ -136,17 +134,11 @@ func (r *rewriter) compileTime(c ast.Node) string {
 	return ""
 }
 
-// mapLiteral reports whether n is a composite literal of a map type.
+// mapLiteral reports whether n, the parent of a key and its value, is a
+// composite literal of a map type.
 func (r *rewriter) mapLiteral(n ast.Node) bool {
-	lit, ok := n.(*ast.CompositeLit)
-	if !ok {
-		return false
-	}
-	t := r.info.Types[lit].Type
-	if t == nil {
-		return false
-	}
-	_, ok = t.Underlying().(*types.Map)
+	lit, _ := n.(*ast.CompositeLit)
+	_, ok := r.info.Types[lit].Type.Underlying().(*types.Map)
 
 	return ok
 }
@@ -162,18 +154,40 @@ func (r *rewriter) constant(s Site, inner func(ast.Node) string) (string, error)
 	if err != nil {
 		return "", err
 	}
+	muts, err := constMutants(s)
+	if err != nil {
+		return "", err
+	}
 	out := inner(c)
+	for _, m := range muts {
+		mutated := inner(srcRange{c.Pos(), m.node.Pos()}) + mutatedOperation(m.node, m.to, inner) + inner(srcRange{m.node.End(), c.End()})
+		out = r.callAs(targ, "Const", []int{m.id}, out, oneLine(mutated))
+	}
+
+	return out, nil
+}
+
+// constMutant is a mutant inside a constant: the operation node gets the
+// operator to.
+type constMutant struct {
+	node ast.Node
+	to   token.Token
+	id   int
+}
+
+// constMutants returns the mutants of s.Members.
+func constMutants(s Site) ([]constMutant, error) {
+	var out []constMutant
 	for _, m := range s.Members {
 		for _, mu := range m.Muts {
 			if mu.ID < 1 {
-				return "", fmt.Errorf("%w: mutant ID %d, but IDs start at 1", ErrUnsupported, mu.ID)
+				return nil, fmt.Errorf("%w: mutant ID %d, but IDs start at 1", ErrUnsupported, mu.ID)
 			}
 			to, ok := constMutation(mu.Type, m.Tok)
 			if !ok {
-				return "", fmt.Errorf("%w: no form for %s at %s", ErrUnsupported, mu.Type, m.Tok)
+				return nil, fmt.Errorf("%w: no form for %s at %s", ErrUnsupported, mu.Type, m.Tok)
 			}
-			mutated := inner(srcRange{c.Pos(), m.Node.Pos()}) + mutatedOperation(m.Node, to, inner) + inner(srcRange{m.Node.End(), c.End()})
-			out = r.callAs(targ, "Const", []int{mu.ID}, out, oneLine(mutated))
+			out = append(out, constMutant{node: m.Node, to: to, id: mu.ID})
 		}
 	}
 

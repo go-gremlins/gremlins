@@ -176,7 +176,7 @@ func FuzzSchemaTypeChecks(f *testing.F) {
 			t.Skip()
 		}
 		file := parsed[0]
-		sites := schemata.GroupConstantSites(info, parsed, compiling(fset, file))
+		sites := schemata.GroupConstantSites(info, parsed, compiling(fset, info, file))
 		prefix := schemata.ChoosePrefix(parsed)
 		h := &schemata.HelperSet{}
 		out, errs := schemata.Render(fset, fset.File(file.Pos()), src, sites, schemata.NewRewriter(info, parsed, prefix, h))
@@ -197,7 +197,7 @@ func FuzzSchemaTypeChecks(f *testing.F) {
 
 // compiling returns the sites of file without the constant mutants that don't
 // compile, such as a division by zero, which the engine never hands over.
-func compiling(fset *token.FileSet, file *ast.File) []schemata.Site {
+func compiling(fset *token.FileSet, info *types.Info, file *ast.File) []schemata.Site {
 	sites, _ := discover(file)
 	stdImporterMu.Lock()
 	defer stdImporterMu.Unlock()
@@ -210,7 +210,8 @@ func compiling(fset *token.FileSet, file *ast.File) []schemata.Site {
 		case *ast.UnaryExpr:
 			op = &n.Op
 		}
-		if op != nil {
+		// Only a constant is computed, and so refused, while type-checking.
+		if n, ok := s.Node.(ast.Expr); ok && op != nil && info.Types[n].Value != nil {
 			s.Muts = slices.DeleteFunc(s.Muts, func(m schemata.Mutant) bool {
 				*op, _ = engine.TokenMutation(m.Type, s.Tok)
 				defer func() { *op = s.Tok }()
