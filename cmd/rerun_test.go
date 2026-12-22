@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -501,6 +502,7 @@ func TestUnleashReportsAFailedBaseline(t *testing.T) {
 				GoModule string `json:"go_module"`
 				Baseline struct {
 					Status string `json:"status"`
+					Reason string `json:"reason"`
 				} `json:"baseline"`
 				Verdict struct {
 					Pass     bool `json:"pass"`
@@ -513,7 +515,28 @@ func TestUnleashReportsAFailedBaseline(t *testing.T) {
 			if got.GoModule != "example.com" || got.Baseline.Status != "failed" || got.Verdict.Pass || got.Verdict.ExitCode != 1 {
 				t.Errorf("want a failed baseline and verdict for example.com, got %s", data)
 			}
+			if !strings.Contains(got.Baseline.Reason, "example.com/calc/sub.TestFails") {
+				t.Errorf("want the test that failed in the reason, got %q", got.Baseline.Reason)
+			}
 		})
+	}
+}
+
+// A missing report means that the run failed, so one that stops before it tests
+// anything leaves none.
+func TestUnleashLeavesNoStreamWhenItStopsEarly(t *testing.T) {
+	defer viper.Reset()
+	output := filepath.Join(t.TempDir(), "report.jsonl")
+	viper.Set(configuration.UnleashOutputKey, output)
+	log.Init(io.Discard, io.Discard)
+	defer log.Reset()
+
+	if err := runUnleash(context.Background())(nil, []string{t.TempDir()}); err == nil || !strings.Contains(err.Error(), "not in a Go module") {
+		t.Fatalf("want the run to stop on its path, got %v", err)
+	}
+
+	if _, err := os.Stat(output); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("want no report, got %v", err)
 	}
 }
 

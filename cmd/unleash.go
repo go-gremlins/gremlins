@@ -186,7 +186,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if err := resolveCIOutput(); err != nil {
 			return err
 		}
-		stream, err := report.OpenStream()
+		stream, err := report.NewStream()
 		if err != nil {
 			return err
 		}
@@ -732,7 +732,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramMutant, CfgKey: configuration.UnleashMutantKey, DefaultV: "", Usage: "test only the mutant with this ID (or unique ID prefix), as printed after each mutant; exits 0 only if it is killed"},
 		{Name: paramCacheDir, CfgKey: configuration.UnleashCacheDirKey, DefaultV: "", Usage: "keep each mutant's verdict in this directory, outside the module, and reuse it while nothing it depends on changes; empty means no cache"},
 		{Name: paramCacheSalt, CfgKey: configuration.UnleashCacheSaltKey, DefaultV: "", Usage: "a string entered into every verdict cache key, for anything outside Gremlins' view that can change a verdict"},
-		{Name: paramCacheEnvIgnore, CfgKey: configuration.UnleashCacheEnvIgnoreKey, DefaultV: "", Usage: "a comma-separated list of environment variables, by name or by a prefix ending in '*', left out of every verdict cache key"},
+		{Name: paramCacheEnvIgnore, CfgKey: configuration.UnleashCacheEnvIgnoreKey, DefaultV: "", Usage: "a comma-separated list of environment variables, by name or by a prefix ending in '*', left out of every verdict cache key and lookup"},
 		{Name: paramTimeoutMin, CfgKey: configuration.UnleashTimeoutMinKey, DefaultV: time.Duration(0), Usage: "the floor under each mutant's timeout, regardless of how fast the test suite is"},
 		{Name: paramTimeoutMax, CfgKey: configuration.UnleashTimeoutMaxKey, DefaultV: time.Duration(0), Usage: "the ceiling over each mutant's timeout, regardless of how slow the test suite is; 0 means none"},
 		{Name: paramCompileAllowance, CfgKey: configuration.UnleashCompileAllowanceKey, DefaultV: engine.DefaultCompileAllowance, Usage: "how long a mutant's tests may take to build, on top of the timeout on their run; 0 uses the default"},

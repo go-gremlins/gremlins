@@ -75,9 +75,10 @@ func TestOutputFormat(t *testing.T) {
 
 func openStream(t *testing.T, output, format string) *report.Stream {
 	t.Helper()
+	t.Chdir(t.TempDir()) // for a relative output, which a broken Stream may write
 	viper.Set(configuration.UnleashOutputKey, output)
 	viper.Set(configuration.UnleashOutputFormatKey, format)
-	s, err := report.OpenStream()
+	s, err := report.NewStream()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,14 +193,46 @@ func TestStreamIsOnlyForJSONLines(t *testing.T) {
 	}
 }
 
-func TestOpenStreamFails(t *testing.T) {
+// A missing report means that the run failed, so there is no file until there
+// is a line to write.
+func TestStreamOpensItsFileForTheFirstLine(t *testing.T) {
 	defer viper.Reset()
-	viper.Set(configuration.UnleashOutputKey, filepath.Join(t.TempDir(), "no", "report.jsonl"))
-	if _, err := report.OpenStream(); err == nil || !strings.Contains(err.Error(), "--output") {
-		t.Errorf("want the --output error before the run, got %v", err)
+	output := filepath.Join(t.TempDir(), "report.jsonl")
+	stream := openStream(t, output, "")
+
+	if err := stream.Close(); err != nil {
+		t.Errorf("want nothing to close yet, got %v", err)
 	}
+	if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("want no file yet, got %v", err)
+	}
+	stream.Mutant(stubMutant{status: mutator.Lived, position: fakePosition})
+	if _, err := os.Stat(output); err != nil {
+		t.Errorf("want the file with its first line, got %v", err)
+	}
+	if err := stream.Close(); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestStreamFailsTheRunWhenItsFileCannotBeOpened(t *testing.T) {
+	defer viper.Reset()
+	stream := openStream(t, filepath.Join(t.TempDir(), "no", "report.jsonl"), "")
+	stream.Mutant(stubMutant{status: mutator.Lived, position: fakePosition})
+
+	if _, err := doLogged(t, report.Results{Stream: stream}); !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "--output") {
+		t.Errorf("want the --output error, got %v", err)
+	}
+	if err := stream.Close(); err != nil {
+		t.Errorf("want nothing to close, got %v", err)
+	}
+}
+
+func TestNewStreamRefusesAnUnknownFormat(t *testing.T) {
+	defer viper.Reset()
+	viper.Set(configuration.UnleashOutputKey, "report.jsonl")
 	viper.Set(configuration.UnleashOutputFormatKey, "xml")
-	if _, err := report.OpenStream(); err == nil || !strings.Contains(err.Error(), "--output-format") {
+	if _, err := report.NewStream(); err == nil || !strings.Contains(err.Error(), "--output-format") {
 		t.Errorf("want the format refused, got %v", err)
 	}
 }

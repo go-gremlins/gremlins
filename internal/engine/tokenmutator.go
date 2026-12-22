@@ -228,12 +228,12 @@ func unglued(src []byte, start, end int, op string) string {
 // the printer of the tested file adds the same parentheses.
 func (m *TokenMutator) regroup(mutated token.Token) []edit {
 	expr := m.tokenNode.expr
-	was, now := m.tokenNode.Tok().Precedence(), mutated.Precedence()
-	if expr == nil || was == now {
+	if expr == nil {
 		return nil
 	}
+	now := mutated.Precedence()
 	var edits []edit
-	if now < was {
+	if now < expr.Op.Precedence() {
 		edits = m.parenthesize(edits, expr)
 	}
 	if x, ok := expr.X.(*ast.BinaryExpr); ok && x.Op.Precedence() < now {

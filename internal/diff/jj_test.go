@@ -179,6 +179,30 @@ func TestJJDiff_ModuleEnteredWithOtherCase(t *testing.T) {
 	}
 }
 
+// The same on any file system: the two spellings are linked, so both name one
+// folder.
+func TestJJDiff_ModuleLinkedInOtherCase(t *testing.T) {
+	root := t.TempDir()
+	mkdirs(t, root, "mod")
+	target := filepath.Join(root, "MOD")
+	if _, err := os.Stat(target); err == nil {
+		t.Skip("case-insensitive file system")
+	}
+	if err := os.Symlink(filepath.Join(root, "mod"), target); err != nil {
+		t.Skipf("cannot make a symbolic link: %v", err)
+	}
+	m := &mock{output: []byte(addLine("go.mod") + addLine("mod/pkg/a.go"))}
+
+	got, err := jjDiff(m.call, repo{root: root, jj: true}, target, "base")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := (Diff{"pkg/a.go": {{StartLine: 4, EndLine: 4}}}); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
 // On a case-sensitive file system a sibling that differs only in case is
 // another folder, and its files are not the module's.
 func TestJJDiff_SiblingInOtherCase(t *testing.T) {
