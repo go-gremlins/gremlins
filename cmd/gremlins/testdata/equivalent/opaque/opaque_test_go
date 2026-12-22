@@ -1,0 +1,13 @@
+package opaque_test
+
+import (
+	"testing"
+
+	"example.com/equivalent/opaque"
+)
+
+func TestRuns(t *testing.T) {
+	_ = opaque.Size
+	opaque.Twice(3)
+	(&opaque.Box[int]{V: 3}).Twice()
+}
