@@ -1,4 +1,4 @@
-// Package forms is the fixture for TestFormsBehave: one function per
+// Package forms is the fixture for the expression forms: one function per
 // schemata rewrite form. Every plain token mutant of every site compiles.
 package forms
 

@@ -25,18 +25,13 @@ import (
 	"github.com/go-gremlins/gremlins/internal/schemata"
 )
 
-// assignMutators are the mutators with a statement form.
-var assignMutators = []mutator.Type{
-	mutator.InvertAssignments, mutator.InvertBitwiseAssignments, mutator.RemoveSelfAssignments,
-}
-
 // TestAssignMutationsMatchEngine holds the statement forms' table to the
-// engine's: for every assignment mutator and every token, both rewrite it to
+// engine's: for every mutator and every op= token, both rewrite it to
 // the same token, or neither applies.
 func TestAssignMutationsMatchEngine(t *testing.T) {
 	t.Parallel()
-	for _, mt := range assignMutators {
-		for tok := token.ILLEGAL; tok <= token.TILDE; tok++ {
+	for _, mt := range mutator.Types {
+		for tok := token.ADD_ASSIGN; tok <= token.AND_NOT_ASSIGN; tok++ {
 			want, wok := engine.TokenMutation(mt, tok)
 			got, gok := schemata.AssignMutation(mt, tok)
 			if got != want || gok != wok {

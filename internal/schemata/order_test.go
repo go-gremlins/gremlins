@@ -178,8 +178,7 @@ func f(p *node, v node, xs []int, m map[string]int, ma map[any]int, i, j int, u 
 			mark := len(decls) + strings.Index(tc.body, "/**/") + len("/**/")
 			fset := token.NewFileSet()
 			f, info := typeCheck(t, fset, "p.go", src)
-			sites, _ := discover(f, info)
-			for _, s := range sites {
+			for _, s := range discover(f) {
 				tn, _ := engine.NewTokenNode(s.Node)
 				if fset.Position(tn.TokPos).Offset != mark {
 					continue

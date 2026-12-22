@@ -1,0 +1,188 @@
+// Package operands has a form of every mutator over operands with side effects.
+// Each func parameter prints its name when it is called, so the output shows
+// which operands ran, in what order, and how often.
+package operands
+
+type node struct{ x, y int }
+
+// Guard must not read p.x when p is nil.
+func Guard(p *node, n int) bool { return p != nil && p.x < n }
+
+// Unguarded reads p.x first when p is nil, which panics.
+func Unguarded(p *node, n int) bool { return p == nil || p.x >= n || p.y > n }
+
+func Sum(a, b, c func() int) int { return a() + b()*c() }
+
+func Quotients(a, b, c func() int8) int8 { return a()/b() - c()%b() }
+
+func Floats(a, b, c func() float64) float64 { return (a() - b()) / c() }
+
+func Negate(a func() float64, b func() int8) (float64, int8) { return -a(), -b() }
+
+func Join(a, b func() string) bool { return a() < b() || a() == b() }
+
+func Ordered(a, b func() float64) []bool {
+	return []bool{a() < b(), a() <= b(), a() > b(), a() >= b(), a() == b(), a() != b()}
+}
+
+func Chain(a, b, c func() bool) bool { return a() && b() || !c() && a() }
+
+func Bits(a, b, c func() uint8) uint8 { return a()&b() | c()&^a() ^ b() }
+
+func Shifts(a func() int32, n func() int, m func() uint) int32 { return a()<<n() + a()>>m() }
+
+// Mixed has sites inside the operands of others, a panic among them.
+func Mixed(xs []int, i, d func() int, ok func() bool) bool {
+	return ok() && xs[i()]+1 < 10/d() || xs[i()] == -d()
+}
+
+func (n *node) bump() int {
+	n.x += 10
+	return n.y
+}
+
+// Reads reads p.x before and after a call that changes it.
+func Reads(p *node) (int, bool) {
+	return p.x*2 - 1 + p.bump(), p.x+1 < p.bump()
+}
+
+// Swap reads a variable that a closure changes.
+func Swap(x, y int) (int, int) {
+	add := func() int { x += y; return y }
+	n := x - 1 + add()
+	return n, x | y + add()
+}
+
+// Select evaluates the operands of all its cases on entry.
+func Select(p *node, c func() chan int) int {
+	select {
+	case make(chan int, 1) <- p.x + 1:
+	case c() <- p.bump():
+	}
+	return p.x
+}
+
+// Panics can panic in several ways: the first operand's wins.
+func Panics(xs []int, p *node, i, d int) (int, int, bool) {
+	return xs[i] + p.x/d, xs[d%2] - (p.y << i), i > 0 && xs[i-1] > 6/d
+}
+
+// Store panics in an assignment, to an element or in its value.
+func Store(xs []int, p *node, i, d int) {
+	xs[i] = 7 / d
+	xs[i] += 7 % d
+	p.x = 9 / xs[i]
+	p.x, xs[i] = xs[d]*2, 5/d
+}
+
+// Compare panics when both hold the same type of value that does not compare.
+func Compare(x int, y []int, same bool, f func() int) (bool, bool) {
+	var a, b any = x, y
+	if same {
+		a = b
+	}
+	return a == b || f() > 0, (a != b) == (f() > 1)
+}
+
+// Element assigns to elements, in a block and in an if statement's init.
+func Element(xs []int, i, v func() int) []int {
+	xs[i()] += v()
+	xs[i()] /= v()
+	if xs[i()] -= v(); len(xs) > 1 {
+		xs[i()] %= v()
+	}
+	if xs[i()] *= v(); len(xs) > 2 {
+		xs[i()] +=
+			v()
+	}
+	return xs
+}
+
+// Pointer assigns through a pointer that may be nil.
+func Pointer(p func() *int, v func() int) {
+	*p() += v()
+	if *p() *= v(); true {
+		*p() -= v()
+	}
+}
+
+// Field assigns to a field through a pointer that may be nil.
+func Field(p func() *node, v func() int) {
+	p().x -= v()
+	if p().y += v(); true {
+		p().x++
+	}
+}
+
+// Entry assigns to entries of a map that may be nil.
+func Entry(m map[string]uint16, k func() string, v func() uint16) map[string]uint16 {
+	m[k()] |= v()
+	m[k()] &= v()
+	if m[k()] ^= v(); len(m) > 1 {
+		m[k()] &^= v()
+	}
+	if m[k()] -= v(); len(m) > 1 {
+		m[k()]++
+	}
+	return m
+}
+
+// ShiftEntry shifts an entry and an element, by a count that may be negative.
+func ShiftEntry(m map[int]int16, xs []int16, k func() int, n func() int) {
+	m[k()] <<= n()
+	xs[k()] >>= n()
+	if m[k()] >>= n(); len(m) > 0 {
+		m[k()] <<= n()
+	}
+	if xs[k()] <<= n(); len(xs) > 0 {
+		xs[k()]--
+	}
+}
+
+func IncElement(xs []uint8, i func() int) []uint8 {
+	xs[i()]++
+	xs[i()]--
+	return xs
+}
+
+func IncPointer(p func() *float32) {
+	*p()++
+	*p()--
+}
+
+// Loop leaves or restarts a loop on conditions with side effects.
+func Loop(stop, skip func() bool, xs []int) (n int) {
+	for i, x := range xs {
+		if skip() {
+			continue
+		}
+		switch {
+		case x > i:
+			n += x
+		default:
+			break
+		}
+		if stop() {
+			break
+		}
+		n++
+	}
+	return n
+}
+
+// LoopLabel has a labelled break and continue.
+func LoopLabel(a, b func() bool) (n int) {
+rows:
+	for i := range 3 {
+		for j := range 3 {
+			if a() && i == j {
+				continue rows
+			}
+			if b() {
+				break rows
+			}
+			n++
+		}
+	}
+	return n
+}
