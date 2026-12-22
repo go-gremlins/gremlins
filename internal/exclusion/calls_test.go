@@ -15,7 +15,7 @@ func TestNewCallsReadsThePatterns(t *testing.T) {
 		"flag":              {value: []string{"log.*,fmt.Printf", "log/slog.Info"}, want: []string{"log.*", "fmt.Printf", "log/slog.Info"}},
 		"config file":       {value: []any{"log.*", "gopkg.in/yaml.v3.Marshal"}, want: []string{"log.*", "gopkg.in/yaml.v3.Marshal"}},
 		"environment":       {value: "log.*, log/slog.*", want: []string{"log.*", "log/slog.*"}},
-		"spaces and blanks": {value: []string{" log.* ,, "}, want: []string{"log.*"}},
+		"spaces and blanks": {value: []string{" log.* ,, fmt.Print "}, want: []string{"log.*", "fmt.Print"}},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
