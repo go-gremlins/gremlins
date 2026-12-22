@@ -83,16 +83,13 @@ func gremlins(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	viper.Reset()
 	t.Cleanup(viper.Reset)
-	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Gathering coverage changes into the module root.
-	defer func() { _ = os.Chdir(wd) }()
+	// Away from this module's own configuration file. Gathering coverage
+	// changes directory too, which the test's end undoes.
+	t.Chdir(t.TempDir())
 	out := &bytes.Buffer{}
 	log.Init(out, out)
 	defer log.Reset()
-	err = execute(context.Background(), "1.2.3", args)
+	err := execute(context.Background(), "1.2.3", args)
 
 	return out.String(), err
 }
@@ -264,7 +261,7 @@ func TestMergeFails(t *testing.T) {
 		"an unknown format":            {args: []string{report, "--output-format", "xml"}, want: "--output-format"},
 		"an output it would read":      {args: []string{report, "-o", report}, want: "is also one of the reports to merge"},
 		"a directory as its output":    {args: []string{report, "-o", dir}, want: "is a directory"},
-		"an output it cannot write":    {args: []string{report, "-o", filepath.Join(dir, "no", "r.jsonl")}, want: "--output"},
+		"an output it cannot write":    {args: []string{shardFile(t, ""), "-o", filepath.Join(dir, "no", "r.jsonl")}, want: "impossible to write the --output report"},
 		"a report it cannot read":      {args: []string{filepath.Join(dir, "missing.json"), "-o", stale}, want: "missing.json"},
 		"a setting that means nothing": {args: []string{report}, want: "--fail-on: unknown status"},
 	}
