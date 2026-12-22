@@ -611,6 +611,47 @@ func TestHelpersDoNotEscape(t *testing.T) {
 	}
 }
 
+// TestHelpersInline requires the compiler to inline every helper of an
+// expression or statement: a call per comparison slows down every loop of the
+// tests, with or without a mutant switched on. The op= helpers on a map are
+// left out: next to the map access a call costs little.
+func TestHelpersInline(t *testing.T) {
+	skipBuilds(t)
+	t.Parallel()
+	for set, names := range escapeSets {
+		t.Run(set, func(t *testing.T) {
+			t.Parallel()
+			h := &schemata.HelperSet{}
+			for _, n := range names {
+				h.Use(n)
+			}
+			dir := writeModule(t, map[string][]byte{
+				"main.go":    []byte(escapeFixture(set)),
+				"helpers.go": helperFile(t, h, "main", testPrefix),
+			})
+			out, err := goCmd(t, dir, nil, "build", "-gcflags=-m=2", "-o", filepath.Join(dir, "fixture"), ".")
+			if err != nil {
+				t.Fatalf("build: %v\n%s", err, out)
+			}
+			for _, n := range names {
+				if strings.HasSuffix(n, "AssignMap") {
+					continue
+				}
+				// The calls go to the instantiation by shape.
+				fn := "inline " + testPrefix + n + "[go.shape"
+				if !bytes.Contains(out, []byte("can "+fn)) {
+					t.Errorf("%s is never inlined", n)
+				}
+				for line := range strings.Lines(string(out)) {
+					if strings.Contains(line, "cannot "+fn) {
+						t.Error(strings.TrimSpace(line))
+					}
+				}
+			}
+		})
+	}
+}
+
 // declLines returns the first and last line of the declaration of name in src.
 func declLines(t *testing.T, src []byte, name string) (int, int) {
 	t.Helper()
