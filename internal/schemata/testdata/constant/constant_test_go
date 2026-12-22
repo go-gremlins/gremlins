@@ -1,0 +1,41 @@
+package constant
+
+import (
+	"fmt"
+	"testing"
+)
+
+// show prints name and f's results with their types, or f's panic, without the
+// word that would keep the harness from comparing the message.
+func show(name string, f func() []any) {
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Printf("%s: recovered %v\n", name, r)
+		}
+	}()
+	fmt.Printf("%s: %#v\n", name, f())
+}
+
+func list(v ...any) []any { return v }
+
+func TestPrint(t *testing.T) {
+	show("Neg", func() []any { return list(Neg()) })
+	show("Group", func() []any { return list(Group()) })
+	show("Precedence", func() []any { return list(Precedence()) })
+	show("Wait", func() []any { return list(Wait()) })
+	show("Named", func() []any { return list(Named()) })
+	show("Round", func() []any { return list(Round()) })
+	show("Whole", func() []any { return list(Whole()) })
+	show("Rune", func() []any { return list(Rune()) })
+	show("Compare", func() []any { return list(Compare()) })
+	show("Bits", func() []any { return list(Bits()) })
+	show("Shift", func() []any { return list(Shift(5, 3)) })
+	show("Operand", func() []any { return list(Operand(4, 0.5)) })
+	show("Generic", func() []any { return list(Generic(2), Generic(0.5)) })
+	show("TypeOnly", func() []any { return list(TypeOnly(1)) })
+	show("Text", func() []any { return list(Text()) })
+	show("Lines", func() []any { return list(Lines()) })
+	show("Table", func() []any { return list(Table()) })
+	show("Panics", func() []any { return list(Panics([]int{4, 5, 6})) })
+	show("PanicsShort", func() []any { return list(Panics([]int{4})) })
+}

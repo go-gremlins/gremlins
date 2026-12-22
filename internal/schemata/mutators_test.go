@@ -109,11 +109,33 @@ var fixtures = []fixture{
 		},
 	},
 	{
+		// Sites in constants. Those whose value the compiler needs are refused, and
+		// a constant shift count, which has no type of its own.
+		name: "constant",
+		mutators: []mutator.Type{
+			mutator.ArithmeticBase, mutator.ConditionalsBoundary, mutator.ConditionalsNegation,
+			mutator.InvertNegatives, mutator.InvertBitwise, mutator.InvertLogical,
+		},
+		prints: []string{
+			"Group: []interface {}{19}", "Rune: []interface {}{98, 3, 0x61}", "TypeOnly: []interface {}{3, 0x6}",
+			"PanicsShort: recovered runtime error: index out of range [2] with length 1",
+		},
+		refused: map[string]int{
+			"doubled ARITHMETIC_BASE": 1, "table ARITHMETIC_BASE": 1, "Shift ARITHMETIC_BASE": 1, "Table ARITHMETIC_BASE": 2,
+		},
+		silent: map[string]int{
+			// Both conditions have an operand that decides them: base > 6 is false.
+			"Compare CONDITIONALS_NEGATION": 1, "Compare INVERT_LOGICAL": 1,
+			// The operand of len is not evaluated.
+			"TypeOnly ARITHMETIC_BASE": 1,
+		},
+	},
+	{
 		// Sites that take an untyped operand's type from their context, which the
-		// schema must not compute in int: they are refused.
+		// schema must not compute in int. The array length is refused.
 		name:     "untyped",
-		mutators: []mutator.Type{mutator.ArithmeticBase},
-		refused:  map[string]int{"Mask ARITHMETIC_BASE": 1, "Third ARITHMETIC_BASE": 1, "Len ARITHMETIC_BASE": 1},
+		mutators: []mutator.Type{mutator.ArithmeticBase, mutator.InvertNegatives},
+		refused:  map[string]int{"Len ARITHMETIC_BASE": 1},
 		prints:   []string{"Mask: [7 18446744073709551615]", "Third: [1 0]", "Neg: -32", "Typed: 13", "Len: 5"},
 	},
 	{

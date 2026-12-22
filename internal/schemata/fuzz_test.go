@@ -158,9 +158,28 @@ func checkUntouchedLines(t *testing.T, src, out []byte, touched map[int]bool) {
 // one. It is not safe for concurrent use, so checkPackage serializes access
 // under stdImporterMu: parallel tests share it with the fuzz targets.
 var (
-	stdImporter   = importer.ForCompiler(token.NewFileSet(), "source", nil)
+	stdImporter   = cachedImporter{importer.ForCompiler(token.NewFileSet(), "source", nil), map[string]*types.Package{}}
 	stdImporterMu sync.Mutex
 )
+
+// cachedImporter keeps the packages it imported. The source importer has a cache
+// too, but looks for the package's directory before it reads it.
+type cachedImporter struct {
+	types.Importer
+	pkgs map[string]*types.Package
+}
+
+func (c cachedImporter) Import(path string) (*types.Package, error) {
+	if pkg := c.pkgs[path]; pkg != nil {
+		return pkg, nil
+	}
+	pkg, err := c.Importer.Import(path)
+	if err == nil {
+		c.pkgs[path] = pkg
+	}
+
+	return pkg, err
+}
 
 // FuzzSchemaTypeChecks checks that a source that type-checks still does once
 // every site the engine finds is rewritten, together with its helper file, and
@@ -176,7 +195,7 @@ func FuzzSchemaTypeChecks(f *testing.F) {
 			t.Skip()
 		}
 		file := parsed[0]
-		sites := discover(file)
+		sites := schemata.GroupConstantSites(info, parsed, compiling(fset, info, file))
 		prefix := schemata.ChoosePrefix(parsed)
 		h := &schemata.HelperSet{}
 		out, errs := schemata.Render(fset, fset.File(file.Pos()), src, sites, schemata.NewRewriter(info, parsed, prefix, h))
@@ -193,6 +212,22 @@ func FuzzSchemaTypeChecks(f *testing.F) {
 			t.Fatalf("schema does not type-check: %v\n%s\nbecame\n%s\nwith helpers\n%s", err, src, out, helpers)
 		}
 	})
+}
+
+// compiling returns the sites of file without the mutants that RewritePackage
+// drops because they don't compile on their own.
+func compiling(fset *token.FileSet, info *types.Info, file *ast.File) []schemata.Site {
+	stdImporterMu.Lock()
+	defer stdImporterMu.Unlock()
+	files := []*ast.File{file}
+	sites := discover(file)
+	sites, _ = schemata.DropFailing(info, files, sites, func() error {
+		_, err := (&types.Config{Importer: stdImporter}).Check("p", fset, files, nil)
+
+		return err
+	})
+
+	return sites
 }
 
 // checkPackage parses and type-checks files as one package, returning the
