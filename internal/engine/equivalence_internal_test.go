@@ -70,6 +70,7 @@ func TestArchiveCodeReadsOnlyTheCode(t *testing.T) {
 		"the first byte of code":    {archive: testArchive("id1", "export", "01234567", "Code")},
 		"longer code":               {archive: testArchive("id1", "export", "01234567", "code!")},
 		"another object":            {archive: base + archiveEntry("asm.o", goObject("id1", "01234567", "asm"))},
+		"an empty entry at the end": {archive: base + archiveEntry("c.o", "")},
 		"an object of another tool": {archive: base + archiveEntry("c.o", "\x7fELF")},
 	}
 	want, err := archiveCode([]byte(base))

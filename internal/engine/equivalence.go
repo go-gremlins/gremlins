@@ -244,7 +244,7 @@ func archiveCode(archive []byte) (codeHash, error) {
 		return codeHash{}, errUnknownArchive
 	}
 	h := sha256.New()
-	objects := 0
+	found := false
 	for len(rest) > 0 {
 		if len(rest) < entryHeaderSize {
 			return codeHash{}, errUnknownArchive
@@ -267,12 +267,12 @@ func archiveCode(archive []byte) (codeHash, error) {
 				return codeHash{}, errUnknownArchive
 			}
 			entry = object[objectMagicSize+fingerprintSize:]
-			objects++
+			found = true
 		}
 		_, _ = fmt.Fprintf(h, "%s %d\n", name, len(entry))
 		_, _ = h.Write(entry)
 	}
-	if objects == 0 {
+	if !found {
 		return codeHash{}, errUnknownArchive
 	}
 

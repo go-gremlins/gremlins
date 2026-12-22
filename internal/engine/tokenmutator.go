@@ -213,7 +213,7 @@ func (m *TokenMutator) swapped() (string, []byte, error) {
 func (m *TokenMutator) compiledInPlace() bool {
 	pos := m.tokenNode.TokPos
 	for _, d := range m.file.Decls {
-		if fn, ok := d.(*ast.FuncDecl); ok && fn.Body != nil && fn.Body.Pos() <= pos && pos < fn.Body.End() {
+		if fn, ok := d.(*ast.FuncDecl); ok && fn.Body != nil && inSpans([]span{{fn.Body.Pos(), fn.Body.End()}}, pos) {
 			return !isGeneric(fn)
 		}
 	}

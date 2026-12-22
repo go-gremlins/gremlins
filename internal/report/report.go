@@ -485,7 +485,7 @@ func (r *reportStatus) fullRunReport() {
 	// Statuses only a flag can give are left out when there are none.
 	optional := ""
 	if r.flaky > 0 {
-		optional += ", Flaky: " + fgRed(r.flaky)
+		optional = ", Flaky: " + fgRed(r.flaky)
 	}
 	if r.equivalent > 0 {
 		optional += ", Equivalent: " + fgHiBlack(r.equivalent)
