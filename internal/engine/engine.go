@@ -212,7 +212,7 @@ func (mu *Engine) walk() (map[string]bool, error) {
 			walked[path] = true
 		}
 
-		if isGoCode && mu.module.Covers(path) && !mu.codeData.Exclusion.IsFileExcluded(path) && mu.builds(path) {
+		if isGoCode && mu.module.Covers(path) && !mu.excluded(path) && mu.builds(path) {
 			mu.runOnFile(path)
 		}
 
@@ -292,6 +292,12 @@ func (mu *Engine) builds(path string) bool {
 	}
 
 	return ok
+}
+
+// excluded matches the path from the module root, so an --exclude-files rule
+// means the same whichever packages the run is given.
+func (mu *Engine) excluded(path string) bool {
+	return mu.codeData.Exclusion.IsFileExcluded(pathpkg.Join(filepath.ToSlash(mu.module.CallingDir), path))
 }
 
 func (mu *Engine) runOnFile(fileName string) {

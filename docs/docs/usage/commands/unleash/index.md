@@ -386,9 +386,12 @@ gremlins unleash --cross-package
 
 Allows to exclude generated or not important files.
 
-If a file path matches a regular expression, it is skipped from execution and threshold calculation.
+If a file's path matches a regular expression, it is skipped from execution and threshold calculation. The path starts
+at the module root, with `/` between directories, whichever packages the run is given.
 
-The default is to skip only test files.
+Whatever this flag says, Gremlins never mutates test files, `testdata` and `vendor` directories, directories whose names
+start with `.` or `_`, nested modules, and files the `go` command does not build here. By default it mutates
+everything else, generated code included.
 
 ```shell
 gremlins unleash --exclude-files "_(gen|wrap).go"
@@ -594,6 +597,9 @@ example if you are analysing integration or E2E tests. In this scenario, you can
 However, you should be aware that integration mode is generally much slower, and you can also get
 slightly different results depending on your test suite.
 
+A line that only another package's tests run is still `NOT COVERED`, because the coverage run counts each package's own
+tests by default. Add [`--coverpkg`](#cover-packages) with your module's packages, such as `./...`, to test those too.
+
 ```shell
 gremlins unleash --integration
 ```
@@ -680,7 +686,7 @@ Without a [coverage profile](#coverage-profile), the summary says `Baseline: not
 `"baseline_verified": false`. A KILLED mutant alone cannot tell you whether the unmutated tests passed.
 
 The status of each mutant is printed, and `--output` writes the usual JSON report. The exit code is 0 when every
-mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, see [Exit codes](#exit-codes)).
+mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, or 21, see [Exit codes](#exit-codes)).
 
 Thresholds and `--fail-on` do not apply. An ID that matches no mutant, or a prefix that matches several, is an error
 that names the candidates, so a stale ID never passes by testing nothing. IDs change when the code they name changes
@@ -856,8 +862,8 @@ The output file in JSON format and has the following structure:
     including one whose status came from the [verdict cache](#cache-dir); `matched_files` the changed Go files the
     run walked under `--diff`, and otherwise the files with a mutant. The report is written for every run that ends
     with a verdict, including one with no mutants in scope and a `--diff` that matched no file. A run removes the
-    report an earlier run left at the same path before it starts, so a missing report always means a failure. A
-    directory as `--output` stops the run before it starts; a link or a device such as `/dev/stdout` is written
+    report an earlier run left at the same path before it checks its settings, so a missing report always means a failure. Only a command line or a
+    configuration file Gremlins cannot read stops it sooner, with exit code 1. A directory as `--output` stops the run before it starts; a link or a device such as `/dev/stdout` is written
     through and never removed.
 15. The longest any mutant's tests were allowed, in seconds: the whole run's timeout. A mutant whose packages
     all have their own time from the coverage run gets a shorter one, in `timeout_used`. See
@@ -1161,7 +1167,7 @@ When set, it makes Gremlins exit with an error (code 10) if the _test efficacy_
 is below the threshold. The threshold is satisfied when the actual efficacy is
 greater than or equal to the configured value (so `--threshold-efficacy 100`
 is met when every reached mutant is killed). By default it is zero, which
-means Gremlins never exits with an error. A run with no killed or lived mutant
+means no efficacy fails the run. A run with no killed or lived mutant
 has no efficacy and does not fail this threshold. The value must be between 0 and 100.
 
 The _test efficacy_ is calculated as `KILLED / (KILLED + LIVED)` and assesses how effective are the tests.
@@ -1191,7 +1197,7 @@ Formerly `--threshold-mcover`, which is [deprecated](../../../upgrading.md#depre
 When set, it makes Gremlins exit with an error (code 11) if the
 _mutant coverage_ is below the threshold. The threshold is satisfied when the
 actual coverage is greater than or equal to the configured value. By default
-it is zero, which means Gremlins never exits with an error. A run with no
+it is zero, which means no coverage fails the run. A run with no
 killed, lived or not covered mutant does not fail this threshold. The value must be between 0 and 100.
 
 The _mutant coverage_ is calculated as `(KILLED + LIVED) / (KILLED + LIVED + NOT_COVERED)` and assesses how many mutants

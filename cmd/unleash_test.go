@@ -1335,6 +1335,39 @@ func TestUnleashRemovesAStaleReportBeforeItRuns(t *testing.T) {
 	}
 }
 
+// A setting the run refuses is a failure like any other: the old report goes.
+func TestUnleashRemovesAStaleReportOnAnInvalidSetting(t *testing.T) {
+	settings := map[string]any{
+		configuration.UnleashTimeoutMinKey:           "soon",
+		configuration.UnleashCompileAllowanceKey:     "soon",
+		configuration.UnleashSchemataBuildTimeoutKey: "soon",
+		configuration.UnleashFailOnKey:               "lived",
+		configuration.UnleashConfirmKillsKey:         -1,
+		configuration.UnleashWorkersKey:              -1,
+		configuration.UnleashTestCPUKey:              -1,
+		configuration.UnleashTestMemoryLimitKey:      "lots",
+	}
+	for key, value := range settings {
+		t.Run(key, func(t *testing.T) {
+			defer viper.Reset()
+			output := filepath.Join(t.TempDir(), "report.json")
+			if err := os.WriteFile(output, []byte(`{"verdict":{"pass":true}}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			viper.Set(configuration.UnleashOutputKey, output)
+			viper.Set(key, value)
+
+			if err := runUnleash(context.Background())(nil, []string{t.TempDir()}); err == nil || strings.Contains(err.Error(), "not in a Go module") {
+				t.Fatalf("want the run to refuse %s: %v, got %v", key, value, err)
+			}
+
+			if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("want the stale report removed, got %v", err)
+			}
+		})
+	}
+}
+
 // Standard output has no file to remove.
 func TestUnleashLeavesStdoutOutputAlone(t *testing.T) {
 	defer viper.Reset()

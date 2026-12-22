@@ -236,7 +236,7 @@
         },
         "diff": {
           "title": "Diff",
-          "description": "Tests only the mutants in code changed against this git branch or commit",
+          "description": "Tests only the mutants in code changed against this git ref, or jj revision in a jj repository",
           "type": "string",
           "default": "",
           "examples": [
@@ -366,7 +366,7 @@
         },
         "exclude-files": {
           "title": "Exclude files",
-          "description": "File path regular expressions to leave out of the run",
+          "description": "Regular expressions of the files to leave out of the run, matched against the path from the module root",
           "type": "array",
           "items": {
             "type": "string"
