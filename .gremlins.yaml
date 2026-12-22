@@ -10,3 +10,16 @@ unleash:
   threshold:
     efficacy: 90
     mutant-coverage: 95
+    # Every mutant in these packages is killed, and stays so. internal/schemata
+    # is held to the run-wide thresholds until its own survivors are gone.
+    packages:
+      github.com/go-gremlins/gremlins/cmd:
+        efficacy: 100
+        mutant-coverage: 100
+      github.com/go-gremlins/gremlins/cmd/internal/...:
+        efficacy: 100
+        mutant-coverage: 100
+      github.com/go-gremlins/gremlins/internal/...:
+        efficacy: 100
+        mutant-coverage: 100
+      github.com/go-gremlins/gremlins/internal/schemata: {}

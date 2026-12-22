@@ -69,8 +69,7 @@ func (m *MutantExecutorDealer) schemataOn() bool {
 
 // schemaExecutors builds the run's RUNNABLE mutants into one schema build and
 // returns the executors that judge them: a mutant placed in the build runs
-// against its test binaries, one whose selected tests fail with no mutant
-// switched on is ERRORED, and every other mutant goes through go test, as
+// against its test binaries, and every other mutant goes through go test, as
 // without --schemata.
 func (m *MutantExecutorDealer) schemaExecutors(ctx context.Context, all []mutator.Mutator) newExecutorFunc {
 	var runnable []mutator.Mutator
