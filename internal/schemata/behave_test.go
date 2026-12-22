@@ -237,7 +237,7 @@ var cases = []struct {
 ` + list.String() + "}\n")
 	fset := token.NewFileSet()
 	f, info := typeCheck(t, fset, "p.go", src.Bytes())
-	sites, _ := discover(f, info)
+	sites, _ := discover(f)
 	h := &schemata.HelperSet{}
 	out, errs := schemata.Render(fset, fset.File(f.Pos()), src.Bytes(), sites, schemata.NewRewriter(info, []*ast.File{f}, testPrefix, h))
 	for _, e := range errs {
@@ -274,8 +274,9 @@ func plainSource(t *testing.T, src []byte, fset *token.FileSet, p plainMutant) [
 	return slices.Concat(src[:off:off], []byte(to.String()), src[off+len(p.tok.String()):])
 }
 
-// viable drops the mutants the engine's TypeViability rejects, as the
-// engine does before generating them, and returns the dropped ones. The
+// viable drops the mutants the engine's TypeViability rejects and returns them.
+// The engine asks it only about some mutants, and with --mutant about none:
+// TestRewritePackageDropsWhatDoesNotCompile hands over the others. The
 // fixture's source is written as name.go in a module of its own for it.
 func viable(t *testing.T, name string, gomod, src []byte, fset *token.FileSet, sites []schemata.Site, plain []plainMutant) ([]schemata.Site, []plainMutant, []plainMutant) {
 	t.Helper()
@@ -506,12 +507,12 @@ func TestLoopCtrlFormsBehave(t *testing.T) {
 
 // TestConstantsBehave renders testdata/constant, whose sites are in constants,
 // with every expression mutator. Only the sites whose value the compiler needs
-// are refused.
+// are refused, and a constant shift count, which has no type of its own.
 func TestConstantsBehave(t *testing.T) {
 	skipBuilds(t)
 	t.Parallel()
 	fx := renderFixture(t, "constant", formsMutators, true)
-	checkRefused(t, fx, []string{"* line 21", "- line 23", "+ line 124", "/ line 125"})
+	checkRefused(t, fx, []string{"* line 21", "- line 23", "ILLEGAL line 89", "+ line 124", "/ line 125"})
 	fx.runBehave(t, []string{
 		"Group: []interface {}{19}\n", "Rune: []interface {}{98, 3, 0x61}\n", "TypeOnly: []interface {}{3, 0x6}\n",
 		"PanicsShort: panic: runtime error: index out of range [2] with length 1\n",

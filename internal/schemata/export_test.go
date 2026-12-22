@@ -39,6 +39,9 @@ type RewriterFactory = rewriterFactory
 // RewritePackageWith exposes rewritePackage with an injected rewriter.
 var RewritePackageWith = rewritePackage
 
+// DropFailing exposes dropFailing, for a source that is no package on disk.
+var DropFailing = dropFailing
+
 // BinaryNames exposes binaryNames.
 var BinaryNames = binaryNames
 

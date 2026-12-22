@@ -54,6 +54,10 @@ the call does what the operator did:
 - an operator in a constant the compiler needs while building: a `const`
   declaration, `iota` arithmetic, the length in an array type, such as the
   `+` in `[n + 1]int`, or an index in an array or slice literal;
+- a mutant of a constant that doesn't compile, such as `1` for `-1` beside a
+  `case 1`: the per-mutant runner finds it `NOT VIABLE`;
+- an operator in a constant shift count, such as the `-` in `x << (n - 1)`
+  with `n` a constant, or in a constant converted to a type parameter;
 - an operator in a type constraint, such as the `|` in `~int | ~string`;
 - an operator whose type can't be written at that place, such as an untyped
   constant shift whose type another package keeps unexported;

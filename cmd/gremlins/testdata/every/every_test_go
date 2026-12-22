@@ -29,3 +29,9 @@ func TestScaled(t *testing.T) {
 		t.Fatalf("got %d, %d", n, m)
 	}
 }
+
+func TestSign(t *testing.T) {
+	if n, k, q, v := Sign(-1, [4]int{7}); n != "neg" || k != "neg" || q != 0 || v != 7 {
+		t.Fatalf("got %s, %s, %d, %d", n, k, q, v)
+	}
+}

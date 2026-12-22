@@ -1,0 +1,127 @@
+/*
+ * Copyright 2026 The Gremlins Authors
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
+ */
+
+package schemata
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"os"
+
+	"golang.org/x/tools/go/packages"
+)
+
+// errNotViable drops a mutant that does not compile on its own.
+var errNotViable = errors.New("schemata: the mutant does not compile")
+
+// dropNotViable takes the mutants out of sites that the compiler rejects and
+// the schema would not: Go computes and checks a constant, as in x / (4&1),
+// a[len(a)+1] or two equal cases, but not the result of a helper call. The
+// engine does not ask about every one. The per-mutant runner finds such a
+// mutant NOT VIABLE. A mutant is checked by type-checking pkg with its operator
+// changed, until ctx ends.
+func dropNotViable(ctx context.Context, pkg *packages.Package, sites []Site) ([]Site, []SiteError) {
+	imports := importMap{}
+	for _, p := range pkg.Types.Imports() {
+		imports[p.Path()] = p
+	}
+	// No GoVersion: a wrong one could reject legal source.
+	conf := types.Config{Importer: imports, Sizes: pkg.TypesSizes}
+
+	return dropFailing(pkg.TypesInfo, pkg.Syntax, sites, func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		_, err := conf.Check(pkg.PkgPath, pkg.Fset, pkg.Syntax, nil)
+
+		return err
+	})
+}
+
+// dropFailing takes the mutants out of sites for which check fails while their
+// operator is changed in the syntax files. It asks only about those whose error
+// the schema would hide.
+func dropFailing(info *types.Info, files []*ast.File, sites []Site, check func() error) ([]Site, []SiteError) {
+	r := &rewriter{info: info, files: files}
+	var kept []Site
+	var dropped []SiteError
+	for _, s := range sites {
+		op := r.checkedOperator(s.Node)
+		if op == nil {
+			kept = append(kept, s)
+
+			continue
+		}
+		var muts []Mutant
+		for _, m := range s.Muts {
+			to, ok := constMutation(m.Type, s.Tok)
+			if ok {
+				*op = to
+				err := check()
+				*op = s.Tok
+				if err != nil {
+					alone := Site{Node: s.Node, Tok: s.Tok, Muts: []Mutant{m}}
+					dropped = append(dropped, SiteError{Site: alone, Err: fmt.Errorf("%w: %w", errNotViable, err)})
+
+					continue
+				}
+			}
+			muts = append(muts, m)
+		}
+		if len(muts) > 0 {
+			s.Muts = muts
+			kept = append(kept, s)
+		}
+	}
+
+	return kept, dropped
+}
+
+// checkedOperator returns the operator of n when the compiler checks the value
+// of a mutant there and the schema hides it, or nil: n is in a constant or is a
+// multiplication by a constant 0.
+func (r *rewriter) checkedOperator(n ast.Node) *token.Token {
+	inConst := r.outermostConstant(n) != nil
+	switch n := n.(type) {
+	case *ast.UnaryExpr:
+		if inConst {
+			return &n.Op
+		}
+	case *ast.BinaryExpr:
+		if y := r.info.Types[n.Y].Value; inConst || n.Op == token.MUL && y != nil && constant.Sign(y) == 0 {
+			return &n.Op
+		}
+	}
+
+	return nil
+}
+
+// importMap imports the packages a loaded package already has.
+type importMap map[string]*types.Package
+
+// Import implements types.Importer.
+func (m importMap) Import(path string) (*types.Package, error) {
+	if p := m[path]; p != nil {
+		return p, nil
+	}
+
+	return nil, os.ErrNotExist
+}
