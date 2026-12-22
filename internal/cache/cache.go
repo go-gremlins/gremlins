@@ -84,8 +84,9 @@ var toolchainEnv = []string{
 	"GOMODCACHE", "GOCACHE",
 }
 
-// unkeyedEnv are left out of the key whatever --cache-env-ignore says: the
-// shell's bookkeeping, and what gremlins sets for each run itself.
+// unkeyedEnv are left out of the key and of a lookup's comparison, whatever
+// --cache-env-ignore says: the shell's bookkeeping, and what gremlins sets for
+// each run itself.
 var unkeyedEnv = []string{"PWD", "OLDPWD", "SHLVL", "_", "GOTMPDIR"}
 
 // keyInputs is everything a key is derived from.
@@ -171,7 +172,7 @@ type Options struct {
 	Tags    string
 	TestCPU int
 	// Env is the environment every test binary inherits, and EnvIgnore the
-	// names, or prefixes ending in '*', left out of the key.
+	// names, or prefixes ending in '*', left out of the key and of a lookup.
 	Env       []string
 	EnvIgnore []string
 }
@@ -186,6 +187,9 @@ type Cache struct {
 	modRoots  []string
 	scratch   []string
 	notInputs []string
+	// envIgnore names the variables left out of the key, which a lookup does
+	// not compare either.
+	envIgnore []string
 	gowork    string
 	hits      atomic.Int64
 	stores    atomic.Int64
@@ -247,13 +251,14 @@ func New(o Options) (*Cache, error) {
 	delete(tc, "GOMODCACHE")
 	delete(tc, "GOCACHE")
 	toolchain, _ = json.Marshal(tc)
+	ignore := slices.Concat(unkeyedEnv, o.EnvIgnore)
 	c := &Cache{
 		dir: o.Dir,
 		base: keyInputs{
 			Schema:    schema,
 			Gremlins:  self,
 			Toolchain: digest(toolchain),
-			Env:       envKey(o.Env, append(slices.Clone(unkeyedEnv), o.EnvIgnore...)),
+			Env:       envKey(o.Env, ignore),
 			Salt:      o.Salt,
 			Tags:      o.Tags,
 			TestCPU:   o.TestCPU,
@@ -261,6 +266,7 @@ func New(o Options) (*Cache, error) {
 		modRoots:  pathForms(o.ModRoot),
 		scratch:   pathForms(o.Scratch),
 		notInputs: notInputs,
+		envIgnore: ignore,
 		closures:  map[string]closure{},
 	}
 	if tc["GOWORK"] != "off" {
@@ -372,7 +378,7 @@ func (c *Cache) Lookup(key string, env []string) (Verdict, bool) {
 		}
 	}
 	for _, v := range e.Env {
-		if envDigest(env, v.Name) != v.Digest {
+		if !envIgnored(v.Name, c.envIgnore) && envDigest(env, v.Name) != v.Digest {
 			return Verdict{}, false
 		}
 	}
