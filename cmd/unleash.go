@@ -71,6 +71,7 @@ const (
 	paramCIOutput           = "ci-output"
 	paramIntegrationMode    = "integration"
 	paramExcludeFiles       = "exclude-files"
+	paramExcludeCalls       = "exclude-calls"
 	paramTestCPU            = "test-cpu"
 	paramWorkers            = "workers"
 	paramTimeoutCoefficient = "timeout-coefficient"
@@ -510,6 +511,10 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 	if err != nil {
 		return report.Results{}, err
 	}
+	excludeCalls, err := exclusion.NewCalls()
+	if err != nil {
+		return report.Results{}, err
+	}
 
 	// The workers share the module, so a suite that writes into it could
 	// collide with itself.
@@ -545,9 +550,10 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 	jDealer := engine.NewExecutorDealer(ctx, mod, wdDealer, cProfile.Elapsed, opts...)
 
 	codeData := engine.CodeData{
-		Cov:       covered,
-		Diff:      fDiff,
-		Exclusion: exclude,
+		Cov:           covered,
+		Diff:          fDiff,
+		Exclusion:     exclude,
+		ExcludedCalls: excludeCalls,
 	}
 
 	mut := engine.New(mod, codeData, jDealer, engineOpts...)
@@ -716,6 +722,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramCIOutput, CfgKey: configuration.UnleashCIOutputKey, DefaultV: "", Usage: "append the results as key=value lines to this file; meant for gremlins-action, which passes $GITHUB_OUTPUT"},
 		{Name: paramIntegrationMode, CfgKey: configuration.UnleashIntegrationMode, Shorthand: "i", DefaultV: false, Usage: "makes Gremlins run the complete test suite for each mutation"},
 		{Name: paramExcludeFiles, CfgKey: configuration.UnleashExcludeFiles, Shorthand: "E", DefaultV: []string{}, Usage: "exclude files from Gremlins run by filepath regexp"},
+		{Name: paramExcludeCalls, CfgKey: configuration.UnleashExcludeCalls, DefaultV: []string{}, Usage: "a comma-separated list of functions, by import path and name with '*' as a wildcard, such as 'log.*,log/slog.*'; mutants inside the arguments of calls to them are SKIPPED"},
 		{Name: paramThresholdEfficacy, CfgKey: configuration.UnleashThresholdEfficacyKey, DefaultV: float64(0), Usage: "threshold for code-efficacy percent"},
 		{Name: paramThresholdMCoverage, CfgKey: configuration.UnleashThresholdMCoverageKey, DefaultV: float64(0), Usage: "threshold for mutant-coverage percent"},
 		{Name: paramThresholdMinMutants, CfgKey: configuration.UnleashThresholdMinMutantsKey, DefaultV: 0, Usage: "how many mutants a package in unleash.threshold.packages needs before its thresholds hold; 0 holds every package"},

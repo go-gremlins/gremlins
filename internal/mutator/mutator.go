@@ -111,6 +111,7 @@ const (
 	ReasonStartFailed   Reason = "start_failed"
 	ReasonApplyFailed   Reason = "apply_failed"
 	ReasonSuppressed    Reason = "suppressed"
+	ReasonExcludedCall  Reason = "excluded_call"
 	ReasonNotInDiff     Reason = "not_in_diff"
 	ReasonCached        Reason = "cached"
 	ReasonNotReached    Reason = "not_reached"
@@ -119,7 +120,7 @@ const (
 // Outcome is what testing a mutant found besides its status.
 type Outcome struct {
 	Reason Reason
-	// Detail is free text: the directive's note, the signal, the output's first line.
+	// Detail is free text: the directive's note, the excluded function, the signal, the output's first line.
 	Detail string
 	// Elapsed is how long its test run took, Timeout how long it was allowed.
 	Elapsed time.Duration
