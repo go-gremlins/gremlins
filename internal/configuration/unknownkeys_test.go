@@ -87,6 +87,12 @@ func TestUnknownKeysError(t *testing.T) {
 			keys: []string{"unleash.threshold.packages.github.com/acme/app.efficasy"},
 		},
 		{
+			name:         "a typo after a per-package threshold",
+			keys:         []string{"unleash.threshold.packages.github.com/acme/app.efficacy", "unleash.worker"},
+			wantErr:      true,
+			wantContains: []string{`"unleash.worker"`},
+		},
+		{
 			name:         "typo in the packages section",
 			keys:         []string{"unleash.threshold.package.github.com/acme/app.efficacy"},
 			wantErr:      true,

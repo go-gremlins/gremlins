@@ -101,8 +101,9 @@ mutants, and writes it as `coverage_reason` in the [JSON output](#output):
   case of its own.
 
 A NOT COVERED mutant with no reason needs a test that runs its line. With [`--schemata`](#schemata), one whose `reason`
-is `not_reached` is on a line the coverage run did run, but
-[not in the tests picked for the mutant](schemata.md#a-mutant-the-tests-never-reach).
+is `not_reached` is in a block the coverage run did run, but its own code didn't run: a condition such as the `a` of
+`a && b+1 > 0` stopped before it, or the tests that run it weren't the ones picked for the mutant. See
+[A mutant the tests never reach](schemata.md#a-mutant-the-tests-never-reach).
 
 ## Flags
 
@@ -614,12 +615,12 @@ gremlins unleash --invert-assignments
 
 ### Invert bitwise
 
-:material-flag: `--invert-bitwise` · :material-sign-direction: Default: `false`
+:material-flag: `--invert-bitwise` · :material-sign-direction: Default: `true`
 
 Enables/disables the [INVERT BITWISE](../../mutations/invert_bitwise.md) mutant type.
 
 ```shell
-gremlins unleash --invert-bitwise
+gremlins unleash --invert-bitwise=false
 ```
 
 ### Invert bitwise assignments
@@ -646,14 +647,14 @@ gremlins unleash --invert_logical
 
 ### Invert loop control
 
-:material-flag: `--invert-loop-control` · :material-sign-direction: Default: `false`
+:material-flag: `--invert-loop-control` · :material-sign-direction: Default: `true`
 
 Formerly `--invert-loopctrl`, which is [deprecated](../../../upgrading.md#deprecated-names) and works until 2.0.
 
 Enables/disables the [INVERT LOOP CONTROL](../../mutations/invert_loop.md) mutant type.
 
 ```shell
-gremlins unleash --invert-loop-control
+gremlins unleash --invert-loop-control=false
 ```
 
 ### Invert negatives
