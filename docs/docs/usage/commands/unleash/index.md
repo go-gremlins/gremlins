@@ -431,9 +431,11 @@ name stands for any text. Separate several patterns with commas, or repeat the f
 
 - The function is found from the types, so an import alias, a dot import or an embedded logger doesn't matter. A
   method called through an interface is matched under the interface, not under the type behind it. A call through a
-  local variable or a struct field that holds a function is not matched.
-- Everything between the call's parentheses is skipped, including nested calls and function literals. The code around
-  the call, such as an `if` that guards it, is not.
+  local variable or a struct field that holds a function is not matched, nor is a method of an interface without a
+  name, such as `interface{ Trace(int) }`.
+- Everything between the call's parentheses is skipped, including nested calls, except the bodies of function literals:
+  a mutant there is skipped only when a matching call inside the body holds it. The code around the call, such as an
+  `if` that guards it, is not skipped either.
 - The mutants are reported as `SKIPPED`, with the reason `excluded_call` in the [JSON report](#output), so they count
   in neither the test efficacy nor the mutator coverage. To skip a single place, use a
   [`//nomutant` directive](../../nomutant-directive.md).

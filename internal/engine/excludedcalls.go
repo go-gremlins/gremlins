@@ -55,15 +55,22 @@ func newCallExcluder(patterns exclusion.Calls, types *TypeViability) *callExclud
 	}
 }
 
+// callArgs is a call's argument list, and the bodies of the function literals
+// in it, which are code of their own.
+type callArgs struct {
+	bodies []span
+	args   span
+}
+
 // callsIn lists the calls of file, outer ones first; none without a pattern.
-func (c *callExcluder) callsIn(file *ast.File) []*ast.CallExpr {
+func (c *callExcluder) callsIn(file *ast.File) []callArgs {
 	if len(c.patterns) == 0 {
 		return nil
 	}
-	var calls []*ast.CallExpr
+	var calls []callArgs
 	ast.Inspect(file, func(n ast.Node) bool {
 		if call, ok := n.(*ast.CallExpr); ok {
-			calls = append(calls, call)
+			calls = append(calls, callArgs{args: span{call.Lparen, call.Rparen}, bodies: literalBodies(call.Args)})
 		}
 
 		return true
@@ -72,14 +79,32 @@ func (c *callExcluder) callsIn(file *ast.File) []*ast.CallExpr {
 	return calls
 }
 
+// literalBodies returns the bodies of the outermost function literals in exprs.
+func literalBodies(exprs []ast.Expr) []span {
+	var bodies []span
+	for _, e := range exprs {
+		ast.Inspect(e, func(n ast.Node) bool {
+			lit, ok := n.(*ast.FuncLit)
+			if ok {
+				bodies = append(bodies, span{lit.Body.Lbrace, lit.Body.Rbrace})
+			}
+
+			return !ok
+		})
+	}
+
+	return bodies
+}
+
 // excluded returns the function of the outermost excluded call that has pos in
-// its arguments. Only a call around a mutant is resolved, as that loads types.
-func (c *callExcluder) excluded(set *token.FileSet, calls []*ast.CallExpr, pos token.Pos) (string, bool) {
+// its arguments, but not in the body of a function literal there. Only a call
+// around a mutant is resolved, as that loads types.
+func (c *callExcluder) excluded(set *token.FileSet, calls []callArgs, pos token.Pos) (string, bool) {
 	for _, call := range calls {
-		if !inSpans([]span{{call.Lparen, call.Rparen}}, pos) {
+		if !inSpans([]span{call.args}, pos) || inSpans(call.bodies, pos) {
 			continue
 		}
-		if fn, ok := c.types.callee(set.Position(call.Lparen)); ok && c.matches(fn) {
+		if fn, ok := c.types.callee(set.Position(call.args.from)); ok && c.matches(fn) {
 			return fn.pkgPath + "." + fn.name, true
 		}
 	}
@@ -173,7 +198,8 @@ func (p *viabilityPackage) resolveCallees() map[tokenSite]callee {
 }
 
 // namedCallee names a function, a method or a package-level variable holding a
-// function. Builtins, error.Error and local variables have no such name.
+// function. Builtins, error.Error, local variables and the methods of unnamed
+// interfaces have no such name.
 func namedCallee(obj types.Object) (callee, bool) {
 	if obj == nil || obj.Pkg() == nil {
 		return callee{}, false
@@ -182,7 +208,11 @@ func namedCallee(obj types.Object) (callee, bool) {
 	switch o := obj.(type) {
 	case *types.Func:
 		if recv := o.Signature().Recv(); recv != nil {
-			name = recvName(recv.Type()) + name
+			typeName, ok := recvName(recv.Type())
+			if !ok {
+				return callee{}, false
+			}
+			name = typeName + "." + name
 		}
 	case *types.Var:
 		if o.Parent() != o.Pkg().Scope() {
@@ -193,15 +223,15 @@ func namedCallee(obj types.Object) (callee, bool) {
 	return callee{pkgPath: obj.Pkg().Path(), pkgName: obj.Pkg().Name(), name: name}, true
 }
 
-// recvName is the receiver's type name and a dot, or nothing for a method of
-// an unnamed interface.
-func recvName(t types.Type) string {
+// recvName is the receiver's type name; an unnamed interface has none.
+func recvName(t types.Type) (string, bool) {
 	if ptr, ok := t.(*types.Pointer); ok {
 		t = ptr.Elem()
 	}
-	if named, ok := types.Unalias(t).(*types.Named); ok {
-		return named.Obj().Name() + "."
+	named, ok := types.Unalias(t).(*types.Named)
+	if !ok {
+		return "", false
 	}
 
-	return ""
+	return named.Obj().Name(), true
 }

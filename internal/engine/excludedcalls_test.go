@@ -62,6 +62,8 @@ var debugf = func(n int) {}
 
 func dump[T any](n T) {}
 
+func Trace(n int) {}
+
 func plain(n int) int { return n }
 
 func Calls(a, b int, l *slog.Logger, x app, s string, t tracer, u interface{ Trace(n int) }) error {
@@ -80,12 +82,17 @@ func Calls(a, b int, l *slog.Logger, x app, s string, t tracer, u interface{ Tra
 	dump(a + b)                           // excluded: example.com/calls.dump
 	dump[int](a + b)                      // excluded: example.com/calls.dump
 	box[int]{}.Put(a + b)                 // excluded: example.com/calls.box.Put
-	u.Trace(a + b)                        // excluded: example.com/calls.Trace
+	Trace(a + b)                          // excluded: example.com/calls.Trace
 	defer Print(a + b)                    // excluded: log.Print
+	Print(func() int { Print(a + b); return 0 }()) // excluded: log.Print
+	Print(func(n int) int { return n }(a + b))     // excluded: log.Print
 	Print("m" + s)
 
 	func(n int) *slog.Logger { return l }(a + b).Info("m")
 	x.logf("%d", a+b)
+	u.Trace(a + b)
+	Print(func() int { return a + b }())
+	Print(plain(func() int { return plain(a + b) }()))
 	local := Printf
 	local("%d", a+b)
 	_ = slog.Level(a + b)
