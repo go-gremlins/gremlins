@@ -61,6 +61,11 @@ These names are deprecated and work until 2.0:
   `gremlins unleash -E "^db/gen/" ./db` excluded nothing. A pattern written for the shorter path, such as `^gen/` there,
   must now spell out the whole one. Runs of the whole module are unaffected.
 
+### Your scores may change
+
+- `invert-bitwise` and `invert-loop-control` are on by default, so every mutator now is. Turn either off with
+  `mutants.<name>.enabled: false` in the [configuration](usage/configuration.md#reference).
+
 ## 0.10.0
 
 ### Your scores may change

@@ -46,7 +46,9 @@ func TestScanProcessGroupsReadsProc(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, "13"), 0o700); err != nil { // exited
 		t.Fatal(err)
 	}
-	stat("self", "9", "4") // not a pid, though it reads like one
+	// Not pids, though they read like one; they sort before and after the pids.
+	stat(".self", "9", "4")
+	stat("self", "9", "4")
 	defer func(r string) { procRoot = r }(procRoot)
 
 	procRoot = root

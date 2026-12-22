@@ -111,6 +111,27 @@ func TestApplyRenamed(t *testing.T) {
 	}
 }
 
+// An old name left alone does not end the search for the others.
+func TestApplyRenamedReadsEveryOldName(t *testing.T) {
+	flag := &Flag{Name: "new-name", CfgKey: newKey, DefaultV: 1, Usage: "test usage"}
+	table := []configuration.Renamed{{OldFlag: "old-name", OldShorthand: "o", NewFlag: "new-name"}}
+	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	define(flag, fs)
+	if err := SetRenamed(fs, []*Flag{flag}, table); err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.Parse([]string{"-o", "4"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := ApplyRenamed(fs, table); len(got) != 1 {
+		t.Errorf("want one warning, got %q", got)
+	}
+	if got, _ := fs.GetInt("new-name"); got != 4 {
+		t.Errorf("want 4, got %d", got)
+	}
+}
+
 func getAs[T any]() any { return configuration.Get[T](newKey) }
 
 func TestSetRenamedHidesTheOldNameFromHelp(t *testing.T) {
@@ -147,6 +168,25 @@ func TestSetRenamedSkipsASettingWithoutFlags(t *testing.T) {
 	}
 	if got := ApplyRenamed(fs, table); len(got) != 0 {
 		t.Errorf("want no warning, got %q", got)
+	}
+}
+
+// Every old flag in the table is registered, not only the first.
+func TestSetRenamedRegistersEveryOldName(t *testing.T) {
+	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	table := []configuration.Renamed{
+		{OldFlag: "old-a", NewFlag: "new-a"},
+		{OldFlag: "old-b", NewFlag: "new-b"},
+	}
+
+	if err := SetRenamed(fs, []*Flag{{Name: "new-a", DefaultV: 1}, {Name: "new-b", DefaultV: 1}}, table); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"old-a", "old-b"} {
+		if fs.Lookup(name) == nil {
+			t.Errorf("--%s is not registered", name)
+		}
 	}
 }
 

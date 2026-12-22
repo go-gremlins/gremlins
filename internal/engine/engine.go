@@ -575,13 +575,13 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 		for {
 			mut, more := queue.pop()
 			if !more {
-				break
+				return
 			}
 			ok := checkDone(ctx)
 			if !ok {
 				pool.Stop()
 
-				break
+				return
 			}
 			wg.Add(1)
 			pool.AppendExecutor(newExecutor(mut, outCh, wg))

@@ -140,13 +140,14 @@ embed, and `go.mod`, `go.sum`, `vendor/modules.txt` and any `go.work`.
 The test binary also runs with `-test.testlogfile`, the log `go test` keeps for its own result
 cache, and `-test.memprofile`, which the binary writes only once that log is complete. The entry
 records a digest of every file the tests opened or looked at, a missing one included, and of every
-variable they read; a lookup misses when any of them differs. A file outside the module that the
-tests opened by its absolute path ties the entry to the checkout that kept it, and nothing is kept
-when one of the files changed after the tests started. A verdict is kept only from a test binary
-that completed its log. `LIVED` is kept from a `go test` that passed, as `go test`'s own cache
-keeps passing runs. A `KILLED` could come from one flaky failure, and would then be served until
-something in the key changed, so it is kept only under [`--confirm-kills`](#confirm-kills), once
-every rerun killed it too; without that flag a killed mutant is tested again on every run.
+variable they read; a lookup misses when any of them differs, except a variable the key leaves out.
+A file outside the module that the tests opened by its absolute path ties the entry to the checkout
+that kept it, and nothing is kept when one of the files changed after the tests started. A verdict
+is kept only from a test binary that completed its log. `LIVED` is kept from a `go test` that
+passed, as `go test`'s own cache keeps passing runs. A `KILLED` could come from one flaky failure,
+and would then be served until something in the key changed, so it is kept only under
+[`--confirm-kills`](#confirm-kills), once every rerun killed it too; without that flag a killed
+mutant is tested again on every run.
 
 What an initialiser or a `TestMain` reads before the tests start leaves no trace in the log. A file
 it reads outside the package directories of the closure, such as `../testdata/shared.json`, is
@@ -173,10 +174,11 @@ gremlins unleash --cache-dir="$HOME/.cache/gremlins"
 
 :material-flag: `--cache-env-ignore` · :material-sign-direction: Default: `""`
 
-A comma-separated list of environment variables left out of every cache key, each a name or a
-prefix ending in `*`. Because the key holds the whole environment, a variable that changes on
+A comma-separated list of environment variables left out of every cache key and lookup, each a name
+or a prefix ending in `*`. Because the key holds the whole environment, a variable that changes on
 every run, such as a CI job's identifier, makes every lookup miss until it is listed here. List
-only variables nothing reads before a test starts: a test's own reads are still recorded.
+only variables that can't change a verdict: a kept one is served whatever their values, even when a
+test reads them.
 
 ```shell
 gremlins unleash --cache-dir="$HOME/.cache/gremlins" --cache-env-ignore="GITHUB_RUN_*,CI_JOB_ID"
@@ -616,12 +618,12 @@ gremlins unleash --invert-assignments
 
 ### Invert bitwise
 
-:material-flag: `--invert-bitwise` · :material-sign-direction: Default: `false`
+:material-flag: `--invert-bitwise` · :material-sign-direction: Default: `true`
 
 Enables/disables the [INVERT BITWISE](../../mutations/invert_bitwise.md) mutant type.
 
 ```shell
-gremlins unleash --invert-bitwise
+gremlins unleash --invert-bitwise=false
 ```
 
 ### Invert bitwise assignments
@@ -648,14 +650,14 @@ gremlins unleash --invert_logical
 
 ### Invert loop control
 
-:material-flag: `--invert-loop-control` · :material-sign-direction: Default: `false`
+:material-flag: `--invert-loop-control` · :material-sign-direction: Default: `true`
 
 Formerly `--invert-loopctrl`, which is [deprecated](../../../upgrading.md#deprecated-names) and works until 2.0.
 
 Enables/disables the [INVERT LOOP CONTROL](../../mutations/invert_loop.md) mutant type.
 
 ```shell
-gremlins unleash --invert-loop-control
+gremlins unleash --invert-loop-control=false
 ```
 
 ### Invert negatives

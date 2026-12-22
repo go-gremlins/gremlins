@@ -245,6 +245,11 @@ func TestADependencysTestFilesStayOutOfTheKey(t *testing.T) {
 	if key(t, s.cache(t, Options{}), s) != base {
 		t.Error("a package outside the closure changes the key")
 	}
+	writeFile(t, s.mod, "dep/dep.go", "package dep\n\nimport \"example.com/lib\"\n\nfunc H() int { return lib.G() + 1 }\n")
+	if key(t, s.cache(t, Options{}), s) == base {
+		t.Error("a dependency inside the module, listed after one outside it, does not change the key")
+	}
+	base = key(t, s.cache(t, Options{}), s)
 	writeFile(t, lib, "lib.go", "package lib\n\nfunc G() int { return 2 }\n")
 	if key(t, s.cache(t, Options{}), s) == base {
 		t.Error("a dependency outside the module does not change the key")
@@ -505,6 +510,42 @@ func TestAnEntryIsBelievedOnlyWhenItValidates(t *testing.T) {
 				t.Fatal("expected a miss")
 			}
 		})
+	}
+}
+
+// TestAReadOfAnIgnoredVariableIsNotCompared looks up a verdict whose tests read
+// variables the key leaves out: GOTMPDIR, which t.TempDir reads and every run
+// sets anew, and those --cache-env-ignore names. Any other read still counts,
+// and so does an ignored one once a run no longer ignores it.
+func TestAReadOfAnIgnoredVariableIsNotCompared(t *testing.T) {
+	s := newSandbox(t)
+	c := s.cache(t, Options{EnvIgnore: []string{"RUN_*"}})
+	env := func(run, probe string) []string {
+		return []string{"GOTMPDIR=/tmp/" + run, "RUN_ID=" + run, "PROBE=" + probe}
+	}
+	ev := Evidence{
+		Testlog:     completeLog(t, s, "getenv GOTMPDIR", "getenv RUN_ID", "getenv PROBE"),
+		Env:         env("1", "a"),
+		LogComplete: true,
+		ExitedZero:  true,
+		Started:     time.Now(),
+	}
+	k := key(t, c, s)
+	if stored, err := c.Store(k, testPkg, mutator.Lived, ev); err != nil || !stored {
+		t.Fatalf("store: %v %v", stored, err)
+	}
+	if _, hit := c.Lookup(k, env("2", "a")); !hit {
+		t.Error("another run's GOTMPDIR and RUN_ID make a miss")
+	}
+	if _, hit := c.Lookup(k, env("2", "b")); hit {
+		t.Error("a changed PROBE is a hit")
+	}
+	strict := s.cache(t, Options{})
+	if key(t, strict, s) != k {
+		t.Fatal("the ignore list alone changes the key")
+	}
+	if _, hit := strict.Lookup(k, env("2", "a")); hit {
+		t.Error("a changed RUN_ID is a hit for a run that does not ignore it")
 	}
 }
 
@@ -777,6 +818,21 @@ func TestAnInputEditedDuringTheRunIsNotStored(t *testing.T) {
 	}
 	if stored, err := c.Store(k, testPkg, mutator.Lived, ev); err != nil || stored {
 		t.Fatalf("an input edited during the run was stored: %v %v", stored, err)
+	}
+}
+
+func TestRelUnder(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "mod")
+	for p, want := range map[string]string{
+		root:                                 ".",
+		filepath.Join(root, "p", "x"):        filepath.Join("p", "x"),
+		filepath.Join(root, "..data"):        "..data",
+		filepath.Dir(root):                   "",
+		filepath.Join(root, "..", "modules"): "",
+	} {
+		if got, ok := relUnder([]string{root}, p); got != want || ok != (want != "") {
+			t.Errorf("relUnder(%s) = %q, %v, want %q", p, got, ok, want)
+		}
 	}
 }
 
