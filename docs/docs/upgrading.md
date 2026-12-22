@@ -70,7 +70,7 @@ These names are deprecated and work until 2.0:
   `--output-format json`.
 - **A run whose unmutated tests fail now writes a report.** It used to leave none. The report has no mutants, its
   `baseline.status` is `failed` and its `verdict` doesn't pass; the exit code is still 1. A script that took a missing
-  report to mean red tests must read `baseline.status` instead. With SARIF there is still no report.
+  report to mean red tests must read `baseline.status` instead. The `sarif`, `html` and `elements` formats write none.
 
 ### Your scores may change
 

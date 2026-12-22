@@ -113,6 +113,19 @@ func TestSARIFReportWithoutSurvivors(t *testing.T) {
 	}
 }
 
+func TestSARIFReportIsTheSameWhateverMutantFinishesFirst(t *testing.T) {
+	src := "package calc\n"
+	first := changing(src, "calc", "", stubMutant{id: "calc/a.go:F:ARITHMETIC_BASE#1", status: mutator.Lived})
+	second := changing(src, "calc", "", stubMutant{id: "calc/b.go:F:ARITHMETIC_BASE#1", status: mutator.Lived})
+
+	want := sarifRun(t, report.Results{Mutants: []mutator.Mutator{first, second}})
+	got := sarifRun(t, report.Results{Mutants: []mutator.Mutator{second, first}})
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("want the same report (-in order +reversed):\n%s", diff)
+	}
+}
+
 func TestSARIFReportHasARuleForEveryMutator(t *testing.T) {
 	data, err := json.Marshal(sarifRun(t, report.Results{}))
 	if err != nil {

@@ -17,9 +17,11 @@
 package report
 
 import (
+	"cmp"
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"slices"
 
 	"github.com/go-gremlins/gremlins/internal/diff"
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -58,8 +60,10 @@ func (r *reportStatus) sarifReport() sarifObject {
 	// they start at the module root.
 	dir, _ := diff.RepoDir(r.results.Root)
 	dir = filepath.Join(dir, r.results.CallingDir)
+	// The workers finish the mutants in another order in each run.
+	mutants := slices.SortedFunc(slices.Values(r.results.Mutants), func(a, b mutator.Mutator) int { return cmp.Compare(a.ID(), b.ID()) })
 	survivors := []sarifObject{}
-	for _, m := range r.results.Mutants {
+	for _, m := range mutants {
 		if m.Status() == mutator.Lived {
 			survivors = append(survivors, sarifResult(dir, m))
 		}
