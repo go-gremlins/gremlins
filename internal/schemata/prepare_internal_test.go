@@ -17,6 +17,7 @@
 package schemata
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -32,6 +33,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/go-gremlins/gremlins/internal/gomodule"
+	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
@@ -269,5 +271,28 @@ func TestSitesKeepsGoingAfterAMutantItCannotPlace(t *testing.T) {
 		if !strings.Contains(p.reasons[i], want) || (want == "") != (p.reasons[i] == "") {
 			t.Errorf("mutant %d: reason %q, want one naming %q", i, p.reasons[i], want)
 		}
+	}
+}
+
+// TestFallbackLogKeepsErrorsForWhatIsBroken holds an expected fallback to the
+// information log, which --silent hides.
+func TestFallbackLogKeepsErrorsForWhatIsBroken(t *testing.T) {
+	for reason, want := range map[string]string{
+		ErrUnsupported.Error() + ": constant +":     "",
+		errNotViable.Error() + ": duplicate case 1": "",
+		nullFailed + "boom":                         "WARNING: x\n",
+		"build of p: exit status 1":                 "ERROR: x\n",
+	} {
+		t.Run(reason, func(t *testing.T) {
+			var out, eOut bytes.Buffer
+			log.Init(&out, &eOut)
+			defer log.Reset()
+
+			fallbackLog(reason)("x\n")
+
+			if eOut.String() != want || (out.String() == "x\n") != (want == "") {
+				t.Errorf("got information %q and errors %q, want errors %q", out.String(), eOut.String(), want)
+			}
+		})
 	}
 }
