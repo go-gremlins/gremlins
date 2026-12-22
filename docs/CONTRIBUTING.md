@@ -83,6 +83,36 @@ before seeing it merged.
 
 `make all` runs the lint, the tests and the build in one go.
 
+### Adding a mutator
+
+A mutant must behave the same whether it runs in a build of its own or in the one build
+of [`--schemata`](https://gremlins.dev/latest/usage/commands/unleash/schemata/). A new type in `mutator.Types` brings:
+
+1. **The plain mutant**: what `Apply` writes, which the per-mutant runner tests.
+2. **Its schemata form**, in `internal/schemata`: code that does what the source does, or what the plain mutant does
+   when the mutant is switched on. Where the mutant takes effect, the form calls the generated `Reached`, which is how
+   Gremlins tells a mutant that lived from one no test ran; the helpers do it themselves. A site the form can't handle
+   is refused with `ErrUnsupported`, and its mutant runs on the per-mutant runner. If the mutator has no form at all,
+   add it to `perMutantOnly` in `internal/schemata/mutators_test.go` with the reason, and skip the next step. The
+   Schemata column of the table in `docs/docs/usage/mutations/index.md` says which of the two it is, and a test holds it
+   to that list.
+3. **A fixture**: a module in `internal/schemata/testdata/<name>/` with `go.mod`, the package in `<name>_go`, and a
+   `TestPrint` in `<name>_test_go` that prints what each function returns for chosen values. Add it to `fixtures` in
+   `mutators_test.go` with the mutators it covers, or add functions to a fixture that is there.
+
+`TestEveryMutatorHasAFixture` fails for a type with neither a fixture nor a reason. There is no other test to write:
+`TestSchemaMatchesPlain` runs the fixture's `TestPrint` under every mutant in both builds and compares the output, and
+`FuzzSchemaMatchesPlain` calls its functions with random values. Without `-fuzz`, only Linux runs that target's seeds,
+because they take minutes on Windows. For those to work:
+
+- Functions take their operands as parameters: numbers, strings, booleans, and slices, arrays, maps, structs, pointers and
+  parameterless functions of them. A `func() int` parameter prints its name when it is called, so the output shows the
+  order of evaluation. At least one function with a mutant of the new type needs such parameters.
+- `TestPrint` calls each function with values that make every mutant print something else than the original. A mutant that
+  can't, because it changes nothing, goes in the fixture's `silent` list.
+- Functions keep no state between calls, and end under every mutant. A loop that a mutant could run forever needs a second
+  condition.
+
 ### If the fuzz job fails
 
 The [Fuzz workflow](https://github.com/go-gremlins/gremlins/actions/workflows/fuzz.yml) runs each fuzz target for 20
@@ -101,6 +131,9 @@ minutes twice a week. When a target finds an input that fails it, the job upload
    there, so the input fails before the fix and guards against the bug coming back after it. When the target's check was
    wrong, fix the check and commit the input anyway.
 4. Shrink the input by hand to the smallest case that still fails, and put that case in the issue.
+
+An input of `FuzzSchemaMatchesPlain` starts with the hash of the function it calls, so it keeps its meaning until that
+function is renamed. The failure names the function and its values: add the call to the fixture's `TestPrint` too.
 
 To fuzz a target locally, run `go test -run '^$' -fuzz '^FuzzX$' -fuzztime 1m ./internal/engine/`.
 

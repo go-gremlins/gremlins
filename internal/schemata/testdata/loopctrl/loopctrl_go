@@ -1,13 +1,13 @@
-// Package loopctrl is the fixture for TestLoopCtrlFormsBehave: one function
+// Package loopctrl is the fixture for the break and continue form: one function
 // per loop-control case, each returning the trace of its iterations. Every
-// plain token mutant the engine's type check admits compiles.
+// plain token mutant the engine's type check admits compiles, and ends.
 package loopctrl
 
 import "iter"
 
 func BreakInFor() []int {
 	var trace []int
-	for i := 0; i < 5; i++ {
+	for i := 0; i < 5 && len(trace) < 20; i++ {
 		trace = append(trace, i)
 		if i == 2 {
 			break
@@ -19,7 +19,7 @@ func BreakInFor() []int {
 
 func ContinueInFor() []int {
 	var trace []int
-	for i := 0; i < 5; i++ {
+	for i := 0; i < 5 && len(trace) < 20; i++ {
 		if i%2 == 1 {
 			continue
 		}
@@ -33,7 +33,7 @@ func ContinueInFor() []int {
 // continue, restarts the loop.
 func BreakInSwitchInLoop() []int {
 	var trace []int
-	for i := 0; i < 4; i++ {
+	for i := range 4 {
 		switch i {
 		case 1:
 			break
@@ -48,7 +48,7 @@ func BreakInSwitchInLoop() []int {
 
 func BreakInSelectInLoop() []int {
 	var trace []int
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		select {
 		default:
 			if i == 1 {
@@ -65,8 +65,8 @@ func BreakInSelectInLoop() []int {
 func LabelledBreak() []int {
 	var trace []int
 outer:
-	for i := 0; i < 3; i++ {
-		for j := 0; j < 3; j++ {
+	for i := range 3 {
+		for j := range 3 {
 			if j == 1 {
 				break outer
 			}
@@ -81,8 +81,8 @@ outer:
 func LabelledContinueOuter() []int {
 	var trace []int
 outer:
-	for i := 0; i < 3; i++ {
-		for j := 0; j < 3; j++ {
+	for i := range 3 {
+		for j := range 3 {
 			if j == 1 {
 				continue outer
 			}
@@ -120,7 +120,7 @@ sw:
 
 func seq(n int) iter.Seq[int] {
 	return func(yield func(int) bool) {
-		for i := 0; i < n; i++ {
+		for i := range n {
 			if !yield(i) {
 				return
 			}
