@@ -2536,8 +2536,12 @@ or keep <a href="#test-selection"><code>--test-selection</code></a> on (the defa
 <h3 id="exclude-files">Exclude files<a class="headerlink" href="#exclude-files" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--exclude-files/-E</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
 <p>Allows to exclude generated or not important files.</p>
-<p>If a file path matches a regular expression, it is skipped from execution and threshold calculation.</p>
-<p>The default is to skip only test files.</p>
+<p>If a file's path matches a regular expression, it is skipped from execution and threshold calculation. The path starts
+at the module root, with <code>/</code> between directories, whichever packages the run is given. The file names in the console and
+in the report start at the directory the run is given instead, so take the path from a mutant's ID, which has all of it.</p>
+<p>Whatever this flag says, Gremlins never mutates test files, <code>vendor</code> directories, directories whose names start with <code>.</code>
+or <code>_</code>, nested modules, and files the <code>go</code> command does not build here. It leaves out <code>testdata</code> directories too, unless
+the run is given a directory inside one. By default it mutates everything else, generated code included.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--exclude-files<span class="w"> </span><span class="s2">"_(gen|wrap).go"</span>
 </code></pre></div>
 <p>You can provide a few rules. File is skipped if matches any regexp.</p>
@@ -2717,6 +2721,8 @@ because packages should rely on their own tests, not on the tests of other packa
 example if you are analysing integration or E2E tests. In this scenario, you can enable <em>integration mode</em>.
 However, you should be aware that integration mode is generally much slower, and you can also get
 slightly different results depending on your test suite.</p>
+<p>A line that only another package's tests run is still <code>NOT COVERED</code>, because the coverage run counts each package's own
+tests by default. Add <a href="#cover-packages"><code>--coverpkg</code></a> with your module's packages, such as <code>./...</code>, to test those too.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--integration
 </code></pre></div>
 <h3 id="invert-assignments">Invert assignments<a class="headerlink" href="#invert-assignments" title="Permanent link">&para;</a></h3>
@@ -2764,7 +2770,7 @@ derive a timeout from, a mutant times out after <code>--timeout-min</code>, or 5
 <p>Without a <a href="#coverage-profile">coverage profile</a>, the summary says <code>Baseline: not verified</code> and the JSON report has
 <code>"baseline_verified": false</code>. A KILLED mutant alone cannot tell you whether the unmutated tests passed.</p>
 <p>The status of each mutant is printed, and <code>--output</code> writes the usual JSON report. The exit code is 0 when every
-mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, see <a href="#exit-codes">Exit codes</a>).</p>
+mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, or 21, see <a href="#exit-codes">Exit codes</a>).</p>
 <p>Thresholds and <code>--fail-on</code> do not apply. An ID that matches no mutant, or a prefix that matches several, is an error
 that names the candidates, so a stale ID never passes by testing nothing. IDs change when the code they name changes
 (see <a href="#mutant-ids">Mutant IDs</a>), so rerun Gremlins to list the current ones.</p>
@@ -2927,10 +2933,11 @@ can pipe it without a temporary file:</p>
     including one whose status came from the <a href="#cache-dir">verdict cache</a>; <code>matched_files</code> the changed Go files the run
     walked under <code>--diff</code>, and otherwise the files with a mutant. The report is written for every run that ends with a
     verdict, including one with no mutants in scope and a <code>--diff</code> that matched no file, and for one that stopped
-    because the unmutated tests failed. A run removes the report an earlier run left at the same path before it
-    starts, so a missing report always means a failure. So does a <a href="#output-format">JSON Lines</a> report without its
-    final <code>run</code> line: that run didn't finish. A directory as <code>--output</code> stops the run before it starts; a link or a
-    device such as <code>/dev/stdout</code> is written through and never removed.</li>
+    because the unmutated tests failed. A run removes the report an earlier run left at the same path before it checks
+    its settings, so a missing report always means a failure. So does a <a href="#output-format">JSON Lines</a> report without its
+    final <code>run</code> line: that run didn't finish. Only a command line or a configuration file Gremlins cannot read stops it
+    sooner, with exit code 1. A directory as <code>--output</code> stops the run before it starts; a link or a device such as
+    <code>/dev/stdout</code> is written through and never removed.</li>
 <li>The longest any mutant's tests were allowed, in seconds: the whole run's timeout. A mutant whose packages
     all have their own time from the coverage run gets a shorter one, in <code>timeout_used</code>. See
     <a href="#timeout-coefficient">Timeout coefficient</a>.</li>
@@ -3209,7 +3216,7 @@ cache directory to force a full re-map.</p>
 is below the threshold. The threshold is satisfied when the actual efficacy is
 greater than or equal to the configured value (so <code>--threshold-efficacy 100</code>
 is met when every reached mutant is killed). By default it is zero, which
-means Gremlins never exits with an error. A run with no killed or lived mutant
+means no efficacy fails the run. A run with no killed or lived mutant
 has no efficacy and does not fail this threshold. The value must be between 0 and 100.</p>
 <p>The <em>test efficacy</em> is calculated as <code>KILLED / (KILLED + LIVED)</code> and assesses how effective are the tests.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--threshold-efficacy<span class="w"> </span><span class="m">80</span>
@@ -3227,7 +3234,7 @@ listed package. See <a href="../../configuration/#package-thresholds">Package th
 <p>When set, it makes Gremlins exit with an error (code 11) if the
 <em>mutant coverage</em> is below the threshold. The threshold is satisfied when the
 actual coverage is greater than or equal to the configured value. By default
-it is zero, which means Gremlins never exits with an error. A run with no
+it is zero, which means no coverage fails the run. A run with no
 killed, lived or not covered mutant does not fail this threshold. The value must be between 0 and 100.</p>
 <p>The <em>mutant coverage</em> is calculated as <code>(KILLED + LIVED) / (KILLED + LIVED + NOT_COVERED)</code> and assesses how many mutants
 are covered by tests.</p>

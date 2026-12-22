@@ -2017,6 +2017,13 @@ release. A run that uses it prints a warning on the standard error that names th
   <code>id</code>, in the console, and in <code>--ci-output</code>. In <code>mutator_statistics</code>, <code>invert_loop_ctrl</code> is now <code>invert_loop_control</code>.
   A script that matches the old names must use the new ones. Their old names still work as input: see
   <a href="#deprecated-names">Deprecated names</a>.</li>
+<li><strong><a href="../usage/commands/unleash/#exclude-files"><code>--exclude-files</code></a> always matches the path from the module root.</strong>
+  It used to match the path from the directory you named or ran it in, or from the closest one that holds them all, so
+  <code>gremlins unleash -E "^db/gen/" ./db</code> excluded nothing. A pattern written for the shorter path, such as <code>^gen/</code> there,
+  must now spell out the whole one. A pattern with no <code>^</code> may now match more, because it sees the parent directories
+  too: <code>gremlins unleash -E "internal/" ./internal/db</code> used to test <code>db</code>, and now excludes every file. A run with no
+  mutants exits 0, so a CI job could pass without testing anything. Start such a pattern with <code>^</code> and the path from the
+  module root. Runs of the whole module are unaffected.</li>
 <li><strong>An <code>--output</code> file whose name ends in <code>.jsonl</code> now holds <a href="../usage/commands/unleash/#output-format">JSON Lines</a></strong>,
   one line per mutant and a last one for the run, instead of a single JSON object. To keep the JSON report under that
   name, pass <code>--output-format json</code>.</li>
