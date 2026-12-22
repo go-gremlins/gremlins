@@ -43,6 +43,12 @@ version in a comment so Dependabot can update it:
 
 The action verifies every Gremlins archive it downloads against the
 release's `checksums.txt` and fails the step if the SHA-256 does not match.
+From Gremlins 0.9.2, it also checks that `checksums.txt` was signed by the
+Gremlins release workflow, and fails the step if the signature is missing or
+wrong. This needs Sigstore's public keys, from `tuf-repo-cdn.sigstore.dev`: if
+the runner can't fetch them, the action logs a warning and relies on the
+checksum alone. Behind a proxy, set `NODE_USE_ENV_PROXY: 1` in the step's `env`
+so that the keys are fetched through `HTTPS_PROXY`.
 
 ## Use the version pinned by your module
 
@@ -60,13 +66,13 @@ run that version without the action. After checking out the code and setting up 
 | `version`[^1] | `string` | `latest`       | Gremlins version to use       |
 | `args`        | `string` |                | Flags for `gremlins unleash`  |
 | `workdir`     | `string` | `.`            | Working dir, relative to root |
-| `token`[^2]   | `string` | `github.token` | Token for the GitHub API      |
+| `token`[^2]   | `string` |                | Deprecated, ignored           |
 | `cache`       | `bool`   | `false`        | Cache the test map[^3]        |
 
 [^1]: Can be `latest`, a fixed version like `v0.1.2` or `0.1.2`, or a semver range like `~0.2`, which resolves to
     the newest matching release (e.g. `v0.2.2`).
-[^2]: Used to look up Gremlins releases. Authenticated requests avoid the low rate limit GitHub applies to anonymous
-    API calls.
+[^2]: The action resolves and downloads Gremlins from github.com without a token, on GitHub Enterprise too. Runners need
+    to reach `github.com` and `release-assets.githubusercontent.com`.
 [^3]: See [Caching the test map](#caching-the-test-map).
 
 ## Outputs
