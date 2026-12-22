@@ -178,6 +178,11 @@ func unleashFlagCases() []unleashFlagCase {
 			defValue: "true",
 		},
 		{
+			name:     "shard",
+			flagType: "string",
+			defValue: "",
+		},
+		{
 			name:     "retry-timed-out",
 			flagType: "bool",
 			defValue: "false",

@@ -83,6 +83,7 @@ const (
 	UnleashThresholdMinMutantsKey = "unleash.threshold.min-mutants"
 	UnleashOutputDiffStatusesKey  = "unleash.output-diff-statuses"
 	UnleashMutantKey              = "unleash.mutant"
+	UnleashShardKey               = "unleash.shard"
 	UnleashCacheDirKey            = "unleash.cache-dir"
 	UnleashCacheSaltKey           = "unleash.cache-salt"
 	UnleashCacheEnvIgnoreKey      = "unleash.cache-env-ignore"
@@ -335,6 +336,17 @@ func Effective() map[string]any {
 	}
 
 	return settings
+}
+
+// Replace makes settings, as Effective returned them, the whole configuration:
+// flags, the config file and the environment no longer count.
+func Replace(settings map[string]any) {
+	Reset()
+	for k, v := range settings {
+		if v != nil {
+			Set(k, v)
+		}
+	}
 }
 
 // Reset is used mainly for testing purposes, in order to clean up the Viper

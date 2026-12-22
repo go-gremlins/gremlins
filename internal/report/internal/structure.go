@@ -54,6 +54,17 @@ type OutputResult struct {
 	// PackageTimeouts is how long, in seconds, the tests of each package timed
 	// by the coverage run were allowed, keyed by import path.
 	PackageTimeouts map[string]float64 `json:"package_timeouts,omitempty"`
+	// Shard is set under --shard.
+	Shard *Shard `json:"shard,omitempty"`
+}
+
+// Shard is which share of a run's mutants a report holds.
+type Shard struct {
+	Index int `json:"index"`
+	Count int `json:"count"`
+	// MutantsDigest is the same in every shard of a run: it covers the mutants
+	// of all of them.
+	MutantsDigest string `json:"mutants_digest,omitempty"`
 }
 
 // The Status values of a Baseline.

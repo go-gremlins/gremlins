@@ -1,0 +1,114 @@
+---
+title: Merge
+render_macros: false
+---
+
+# Merge
+
+`merge` puts a run split with [`--shard`](unleash/index.md#shard) back together. It reads the
+[JSON or JSON Lines report](unleash/index.md#output) of every shard and judges the whole run:
+
+```shell
+gremlins unleash --shard 1/2 --threshold-efficacy 80 --output shard-1.json   # on one machine
+gremlins unleash --shard 2/2 --threshold-efficacy 80 --output shard-2.json   # on another
+gremlins merge shard-1.json shard-2.json --output report.json
+```
+
+It prints the mutants and the scores, checks the thresholds and [`--fail-on`](unleash/index.md#fail-on), and exits with
+the [code](unleash/index.md#exit-codes) the run would have had without `--shard`. It needs only the reports, not the
+code or Go.
+
+The thresholds, `--fail-on` and which mutants to print are those the shards ran with, from their flags or their
+configuration file. Give every shard the same ones.
+
+`merge` exits 1, without a report, when it can't vouch for the whole run:
+
+- a shard's report is missing, or given twice;
+- a shard's unmutated tests failed, or it was interrupted;
+- the shards are not of the same run: their code, their mutants, their `--diff`, their thresholds or their `--fail-on`
+  differ.
+
+In the merged report, `elapsed_time` is that of the slowest shard, `timeout` and `package_timeouts` are the longest any
+shard allowed, and `config` and `test_map` are those of the first report given.
+
+## Flags
+
+### Output
+
+:material-flag: `--output`/`-o` · :material-sign-direction: Default: empty
+
+Writes the merged report to this file, or to standard output with `-`, in the format an unsplit run
+[writes](unleash/index.md#output). It can't be one of the reports to merge, so keep it out of their glob.
+
+### Output format
+
+:material-flag: `--output-format` · :material-sign-direction: Default: empty - by the extension of `--output`
+
+The format of `--output`, `json` or `jsonl`, as for [`unleash`](unleash/index.md#output-format). The shards' reports
+can be in either.
+
+### CI output
+
+:material-flag: `--ci-output` · :material-sign-direction: Default: empty
+
+Appends the results of the whole run as `key=value` lines to this file, as for [`unleash`](unleash/index.md#ci-output).
+
+## In GitHub Actions
+
+A matrix job tests the shards and a last job merges them:
+
+```yaml
+jobs:
+  shard:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - uses: go-gremlins/gremlins-action@v2
+        with:
+          args: --shard ${{ matrix.shard }}/4 --output shard-${{ matrix.shard }}.json --threshold-efficacy 80
+      - uses: actions/upload-artifact@v7
+        with:
+          name: shard-${{ matrix.shard }}
+          path: shard-${{ matrix.shard }}.json
+
+  merge:
+    needs: shard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: shard-*
+          merge-multiple: true
+      - run: go run github.com/go-gremlins/gremlins/cmd/gremlins@latest merge shard-*.json
+```
+
+`go run` exits 1 for every failure. To tell the [exit codes](unleash/index.md#exit-codes) apart, install the binary
+first.
+
+## Gather coverage once
+
+Every shard first gathers coverage and maps the tests, as an unsplit run does. On Gremlins itself that is about 1m45s
+for each shard, on 4 cores. Run it once and share the result, and each shard starts in seconds:
+
+```shell
+# once, before the shards
+gremlins unleash --dry-run --coverage-profile-out cover/profile --test-map-dir cover/map
+
+# in each shard, with the cover directory copied over
+gremlins unleash --shard 1/4 --output shard-1.json --coverage-profile cover/profile --test-map-dir cover/map
+```
+
+Copy the whole directory: the [profile](unleash/index.md#coverage-profile-out)'s fingerprint is in a file next to it,
+and Gremlins refuses the profile if the code has changed since. The [test map](unleash/index.md#test-map-dir) is reused
+only where the module is checked out at the same path, as it is on the runners of a CI system; anywhere else the shard
+builds its own. Leave the `cover` directory out of version control.

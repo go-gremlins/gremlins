@@ -36,6 +36,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 	"github.com/go-gremlins/gremlins/internal/report/internal"
+	"github.com/go-gremlins/gremlins/internal/shard"
 )
 
 var (
@@ -86,6 +87,10 @@ type Results struct {
 	// Workers is how many workers tested the mutants; 0 leaves the configured
 	// number in the report.
 	Workers int
+	// Shard is the share of the mutants the run tested.
+	Shard shard.Shard
+	// MutantsDigest covers every mutant the run found, whatever its shard.
+	MutantsDigest string
 }
 
 // DiffFile is a Go file --diff changed, with the line ranges it changed.
@@ -164,6 +169,9 @@ func newReport(results Results) *reportStatus {
 
 // outputMutation is m as the JSON reports write it.
 func outputMutation(m mutator.Mutator) internal.Mutation {
+	if r, ok := m.(reportedMutant); ok {
+		return r.mutation
+	}
 	original, mutated := changedLines(m)
 
 	return internal.Mutation{
@@ -299,6 +307,14 @@ func (r *reportStatus) judge() error {
 		log.Infoln("No mutant was tested.")
 	}
 
+	if s := r.results.Shard; s.Split() {
+		if !r.isDryRun() {
+			log.Infof("Shard %s: 'gremlins merge' checks the thresholds and --fail-on over every shard's report\n", s)
+		}
+
+		return nil
+	}
+
 	return r.assess(r.results)
 }
 
@@ -394,6 +410,15 @@ func (r *reportStatus) outputTestMap() *internal.TestMap {
 	return &internal.TestMap{Tests: tm.Tests, Mapped: tm.Mapped, Reused: tm.Reused}
 }
 
+func (r *reportStatus) outputShard() *internal.Shard {
+	s := r.results.Shard
+	if !s.Split() {
+		return nil
+	}
+
+	return &internal.Shard{Index: s.Index, Count: s.Count, MutantsDigest: r.results.MutantsDigest}
+}
+
 // Stdout is the --output value that writes the JSON report to standard output.
 const Stdout = "-"
 
@@ -460,6 +485,7 @@ func (r *reportStatus) outputResult() internal.OutputResult {
 		BaselineVerified:   baseline.Status == internal.BaselinePassed,
 		Baseline:           baseline,
 		PackageTimeouts:    r.outputPackageTimeouts(),
+		Shard:              r.outputShard(),
 		Files:              files,
 	}
 }

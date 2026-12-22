@@ -705,6 +705,27 @@ func TestEverySettingReadsItsVariable(t *testing.T) {
 	}
 }
 
+// A merge judges by the settings of the shards, whatever is set where it runs.
+func TestReplaceLeavesNothingElseSet(t *testing.T) {
+	t.Cleanup(viper.Reset)
+	t.Setenv("GREMLINS_UNLEASH_FAIL_ON", "errored")
+	if err := Init([]string{t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	Set(UnleashTagsKey, "old")
+
+	Replace(map[string]any{UnleashThresholdEfficacyKey: 80.0, UnleashThresholdPackagesKey: nil})
+
+	if got := Get[float64](UnleashThresholdEfficacyKey); got != 80 {
+		t.Errorf("want the new value, 80, got %v", got)
+	}
+	for _, k := range []string{UnleashFailOnKey, UnleashTagsKey, UnleashThresholdPackagesKey} {
+		if IsSet(k) {
+			t.Errorf("want %s unset, got %v", k, Get[any](k))
+		}
+	}
+}
+
 // The variable the docs give as an example must set a setting.
 func TestDocsVariableExampleSetsASetting(t *testing.T) {
 	page, err := os.ReadFile("../../docs/docs/usage/configuration.md")

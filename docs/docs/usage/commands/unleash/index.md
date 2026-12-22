@@ -56,6 +56,9 @@ Gremlins could not run (1): an invalid flag or configuration, no Go module, a co
 
 Code 19 is returned whatever `--fail-on` says, and before a threshold failure.
 
+With [`--shard`](#shard), codes 10, 11, 12 and 19 come from [`gremlins merge`](../merge.md), which judges the whole
+run; a shard that tested its share exits 0.
+
 On the first SIGINT or SIGTERM, the mutants still being tested are stopped and logged as SKIPPED, and the run exits
 130. A second signal stops Gremlins at once.
 
@@ -754,6 +757,8 @@ The output file in JSON format and has the following structure:
   //(15)
   "package_timeouts": {"github.com/go-gremlins/gremlins": 12.5},
   //(23)
+  "shard": {"index": 2, "count": 5, "mutants_digest": "9f86d081884c7d65..."},
+  //(24)
   "diff": {
     "base": "origin/main",
     "files": [
@@ -896,6 +901,9 @@ The output file in JSON format and has the following structure:
     gets `timeout`. `timeout_used` can be shorter: under [`--test-selection`](#test-selection) it follows the tests
     selected, and [`--retry-timed-out`](#retry-timed-out) shortens the first run. Absent with `--mutant` and in
     [integration mode](#integration-mode), where `timeout` holds for every mutant.
+24. Only with [`--shard`](#shard): the share of the mutants this report holds. `mutants_digest` covers the mutants of
+    every shard, so shards of the same run have the same one. The `verdict` of a shard doesn't reflect the thresholds
+    or `--fail-on`: that of the [merged report](../merge.md) does.
 
 [//]: # (@formatter:off)
 !!! warning
@@ -1020,6 +1028,27 @@ that is cut off too, its mutants are tested as without `--schemata`.
 ```shell
 gremlins unleash --schemata --schemata-build-timeout=20m
 ```
+
+### Shard
+
+:material-flag: `--shard` · :material-sign-direction: Default: empty
+
+Tests only one share of the mutants, written `i/n`, so that `n` machines or CI jobs split a run too long for one:
+
+```shell
+gremlins unleash --shard 2/5 --output shard-2.json
+```
+
+The share comes from a hash of each [mutant's ID](#mutant-ids), so every machine splits the run the same way, and an
+edit moves only the mutants whose ID it changes.
+
+A shard sees too few mutants to be judged, so it exits 0 whatever its scores and the statuses in
+[`--fail-on`](#fail-on). Once every shard is done, [`gremlins merge`](../merge.md) combines their reports into the
+report of the whole run, checks the thresholds the shards were given and exits with the run's code. A shard therefore
+needs [`--output`](#output), except in a [dry run](#dry-run). It can't be combined with [`--mutant`](#mutant).
+
+Each shard gathers coverage and builds the test map for itself. See
+[Gather coverage once](../merge.md#gather-coverage-once) to spare it that.
 
 ### Tags
 

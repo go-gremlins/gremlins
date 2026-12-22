@@ -72,6 +72,7 @@ func knownKeys() []string {
 		UnleashCacheDirKey,
 		UnleashCacheSaltKey,
 		UnleashCacheEnvIgnoreKey,
+		UnleashShardKey,
 	}
 	for _, mt := range mutator.Types {
 		keys = append(keys, MutantTypeEnabledKey(mt))
