@@ -382,6 +382,11 @@ func (m *TokenMutator) MutatedSnippet() []byte {
 	return m.mutatedSnippet
 }
 
+// Replacement returns the token the TokenMutator puts in place of its own.
+func (m *TokenMutator) Replacement() string {
+	return tokenMutations[m.Type()][m.tokenNode.Tok()].String()
+}
+
 // lineOf returns the 1-based line of src that offset falls on.
 func lineOf(src []byte, offset int) int {
 	return bytes.Count(src[:offset], []byte("\n")) + 1

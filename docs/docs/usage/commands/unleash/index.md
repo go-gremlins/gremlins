@@ -709,7 +709,8 @@ gremlins unleash --output - | jq '.files[].mutations[] | select(.status == "LIVE
 
 To write to a file that is itself named `-`, give it a path: `--output ./-`.
 
-A file whose name ends in `.jsonl` gets the report as [JSON Lines](#output-format), one line per mutant as it finishes.
+A file whose name ends in `.html` gets a [page to open in a browser](#html), and one whose name ends in `.jsonl` gets
+[JSON Lines](#json-lines), one line per mutant as it finishes. See [Output format](#output-format).
 
 The output file in JSON format and has the following structure:
 
@@ -906,9 +907,17 @@ The output file in JSON format and has the following structure:
 
 :material-flag: `--output-format` · :material-sign-direction: Default: empty - by the extension of `--output`
 
-The format of the [`--output`](#output) report: `json`, the report above, or `jsonl`, the same report as
-[JSON Lines](https://jsonlines.org). Without this flag, a file whose name ends in `.jsonl` gets JSON Lines, and
-anything else, standard output included, gets JSON.
+The format of the [`--output`](#output) report. Without this flag the file's extension selects it, and standard output
+gets `json`.
+
+| Format     | Extension       | What it is                                                                   |
+|------------|-----------------|------------------------------------------------------------------------------|
+| `json`     | any other       | The report described in [Output](#output)                                    |
+| `jsonl`    | `.jsonl`        | The same report as [JSON Lines](#json-lines), written while the run goes on  |
+| `html`     | `.html`, `.htm` | A [page](#html) that shows each mutant in the source                         |
+| `elements` | none            | The [JSON format](#mutation-testing-elements) of Stryker and its dashboard   |
+
+#### JSON Lines
 
 With `jsonl`, Gremlins writes one line for each mutant as soon as it has its final status, so a script or an agent can
 act on the first survivors while the run goes on:
@@ -930,6 +939,47 @@ Each line is a JSON object whose `event` says what it holds:
 
 The examples above leave out most fields. A report whose last line is not a `run` comes from a run that was
 interrupted or failed.
+
+#### HTML
+
+```shell
+gremlins unleash --output report.html
+```
+
+The page lists the files with their scores, and shows each mutant in its source, with the code it put there and the
+tests that ran against it. It is one file that needs no network, so it can be kept as a CI artifact. It holds the
+source of every file with a mutant: share it as you would share the code.
+
+The page is the viewer of [mutation-testing-elements](https://github.com/stryker-mutator/mutation-testing-elements),
+which other mutation testing tools use too, and its scores are that project's, not Gremlins'. Its _mutation score_ counts
+a timed-out mutant as detected and a NOT COVERED one as undetected, while [test efficacy](#threshold-efficacy) leaves
+both out. Its colors change at 60 and 80, whatever the thresholds of the run.
+
+#### mutation-testing-elements
+
+```shell
+gremlins unleash --output mutation.json --output-format elements
+```
+
+The data behind the HTML page, in the
+[JSON format](https://github.com/stryker-mutator/mutation-testing-elements/tree/master/packages/report-schema) that
+Stryker and other tools share, for whatever reads it, such as the Stryker dashboard. The statuses map as follows; the
+reason of a mutant, where it has one, is in `statusReason`:
+
+| Gremlins                     | mutation-testing-elements                                                      |
+|------------------------------|--------------------------------------------------------------------------------|
+| `KILLED`                     | `Killed`                                                                       |
+| `LIVED`                      | `Survived`                                                                     |
+| `NOT COVERED`                | `NoCoverage`                                                                   |
+| `TIMED OUT`, `RUN TIMED OUT` | `Timeout`                                                                      |
+| `NOT VIABLE`                 | `CompileError`                                                                 |
+| `ERRORED`, `FLAKY`           | `RuntimeError`, which the score leaves out; `statusReason` starts with `FLAKY` |
+| `SKIPPED`                    | `Ignored`                                                                      |
+| `RUNNABLE`                   | `Pending`                                                                      |
+
+`coveredBy` holds the tests that [`--test-selection`](#test-selection) ran against the mutant, and `testFiles` groups
+the tests by package, since Gremlins doesn't know the file of each. Unlike the formats above, `html` and `elements`
+write no report when the unmutated tests fail.
 
 ### Remove self-assignments
 

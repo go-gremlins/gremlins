@@ -1030,10 +1030,12 @@ type stubMutant struct {
 	pkg            string
 	function       string
 	position       token.Position
+	endPosition    token.Position
 	status         mutator.Status
 	mutantType     mutator.Type
 	originSnippet  []byte
 	mutatedSnippet []byte
+	replacement    string
 	testsRun       []string
 	killedBy       []string
 	retried        bool
@@ -1076,6 +1078,9 @@ func (s stubMutant) Position() token.Position {
 }
 
 func (s stubMutant) EndPosition() token.Position {
+	if s.endPosition.IsValid() {
+		return s.endPosition
+	}
 	p := s.position
 	p.Column++
 
@@ -1104,6 +1109,10 @@ func (stubMutant) Apply(_ string) (string, error) {
 
 func (s stubMutant) OrigSnippet() []byte {
 	return s.originSnippet
+}
+
+func (s stubMutant) Replacement() string {
+	return s.replacement
 }
 
 func (s stubMutant) MutatedSnippet() []byte {

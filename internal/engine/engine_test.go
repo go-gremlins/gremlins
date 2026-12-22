@@ -516,6 +516,10 @@ func TestRunReportsTheFolderItStartedIn(t *testing.T) {
 	if res.CallingDir != "internal/billing" {
 		t.Errorf("want the calling dir internal/billing, got %q", res.CallingDir)
 	}
+	// The report reads the source from there.
+	if mod.Root == "" || res.Root != mod.Root {
+		t.Errorf("want the module's root %q, got %q", mod.Root, res.Root)
+	}
 }
 
 func TestMutations(t *testing.T) {

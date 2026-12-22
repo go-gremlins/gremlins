@@ -45,6 +45,10 @@ func TestOutputFormat(t *testing.T) {
 		{name: "the extension selects JSON Lines", output: "dir/report.jsonl", want: "jsonl"},
 		{name: "the flag selects JSON Lines on stdout", output: report.Stdout, format: "jsonl", want: "jsonl"},
 		{name: "the flag wins over the extension", output: "report.jsonl", format: "json", want: "json"},
+		{name: "the extension selects HTML", output: "report.html", want: "html"},
+		{name: "so does its short form", output: "report.htm", want: "html"},
+		{name: "the flag selects HTML", output: report.Stdout, format: "html", want: "html"},
+		{name: "the flag selects mutation-testing-elements", output: "report.json", format: "elements", want: "elements"},
 		{name: "an unknown format", output: "report.json", format: "xml", wantErr: `--output-format: unknown format "xml"`},
 	}
 	for _, tt := range tests {

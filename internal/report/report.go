@@ -50,6 +50,8 @@ var (
 // and the time it took to discover and test them.
 type Results struct {
 	Module string
+	// Root is the module's root directory, where the report reads the source.
+	Root string
 	// CallingDir is the folder the run started in, relative to the module
 	// root; a mutant's file name is relative to it.
 	CallingDir string
@@ -408,9 +410,12 @@ func (r *reportStatus) fileReport() error {
 	if r.results.Stream != nil {
 		return r.results.Stream.finish(r.outputResult())
 	}
-	jsonResult, _ := json.Marshal(r.outputResult())
+	data, err := r.render()
+	if err != nil {
+		return err
+	}
 	if output == Stdout {
-		if _, err := fmt.Fprintln(stdout, string(jsonResult)); err != nil {
+		if _, err := fmt.Fprintln(stdout, string(data)); err != nil {
 			return fmt.Errorf("impossible to write the report to stdout: %w", err)
 		}
 
@@ -418,11 +423,27 @@ func (r *reportStatus) fileReport() error {
 	}
 	// The mode is the one os.Create uses.
 	//nolint:gosec // output path is from configuration, not arbitrary user input
-	if err := os.WriteFile(output, jsonResult, 0o666); err != nil {
+	if err := os.WriteFile(output, data, 0o666); err != nil {
 		return fmt.Errorf("impossible to write the --output file: %w", err)
 	}
 
 	return nil
+}
+
+// render is the whole report in the format of --output.
+func (r *reportStatus) render() ([]byte, error) {
+	format, err := OutputFormat()
+	if err != nil {
+		return nil, err
+	}
+	switch format {
+	case formatElements:
+		return json.Marshal(r.elementsReport())
+	case formatHTML:
+		return r.htmlReport()
+	default:
+		return json.Marshal(r.outputResult())
+	}
 }
 
 func (r *reportStatus) outputResult() internal.OutputResult {
@@ -660,6 +681,11 @@ func Do(results Results) error {
 func BaselineFailed(results Results, cause error) error {
 	results.BaselineFailed = cause.Error()
 	rep := newReport(results)
+	// Only the formats of Gremlins can say that the baseline failed: in the
+	// others, a report without mutants reads as a module without any.
+	if format, err := OutputFormat(); err != nil || format == formatElements || format == formatHTML {
+		return errors.Join(cause, err)
+	}
 	rep.verdict = internal.Verdict{ExitCode: 1, Reasons: []string{cause.Error()}}
 
 	return errors.Join(cause, rep.fileReport())

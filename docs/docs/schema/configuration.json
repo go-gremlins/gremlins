@@ -85,13 +85,15 @@
         },
         "output-format": {
           "title": "Output format",
-          "description": "The format of the output file: json, or jsonl for one line per mutant as it finishes; empty means by the file's extension, json for any but .jsonl",
+          "description": "The format of the output file: json, jsonl for one line per mutant as it finishes, elements for the mutation-testing-elements JSON that Stryker uses, or html for a page to open in a browser; empty means by the file's extension, .jsonl or .html, json for any other",
           "type": "string",
           "default": "",
           "enum": [
             "",
             "json",
-            "jsonl"
+            "jsonl",
+            "elements",
+            "html"
           ]
         },
         "cache-dir": {

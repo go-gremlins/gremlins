@@ -196,7 +196,7 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 	default: // cancelled before the walk finished
 	}
 	res.Elapsed = time.Since(start)
-	res.Module = mu.module.Name
+	res.Module, res.Root = mu.module.Name, mu.module.Root
 	res.CallingDir = mu.module.CallingDir
 
 	return res

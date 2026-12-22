@@ -335,6 +335,11 @@ func TestTokenMutatorEndPositionIsPastTheOperator(t *testing.T) {
 	if start.Line != 3 || start.Column != 11 || end.Line != 3 || end.Column != 13 {
 		t.Errorf("want 3:11 to 3:13, got %d:%d to %d:%d", start.Line, start.Column, end.Line, end.Column)
 	}
+	// What the mutant puts there is known before it runs.
+	mut.SetType(mutator.ConditionalsNegation)
+	if got := mut.Replacement(); got != "<" {
+		t.Errorf("want < in place of >=, got %q", got)
+	}
 }
 
 func TestTokenMutatorApplyReturnsItsErrors(t *testing.T) {

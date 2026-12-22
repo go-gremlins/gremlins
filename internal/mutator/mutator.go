@@ -262,6 +262,10 @@ type Mutator interface {
 	// MutatedSnippet returns the mutated code snippet around the mutation point.
 	MutatedSnippet() []byte
 
+	// Replacement returns the token the Mutator puts in place of the one
+	// between Position and EndPosition.
+	Replacement() string
+
 	// TestsRun returns the tests that were run against the Mutator, empty when
 	// the whole test suite of its package ran.
 	TestsRun() []string

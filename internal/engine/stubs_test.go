@@ -221,6 +221,10 @@ func (*mutantStub) OrigSnippet() []byte {
 	return nil
 }
 
+func (*mutantStub) Replacement() string {
+	return ""
+}
+
 func (*mutantStub) MutatedSnippet() []byte {
 	return nil
 }
