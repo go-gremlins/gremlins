@@ -73,7 +73,6 @@ unleash:
   timeout-max: 0s #(9)
   compile-allowance: 2m0s #(10)
   retry-timed-out: false #(14)
-  shard: ""
   schemata: false #(16)
   schemata-build-timeout: 0s #(17)
   test-memory-limit: ""

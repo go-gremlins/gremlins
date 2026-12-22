@@ -280,12 +280,12 @@ func (s *packageScore) count(st mutator.Status) {
 
 // scorePackages groups the mutants by package, keeping the packages a key
 // matches, each with its most specific key, sorted by import path. A mutant's
-// file name is relative to callingDir, the folder the run started in.
-func scorePackages(module, callingDir string, mutants []mutator.Mutator, floors []packageFloor) []*packageScore {
+// file name is no help: a //line directive can change it.
+func scorePackages(mutants []mutator.Mutator, floors []packageFloor) []*packageScore {
 	byPkg := map[string]*packageScore{}
 	var scores []*packageScore
 	for _, m := range mutants {
-		pkg := importPath(module, path.Join(filepath.ToSlash(callingDir), path.Dir(filepath.ToSlash(m.Position().Filename))))
+		pkg := m.Pkg()
 		s, ok := byPkg[pkg]
 		if !ok {
 			f, found := matchFloor(pkg, floors)

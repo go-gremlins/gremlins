@@ -228,6 +228,10 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if err != nil {
 			return err
 		}
+		env, tree, err := origin(mod.Root, share)
+		if err != nil {
+			return err
+		}
 
 		workDir, err := os.MkdirTemp(os.TempDir(), "gremlins-")
 		if err != nil {
@@ -239,17 +243,17 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		wg.Add(1)
 		var results report.Results
 		go runWithCancel(ctx, wg, func(c context.Context) {
-			results, err = run(c, mod, workDir, sel, engine.WithJudged(stream.Mutant), engine.WithShard(share))
+			results, err = run(c, mod, workDir, sel, engine.WithJudged(stream.Mutant), engine.WithShard(share, tree))
 		})
 		wg.Wait()
 		// An interrupted run has judged only part of the module, so it must not pass.
 		if ctx.Err() != nil {
 			return fmt.Errorf("run interrupted: %w", ctx.Err())
 		}
-		results.Stream, results.Shard = stream, share
+		results.Stream, results.Shard, results.Environment = stream, share, env
 		var red *coverage.BaselineError
 		if errors.As(err, &red) {
-			results.Module, results.CallingDir = mod.Name, mod.CallingDir
+			results.Module = mod.Name
 
 			return report.BaselineFailed(results, err)
 		}
@@ -280,6 +284,21 @@ func runShard() (shard.Shard, error) {
 	}
 
 	return s, nil
+}
+
+// origin is what the run tests with and, for a shard, the hash of the code it
+// tests. It must be read before the tests, which may write into the module.
+func origin(root string, share shard.Shard) (*report.Environment, string, error) {
+	env, err := environment(root)
+	if err != nil || !share.Split() {
+		return env, "", err
+	}
+	tree, err := coverage.TreeHash(root)
+	if err != nil {
+		return nil, "", fmt.Errorf("cannot hash the module for --%s: %w", paramShard, err)
+	}
+
+	return env, tree, nil
 }
 
 // warnDeprecated passes the value of each deprecated flag on to the one that

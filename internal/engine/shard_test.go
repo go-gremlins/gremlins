@@ -32,18 +32,24 @@ import (
 // runShard lists the mutants of src that s holds, and the digest of them all.
 func runShard(t *testing.T, src string, s shard.Shard) ([]string, string) {
 	t.Helper()
+
+	return runShardOfTree(t, src, s, "tree")
+}
+
+func runShardOfTree(t *testing.T, src string, s shard.Shard, tree string) ([]string, string) {
+	t.Helper()
 	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
 	defer viperReset()
 	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
 	fsys := fstest.MapFS{"calc/calc.go": {Data: []byte(src)}}
-	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(fsys), engine.WithShard(s))
+	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(fsys), engine.WithShard(s, tree))
 	res := mut.Run(context.Background())
 	var ids []string
 	for _, m := range res.Mutants {
 		ids = append(ids, m.ID())
 	}
 
-	return ids, res.MutantsDigest
+	return ids, res.Digest
 }
 
 func TestShardsTestEveryMutantOnce(t *testing.T) {
@@ -71,7 +77,7 @@ func TestShardsTestEveryMutantOnce(t *testing.T) {
 	}
 }
 
-func TestMutantsDigestFollowsTheCode(t *testing.T) {
+func TestDigestFollowsTheCode(t *testing.T) {
 	_, digest := runShard(t, idSource, shard.Shard{Index: 1, Count: 3})
 	for name, src := range map[string]string{
 		"a mutant added": idSource + "\nvar other = 1 + 2\n",
@@ -80,5 +86,9 @@ func TestMutantsDigestFollowsTheCode(t *testing.T) {
 		if _, got := runShard(t, src, shard.Shard{Index: 1, Count: 3}); got == digest {
 			t.Errorf("%s: want another digest", name)
 		}
+	}
+	// A deleted test or a changed literal leaves the mutants as they were.
+	if _, got := runShardOfTree(t, idSource, shard.Shard{Index: 1, Count: 3}, "other tree"); got == digest {
+		t.Error("other code with the same mutants: want another digest")
 	}
 }

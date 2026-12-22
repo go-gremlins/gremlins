@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"go/token"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"reflect"
@@ -37,15 +38,21 @@ import (
 	"github.com/go-gremlins/gremlins/internal/shard"
 )
 
-// judgingKeys are the settings that decide what a merged report says, which
-// every shard must share.
-var judgingKeys = []string{
-	configuration.UnleashDryRunKey,
-	configuration.UnleashThresholdEfficacyKey,
-	configuration.UnleashThresholdMCoverageKey,
-	configuration.UnleashThresholdPackagesKey,
-	configuration.UnleashThresholdMinMutantsKey,
-	configuration.UnleashFailOnKey,
+// machineKeys are the settings that belong to the machine a shard ran on. The
+// shards of a run must share every other one.
+var machineKeys = []string{
+	configuration.GremlinsSilentKey,
+	configuration.UnleashOutputKey,
+	configuration.UnleashOutputFormatKey,
+	configuration.UnleashCIOutputKey,
+	configuration.UnleashCoverageProfileKey,
+	configuration.UnleashCoverageElapsedKey,
+	configuration.UnleashCoverageProfileOutKey,
+	configuration.UnleashWorkersKey,
+	configuration.UnleashTestMapDirKey,
+	configuration.UnleashTestMapWorkersKey,
+	configuration.UnleashCacheDirKey,
+	configuration.UnleashShardKey,
 }
 
 // shardReport is the report of one shard, with the file it was read from.
@@ -89,6 +96,13 @@ func readShard(path string) (shardReport, error) {
 	}
 	if result.Shard == nil || result.Config == nil {
 		return shardReport{}, errors.New("not the report of a --shard run")
+	}
+	// A setting left out here could be the one that fails the run.
+	known := configuration.Effective()
+	for _, k := range slices.Sorted(maps.Keys(result.Config)) {
+		if _, ok := known[k]; !ok {
+			return shardReport{}, fmt.Errorf("has the setting %s, which this Gremlins does not know", k)
+		}
 	}
 	if result.Baseline.Status == internal.BaselineFailed {
 		return shardReport{}, fmt.Errorf("the shard tested nothing, its unmutated tests failed: %s", result.Baseline.Reason)
@@ -188,23 +202,44 @@ func sameRun(a, b shardReport) error {
 	if !reflect.DeepEqual(a.Diff, b.Diff) {
 		return differ("their --diff did not find the same changes")
 	}
-	if a.Shard.MutantsDigest != b.Shard.MutantsDigest {
-		return differ("they did not find the same mutants, so their code or their settings differ")
+	if ea, eb := environmentOf(a), environmentOf(b); ea != eb {
+		return differ(fmt.Sprintf("one ran on %s, the other on %s", ea, eb))
 	}
-	for _, k := range judgingKeys {
+	for _, k := range settingsOf(a, b) {
 		if va, vb := fmt.Sprint(a.Config[k]), fmt.Sprint(b.Config[k]); va != vb {
 			return differ(fmt.Sprintf("%s is %q in one and %q in the other", k, va, vb))
 		}
 	}
+	if a.Shard.Digest != b.Shard.Digest {
+		return differ("the module's code or the paths to test are not the same")
+	}
 
 	return nil
+}
+
+func environmentOf(s shardReport) string {
+	e := s.Environment
+	if e == nil {
+		return "an unknown system"
+	}
+
+	return fmt.Sprintf("%s/%s with %s and Gremlins %s", e.OS, e.Arch, e.Go, e.Gremlins)
+}
+
+// settingsOf are the settings of either shard that both must share, sorted.
+func settingsOf(a, b shardReport) []string {
+	keys := slices.AppendSeq(slices.Collect(maps.Keys(a.Config)), maps.Keys(b.Config))
+	keys = slices.DeleteFunc(keys, func(k string) bool { return slices.Contains(machineKeys, k) })
+	slices.Sort(keys)
+
+	return slices.Compact(keys)
 }
 
 // mergeShards joins what the shards found. They ran side by side, so the run
 // took as long as the slowest; a timeout is the longest a shard allowed.
 func mergeShards(shards []shardReport) (Results, error) {
 	first := shards[0]
-	results := Results{Module: first.GoModule, PackageTimeouts: map[string]time.Duration{}}
+	results := Results{Module: first.GoModule, Environment: first.Environment, PackageTimeouts: map[string]time.Duration{}}
 	if d := first.Diff; d != nil {
 		results.DiffBase = d.Base
 		results.DiffFiles, results.DiffUnmatched = readDiffFiles(d.Files)
@@ -227,7 +262,6 @@ func mergeShards(shards []shardReport) (Results, error) {
 					return Results{}, fmt.Errorf("%s: %w", s.path, err)
 				}
 				results.Mutants = append(results.Mutants, m)
-				results.CallingDir = m.callingDir()
 			}
 		}
 	}
@@ -287,6 +321,7 @@ func newReportedMutant(file string, m internal.Mutation) (reportedMutant, error)
 }
 
 func (m reportedMutant) ID() string             { return m.mutation.ID }
+func (m reportedMutant) Pkg() string            { return m.mutation.Package }
 func (m reportedMutant) Status() mutator.Status { return m.status }
 func (m reportedMutant) Type() mutator.Type     { return m.typ }
 func (m reportedMutant) TestsRun() []string     { return m.mutation.TestsRun }
@@ -298,11 +333,3 @@ func (m reportedMutant) Position() token.Position {
 
 func (m reportedMutant) OrigSnippet() []byte    { return []byte(m.mutation.Original) }
 func (m reportedMutant) MutatedSnippet() []byte { return []byte(m.mutation.Mutated) }
-
-// callingDir is the folder the run started in, which the ID's path has and the
-// file name lacks.
-func (m reportedMutant) callingDir() string {
-	idPath, _, _ := strings.Cut(m.mutation.ID, ":")
-
-	return strings.TrimSuffix(idPath, m.file)
-}

@@ -63,7 +63,7 @@ func fingerprintPath(profile string) string {
 // currentFingerprint is the fingerprint a coverage run on this tree, with
 // these settings, would record.
 func (c *Coverage) currentFingerprint() (fingerprint, error) {
-	tree, err := treeHash(c.root)
+	tree, err := TreeHash(c.root)
 	if err != nil {
 		return fingerprint{}, fmt.Errorf("impossible to fingerprint the module: %w", err)
 	}
@@ -72,9 +72,9 @@ func (c *Coverage) currentFingerprint() (fingerprint, error) {
 	return fingerprint{Tree: tree, Settings: settings}, nil
 }
 
-// treeHash hashes what a test run's result depends on in the module: its Go
+// TreeHash hashes what a test run's result depends on in the module: its Go
 // files, go.mod, go.sum and testdata. Hidden directories are left out.
-func treeHash(root string) (string, error) {
+func TreeHash(root string) (string, error) {
 	h := sha256.New()
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {

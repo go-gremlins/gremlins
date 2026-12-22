@@ -19,17 +19,22 @@ the [code](unleash/index.md#exit-codes) the run would have had without `--shard`
 code or Go.
 
 The thresholds, `--fail-on` and which mutants to print are those the shards ran with, from their flags or their
-configuration file. Give every shard the same ones.
+configuration file. Give every shard the same settings, except those that belong to its machine: the outputs, the
+workers, `--silent`, the coverage profile, and where the test map and the verdict cache are kept.
 
 `merge` exits 1, without a report, when it can't vouch for the whole run:
 
 - a shard's report is missing, or given twice;
 - a shard's unmutated tests failed, or it was interrupted;
-- the shards are not of the same run: their code, their mutants, their `--diff`, their thresholds or their `--fail-on`
-  differ.
+- the shards are not of the same run: their code, the paths they test, their `--diff`, any other setting not listed
+  above, or their platform, Go version or Gremlins version differ;
+- the shards have a setting this version of Gremlins doesn't know.
+
+The code is every Go file, `go.mod`, `go.sum` and what is under `testdata`, outside hidden directories. A change to
+another file your tests read, such as an embedded template, goes unnoticed: run every shard on the same commit.
 
 In the merged report, `elapsed_time` is that of the slowest shard, `timeout` and `package_timeouts` are the longest any
-shard allowed, and `config` and `test_map` are those of the first report given.
+shard allowed, and `config`, `environment` and `test_map` are those of the first report given.
 
 ## Flags
 
@@ -80,6 +85,7 @@ jobs:
 
   merge:
     needs: shard
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/setup-go@v7
@@ -91,6 +97,9 @@ jobs:
           merge-multiple: true
       - run: go run github.com/go-gremlins/gremlins/cmd/gremlins@latest merge shard-*.json
 ```
+
+Make `merge` the required check, and keep its `if: always()`. Without it, GitHub skips `merge` when a shard fails and
+counts a skipped check as passed. With it, `merge` runs and fails because a report is missing.
 
 `go run` exits 1 for every failure. To tell the [exit codes](unleash/index.md#exit-codes) apart, install the binary
 first.

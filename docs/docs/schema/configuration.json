@@ -323,15 +323,6 @@
           "type": "boolean",
           "default": false
         },
-        "shard": {
-          "title": "Shard",
-          "description": "Tests only one share of the mutants, written i/n; needs an output, which gremlins merge combines with the other shards' into one report",
-          "type": "string",
-          "default": "",
-          "examples": [
-            "2/5"
-          ]
-        },
         "schemata": {
           "title": "Schemata",
           "description": "Builds every mutant into one set of test binaries, switched on one at a time at run time, instead of building the tests once per mutant",

@@ -1074,7 +1074,7 @@ func TestUnleashRejectsAPackageThresholdThatMatchesNoPackage(t *testing.T) {
 }
 
 // flagOnlyKeys are bound to a flag on purpose without a config file key.
-var flagOnlyKeys = []string{configuration.UnleashMutantKey}
+var flagOnlyKeys = []string{configuration.UnleashMutantKey, configuration.UnleashShardKey}
 
 // A setting that has a flag must be accepted in a config file too, unless it
 // is one of flagOnlyKeys.

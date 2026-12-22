@@ -302,7 +302,7 @@ func TestBaselineFailedWritesAReportThatDoesNotPass(t *testing.T) {
 	if want := (internal.Baseline{Status: "failed", Reason: "exit status 1"}); got.Baseline != want || got.BaselineVerified {
 		t.Errorf("want %+v and not verified, got %+v and %t", want, got.Baseline, got.BaselineVerified)
 	}
-	if diff := cmp.Diff(internal.Verdict{ExitCode: 1, Reasons: []string{"exit status 1"}}, got.Verdict); diff != "" {
+	if diff := cmp.Diff(&internal.Verdict{ExitCode: 1, Reasons: []string{"exit status 1"}}, got.Verdict); diff != "" {
 		t.Error(diff)
 	}
 

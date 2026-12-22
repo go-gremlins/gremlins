@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -68,7 +69,7 @@ func splitMutants() []mutator.Mutator {
 func splitRun(i, n int) report.Results {
 	r := report.Results{
 		Module:          "example.com",
-		CallingDir:      "calc",
+		Environment:     &report.Environment{OS: "linux", Arch: "amd64", Go: "go1.27.5", Gremlins: "v0.11.0"},
 		Mutants:         splitMutants(),
 		Elapsed:         time.Minute,
 		Timeout:         10 * time.Second,
@@ -79,7 +80,7 @@ func splitRun(i, n int) report.Results {
 	}
 	if n > 0 {
 		r.Shard = shard.Shard{Index: i, Count: n}
-		r.MutantsDigest = "digest"
+		r.Digest = "digest"
 		r.Mutants = r.Mutants[i-1 : i]
 	}
 
@@ -288,8 +289,15 @@ func TestMergeRefusesWhatIsNotOneWholeRun(t *testing.T) {
 		"another split":  {shardOf(3, 3), "one is of 2 shards, the other of 3"},
 		"a shard twice":  {first, "are both shard 1/2"},
 		"another module": {second(func(r *report.Results) { r.Module = "example.org" }), "the modules example.com and example.org"},
-		"other code":     {second(func(r *report.Results) { r.MutantsDigest = "other" }), "did not find the same mutants"},
-		"another diff":   {second(func(r *report.Results) { r.DiffBase = "HEAD" }), "--diff did not find the same changes"},
+		"other code":     {second(func(r *report.Results) { r.Digest = "other" }), "the module's code or the paths to test are not the same"},
+		"another Go": {second(func(r *report.Results) {
+			r.Environment = &report.Environment{OS: "linux", Arch: "amd64", Go: "go1.26.1", Gremlins: "v0.11.0"}
+		}), "one ran on linux/amd64 with go1.27.5 and Gremlins v0.11.0, the other on linux/amd64 with go1.26.1 and Gremlins v0.11.0"},
+		"no environment": {second(func(r *report.Results) { r.Environment = nil }), "the other on an unknown system"},
+		"a setting it does not know": {
+			raw(`{"schema_version": 1, "shard": {"index": 2, "count": 2}, "config": {"unleash.newer": 1}}`), "the setting unleash.newer, which",
+		},
+		"another diff": {second(func(r *report.Results) { r.DiffBase = "HEAD" }), "--diff did not find the same changes"},
 		"a run that was not split": {
 			second(func(r *report.Results) { r.Shard = shard.Shard{} }), "not the report of a --shard run",
 		},
@@ -328,25 +336,94 @@ func TestMergeNamesTheMissingShards(t *testing.T) {
 	}
 }
 
-func TestMergeRefusesShardsJudgedByOtherSettings(t *testing.T) {
+// Any setting can change a verdict, one that this test does not know included.
+func TestMergeRefusesShardsWithOtherSettings(t *testing.T) {
 	defer viper.Reset()
-	for key, value := range map[string]any{
-		configuration.UnleashDryRunKey:              true,
-		configuration.UnleashThresholdEfficacyKey:   80,
-		configuration.UnleashThresholdMCoverageKey:  80,
-		configuration.UnleashThresholdMinMutantsKey: 5,
-		configuration.UnleashThresholdPackagesKey:   map[string]any{"example.com": nil},
-		configuration.UnleashFailOnKey:              "errored",
-	} {
-		viper.Reset()
-		first := writeReport(t, splitRun(1, 2), "1.json")
-		viper.Set(key, value)
+	machine := []string{
+		configuration.GremlinsSilentKey, configuration.UnleashOutputKey, configuration.UnleashOutputFormatKey,
+		configuration.UnleashCIOutputKey, configuration.UnleashCoverageProfileKey, configuration.UnleashCoverageElapsedKey,
+		configuration.UnleashCoverageProfileOutKey, configuration.UnleashWorkersKey, configuration.UnleashTestMapDirKey,
+		configuration.UnleashTestMapWorkersKey, configuration.UnleashCacheDirKey, configuration.UnleashShardKey,
+	}
+	for key := range configuration.Effective() {
+		t.Run(key, func(t *testing.T) {
+			paths := make([]string, 0, 2)
+			for i := range 2 {
+				path := filepath.Join(t.TempDir(), "shard.json")
+				content := fmt.Sprintf(`{"schema_version": 1, "shard": {"index": %d, "count": 2}, "config": {%q: "%d"}}`, i+1, key, i)
+				if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				paths = append(paths, path)
+			}
 
-		_, _, err := report.Merge([]string{first, writeReport(t, splitRun(2, 2), "2.json")})
+			_, _, err := report.Merge(paths)
 
-		if err == nil || !strings.Contains(err.Error(), key) {
-			t.Errorf("want %s named, got %v", key, err)
-		}
+			if slices.Contains(machine, key) {
+				if err != nil {
+					t.Errorf("want each machine to have its own, got %v", err)
+				}
+
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), key+` is "0" in one and "1" in the other`) {
+				t.Errorf("want the setting named, got %v", err)
+			}
+		})
+	}
+}
+
+// A setting only the second shard has must not go unseen.
+func TestMergeRefusesASettingOnlyOneShardHas(t *testing.T) {
+	defer viper.Reset()
+	first := writeReport(t, splitRun(1, 2), "1.json")
+	viper.Set(configuration.UnleashConfirmKillsKey, 2)
+
+	_, _, err := report.Merge([]string{first, writeReport(t, splitRun(2, 2), "2.json")})
+
+	if err == nil || !strings.Contains(err.Error(), configuration.UnleashConfirmKillsKey) {
+		t.Errorf("want %s named, got %v", configuration.UnleashConfirmKillsKey, err)
+	}
+}
+
+// After //line, a mutant's file name says nothing about its package.
+func TestMergeHoldsPackagesWhoseFilesAreRenamedByLine(t *testing.T) {
+	defer viper.Reset()
+	viper.Set(configuration.UnleashThresholdPackagesKey, map[string]any{"example.com/calc": map[string]any{"efficacy": 90}})
+	results := splitRun(2, 2)
+	m, _ := results.Mutants[0].(stubMutant)
+	m.position = newPosition("/src/parser.y", 4, 12)
+	results.Mutants = []mutator.Mutator{m}
+	merged, settings, err := report.Merge([]string{writeReport(t, splitRun(1, 2), "1.json"), writeReport(t, results, "2.json")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings[configuration.UnleashOutputKey] = ""
+	configuration.Replace(settings)
+
+	out, err := doLogged(t, merged)
+
+	if err == nil || !strings.Contains(out, "example.com/calc: efficacy 50.00% (1/2)") {
+		t.Errorf("want the package below its threshold, got %v and:\n%s", err, out)
+	}
+}
+
+// Whoever reads only the verdict must not take a shard for a pass of the run.
+func TestShardReportHasAVerdictOnlyWhenItFailed(t *testing.T) {
+	defer viper.Reset()
+	got, err := reportJSON(t, splitRun(1, 3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Verdict != nil {
+		t.Errorf("want no verdict, got %+v", got.Verdict)
+	}
+
+	results := splitRun(1, 3)
+	results.DiffUnmatched = []string{"gone.go"}
+	got, _ = reportJSON(t, results)
+	if got.Verdict == nil || got.Verdict.Pass || got.Verdict.ExitCode != 20 {
+		t.Errorf("want the verdict of a diff that matched no file, got %+v", got.Verdict)
 	}
 }
 
@@ -390,7 +467,7 @@ func TestReportSaysWhichShardItIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff(&internal.Shard{Index: 2, Count: 3, MutantsDigest: "digest"}, got.Shard); diff != "" {
+	if diff := cmp.Diff(&internal.Shard{Index: 2, Count: 3, Digest: "digest"}, got.Shard); diff != "" {
 		t.Error(diff)
 	}
 

@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -226,7 +227,7 @@ func TestCheckThresholdsWithoutPackagesReadsNoModule(t *testing.T) {
 }
 
 func mutantIn(file string, st mutator.Status) mutator.Mutator {
-	return stubMutant{status: st, mutantType: mutator.ConditionalsNegation, position: newPosition(file, 1, 1)}
+	return stubMutant{pkg: path.Join(modName, path.Dir(file)), status: st, mutantType: mutator.ConditionalsNegation, position: newPosition(file, 1, 1)}
 }
 
 func TestPackageThresholds(t *testing.T) {
@@ -240,7 +241,6 @@ func TestPackageThresholds(t *testing.T) {
 	}
 	testCases := []struct {
 		packages   map[string]any
-		callingDir string
 		efficacy   float64
 		coverage   float64
 		minMutants int
@@ -307,19 +307,15 @@ func TestPackageThresholds(t *testing.T) {
 			wantCode: 10,
 		},
 		{
-			// File names are relative to the folder the run started in.
-			name:       "a run started in a package's folder holds that package to its floor",
-			packages:   map[string]any{modName + "/internal/billing": map[string]any{"efficacy": 100}},
-			callingDir: "internal/billing",
-			mutants:    halfKilled("billing.go"),
-			wantErrOut: []string{"example.com/app/internal/billing: efficacy 50.00% (1/2) is below 100.00%\n"},
+			// A run started in the package's folder, or a //line directive.
+			name:     "a mutant counts for its package, whatever its file is called",
+			packages: map[string]any{modName + "/internal/billing": map[string]any{"efficacy": 100}, modName: map[string]any{"mutant-coverage": 100}},
+			mutants: []mutator.Mutator{stubMutant{
+				pkg: modName + "/internal/billing", status: mutator.Lived, mutantType: mutator.ConditionalsNegation,
+				position: newPosition("parser.y", 1, 1),
+			}},
+			wantErrOut: []string{"example.com/app/internal/billing: efficacy 0.00% (0/1) is below 100.00%\n"},
 			wantCode:   10,
-		},
-		{
-			name:       "a key on the module root does not reach a run started in a subfolder",
-			packages:   map[string]any{modName: map[string]any{"efficacy": 100}},
-			callingDir: "internal/billing",
-			mutants:    halfKilled("billing.go"),
 		},
 		{
 			// As with the run-wide thresholds, a package with nothing scored
@@ -438,7 +434,7 @@ func TestPackageThresholds(t *testing.T) {
 			viper.Set(configuration.UnleashThresholdMCoverageKey, tc.coverage)
 			viper.Set(configuration.UnleashThresholdMinMutantsKey, tc.minMutants)
 
-			err := report.Do(report.Results{Module: modName, CallingDir: tc.callingDir, Mutants: tc.mutants, Elapsed: time.Minute})
+			err := report.Do(report.Results{Module: modName, Mutants: tc.mutants, Elapsed: time.Minute})
 
 			assertExitCode(t, err, tc.wantCode)
 			assertContainsInOrder(t, out.String(), tc.wantOut)

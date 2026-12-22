@@ -47,11 +47,15 @@ type OutputResult struct {
 	BaselineVerified   bool         `json:"baseline_verified"`
 
 	Baseline Baseline `json:"baseline"`
-	Verdict  Verdict  `json:"verdict"`
+	// Verdict is left out of the report of a shard, which is not judged, unless
+	// the shard itself failed.
+	Verdict *Verdict `json:"verdict,omitempty"`
 	// Diff is set under --diff, TestMap under --test-selection.
 	Diff    *Diff          `json:"diff,omitempty"`
 	TestMap *TestMap       `json:"test_map,omitempty"`
 	Config  map[string]any `json:"config"`
+	// Environment is what the run tested with.
+	Environment *Environment `json:"environment,omitempty"`
 	// Timeout is how long, in seconds, each mutant's tests were allowed.
 	Timeout float64 `json:"timeout,omitempty"`
 	// PackageTimeouts is how long, in seconds, the tests of each package timed
@@ -65,9 +69,17 @@ type OutputResult struct {
 type Shard struct {
 	Index int `json:"index"`
 	Count int `json:"count"`
-	// MutantsDigest is the same in every shard of a run: it covers the mutants
-	// of all of them.
-	MutantsDigest string `json:"mutants_digest,omitempty"`
+	// Digest is the same in every shard of a run: it covers the module's code
+	// and the mutants of all of them.
+	Digest string `json:"digest,omitempty"`
+}
+
+// Environment is the platform and the versions a run tested with.
+type Environment struct {
+	OS       string `json:"os"`
+	Arch     string `json:"arch"`
+	Go       string `json:"go"`
+	Gremlins string `json:"gremlins"`
 }
 
 // The Status values of a Baseline.

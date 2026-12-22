@@ -74,7 +74,9 @@ type Engine struct {
 	judged func(mutator.Mutator)
 	// shard is the share of the mutants the run tests.
 	shard shard.Shard
-	// listed hashes every mutant the walk found, whatever its shard.
+	// tree is the hash of the module's code, which the digest covers.
+	tree string
+	// listed hashes tree and every mutant the walk found, whatever its shard.
 	listed hash.Hash
 }
 
@@ -162,10 +164,11 @@ func WithJudged(f func(mutator.Mutator)) Option {
 	}
 }
 
-// WithShard restricts the run to the mutants of s.
-func WithShard(s shard.Shard) Option {
+// WithShard restricts the run to the mutants of s. tree is the hash of the
+// module's code, which the shards of a run share.
+func WithShard(s shard.Shard, tree string) Option {
 	return func(m Engine) Engine {
-		m.shard = s
+		m.shard, m.tree = s, tree
 
 		return m
 	}
@@ -215,12 +218,11 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 	case w := <-walked:
 		res.DiffUnmatched, res.WalkErr = mu.diffUnmatched(w.files), w.err
 		res.DiffFiles = mu.diffFiles(w.files)
-		res.MutantsDigest = hex.EncodeToString(mu.listed.Sum(nil))
+		res.Digest = hex.EncodeToString(mu.listed.Sum(nil))
 	default: // cancelled before the walk finished
 	}
 	res.Elapsed = time.Since(start)
 	res.Module = mu.module.Name
-	res.CallingDir = mu.module.CallingDir
 
 	return res
 }
@@ -230,6 +232,7 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 // root failing is returned, since then nothing was looked at.
 func (mu *Engine) walk() (map[string]bool, error) {
 	mu.listed = sha256.New()
+	_, _ = fmt.Fprintln(mu.listed, mu.tree)
 	walked := map[string]bool{}
 	err := fs.WalkDir(mu.fs, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {

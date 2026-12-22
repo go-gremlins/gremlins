@@ -24,6 +24,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -36,18 +38,36 @@ import (
 )
 
 type judgedReport struct {
-	Shard   *struct{ Index, Count int } `json:"shard"`
-	Verdict struct {
-		Pass bool `json:"pass"`
-	} `json:"verdict"`
-	Config map[string]any `json:"config"`
-	Files  []struct {
+	Shard       *struct{ Index, Count int } `json:"shard"`
+	Verdict     *struct{ Pass bool }        `json:"verdict"`
+	Config      map[string]any              `json:"config"`
+	Environment map[string]string           `json:"environment"`
+	scores
+	Files []struct {
 		Name      string `json:"file_name"`
 		Mutations []struct {
 			ID     string `json:"id"`
 			Status string `json:"status"`
 		} `json:"mutations"`
 	} `json:"files"`
+}
+
+// scores are the statistics of a report.
+type scores struct {
+	Efficacy     float64        `json:"test_efficacy"`
+	Coverage     float64        `json:"mutations_coverage"`
+	Total        int            `json:"mutants_total"`
+	Killed       int            `json:"mutants_killed"`
+	Lived        int            `json:"mutants_lived"`
+	NotViable    int            `json:"mutants_not_viable"`
+	NotCovered   int            `json:"mutants_not_covered"`
+	TimedOut     int            `json:"mutants_timed_out"`
+	RunTimedOut  int            `json:"mutants_run_timed_out"`
+	Errored      int            `json:"mutants_errored"`
+	Flaky        int            `json:"mutants_flaky"`
+	Skipped      int            `json:"mutants_skipped"`
+	Runnable     int            `json:"mutants_runnable"`
+	MutatorStats map[string]int `json:"mutator_statistics"`
 }
 
 // verdicts are the mutants of the report at path with their statuses, sorted.
@@ -131,8 +151,12 @@ func TestShardsMergeIntoTheWholeRun(t *testing.T) {
 		if err != nil {
 			t.Fatalf("want the shard to pass, got %v", err)
 		}
-		if r := readReport(t, output); r.Shard == nil || r.Shard.Index != i+1 || r.Shard.Count != 2 {
-			t.Errorf("want the report of shard %d/2, got %+v", i+1, r.Shard)
+		r := readReport(t, output)
+		if r.Shard == nil || r.Shard.Index != i+1 || r.Shard.Count != 2 || r.Verdict != nil {
+			t.Errorf("want the report of shard %d/2 with no verdict, got %+v", i+1, r)
+		}
+		if r.Total == 0 {
+			t.Errorf("want shard %d/2 to hold mutants", i+1)
 		}
 		args = append(args, output)
 	}
@@ -143,10 +167,17 @@ func TestShardsMergeIntoTheWholeRun(t *testing.T) {
 		t.Errorf("want the merge below the threshold, got %v", err)
 	}
 	merged := readReport(t, filepath.Join(dir, "merged.json"))
-	if want, got := readReport(t, whole).verdicts(), merged.verdicts(); len(want) == 0 || !slices.Equal(want, got) {
+	unsplit := readReport(t, whole)
+	if want, got := unsplit.verdicts(), merged.verdicts(); len(want) == 0 || !slices.Equal(want, got) {
 		t.Errorf("want the mutants of the whole run\n%q\ngot\n%q", want, got)
 	}
-	if merged.Shard != nil || merged.Verdict.Pass || merged.Config[configuration.UnleashShardKey] != "" {
+	if !reflect.DeepEqual(unsplit.scores, merged.scores) || merged.Killed == 0 || merged.Lived == 0 {
+		t.Errorf("want the statistics of the whole run\n%+v\ngot\n%+v", unsplit.scores, merged.scores)
+	}
+	if merged.Environment["os"] != runtime.GOOS || !reflect.DeepEqual(unsplit.Environment, merged.Environment) {
+		t.Errorf("want the environment of the whole run, got %v and %v", unsplit.Environment, merged.Environment)
+	}
+	if merged.Shard != nil || merged.Verdict == nil || merged.Verdict.Pass || merged.Config[configuration.UnleashShardKey] != "" {
 		t.Errorf("want a failed run that is no shard, got %+v", merged)
 	}
 	if merged.Config[configuration.UnleashOutputKey] != filepath.Join(dir, "merged.json") {
@@ -154,6 +185,36 @@ func TestShardsMergeIntoTheWholeRun(t *testing.T) {
 	}
 	if !strings.Contains(out, "LIVED CONDITIONALS_BOUNDARY at calc/calc.go:4:7") || !strings.Contains(out, "Test efficacy:") {
 		t.Errorf("want the mutants and the summary, got:\n%s", out)
+	}
+}
+
+// A deleted test leaves every mutant where it was, so only the hash of the code
+// tells the old report from the new ones.
+func TestMergeRefusesAShardOfOlderTests(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go tool")
+	}
+	root := rerunModule(t)
+	if err := os.RemoveAll(filepath.Join(root, "calc", "sub")); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	args := []string{"merge"}
+	for _, share := range []string{"1/2", "2/2"} {
+		output := filepath.Join(dir, share[:1]+".json")
+		if _, err := gremlins(t, "unleash", filepath.Join(root, "calc"), "--shard", share, "-o", output); err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, output)
+		if err := os.Remove(filepath.Join(root, "other", "other_test.go")); err != nil && share == "1/2" {
+			t.Fatal(err)
+		}
+	}
+
+	_, err := gremlins(t, args...)
+
+	if err == nil || !strings.Contains(err.Error(), "the module's code") {
+		t.Errorf("want the shards of different code refused, got %v", err)
 	}
 }
 
