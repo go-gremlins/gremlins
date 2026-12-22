@@ -64,7 +64,7 @@ func isBodyStart(s Site) bool {
 // file with line directives has none: the copies' own would undo them.
 func (r *rewriter) enclosingBody(fset *token.FileSet, n ast.Node) (bodyStart, bool) {
 	if slices.ContainsFunc(r.files, func(f *ast.File) bool {
-		return f.Pos() <= n.Pos() && n.Pos() < f.End() && hasLineDirective(f)
+		return fset.File(f.Pos()) == fset.File(n.Pos()) && hasLineDirective(f)
 	}) {
 		return bodyStart{}, false
 	}
@@ -106,7 +106,7 @@ func hasLineDirective(f *ast.File) bool {
 // bodyCopies rewrites the empty start b of a function body as a copy of the body
 // for each mutant of s.Members. inner gives the original text: b holds no site.
 func (r *rewriter) bodyCopies(s Site, b bodyStart, inner func(ast.Node) string) (string, error) {
-	if size := len(s.Muts) * int(b.body.End()-b.body.Pos()); size > maxCopies {
+	if size := len(s.Muts) * len(inner(srcRange{b.End(), b.body.Rbrace})); size > maxCopies {
 		return "", fmt.Errorf("%w: %d copies of a function body come to %d bytes", ErrUnsupported, len(s.Muts), size)
 	}
 	at := fmt.Sprintf("/*line :%d:%d*/", b.line, b.column)
@@ -196,7 +196,7 @@ func (r *rewriter) assignParams(body *ast.BlockStmt, st ast.Stmt, prefix string)
 		id, _ := x.(*ast.Ident)
 		// A name := does not declare is one this scope holds, and comes before
 		// the body only as a parameter, result or receiver.
-		if obj := r.info.Uses[id]; obj != nil && obj.Pos() < body.Lbrace {
+		if obj := r.info.Uses[id]; obj != nil && obj.Pos() < body.Lbrace { //nomutant:conditionals-boundary no name is declared at a brace
 			tmp := prefix + id.Name
 			params, tmps = append(params, id.Name), append(tmps, tmp)
 			edits = append(edits, textEdit{at: id, text: tmp})

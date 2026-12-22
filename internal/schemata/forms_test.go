@@ -296,6 +296,9 @@ func TestNewRewriterConstants(t *testing.T) {
 	ab := mutator.ArithmeticBase
 	cn := mutator.ConditionalsNegation
 	ib := mutator.InvertBitwise
+	body := func(size int) string {
+		return "const c = 1 + 2; return `" + strings.Repeat("a", size-len("const c = 1 + 2; return ``")) + "`"
+	}
 	runRewriterCases(t, map[string]rewriterCase{
 		"typed":            {src: "import \"time\"\nfunc f() time.Duration { return 2 * time.Second }", tok: token.MUL, muts: []mutator.Type{ab}, want: "_zzConst(1, 2 * time.Second, ((2) / (time.Second)))"},
 		"context":          {src: "func f() uint8 { return 6 / 2 }", tok: token.QUO, muts: []mutator.Type{ab}, want: "_zzConst[uint8](1, 6 / 2, ((6) * (2)))"},
@@ -314,8 +317,13 @@ func TestNewRewriterConstants(t *testing.T) {
 		"local_const_id":   {src: "func f() { const c = 1 + 2 }", tok: token.ADD, muts: []mutator.Type{mutator.ConditionalsBoundary}, refusal: "no form for"},
 		"line_directive":   {src: "func f() {\n//line x.y:7\nconst c = 1 + 2\n}", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "constant +"},
 		"line_directive_2": {src: "func f() { const c = /*line x.y:7:1*/ 1 + 2 }", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "constant +"},
-		"big_body":         {src: "func f() string { const c = 1 + 2; return `" + strings.Repeat("a", 1<<20) + "` }", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "1 copies of a function body"},
+		"big_body":         {src: "func f() string {" + body(1<<20+1) + "}", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "1 copies of a function body"},
+		"largest_body":     {src: "func f() string {" + body(1<<20) + "}", tok: token.ADD, muts: []mutator.Type{ab}, want: "if _zzActive == 1 { _zzReached(); /*line :3:18*/" + strings.Replace(body(1<<20), "1 + 2", "((1) - (2))", 1) + " }; /*line :3:18*/"},
+		"local_lines":      {src: "func f() {\n\tconst c = 1 +\n\t\t(2 +\n\t\t\t3)\n}", tok: token.ADD, muts: []mutator.Type{ab}, want: "if _zzActive == 1 { _zzReached(); /*line :3:11*/\n\tconst c = (\n(1) - ((2 +\n\t\t\t3)))\n; return }; /*line :3:11*/"},
 		"param_length":     {src: "func f(a [1 + 2]int) {}", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "constant +"},
+		"slice_value":      {src: "func f() []int { return []int{0: 1 + 2} }", tok: token.ADD, muts: []mutator.Type{ab}, want: "_zzConst[int](1, 1 + 2, ((1) - (2)))"},
+		"map_key_call":     {src: "func f(g func(int) int) any { return map[int]int{g(1 + 2): 0} }", tok: token.ADD, muts: []mutator.Type{ab}, want: "_zzConst[int](1, 1 + 2, ((1) - (2)))"},
+		"any_conversion":   {src: "func f() any { return any(1 + 2) }", tok: token.ADD, muts: []mutator.Type{ab}, want: "_zzConst[int](1, 1 + 2, ((1) - (2)))"},
 		"const_decl":       {src: "const c = 1 + 2", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "constant +"},
 		"array_length":     {src: "var a [1 + 2]int", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "constant +"},
 		"slice_index":      {src: "var a = []int{1 + 2: 3}", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "constant +"},
