@@ -208,7 +208,8 @@ type closure struct {
 func (cl closure) unchanged() bool {
 	d, err := closureDigest(cl.files)
 
-	return cl.err == nil && err == nil && d == cl.digest
+	// A closure that failed has no digest, so it matches nothing.
+	return err == nil && d == cl.digest
 }
 
 // closureFile is one file of a closure: its name in the digest, by import
@@ -686,12 +687,12 @@ func (c *Cache) listClosure(pkg string) (string, []closureFile, error) {
 		}
 		name, _, _ := strings.Cut(p.ImportPath, " ")
 		_, inModule := relUnder(c.modRoots, p.Dir)
-		// Another module's go.mod sets the language version its code is
-		// compiled with.
-		if p.Module != nil && p.Module.GoMod != "" && !inModule {
-			files["gomod/"+p.Module.Path] = p.Module.GoMod
-		}
 		if !inModule {
+			// Another module's go.mod sets the language version its code is
+			// compiled with. One vendored by a workspace has none.
+			if p.Module != nil {
+				files["gomod/"+p.Module.Path] = p.Module.GoMod
+			}
 			for _, f := range slices.Concat(p.GoFiles, p.CgoFiles, p.CFiles, p.CXXFiles, p.MFiles, p.HFiles,
 				p.FFiles, p.SFiles, p.SwigFiles, p.SwigCXXFiles, p.SysoFiles, p.EmbedFiles) {
 				// An absolute path is one the go command generated, such as the

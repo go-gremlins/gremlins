@@ -113,7 +113,9 @@ func TestSchemaFakeBinary(_ *testing.T) {
 		_ = child.Start()
 		os.Exit(0)
 	case "sleep":
-		time.Sleep(time.Minute)
+		// Past the backstop, and short enough that a run nothing ends fails
+		// its test before the test's own timeout.
+		time.Sleep(20 * time.Second)
 		os.Exit(0)
 	case "signal":
 		p, _ := os.FindProcess(os.Getpid())

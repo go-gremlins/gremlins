@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -105,6 +106,26 @@ func TestReusableReMapsWhenAKeptBlockIsInNoDeclaration(t *testing.T) {
 	kept, ok := reusable(cached, now)
 	if !ok || len(kept) != 1 {
 		t.Errorf("want TestG kept, got %v %v", kept, ok)
+	}
+}
+
+// A kept function that moved down takes both ends of its blocks along.
+func TestReusableMovesBlocksWithTheirFunction(t *testing.T) {
+	was := sourcePrint{Shell: "s", Decls: map[string]declPrint{
+		"a.go:F": {Hash: "1", File: "a.go", Start: 3, End: 5},
+		"a.go:G": {Hash: "1", File: "a.go", Start: 7, End: 12},
+	}}
+	now := sourcePrint{Shell: "s", Decls: map[string]declPrint{
+		"a.go:F": {Hash: "2", File: "a.go", Start: 3, End: 8},
+		"a.go:G": {Hash: "1", File: "a.go", Start: 10, End: 15},
+	}}
+	cached := cachedPackage{Source: was, Tests: map[string]Profile{"TestG": {"a.go": {{StartLine: 8, EndLine: 11}}}}}
+
+	kept, ok := reusable(cached, now)
+
+	want := map[string]Profile{"TestG": {"a.go": {{StartLine: 11, EndLine: 14}}}}
+	if !ok || !reflect.DeepEqual(kept, want) {
+		t.Errorf("want %v kept, got %v %v", want, kept, ok)
 	}
 }
 
@@ -224,6 +245,7 @@ func TestUnder(t *testing.T) {
 	}{
 		{filepath.Join(dir, "src"), dir, true},
 		{dir, dir, true},
+		{filepath.Dir(dir), dir, false},
 		{filepath.Join(dir, "..", "rootless"), dir, false},
 		{dir, "", false},
 	}
@@ -314,6 +336,23 @@ func TestASymlinkedFileIsHashedThroughTheLink(t *testing.T) {
 	writeFile(t, target, "package calc\n\nvar Rate = 3\n")
 	if after, _ := hashDirectory(dir); !ok || after == before {
 		t.Error("want a dependency's linked file in its directory's hash")
+	}
+}
+
+// A link to nothing, such as an editor's lock file, is no file to hash.
+func TestADanglingLinkIsLeftOut(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "calc.go"), "package calc\n")
+	before, _ := hashDirectory(dir)
+	if err := os.Symlink(filepath.Join(dir, "missing"), filepath.Join(dir, ".#calc.go")); err != nil {
+		t.Fatal(err)
+	}
+
+	if after, ok := hashDirectory(dir); !ok || after != before {
+		t.Errorf("want the dangling link left out of the directory's hash, got ok %v", ok)
 	}
 }
 
