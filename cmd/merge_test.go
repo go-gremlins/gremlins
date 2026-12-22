@@ -226,6 +226,7 @@ func TestUnleashRefusesAShardNobodyCanMerge(t *testing.T) {
 	}{
 		"not a shard":   {args: []string{"--shard", "3/2", "-o", "r.json"}, want: `--shard: "3/2" is not a shard`},
 		"no report":     {args: []string{"--shard", "1/2"}, want: "--shard needs --output"},
+		"a page":        {args: []string{"--shard", "1/2", "-o", "r.html"}, want: "--output is in the format html"},
 		"with --mutant": {args: []string{"--shard", "1/2", "-o", "r.json", "--mutant", "a.go:F:X#1"}, want: "--shard cannot split the mutants --mutant picks"},
 	}
 	for name, tt := range tests {
@@ -321,6 +322,7 @@ func TestMergeFails(t *testing.T) {
 	}{
 		"no report":                    {want: "requires at least 1 arg"},
 		"an unknown format":            {args: []string{report, "--output-format", "xml"}, want: "--output-format"},
+		"a page":                       {args: []string{report, "-o", filepath.Join(dir, "r.html")}, want: "--output is in the format html"},
 		"an output it would read":      {args: []string{report, "-o", report}, want: "is also one of the reports to merge"},
 		"a directory as its output":    {args: []string{report, "-o", dir}, want: "is a directory"},
 		"an output it cannot write":    {args: []string{shardFile(t, ""), "-o", filepath.Join(dir, "no", "r.jsonl")}, want: "impossible to write the --output report"},

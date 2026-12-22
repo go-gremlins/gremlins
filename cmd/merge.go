@@ -71,7 +71,7 @@ func runMerge(paths []string, out mergeOutput) error {
 	if out.output == report.Stdout {
 		log.InfoToErr()
 	}
-	if _, err := report.OutputFormat(); err != nil {
+	if err := report.CheckSplitFormat(); err != nil {
 		return err
 	}
 	if err := keepInputs(paths, out.output); err != nil {

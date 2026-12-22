@@ -151,6 +151,8 @@ make clean
    (`ApplyMutation`)
 5. Add configuration key in `internal/configuration/`
 6. Update flag registration in `cmd/unleash.go`
+7. Give it a schemata form and a fixture, or a reason to have none, as in
+   "Adding a mutator" in `docs/CONTRIBUTING.md`
 
 ### Important Patterns
 

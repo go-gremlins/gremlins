@@ -108,9 +108,6 @@ func writeReport(t *testing.T, results report.Results, name string) string {
 	if _, err := doLogged(t, results); err != nil {
 		t.Fatalf("want the shard to pass, got %v", err)
 	}
-	if err := stream.Close(); err != nil {
-		t.Fatal(err)
-	}
 
 	return path
 }
@@ -346,6 +343,27 @@ func TestMergeRefusesWhatIsNotOneWholeRun(t *testing.T) {
 				t.Errorf("want an error with %q, got %v", tt.want, err)
 			}
 		})
+	}
+}
+
+// Only Gremlins' own formats can be merged, or written without the source.
+func TestSplitRunsReportInTheFormatsOfGremlins(t *testing.T) {
+	defer viper.Reset()
+	for format, want := range map[string]string{
+		"":         "",
+		"json":     "",
+		"jsonl":    "",
+		"html":     "in the format html",
+		"elements": "in the format elements",
+		"xml":      "unknown format",
+	} {
+		viper.Set(configuration.UnleashOutputFormatKey, format)
+
+		err := report.CheckSplitFormat()
+
+		if (err == nil) != (want == "") || (err != nil && !strings.Contains(err.Error(), want)) {
+			t.Errorf("%q: want an error with %q, got %v", format, want, err)
+		}
 	}
 }
 

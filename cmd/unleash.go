@@ -284,7 +284,7 @@ func runShard() (shard.Shard, error) {
 		return s, fmt.Errorf("--%s needs --%s: 'gremlins %s' checks the thresholds over the shards' reports", paramShard, paramOutput, mergeName)
 	}
 
-	return s, nil
+	return s, report.CheckSplitFormat()
 }
 
 // origin is what the run tests with and, for a shard, the hash of the code it
@@ -411,10 +411,8 @@ func selectMutants(mod gomodule.GoModule, prefixes []string) (gomodule.GoModule,
 	if err != nil {
 		return mod, sel, fmt.Errorf("cannot list the module's mutants for --%s: %w", paramMutant, err)
 	}
-	files := map[string]string{}
 	var ids []string
 	for _, m := range found {
-		files[m.ID()] = m.Position().Filename
 		ids = append(ids, m.ID())
 	}
 	for _, prefix := range prefixes {
@@ -423,7 +421,9 @@ func selectMutants(mod gomodule.GoModule, prefixes []string) (gomodule.GoModule,
 			return mod, sel, err
 		}
 		sel.ids = append(sel.ids, id)
-		if dir := path.Dir(files[id]); !slices.Contains(sel.dirs, dir) {
+		// Not from the mutant's Position: a //line directive can move that.
+		file, _, _ := strings.Cut(id, ":")
+		if dir := path.Dir(file); !slices.Contains(sel.dirs, dir) {
 			sel.dirs = append(sel.dirs, dir)
 		}
 	}
@@ -765,7 +765,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramCoverageProfileOut, CfgKey: configuration.UnleashCoverageProfileOutKey, DefaultV: "", Usage: "save the coverage profile of a green run here, with a fingerprint of the tree, for a later --coverage-profile"},
 		{Name: paramDiff, CfgKey: configuration.UnleashDiffRef, Shorthand: "D", DefaultV: "", Usage: "diff base: a git ref, or a jj revision in a jj repository"},
 		{Name: paramOutput, CfgKey: configuration.UnleashOutputKey, Shorthand: "o", DefaultV: "", Usage: "set the output file for machine readable results, - for stdout"},
-		{Name: paramOutputFormat, CfgKey: configuration.UnleashOutputFormatKey, DefaultV: "", Usage: "the format of --output, allowed values - 'json', 'jsonl' for one line per mutant as it finishes; empty means by the file's extension, json for any but .jsonl"},
+		{Name: paramOutputFormat, CfgKey: configuration.UnleashOutputFormatKey, DefaultV: "", Usage: "the format of --output, allowed values - 'json', 'jsonl' for one line per mutant as it finishes, 'elements' for the mutation-testing-elements JSON that Stryker uses, 'html' for a page to open in a browser; empty means by the file's extension, .jsonl or .html, json for any other"},
 		{Name: paramCIOutput, CfgKey: configuration.UnleashCIOutputKey, DefaultV: "", Usage: "append the results as key=value lines to this file; meant for gremlins-action, which passes $GITHUB_OUTPUT"},
 		{Name: paramIntegrationMode, CfgKey: configuration.UnleashIntegrationMode, Shorthand: "i", DefaultV: false, Usage: "makes Gremlins run the complete test suite for each mutation"},
 		{Name: paramExcludeFiles, CfgKey: configuration.UnleashExcludeFiles, Shorthand: "E", DefaultV: []string{}, Usage: "leave out the files whose path from the module root matches this regexp; repeat the flag for several"},

@@ -54,7 +54,8 @@ Writes the merged report to this file, or to standard output with `-`, in the fo
 :material-flag: `--output-format` · :material-sign-direction: Default: empty - by the extension of `--output`
 
 The format of `--output`, `json` or `jsonl`, as for [`unleash`](unleash/index.md#output-format). The shards' reports
-can be in either.
+can be in either. The `html` and `elements` formats show the source code, which the reports don't hold, so neither a
+shard nor `merge` can write them.
 
 ### CI output
 
