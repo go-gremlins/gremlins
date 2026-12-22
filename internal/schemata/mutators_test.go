@@ -64,7 +64,10 @@ var fixtures = []fixture{
 			mutator.IncrementDecrement, mutator.InvertNegatives, mutator.InvertBitwise, mutator.InvertLogical,
 		},
 		// recover still catching, and the side-effecting key evaluated once.
-		prints: []string{"Recovered: true", "IncMap: [map[k:1] 1]", "Closures: [0 1 2]", "Order: [false 6]"},
+		prints: []string{
+			"Recovered: bool(true)", `IncMap: [map[string]int(map[string]int{"k":1}) int(1)]`,
+			"Closures: []int([]int{0, 1, 2})", "Order: [bool(false) int(6)]",
+		},
 		silent: map[string]int{
 			// An increment of a nil map panics either way.
 			"IncNilMap INCREMENT_DECREMENT": 1,
@@ -87,9 +90,10 @@ var fixtures = []fixture{
 		silent: map[string]int{"InCase REMOVE_SELF_ASSIGNMENTS": 1},
 		// Each side effect once, the label taken, the closures per iteration.
 		prints: []string{
-			"AddAssignSideEffectLHS: [[1 4 3] 1]", "AddAssignSideEffectRHS: [6 1]",
-			"MapAssignNamedMap: [map[a:9 b:9] 2]", "LabelledAssign: [4 13]", "ForPostAddAssign: [0 3 6 9]",
-			"SimpleShiftConst: [[48 6 96 6] map[0:48 1:1 2:24] 128 33]",
+			"AddAssignSideEffectLHS: [[]int([]int{1, 4, 3}) int(1)]", "AddAssignSideEffectRHS: [int(6) int(1)]",
+			`MapAssignNamedMap: [stmt.counts(stmt.counts{"a":9, "b":9}) int(2)]`, "LabelledAssign: []int([]int{4, 13})",
+			"ForPostAddAssign: []int([]int{0, 3, 6, 9})",
+			"SimpleShiftConst: [[]uint([]uint{0x30, 0x6, 0x60, 0x6}) map[int]uint(map[int]uint{0:0x30, 1:0x1, 2:0x18}) uint8(0x80) uint8(0x21)]",
 		},
 	},
 	{
@@ -117,7 +121,7 @@ var fixtures = []fixture{
 			mutator.InvertNegatives, mutator.InvertBitwise, mutator.InvertLogical,
 		},
 		prints: []string{
-			"Group: []interface {}{19}", "Rune: []interface {}{98, 3, 0x61}", "TypeOnly: []interface {}{3, 0x6}",
+			"Group: [int(19)]", "Rune: [int32(98) float64(3) uint8(0x61)]", "TypeOnly: [int(3) uintptr(0x6)]",
 			"PanicsShort: recovered runtime error: index out of range [2] with length 1",
 		},
 		refused: map[string]int{
@@ -156,7 +160,7 @@ var fixtures = []fixture{
 		},
 		// The lengths are above 0 once their statement has assigned.
 		silent: map[string]int{"ShiftEntry CONDITIONALS_BOUNDARY": 2},
-		prints: []string{"GuardNil: false", "Sum: a b c 7"},
+		prints: []string{"GuardNil: bool(false)", "Sum: a b c int(7)"},
 	},
 }
 

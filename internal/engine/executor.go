@@ -99,6 +99,7 @@ type MutantExecutorDealer struct {
 	shortFirstRuns       bool
 	testCPU              int
 	confirmKills         int
+	equivalence          *equivalence
 	progress             Progress
 	prepare              prepareFunc
 	tally                *schemaTally
@@ -237,6 +238,9 @@ func NewExecutorDealer(ctx context.Context, mod gomodule.GoModule, wdd workdir.D
 
 	for _, opt := range opts {
 		jd = opt(jd)
+	}
+	if configuration.Get[bool](configuration.UnleashDetectEquivalentKey) {
+		jd.equivalence = newEquivalence(jd)
 	}
 	// Integration mode runs every package's tests, so only the whole run's
 	// time fits it.
@@ -424,6 +428,7 @@ func (m MutantExecutorDealer) NewExecutor(mut mutator.Mutator, outCh chan<- muta
 		testMemoryLimit:   m.testMemoryLimit,
 		cache:             m.cache,
 		confirmKills:      m.confirmKills,
+		equivalence:       m.equivalence,
 		progress:          m.progress,
 	}
 
@@ -454,6 +459,7 @@ type mutantExecutor struct {
 	integrationMode   bool
 	testCPU           int
 	confirmKills      int
+	equivalence       *equivalence
 	progress          Progress
 }
 
@@ -512,10 +518,23 @@ func (m *mutantExecutor) Start(w *workerpool.Worker) {
 	if status != mutator.Killed {
 		m.mutant.SetKilledBy(nil)
 	}
-	m.mutant.SetStatus(status)
+	m.mutant.SetStatus(m.settle(status))
 	m.mutant.SetOutcome(outcome)
 
 	m.outCh <- m.mutant
+}
+
+// settle is the status a verdict ends in: a LIVED mutant is EQUIVALENT when
+// --detect-equivalent finds that no test could have killed it. It then names
+// no tests, which would read as the ones to strengthen.
+func (m *mutantExecutor) settle(status mutator.Status) mutator.Status {
+	if status == mutator.Lived && m.equivalence.proves(m.runCtx, m.mutant) {
+		m.mutant.SetTestsRun(nil)
+
+		return mutator.Equivalent
+	}
+
+	return status
 }
 
 // judge returns the mutant's verdict, and what its tests found besides: from

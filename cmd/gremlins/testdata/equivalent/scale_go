@@ -1,0 +1,21 @@
+package equivalent
+
+// Same is x whichever operator it uses: its mutant is EQUIVALENT.
+func Same(x int) int {
+	return x * 1
+}
+
+// Twice is different with its mutant, which the test doesn't check.
+func Twice(x int) int {
+	return x * 2
+}
+
+// half is only ever inlined, into a call that its mutant doesn't change.
+func half(x int) int {
+	return x * 2
+}
+
+// Zero is 0 either way.
+func Zero() int {
+	return half(0)
+}
