@@ -69,12 +69,10 @@ func (r *rewriter) enclosingBody(fset *token.FileSet, n ast.Node) (bodyStart, bo
 		return bodyStart{}, false
 	}
 	child := n
-	for p, ok := r.parent(n); ok; child, p = p, r.parents[p] {
+	for p, _ := r.parent(n); p != nil; child, p = p, r.parents[p] {
 		var body *ast.BlockStmt
 		var typ *ast.FuncType
 		switch p := p.(type) {
-		case nil:
-			return bodyStart{}, false
 		case *ast.FuncDecl:
 			body, typ = p.Body, p.Type
 		case *ast.FuncLit:
@@ -109,24 +107,19 @@ func (r *rewriter) bodyCopies(s Site, b bodyStart, inner func(ast.Node) string) 
 	if size := len(s.Muts) * len(inner(srcRange{b.End(), b.body.Rbrace})); size > maxCopies {
 		return "", fmt.Errorf("%w: %d copies of a function body come to %d bytes", ErrUnsupported, len(s.Muts), size)
 	}
+	muts, err := constMutants(s)
+	if err != nil {
+		return "", err
+	}
 	at := fmt.Sprintf("/*line :%d:%d*/", b.line, b.column)
 	var out strings.Builder
-	for _, m := range s.Members {
-		for _, mu := range m.Muts {
-			if mu.ID < 1 {
-				return "", fmt.Errorf("%w: mutant ID %d, but IDs start at 1", ErrUnsupported, mu.ID)
-			}
-			to, ok := constMutation(mu.Type, m.Tok)
-			if !ok {
-				return "", fmt.Errorf("%w: no form for %s at %s", ErrUnsupported, mu.Type, m.Tok)
-			}
-			fmt.Fprintf(&out, "if %sActive == %d { %sReached(); %s", r.prefix, mu.ID, r.prefix, at)
-			out.WriteString(r.copyBody(b.body, m.Node, to, r.prefix+strconv.Itoa(mu.ID)+"_", inner))
-			if !b.results {
-				out.WriteString("; return")
-			}
-			out.WriteString(" }; ")
+	for _, m := range muts {
+		fmt.Fprintf(&out, "if %sActive == %d { %sReached(); %s", r.prefix, m.id, r.prefix, at)
+		out.WriteString(r.copyBody(b.body, m.node, m.to, r.prefix+strconv.Itoa(m.id)+"_", inner))
+		if !b.results {
+			out.WriteString("; return")
 		}
+		out.WriteString(" }; ")
 	}
 
 	return out.String() + at, nil

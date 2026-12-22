@@ -469,33 +469,38 @@ func TestMirrorConstraintsMatchTheHelpers(t *testing.T) {
 // the helpers would read as "no mutant": it could never run.
 func TestNewRewriterRefusesMutantIDZero(t *testing.T) {
 	t.Parallel()
-	src := []byte("package p\n\nfunc f(a, b int) int { return a + b }\n")
-	fset := token.NewFileSet()
-	f, info := typeCheck(t, fset, "p.go", src)
-	var add ast.Node
-	ast.Inspect(f, func(n ast.Node) bool {
-		if b, ok := n.(*ast.BinaryExpr); ok {
-			add = b
-		}
-
-		return true
-	})
-	site := schemata.Site{Node: add, Tok: token.ADD, Muts: []schemata.Mutant{{ID: 0, Type: mutator.ArithmeticBase}}}
-	rw := schemata.NewRewriter(info, []*ast.File{f}, testPrefix, &schemata.HelperSet{})
-	_, err := rw(site, func(n ast.Node) string {
-		return string(src[fset.Position(n.Pos()).Offset:fset.Position(n.End()).Offset])
-	})
-	if !errors.Is(err, schemata.ErrUnsupported) || !strings.Contains(err.Error(), "IDs start at 1") {
-		t.Errorf("got %v, want ErrUnsupported naming the ID rule", err)
+	for name, sum := range map[string]string{"variables": "a + b", "constant": "2 + 3"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			src := []byte("package p\n\nfunc f(a, b int) int { return " + sum + " }\n")
+			fset := token.NewFileSet()
+			f, info := typeCheck(t, fset, "p.go", src)
+			sites := discoverGrouped(fset, f, info)
+			for _, s := range slices.Concat(sites, sites[0].Members) {
+				for i := range s.Muts {
+					s.Muts[i].ID = 0
+				}
+			}
+			rw := schemata.NewRewriter(info, []*ast.File{f}, testPrefix, &schemata.HelperSet{})
+			_, err := rw(sites[0], func(n ast.Node) string {
+				return string(src[fset.Position(n.Pos()).Offset:fset.Position(n.End()).Offset])
+			})
+			if !errors.Is(err, schemata.ErrUnsupported) || !strings.Contains(err.Error(), "IDs start at 1") {
+				t.Errorf("got %v, want ErrUnsupported naming the ID rule", err)
+			}
+		})
 	}
 }
 
 func TestNewRewriterRefusesOtherNodes(t *testing.T) {
 	t.Parallel()
 	site := schemata.Site{Node: &ast.Ident{Name: "x"}, Tok: token.ADD, Muts: []schemata.Mutant{{ID: 1, Type: mutator.ArithmeticBase}}}
+	statement := schemata.Site{Node: &ast.EmptyStmt{}, Muts: site.Muts, Members: []schemata.Site{site}}
 	rw := schemata.NewRewriter(newInfo(), nil, testPrefix, &schemata.HelperSet{})
-	if _, err := rw(site, func(ast.Node) string { return "" }); !errors.Is(err, schemata.ErrUnsupported) {
-		t.Errorf("got %v, want ErrUnsupported", err)
+	for _, s := range []schemata.Site{site, statement} {
+		if _, err := rw(s, func(ast.Node) string { return "" }); !errors.Is(err, schemata.ErrUnsupported) {
+			t.Errorf("%T: got %v, want ErrUnsupported", s.Node, err)
+		}
 	}
 }
 

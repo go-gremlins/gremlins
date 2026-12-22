@@ -29,15 +29,13 @@ func (r *rewriter) typeName(t types.Type, pos token.Pos) (string, error) {
 	if !ok {
 		return r.spell(t, pos)
 	}
-	if untyped(b) {
-		return "", fmt.Errorf("%w: %v has no type of its own", ErrUnsupported, t)
-	}
 	scope, err := r.scopeAt(pos)
 	if err != nil {
 		return "", err
 	}
-	if _, obj := scope.LookupParent(b.Name(), pos); obj != types.Universe.Lookup(b.Name()) {
-		return "", fmt.Errorf("%w: %s is shadowed at the site", ErrUnsupported, b.Name())
+	// No name at all leads to an untyped type.
+	if _, obj := scope.LookupParent(b.Name(), pos); obj == nil || obj != types.Universe.Lookup(b.Name()) {
+		return "", fmt.Errorf("%w: %s is shadowed or no type name at the site", ErrUnsupported, b.Name())
 	}
 
 	return b.Name(), nil
