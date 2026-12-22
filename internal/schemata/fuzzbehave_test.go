@@ -23,12 +23,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"hash/fnv"
 	"io"
 	"math"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -63,11 +65,19 @@ func (c *fuzzCall) hash() uint32 {
 //
 // sel picks the function whose hash is the next one. The values become its
 // arguments, each wrapped to its parameter's type.
+//
+// Without -fuzz, only Linux runs the seeds: they start a process per mutant,
+// which takes minutes on Windows, and TestSchemaMatchesPlain runs every mutant on
+// each system. The inputs under testdata/fuzz run everywhere.
 func FuzzSchemaMatchesPlain(f *testing.F) {
 	skipBuilds(f)
 	calls := fuzzCalls(f)
 	nan, inf := math.NaN(), math.Inf(1)
-	for _, c := range calls {
+	seeded := calls
+	if fuzz := flag.Lookup("test.fuzz"); runtime.GOOS != "linux" && (fuzz == nil || fuzz.Value.String() == "") {
+		seeded = nil
+	}
+	for _, c := range seeded {
 		sel := c.hash()
 		f.Add(sel, int64(1), int64(2), uint64(3), uint64(1), 1.5, 2.0, "a", "b", false, true)
 		f.Add(sel, int64(1), int64(0), uint64(2), uint64(1), 1.0, 0.5, "b", "a", false, false)

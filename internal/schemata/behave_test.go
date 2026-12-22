@@ -57,16 +57,22 @@ func TestSchemaMatchesPlain(t *testing.T) {
 					t.Errorf("the schema without a mutant printed\n%s\nthe original printed\n%s", got, original)
 				}
 			})
-			for _, m := range h.Mutants {
-				t.Run(m.String(), func(t *testing.T) {
-					t.Parallel()
-					want := runFixture(t, m.Plain)
-					got := runFixture(t, h.Schema, "GREMLINS_MUTANT="+strconv.Itoa(m.ID))
-					if !bytes.Equal(got, want) {
-						t.Errorf("the schema printed\n%s\nthe plain mutant printed\n%s", got, want)
-					}
-				})
-			}
+			silent := make([]bool, len(h.Mutants))
+			// The group ends when its parallel tests have.
+			t.Run("mutants", func(t *testing.T) {
+				for i, m := range h.Mutants {
+					t.Run(m.String(), func(t *testing.T) {
+						t.Parallel()
+						want := runFixture(t, m.Plain)
+						silent[i] = bytes.Equal(want, original)
+						got := runFixture(t, h.Schema, "GREMLINS_MUTANT="+strconv.Itoa(m.ID))
+						if !bytes.Equal(got, want) {
+							t.Errorf("the schema printed\n%s\nthe plain mutant printed\n%s", got, want)
+						}
+					})
+				}
+			})
+			checkSilent(t, fx, h, silent)
 		})
 	}
 }
@@ -92,6 +98,31 @@ func checkMutants(t *testing.T, fx fixture, h *harness) {
 	}
 	if !maps.Equal(h.Refused, fx.refused) {
 		t.Errorf("the schema has no form for %v, want %v", h.Refused, fx.refused)
+	}
+}
+
+// checkSilent requires the mutants of h that print what the original prints,
+// which silent marks, to be the ones fx says do.
+func checkSilent(t *testing.T, fx fixture, h *harness, silent []bool) {
+	t.Helper()
+	found := map[string][]string{}
+	for i, m := range h.Mutants {
+		if silent[i] {
+			site := m.Function + " " + m.Type.String()
+			found[site] = append(found[site], m.String())
+		}
+	}
+	for site, muts := range found {
+		if len(muts) != fx.silent[site] {
+			t.Errorf("%d mutants of %s print what the original prints, want %d: "+
+				"have TestPrint call it with values that tell them apart, or add them to silent: %v",
+				len(muts), site, fx.silent[site], muts)
+		}
+	}
+	for site, want := range fx.silent {
+		if len(found[site]) == 0 {
+			t.Errorf("no mutant of %s prints what the original prints, want %d", site, want)
+		}
 	}
 }
 

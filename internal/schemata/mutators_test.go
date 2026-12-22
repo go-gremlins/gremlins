@@ -48,8 +48,11 @@ type fixture struct {
 	// prints are lines the original must print, those that show the fixture
 	// still exercises what it is there for.
 	prints []string
-	// noFuzz are the functions not to call with random values, and why.
-	noFuzz map[string]string
+	// silent is how many mutants of a function, by "Function TYPE", TestPrint
+	// prints the same for as for the original, because they change nothing it
+	// could print. Any other such mutant fails the harness, which would not tell
+	// a schemata form that does nothing from a right one.
+	silent map[string]int
 }
 
 // fixtures are the modules the harness runs. A new mutator's goes here.
@@ -62,6 +65,14 @@ var fixtures = []fixture{
 		},
 		// recover still catching, and the side-effecting key evaluated once.
 		prints: []string{"Recovered: true", "IncMap: [map[k:1] 1]", "Closures: [0 1 2]", "Order: [false 6]"},
+		silent: map[string]int{
+			// An increment of a nil map panics either way.
+			"IncNilMap INCREMENT_DECREMENT": 1,
+			// 6 < 3 and 6 <= 3: the call changes x first.
+			"Order CONDITIONALS_BOUNDARY": 1,
+			// The guard is for the mutants of the loop: the original never reaches it.
+			"Closures CONDITIONALS_BOUNDARY": 1,
+		},
 	},
 	{
 		name: "stmt",
@@ -72,6 +83,8 @@ var fixtures = []fixture{
 		// The helper form of a shift whose count is a constant, with its
 		// x = count mutant.
 		mutants: map[string]int{"SimpleShiftConst REMOVE_SELF_ASSIGNMENTS": 9},
+		// x is 1 there: x *= y and x = y are the same.
+		silent: map[string]int{"InCase REMOVE_SELF_ASSIGNMENTS": 1},
 		// Each side effect once, the label taken, the closures per iteration.
 		prints: []string{
 			"AddAssignSideEffectLHS: [[1 4 3] 1]", "AddAssignSideEffectRHS: [6 1]",
@@ -104,9 +117,14 @@ var fixtures = []fixture{
 		prints:   []string{"Mask: [7 18446744073709551615]", "Third: [1 0]", "Neg: -32", "Typed: 13", "Len: 5"},
 	},
 	{
-		// Operands that print their name, in the forms of every mutator.
-		name:     "operands",
-		mutators: mutator.Types,
+		// Operands that print their name, in the forms of the mutators above.
+		name: "operands",
+		mutators: []mutator.Type{
+			mutator.ArithmeticBase, mutator.ConditionalsBoundary, mutator.ConditionalsNegation,
+			mutator.IncrementDecrement, mutator.InvertAssignments, mutator.InvertBitwise,
+			mutator.InvertBitwiseAssignments, mutator.InvertLogical, mutator.InvertLoopControl,
+			mutator.InvertNegatives, mutator.RemoveSelfAssignments,
+		},
 		// Those a helper would evaluate before a call or a panic that comes first
 		// in the plain source.
 		refused: map[string]int{
@@ -116,6 +134,8 @@ var fixtures = []fixture{
 			"Panics ARITHMETIC_BASE": 4, "Panics INVERT_BITWISE": 1, "Store ARITHMETIC_BASE": 3,
 			"Compare CONDITIONALS_NEGATION": 1,
 		},
+		// The lengths are above 0 once their statement has assigned.
+		silent: map[string]int{"ShiftEntry CONDITIONALS_BOUNDARY": 2},
 		prints: []string{"GuardNil: false", "Sum: a b c 7"},
 	},
 }
