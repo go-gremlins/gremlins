@@ -125,6 +125,11 @@ func unleashFlagCases() []unleashFlagCase {
 			defValue:  "false",
 		},
 		{
+			name:     "exclude-calls",
+			flagType: "stringArray",
+			defValue: "[]",
+		},
+		{
 			name:     "mutant",
 			flagType: "string",
 			defValue: "",
@@ -148,7 +153,7 @@ func unleashFlagCases() []unleashFlagCase {
 		{
 			name:     "invert-bitwise",
 			flagType: "bool",
-			defValue: "false",
+			defValue: "true",
 		},
 		{
 			name:     "invert-bitwise-assignments",
@@ -164,7 +169,7 @@ func unleashFlagCases() []unleashFlagCase {
 		{
 			name:     "invert-loop-control",
 			flagType: "bool",
-			defValue: "false",
+			defValue: "true",
 		},
 		{
 			name:     "invert-negatives",
@@ -979,6 +984,52 @@ func TestRunTestsTheModulesMutants(t *testing.T) {
 	//nolint:gosec // test code reading the module it wrote
 	if b, err := os.ReadFile(filepath.Join(root, "calc.go")); err != nil || string(b) != src {
 		t.Errorf("the source changed: %q, %v", b, err)
+	}
+}
+
+// The flag reaches the engine: the logged sum is SKIPPED, the returned one tested.
+func TestExcludeCallsSkipsMutantsInTheRun(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod":       "module example.com/calc\n\ngo 1.21\n",
+		"calc.go":      "package calc\n\nimport \"log\"\n\nfunc Add(a, b int) int {\n\tlog.Println(a + b)\n\n\treturn a + b\n}\n",
+		"calc_test.go": "package calc\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(1, 2) != 3 {\n\t\tt.Fatal(\"Add\")\n\t}\n}\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(root)
+	c, err := newUnleashCmd(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer viper.Reset()
+	if err := c.cmd.ParseFlags([]string{"--workers", "1", "--exclude-calls", "fmt.*,log.*"}); err != nil {
+		t.Fatal(err)
+	}
+	mod, err := gomodule.Init(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	results, err := run(context.Background(), mod, t.TempDir(), mutantSelection{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := map[int]mutator.Status{}
+	for _, m := range results.Mutants {
+		got[m.Position().Line] = m.Status()
+	}
+	if diff := cmp.Diff(map[int]mutator.Status{6: mutator.Skipped, 8: mutator.Killed}, got); diff != "" {
+		t.Errorf("statuses by line mismatch (-want +got):\n%s", diff)
+	}
+
+	viper.Set(configuration.UnleashExcludeCalls, []string{"log"})
+	if _, err := run(context.Background(), mod, t.TempDir(), mutantSelection{}); err == nil || !strings.Contains(err.Error(), "exclude-calls") {
+		t.Errorf("want an exclude-calls error, got %v", err)
 	}
 }
 

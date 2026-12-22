@@ -48,7 +48,7 @@ func TestMutantDefaultStatus(t *testing.T) {
 		},
 		{
 			mutantType: mutator.InvertBitwise,
-			expected:   false,
+			expected:   true,
 		},
 		{
 			mutantType: mutator.InvertBitwiseAssignments,
@@ -64,7 +64,7 @@ func TestMutantDefaultStatus(t *testing.T) {
 		},
 		{
 			mutantType: mutator.InvertLoopControl,
-			expected:   false,
+			expected:   true,
 		},
 		{
 			mutantType: mutator.InvertAssignments,

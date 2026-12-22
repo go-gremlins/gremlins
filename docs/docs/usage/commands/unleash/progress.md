@@ -13,8 +13,8 @@ above it, and the status is erased when the run ends:
 142/310 · 12m40s · killed 98 · lived 31 · timed out 2 · errored 1 · slowest 1m12s/2m40s engine/engine.go:212
 ```
 
-Everywhere else (CI, a pipe, `gremlins unleash 2>log`) Gremlins prints the second line alone, without colour, every 30
-seconds:
+Everywhere else (CI, a pipe, `gremlins unleash 2>log`), and always on Windows, Gremlins prints the second line alone,
+without colour, every 30 seconds:
 
 ```text
 142/310 · 12m40s · killed 98 · lived 31 · timed out 2 · errored 1 · slowest 1m12s/2m40s engine/engine.go:212

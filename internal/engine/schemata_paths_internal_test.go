@@ -18,7 +18,9 @@ package engine
 
 import (
 	"errors"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -45,6 +47,23 @@ func TestRunResultRank(t *testing.T) {
 		if got := (runResult{status: s}).rank(); got != 0 {
 			t.Errorf("rank of %s = %d, want 0", s, got)
 		}
+	}
+}
+
+// TestSchemaPlanSkipsOnlyThePackageWithoutTests checks that a package without
+// tests has no run, and the ones after it still do.
+func TestSchemaPlanSkipsOnlyThePackageWithoutTests(t *testing.T) {
+	t.Parallel()
+	s := &schemaExecutor{
+		legacy: &mutantExecutor{module: gomodule.GoModule{Name: "example.com"}},
+		build: &schemata.Build{
+			Binaries: map[string]string{"example.com/a": "a.test"}, NoTests: map[string]bool{"example.com/empty": true},
+		},
+		root: t.TempDir(),
+	}
+	runs, err := s.plan(testRun{pkgs: []string{"example.com/empty", "example.com/a"}})
+	if err != nil || len(runs) != 1 || runs[0].pkg != "example.com/a" {
+		t.Errorf("plan = %v, %v; want a run of example.com/a alone", runs, err)
 	}
 }
 
@@ -92,6 +111,7 @@ func TestSchemaRunsOverTheMemoryLimit(t *testing.T) {
 		if got.status != mutator.Errored || got.outcome.Reason != mutator.ReasonMemoryLimit {
 			t.Errorf("got %s (reason %q), want ERRORED for the memory limit", got.status, got.outcome.Reason)
 		}
+		assertOverOneMiB(t, got.outcome.Detail)
 	})
 	t.Run("null_run", func(t *testing.T) {
 		dir := t.TempDir()
@@ -104,9 +124,22 @@ func TestSchemaRunsOverTheMemoryLimit(t *testing.T) {
 		run := d.schemaNullRun(t.Context(), targets)
 		err := run(&schemata.Build{Dir: "/b", Src: "/s"}, "a.test", dir)
 		if !errors.Is(err, schemata.ErrNoNullRun) || !strings.Contains(err.Error(), "--test-memory-limit") {
-			t.Errorf("null run = %v, want no null run, ended by the memory limit", err)
+			t.Fatalf("null run = %v, want no null run, ended by the memory limit", err)
 		}
+		assertOverOneMiB(t, err.Error())
 	})
+}
+
+// assertOverOneMiB checks the figures of a run ended over a limit of 1 MiB.
+func assertOverOneMiB(t *testing.T, msg string) {
+	t.Helper()
+	m := regexp.MustCompile(`it used (\d+) MiB of 1 MiB`).FindStringSubmatch(msg)
+	if m == nil {
+		t.Fatalf("no use of 1 MiB in %q", msg)
+	}
+	if used, err := strconv.Atoi(m[1]); err != nil || used < 1 || used >= 1<<20 {
+		t.Errorf("it used %s MiB, want at least 1 MiB and under 1 TiB", m[1])
+	}
 }
 
 // TestSchemaNullRunTakesAFirstRunsBound checks that with short first runs the

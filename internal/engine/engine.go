@@ -63,14 +63,19 @@ type Engine struct {
 	mutantIDs []string
 	// viability, when set, drops the mutants the compiler would reject.
 	viability Viability
-	progress  Progress
+	// excludedCalls finds the mutants inside calls --exclude-calls names.
+	excludedCalls *callExcluder
+	progress      Progress
+	// judged, when set, is called with each mutant once it has its final status.
+	judged func(mutator.Mutator)
 }
 
 // CodeData is used to check if the mutant should be executed.
 type CodeData struct {
-	Cov       coverage.Profile
-	Diff      diff.Diff
-	Exclusion exclusion.Rules
+	Cov           coverage.Profile
+	Diff          diff.Diff
+	Exclusion     exclusion.Rules
+	ExcludedCalls exclusion.Calls
 }
 
 // Option for the Engine initialization.
@@ -83,15 +88,17 @@ type Option func(m Engine) Engine
 func New(mod gomodule.GoModule, codeData CodeData, jDealer ExecutorDealer, opts ...Option) Engine {
 	dir := filepath.Join(mod.Root, mod.CallingDir)
 	tags := configuration.Get[string](configuration.UnleashTagsKey)
+	types := NewTypeViability(dir, tags)
 	mut := Engine{
-		module:    mod,
-		jDealer:   jDealer,
-		codeData:  codeData,
-		fs:        os.DirFS(dir),
-		logger:    report.NewLogger(),
-		build:     buildContext(tags),
-		viability: NewTypeViability(dir, tags),
-		progress:  noProgress{},
+		module:        mod,
+		jDealer:       jDealer,
+		codeData:      codeData,
+		fs:            os.DirFS(dir),
+		logger:        report.NewLogger(),
+		build:         buildContext(tags),
+		viability:     types,
+		excludedCalls: newCallExcluder(codeData.ExcludedCalls, types),
+		progress:      noProgress{},
 	}
 	for _, opt := range opts {
 		mut = opt(mut)
@@ -132,6 +139,16 @@ func WithViability(v Viability) Option {
 func WithProgress(p Progress) Option {
 	return func(m Engine) Engine {
 		m.progress = p
+
+		return m
+	}
+}
+
+// WithJudged calls f with every mutant of the run, one at a time, as each gets
+// its final status.
+func WithJudged(f func(mutator.Mutator)) Option {
+	return func(m Engine) Engine {
+		m.judged = f
 
 		return m
 	}
@@ -218,6 +235,7 @@ func (mu *Engine) walk() (map[string]bool, error) {
 
 		return nil
 	})
+	mu.excludedCalls.warnUnmatched()
 
 	return walked, err
 }
@@ -326,6 +344,7 @@ func (mu *Engine) runOnFile(fileName string) {
 	reasons := coverageReasons(set, file, mu.codeData.Cov)
 	directives := buildDirectiveIndex(set, file)
 	ids := newMutantIDs(idPath)
+	calls := mu.excludedCalls.callsIn(file)
 
 	skip := map[ast.Node]bool{}
 	for _, scope := range declScopes(file) {
@@ -344,7 +363,7 @@ func (mu *Engine) runOnFile(fileName string) {
 			if !ok {
 				return true
 			}
-			mu.findMutations(fileName, set, file, n, evaluated, reasons, directives, ids)
+			mu.findMutations(fileName, set, file, n, evaluated, reasons, directives, calls, ids)
 
 			return true
 		})
@@ -411,7 +430,7 @@ func fieldTypes(fields *ast.FieldList) []ast.Expr {
 	return types
 }
 
-func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, evaluated []span, reasons []reasonSpan, directives *directiveIndex, ids *mutantIDs) {
+func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, evaluated []span, reasons []reasonSpan, directives *directiveIndex, calls []callArgs, ids *mutantIDs) {
 	mutantTypes, ok := MutantTypesFor(node)
 	if !ok {
 		return
@@ -446,6 +465,13 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		}
 		if !mu.viable(tm.Status(), pos, tok, mt) {
 			continue
+		}
+		// Asked after viability, so that text joined in a log call lists no SKIPPED mutants.
+		if tm.Status() != mutator.Skipped {
+			if name, ok := mu.excludedCalls.excluded(set, calls, node.TokPos); ok {
+				tm.SetStatus(mutator.Skipped)
+				tm.SetOutcome(mutator.Outcome{Reason: mutator.ReasonExcludedCall, Detail: name})
+			}
 		}
 		if tm.Status() == mutator.NotCovered {
 			tm.SetCoverageReason(coverageReason(reasons, node.TokPos))
@@ -569,13 +595,13 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 		for {
 			mut, more := queue.pop()
 			if !more {
-				break
+				return
 			}
 			ok := checkDone(ctx)
 			if !ok {
 				pool.Stop()
 
-				break
+				return
 			}
 			wg.Add(1)
 			pool.AppendExecutor(newExecutor(mut, outCh, wg))
@@ -594,8 +620,7 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 
 			continue
 		}
-		mu.progress.Judged(m)
-		mu.logger.Mutant(m)
+		mu.report(m)
 		mutants = append(mutants, m)
 	}
 	mu.retryAlone(ctx, timedOut, newExecutor)
@@ -635,8 +660,16 @@ func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator, ne
 				m.SetRetried(true)
 			}
 		}
-		mu.progress.Judged(m)
-		mu.logger.Mutant(m)
+		mu.report(m)
+	}
+}
+
+// report tells whoever follows the run that m has its final status.
+func (mu *Engine) report(m mutator.Mutator) {
+	mu.progress.Judged(m)
+	mu.logger.Mutant(m)
+	if mu.judged != nil {
+		mu.judged(m)
 	}
 }
 

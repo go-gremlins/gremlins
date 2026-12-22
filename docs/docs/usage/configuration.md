@@ -21,7 +21,7 @@ The configuration file can be placed in (in order of precedence)
 
 1. `./.gremlins.yaml` (the current directory)
 2. The module root
-3. `/etc/gremlins/.gremlins.yaml`
+3. `/etc/gremlins/.gremlins.yaml` (not on Windows)
 4. `$XDG_CONFIG_HOME/gremlins/.gremlins.yaml`
 5. `$HOME/.gremlins.yaml`
 
@@ -55,6 +55,7 @@ unleash:
   dry-run: false
   tags: ""
   output: ""
+  output-format: ""
   ci-output: ""
   diff: ""
   output-statuses: ""
@@ -82,13 +83,14 @@ unleash:
   cache-env-ignore: ""
   fail-on: "" #(7)
   confirm-kills: 0 #(12)
-  detect-equivalent: false #(18)
+  detect-equivalent: false #(19)
   threshold: #(5)
     efficacy: 0
     mutant-coverage: 0
     min-mutants: 0
     packages: {} #(11)
   exclude-files: [] #(6)
+  exclude-calls: [] #(18)
 
 mutants:
   arithmetic-base:
@@ -102,7 +104,7 @@ mutants:
   invert-assignments:
     enabled: true
   invert-bitwise:
-    enabled: false
+    enabled: true
   invert-bitwise-assignments:
     enabled: true
   invert-negatives:
@@ -110,7 +112,7 @@ mutants:
   invert-logical:
     enabled: true
   invert-loop-control:
-    enabled: false
+    enabled: true
   remove-self-assignments:
     enabled: true
 
@@ -153,7 +155,10 @@ mutants:
 17. By default `0s`: with `schemata`, the one build may take
     `compile-allowance` for each package it builds, and at least 10 minutes.
     See the [`unleash` command](commands/unleash/index.md#schemata-build-timeout).
-18. By default `false`. Set to `true` to report the `LIVED` mutants that compile
+18. By default empty. List functions, such as `log.*` and `log/slog.*`, to skip the
+    mutants inside the arguments of calls to them. See the
+    [`unleash` command](commands/unleash/index.md#exclude-calls).
+19. By default `false`. Set to `true` to report the `LIVED` mutants that compile
     to the same code as the original as `EQUIVALENT`, left out of test efficacy.
     See the [`unleash` command](commands/unleash/index.md#detect-equivalent).
 
