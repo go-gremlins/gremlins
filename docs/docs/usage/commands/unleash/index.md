@@ -615,12 +615,12 @@ gremlins unleash --invert-assignments
 
 ### Invert bitwise
 
-:material-flag: `--invert-bitwise` · :material-sign-direction: Default: `false`
+:material-flag: `--invert-bitwise` · :material-sign-direction: Default: `true`
 
 Enables/disables the [INVERT BITWISE](../../mutations/invert_bitwise.md) mutant type.
 
 ```shell
-gremlins unleash --invert-bitwise
+gremlins unleash --invert-bitwise=false
 ```
 
 ### Invert bitwise assignments
@@ -647,14 +647,14 @@ gremlins unleash --invert_logical
 
 ### Invert loop control
 
-:material-flag: `--invert-loop-control` · :material-sign-direction: Default: `false`
+:material-flag: `--invert-loop-control` · :material-sign-direction: Default: `true`
 
 Formerly `--invert-loopctrl`, which is [deprecated](../../../upgrading.md#deprecated-names) and works until 2.0.
 
 Enables/disables the [INVERT LOOP CONTROL](../../mutations/invert_loop.md) mutant type.
 
 ```shell
-gremlins unleash --invert-loop-control
+gremlins unleash --invert-loop-control=false
 ```
 
 ### Invert negatives
