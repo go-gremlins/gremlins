@@ -780,6 +780,21 @@ func TestAnInputEditedDuringTheRunIsNotStored(t *testing.T) {
 	}
 }
 
+func TestRelUnder(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "mod")
+	for p, want := range map[string]string{
+		root:                                 ".",
+		filepath.Join(root, "p", "x"):        filepath.Join("p", "x"),
+		filepath.Join(root, "..data"):        "..data",
+		filepath.Dir(root):                   "",
+		filepath.Join(root, "..", "modules"): "",
+	} {
+		if got, ok := relUnder([]string{root}, p); got != want || ok != (want != "") {
+			t.Errorf("relUnder(%s) = %q, %v, want %q", p, got, ok, want)
+		}
+	}
+}
+
 func TestPathFormsResolvesALinkOnTheWay(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "real")
