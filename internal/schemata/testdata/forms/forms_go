@@ -193,7 +193,11 @@ func BitU8(a, b uint8) []uint8 { return []uint8{a & b, a | b, a ^ b, a &^ b} }
 
 func BitMask(a, b mask) []mask { return []mask{a & b, a | b, a ^ b, a &^ b} }
 
-func ShiftU64(x uint64, n int) []uint64 { return []uint64{x << n, x >> n} }
+func ShiftU64(x uint64, n int) []uint64 {
+	l := x << n
+	r := x >> n
+	return []uint64{l, r}
+}
 
 func ShiftI8(x int8, n uint) []int8 { return []int8{x << n, x >> n} }
 

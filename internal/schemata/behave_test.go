@@ -152,6 +152,58 @@ func TestFormsBehave(t *testing.T) {
 	}
 }
 
+// TestSchemaKeepsTheOrder requires a schema with no mutant on to return what the
+// original does where a call, or a panic, comes before an operator.
+func TestSchemaKeepsTheOrder(t *testing.T) {
+	skipBuilds(t)
+	t.Parallel()
+	src := []byte(`package p
+
+type counter struct{ n int }
+
+func (c *counter) next() int { c.n *= 10; return c.n }
+
+func Reads(c *counter) int { return c.n*2 + 1 + c.next() }
+
+func Calls(c *counter, zero int) int { return 1/zero + c.next() }
+
+func Panics(s []int, zero int) int { return s[1] + 1/zero }
+`)
+	driver := []byte(`package p
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestPrint(t *testing.T) {
+	fmt.Println("Reads", Reads(&counter{n: 1}))
+	c := &counter{n: 1}
+	for _, f := range []func() int{func() int { return Calls(c, 0) }, func() int { return Panics([]int{1}, 0) }} {
+		func() {
+			defer func() { fmt.Println(c.n, recover()) }()
+			f()
+		}()
+	}
+}
+`)
+	fset := token.NewFileSet()
+	f, info := typeCheck(t, fset, "p.go", src)
+	sites, _ := discover(f, info)
+	h := &schemata.HelperSet{}
+	out, errs := schemata.Render(fset, fset.File(f.Pos()), src, sites, schemata.NewRewriter(info, []*ast.File{f}, testPrefix, h))
+	for _, e := range errs {
+		if !errors.Is(e.Err, schemata.ErrUnsupported) {
+			t.Errorf("site at %s: %v", fset.Position(e.Site.Node.Pos()), e.Err)
+		}
+	}
+	want := runFixture(t, buildFixture(t, map[string][]byte{"p.go": src, "p_test.go": driver}))
+	got := runFixture(t, buildFixture(t, map[string][]byte{"p.go": out, "p_test.go": driver, "gremlins_schemata.go": helperFile(t, h, "p", testPrefix)}))
+	if !bytes.Equal(got, want) {
+		t.Errorf("the schema printed\n%s\nthe original printed\n%s", got, want)
+	}
+}
+
 // stmtMutators are the mutators TestStmtFormsBehave discovers: every one
 // with a form, so that expression sites nest inside statement sites.
 var stmtMutators = slices.Concat(formsMutators, assignMutators)

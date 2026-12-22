@@ -44,7 +44,8 @@ separate from the per-mutant
 
 ## Sites the rewrite can't place yet
 
-A site can only become a helper call where Go allows a function call:
+A site can only become a helper call where Go allows a function call, and where
+the call does what the operator did:
 
 - an operator in a constant expression, whose value the compiler needs: a
   `const` declaration, `iota` arithmetic, or the length in an array type,
@@ -56,6 +57,11 @@ A site can only become a helper call where Go allows a function call:
 - a floating-point or complex `*` outside a conversion: the compiler may
   fuse it with a later add into one instruction that rounds once (on arm64,
   ppc64le, s390x and riscv64), which a helper call would round twice;
+- an operator in a statement that makes a call after it, when it reads something
+  the call may change or can panic: in `p.x*2 + p.next()` the compiler calls
+  `next` before it reads `p.x`, and a helper call would read it first. Likewise
+  an operator that can panic after another operation that can, such as the `/`
+  in `s[i] + a/b`, whose helper call would panic first;
 - an operand whose type the helper's constraint can't name.
 
 The mutants at such sites run on the per-mutant runner, one `go test` each, and
