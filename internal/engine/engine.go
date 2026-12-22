@@ -63,16 +63,19 @@ type Engine struct {
 	mutantIDs []string
 	// viability, when set, drops the mutants the compiler would reject.
 	viability Viability
-	progress  Progress
+	// excludedCalls finds the mutants inside calls --exclude-calls names.
+	excludedCalls *callExcluder
+	progress      Progress
 	// judged, when set, is called with each mutant once it has its final status.
 	judged func(mutator.Mutator)
 }
 
 // CodeData is used to check if the mutant should be executed.
 type CodeData struct {
-	Cov       coverage.Profile
-	Diff      diff.Diff
-	Exclusion exclusion.Rules
+	Cov           coverage.Profile
+	Diff          diff.Diff
+	Exclusion     exclusion.Rules
+	ExcludedCalls exclusion.Calls
 }
 
 // Option for the Engine initialization.
@@ -85,15 +88,17 @@ type Option func(m Engine) Engine
 func New(mod gomodule.GoModule, codeData CodeData, jDealer ExecutorDealer, opts ...Option) Engine {
 	dir := filepath.Join(mod.Root, mod.CallingDir)
 	tags := configuration.Get[string](configuration.UnleashTagsKey)
+	types := NewTypeViability(dir, tags)
 	mut := Engine{
-		module:    mod,
-		jDealer:   jDealer,
-		codeData:  codeData,
-		fs:        os.DirFS(dir),
-		logger:    report.NewLogger(),
-		build:     buildContext(tags),
-		viability: NewTypeViability(dir, tags),
-		progress:  noProgress{},
+		module:        mod,
+		jDealer:       jDealer,
+		codeData:      codeData,
+		fs:            os.DirFS(dir),
+		logger:        report.NewLogger(),
+		build:         buildContext(tags),
+		viability:     types,
+		excludedCalls: newCallExcluder(codeData.ExcludedCalls, types),
+		progress:      noProgress{},
 	}
 	for _, opt := range opts {
 		mut = opt(mut)
@@ -230,6 +235,7 @@ func (mu *Engine) walk() (map[string]bool, error) {
 
 		return nil
 	})
+	mu.excludedCalls.warnUnmatched()
 
 	return walked, err
 }
@@ -338,6 +344,7 @@ func (mu *Engine) runOnFile(fileName string) {
 	reasons := coverageReasons(set, file, mu.codeData.Cov)
 	directives := buildDirectiveIndex(set, file)
 	ids := newMutantIDs(idPath)
+	calls := mu.excludedCalls.callsIn(file)
 
 	skip := map[ast.Node]bool{}
 	for _, scope := range declScopes(file) {
@@ -354,13 +361,13 @@ func (mu *Engine) runOnFile(fileName string) {
 				skip[b] = true
 			}
 			for _, sm := range statements[node] {
-				mu.findStatementMutation(fileName, set, file, sm, evaluated, reasons, directives, ids)
+				mu.findStatementMutation(fileName, set, file, sm, evaluated, reasons, directives, calls, ids)
 			}
 			n, ok := NewTokenNode(node)
 			if !ok {
 				return true
 			}
-			mu.findMutations(fileName, set, file, n, evaluated, reasons, directives, ids)
+			mu.findMutations(fileName, set, file, n, evaluated, reasons, directives, calls, ids)
 
 			return true
 		})
@@ -427,7 +434,7 @@ func fieldTypes(fields *ast.FieldList) []ast.Expr {
 	return types
 }
 
-func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, evaluated []span, reasons []reasonSpan, directives *directiveIndex, ids *mutantIDs) {
+func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, evaluated []span, reasons []reasonSpan, directives *directiveIndex, calls []callArgs, ids *mutantIDs) {
 	mutantTypes, ok := MutantTypesFor(node)
 	if !ok {
 		return
@@ -443,7 +450,7 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		}
 		tm := NewTokenMutant(pkg, set, file, node)
 		tm.SetType(mt)
-		mu.emit(tm, evaluated, reasons, directives, ids, func(status mutator.Status) bool {
+		mu.emit(tm, evaluated, reasons, directives, calls, ids, func(status mutator.Status) bool {
 			return mu.viable(status, pos, tok, mt)
 		})
 	}
@@ -451,19 +458,19 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 
 // findStatementMutation sends the mutant sm makes, when its type is enabled and
 // the edits compile.
-func (mu *Engine) findStatementMutation(fileName string, set *token.FileSet, file *ast.File, sm StatementMutation, evaluated []span, reasons []reasonSpan, directives *directiveIndex, ids *mutantIDs) {
+func (mu *Engine) findStatementMutation(fileName string, set *token.FileSet, file *ast.File, sm StatementMutation, evaluated []span, reasons []reasonSpan, directives *directiveIndex, calls []callArgs, ids *mutantIDs) {
 	if !configuration.Get[bool](configuration.MutantTypeEnabledKey(sm.Type)) {
 		return
 	}
 	tm := newStatementMutant(mu.pkgName(fileName), set, file, sm)
-	mu.emit(tm, evaluated, reasons, directives, ids, func(status mutator.Status) bool {
+	mu.emit(tm, evaluated, reasons, directives, calls, ids, func(status mutator.Status) bool {
 		return !mu.judges(status) || mu.viability.ViableEdits(tm.Position().Filename, sm.Edits)
 	})
 }
 
 // emit gives tm its ID and status and sends it, unless the run selected other
 // IDs or viable rejects it.
-func (mu *Engine) emit(tm *TokenMutator, evaluated []span, reasons []reasonSpan, directives *directiveIndex, ids *mutantIDs, viable func(mutator.Status) bool) {
+func (mu *Engine) emit(tm *TokenMutator, evaluated []span, reasons []reasonSpan, directives *directiveIndex, calls []callArgs, ids *mutantIDs, viable func(mutator.Status) bool) {
 	tm.SetID(ids.next(tm.Type()))
 	tm.SetFunction(ids.decl)
 	if len(mu.mutantIDs) > 0 && !slices.Contains(mu.mutantIDs, tm.ID()) {
@@ -483,6 +490,13 @@ func (mu *Engine) emit(tm *TokenMutator, evaluated []span, reasons []reasonSpan,
 	}
 	if !viable(tm.Status()) {
 		return
+	}
+	// Asked after viability, so that text joined in a log call lists no SKIPPED mutants.
+	if tm.Status() != mutator.Skipped {
+		if name, ok := mu.excludedCalls.excluded(tm.fs, calls, tm.Pos()); ok {
+			tm.SetStatus(mutator.Skipped)
+			tm.SetOutcome(mutator.Outcome{Reason: mutator.ReasonExcludedCall, Detail: name})
+		}
 	}
 	if tm.Status() == mutator.NotCovered {
 		tm.SetCoverageReason(coverageReason(reasons, tm.Pos()))

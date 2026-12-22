@@ -383,6 +383,21 @@
             "type": "string"
           },
           "default": []
+        },
+        "exclude-calls": {
+          "title": "Exclude calls",
+          "description": "Functions, by import path and name with '*' as a wildcard; mutants inside the arguments of calls to them are SKIPPED",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "examples": [
+            [
+              "log.*",
+              "log/slog.*"
+            ]
+          ]
         }
       },
       "additionalProperties": false
