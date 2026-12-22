@@ -56,6 +56,13 @@ These names are deprecated and work until 2.0:
   `id`, in the console, and in `--ci-output`. In `mutator_statistics`, `invert_loop_ctrl` is now `invert_loop_control`.
   A script that matches the old names must use the new ones. Their old names still work as input: see
   [Deprecated names](#deprecated-names).
+- **[`--exclude-files`](usage/commands/unleash/index.md#exclude-files) always matches the path from the module root.**
+  It used to match the path from the directory you named or ran it in, or from the closest one that holds them all, so
+  `gremlins unleash -E "^db/gen/" ./db` excluded nothing. A pattern written for the shorter path, such as `^gen/` there,
+  must now spell out the whole one. A pattern with no `^` may now match more, because it sees the parent directories
+  too: `gremlins unleash -E "internal/" ./internal/db` used to test `db`, and now excludes every file. A run with no
+  mutants exits 0, so a CI job could pass without testing anything. Start such a pattern with `^` and the path from the
+  module root. Runs of the whole module are unaffected.
 - **An `--output` file whose name ends in `.jsonl` now holds [JSON Lines](usage/commands/unleash/index.md#output-format)**,
   one line per mutant and a last one for the run, instead of a single JSON object. To keep the JSON report under that
   name, pass `--output-format json`.
