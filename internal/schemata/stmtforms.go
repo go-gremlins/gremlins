@@ -178,7 +178,7 @@ func (r *rewriter) assignSwitch(tok token.Token, mts []mutator.Type, id []int, l
 			continue
 		}
 		to, _ := assignMutation(mt, tok)
-		fmt.Fprintf(&b, " case %d: %s %s %s;", id[i], l, to, v)
+		fmt.Fprintf(&b, " case %d: %sReached(); %s %s %s;", id[i], r.prefix, l, to, v)
 	}
 	fmt.Fprintf(&b, " default: %s %s %s }", l, tok, v)
 

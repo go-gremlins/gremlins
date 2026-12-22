@@ -70,6 +70,7 @@ func (fixtureImporter) Import(path string) (*types.Package, error) {
 func newInfo() *types.Info {
 	return &types.Info{
 		Types:      map[ast.Expr]types.TypeAndValue{},
+		Defs:       map[*ast.Ident]types.Object{},
 		Uses:       map[*ast.Ident]types.Object{},
 		Instances:  map[*ast.Ident]types.Instance{},
 		Selections: map[*ast.SelectorExpr]*types.Selection{},
@@ -152,6 +153,7 @@ func TestNewRewriter(t *testing.T) {
 		"assign_define":               {src: "func f() int { a := 1; return a }", tok: token.DEFINE, muts: []mutator.Type{mutator.InvertAssignments}, refusal: "assignment :="},
 		"neg_tok_mismatch":            {src: "func f(a int) int { return -a }", tok: token.SUB, siteTok: token.ADD, muts: []mutator.Type{ab}, refusal: "site token"},
 		"add_no_types":                {src: "func f(a, b int) int { return a + b }", tok: token.ADD, muts: []mutator.Type{ab}, noTypes: true, refusal: "without type information"},
+		"no_types_element":            {src: "func g() int { return 1 }\nfunc f(a []int) int { return a[0] + 1 - g() }", tok: token.ADD, muts: []mutator.Type{ab}, noTypes: true, refusal: "type information"},
 		"shl_no_types":                {src: "func f(a, b int) int { return a << b }", tok: token.SHL, muts: []mutator.Type{mutator.InvertBitwise}, noTypes: true, refusal: "without type information"},
 		"inc_no_types":                {src: "func f(a int) { a++ }", tok: token.INC, muts: []mutator.Type{id}, noTypes: true, refusal: "without type information"},
 		"assign_no_types":             {src: "func f(a int) { a += 1 }", tok: token.ADD_ASSIGN, muts: []mutator.Type{mutator.InvertAssignments}, noTypes: true, refusal: "without type information"},
@@ -163,7 +165,7 @@ func TestNewRewriter(t *testing.T) {
 		"no_mutants":                  {src: "func f(a, b int) bool { return a < b }", tok: token.LSS},
 		"tok_mismatch":                {src: "func f(a, b int) bool { return a < b }", tok: token.LSS, siteTok: token.GTR, muts: []mutator.Type{cn}},
 		"assign_operand_no_type":      {src: "func f(a, b int) { a += b }", tok: token.ADD_ASSIGN, muts: []mutator.Type{mutator.InvertAssignments}, untype: "b", refusal: "without type information"},
-		"assign_stmt":                 {src: "func f(a int) { a += 1 }", tok: token.ADD_ASSIGN, muts: []mutator.Type{mutator.InvertAssignments}, want: "switch _zzActive { case 1: a -= 1; default: a += 1 }"},
+		"assign_stmt":                 {src: "func f(a int) { a += 1 }", tok: token.ADD_ASSIGN, muts: []mutator.Type{mutator.InvertAssignments}, want: "switch _zzActive { case 1: _zzReached(); a -= 1; default: a += 1 }"},
 		// The checker types 1<<n by its context; as a helper argument it
 		// would be int.
 		"sub_untyped_shift":       {src: "func f(n uint) uint64 { var m uint64 = 1<<n - 1; return m }", tok: token.SUB, muts: []mutator.Type{ab}, refusal: "untyped without their context"},

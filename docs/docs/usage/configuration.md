@@ -21,7 +21,7 @@ The configuration file can be placed in (in order of precedence)
 
 1. `./.gremlins.yaml` (the current directory)
 2. The module root
-3. `/etc/gremlins/.gremlins.yaml`
+3. `/etc/gremlins/.gremlins.yaml` (not on Windows)
 4. `$XDG_CONFIG_HOME/gremlins/.gremlins.yaml`
 5. `$HOME/.gremlins.yaml`
 
@@ -89,6 +89,7 @@ unleash:
     min-mutants: 0
     packages: {} #(11)
   exclude-files: [] #(6)
+  exclude-calls: [] #(18)
 
 mutants:
   arithmetic-base:
@@ -123,8 +124,8 @@ mutants:
 5. Thresholds are set by default to `0`, which means they are not enforced.
    A value must be between 0 and 100.
 6. Excluded files are set by default to empty list, which means no files
-   skipped except tests. To suppress mutations at a finer granularity
-   (single statement, block, or file) without editing the configuration,
+   skipped except those Gremlins [never mutates](commands/unleash/index.md#exclude-files).
+   To suppress mutations at a finer granularity (single statement, block, or file) without editing the configuration,
    see the [`//nomutant` directive](nomutant-directive.md).
 7. By default empty, which means no status fails the run by itself. Allowed
    values are `timed-out`, `errored` and `flaky`, comma-separated.
@@ -153,6 +154,9 @@ mutants:
 17. By default `0s`: with `schemata`, the one build may take
     `compile-allowance` for each package it builds, and at least 10 minutes.
     See the [`unleash` command](commands/unleash/index.md#schemata-build-timeout).
+18. By default empty. List functions, such as `log.*` and `log/slog.*`, to skip the
+    mutants inside the arguments of calls to them. See the
+    [`unleash` command](commands/unleash/index.md#exclude-calls).
 
 For further information check the specific command documentation.
 

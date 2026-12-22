@@ -105,6 +105,9 @@ type rewriter struct {
 	// parents maps each node of files to its parent, built by the first
 	// call of parent.
 	parents map[ast.Node]ast.Node
+	// exposed holds the local variables a call may change, built by the first
+	// call of shared.
+	exposed map[types.Object]bool
 }
 
 func (r *rewriter) rewrite(s Site, inner func(ast.Node) string) (string, error) {
@@ -126,6 +129,9 @@ func (r *rewriter) rewrite(s Site, inner func(ast.Node) string) (string, error) 
 		if r.info.Types[n].Value != nil {
 			return "", fmt.Errorf("%w: constant %s", ErrUnsupported, n.Op)
 		}
+		if err := r.inOrder(n); err != nil {
+			return "", err
+		}
 
 		return r.binary(s, n, inner)
 	case *ast.UnaryExpr:
@@ -134,6 +140,9 @@ func (r *rewriter) rewrite(s Site, inner func(ast.Node) string) (string, error) 
 		}
 		if r.info.Types[n].Value != nil {
 			return "", fmt.Errorf("%w: constant %s", ErrUnsupported, n.Op)
+		}
+		if err := r.inOrder(n); err != nil {
+			return "", err
 		}
 
 		return r.unary(s, n, inner)

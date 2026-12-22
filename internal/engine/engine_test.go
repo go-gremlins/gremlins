@@ -38,6 +38,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/coverage"
 	"github.com/go-gremlins/gremlins/internal/diff"
 	"github.com/go-gremlins/gremlins/internal/engine"
+	"github.com/go-gremlins/gremlins/internal/exclusion"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -929,6 +930,48 @@ func TestSkipsFilesTheBuildExcludes(t *testing.T) {
 			var got []string
 			for _, m := range res.Mutants {
 				if name := m.Position().Filename; !slices.Contains(got, name) {
+					got = append(got, name)
+				}
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("mutated files = %s, want %s", strings.Join(got, ", "), strings.Join(tc.want, ", "))
+			}
+		})
+	}
+}
+
+// TestExcludesFilesByModulePath requires an --exclude-files rule to match the
+// path from the module root, whichever package the run is given.
+func TestExcludesFilesByModulePath(t *testing.T) {
+	file, err := os.ReadFile("testdata/fixtures/geq_go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "internal/db"}
+	sys := fstest.MapFS{"repo.go": {Data: file}, "gen/query.go": {Data: file}}
+
+	testCases := map[string]struct {
+		rule string
+		want []string
+	}{
+		"module_path":       {rule: "^internal/db/gen/", want: []string{"internal/db/repo.go"}},
+		"path_from_package": {rule: "^gen/", want: []string{"internal/db/gen/query.go", "internal/db/repo.go"}},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			viperSet(map[string]any{configuration.UnleashDryRunKey: true, configuration.UnleashExcludeFiles: []string{tc.rule}})
+			defer viperReset()
+			rules, err := exclusion.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			mut := engine.New(mod, engine.CodeData{Exclusion: rules}, newJobDealerStub(t), engine.WithDirFs(sys))
+			res := mut.Run(context.Background())
+
+			var got []string
+			for _, m := range res.Mutants {
+				if name, _, _ := strings.Cut(m.ID(), ":"); !slices.Contains(got, name) {
 					got = append(got, name)
 				}
 			}

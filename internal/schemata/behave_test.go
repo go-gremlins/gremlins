@@ -29,11 +29,13 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,6 +65,29 @@ func runFixture(t *testing.T, bin string, env ...string) []byte {
 	}
 
 	return fmt.Appendf(out, "exit code %d\n", cmd.ProcessState.ExitCode())
+}
+
+// runSchema runs the schema binary bin with mutant id switched on, and
+// returns its output and whether it reported the mutant's site reached.
+func runSchema(t *testing.T, bin string, id int) ([]byte, bool) {
+	t.Helper()
+	reach := filepath.Join(t.TempDir(), "reached")
+	out := runFixture(t, bin, "GREMLINS_MUTANT="+strconv.Itoa(id), "GREMLINS_REACHED="+reach)
+	_, err := os.Stat(reach)
+
+	return out, err == nil
+}
+
+// checkReach fails the test when a mutant changed the output without its
+// site reporting itself reached, or reported reached with no mutant on.
+func checkReach(t *testing.T, id int, reached bool, got, orig []byte) {
+	t.Helper()
+	switch {
+	case id == 0 && reached:
+		t.Errorf("schema without a mutant reported a site reached")
+	case id != 0 && !reached && !bytes.Equal(got, orig):
+		t.Errorf("mutant %d changed the output without reporting its site reached", id)
+	}
 }
 
 // buildFixture writes files as a module and compiles its test binary.
@@ -123,6 +148,7 @@ func TestFormsBehave(t *testing.T) {
 		"forms.go": out, "forms_test.go": driver, "gremlins_schemata.go": helperFile(t, h, "forms", prefix),
 	})
 	origBin := buildFixture(t, map[string][]byte{"forms.go": src, "forms_test.go": driver})
+	origOut := runFixture(t, origBin)
 
 	t.Run("id0", func(t *testing.T) {
 		t.Parallel()
@@ -134,9 +160,11 @@ func TestFormsBehave(t *testing.T) {
 				t.Errorf("original output lacks %q:\n%s", line, want)
 			}
 		}
-		if got := runFixture(t, schemaBin); !bytes.Equal(got, want) {
+		got, reached := runSchema(t, schemaBin, 0)
+		if !bytes.Equal(got, want) {
 			t.Errorf("schema without a mutant printed\n%s\nthe original printed\n%s", got, want)
 		}
+		checkReach(t, 0, reached, got, want)
 	})
 	for _, p := range plain {
 		name := fmt.Sprintf("id%d_%s_%s_line%d", p.id, p.mt, p.tok, fset.Position(p.pos).Line)
@@ -144,11 +172,89 @@ func TestFormsBehave(t *testing.T) {
 			t.Parallel()
 			mutated := plainSource(t, src, fset, p)
 			want := runFixture(t, buildFixture(t, map[string][]byte{"forms.go": mutated, "forms_test.go": driver}))
-			got := runFixture(t, schemaBin, "GREMLINS_MUTANT="+strconv.Itoa(p.id))
+			got, reached := runSchema(t, schemaBin, p.id)
 			if !bytes.Equal(got, want) {
 				t.Errorf("schema with mutant %d printed\n%s\nthe plain mutant printed\n%s", p.id, got, want)
 			}
+			checkReach(t, p.id, reached, got, origOut)
 		})
+	}
+}
+
+// TestSchemaKeepsTheOrder runs every order case with and without the schema, no
+// mutant on, where a call changes all it can reach. With j at 0 a division
+// panics: the calls made before it must be the same.
+func TestSchemaKeepsTheOrder(t *testing.T) {
+	skipBuilds(t)
+	t.Parallel()
+	src := bytes.NewBufferString(orderDecls)
+	var list strings.Builder
+	for i, name := range slices.Sorted(maps.Keys(orderCases)) {
+		src.WriteString(orderSource(fmt.Sprint("f", i), orderCases[name].body))
+		fmt.Fprintf(&list, "\t{%q, f%d},\n", name, i)
+	}
+	driver := []byte(`package p
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestPrint(t *testing.T) {
+	for _, tc := range cases {
+		for _, j := range []int{2, 0} {
+			global = 1
+			p := &node{x: 3, next: &node{x: 5}}
+			xs, bs, rs := make([]int, 20), []byte("x"), []rune("x")
+			m, ma := map[string]int{"a": 1}, map[any]int{2: 1}
+			c := make(chan int, 99)
+			c <- 1
+			change = func() {
+				p.x++
+				p.next.x++
+				p.f[0]++
+				for i := range xs {
+					xs[i]++
+				}
+				bs[0], rs[0] = 'a', 'a'
+				m["a"]++
+				m[fmt.Sprint(len(m))] = 1
+				c <- 1
+			}
+			func() {
+				defer func() { fmt.Println(tc.name, j, recover() != nil, global, p.x) }()
+				r, b := tc.f(p, node{x: 1, next: p}, xs, bs, rs, m, ma, 1, j, 1, 2.5, true, c, 2, 2)
+				fmt.Println(r, b, xs, m)
+			}()
+		}
+	}
+}
+
+var cases = []struct {
+	name string
+	f    func(*node, node, []int, []byte, []rune, map[string]int, map[any]int, int, int, uint, float64, bool, chan int, any, any) (int, bool)
+}{
+` + list.String() + "}\n")
+	fset := token.NewFileSet()
+	f, info := typeCheck(t, fset, "p.go", src.Bytes())
+	sites, _ := discover(f, info)
+	h := &schemata.HelperSet{}
+	out, errs := schemata.Render(fset, fset.File(f.Pos()), src.Bytes(), sites, schemata.NewRewriter(info, []*ast.File{f}, testPrefix, h))
+	for _, e := range errs {
+		if !errors.Is(e.Err, schemata.ErrUnsupported) {
+			t.Errorf("site at %s: %v", fset.Position(e.Site.Node.Pos()), e.Err)
+		}
+	}
+	want := runFixture(t, buildFixture(t, map[string][]byte{"p.go": src.Bytes(), "p_test.go": driver}))
+	got := runFixture(t, buildFixture(t, map[string][]byte{"p.go": out, "p_test.go": driver, "gremlins_schemata.go": helperFile(t, h, "p", testPrefix)}))
+	wantLines, gotLines := strings.Split(string(want), "\n"), strings.Split(string(got), "\n")
+	if len(wantLines) < 2*len(orderCases) || len(gotLines) != len(wantLines) {
+		t.Fatalf("the schema printed\n%s\nthe original printed\n%s", got, want)
+	}
+	for i, line := range wantLines {
+		if gotLines[i] != line {
+			t.Errorf("the schema printed %q, the original %q, before %q", gotLines[i], line, wantLines[min(i+1, len(wantLines)-1)])
+		}
 	}
 }
 
@@ -277,6 +383,7 @@ func renderFixture(t *testing.T, name string, mts []mutator.Type, allowRefused b
 // mutant id it must print what the plain mutant prints.
 func (fx *stmtFixture) runBehave(t *testing.T, mustPrint []string) {
 	t.Helper()
+	origOut := runFixture(t, fx.origBin)
 	t.Run("id0", func(t *testing.T) {
 		t.Parallel()
 		want := runFixture(t, fx.origBin)
@@ -285,9 +392,11 @@ func (fx *stmtFixture) runBehave(t *testing.T, mustPrint []string) {
 				t.Errorf("original output lacks %q:\n%s", line, want)
 			}
 		}
-		if got := runFixture(t, fx.schemaBin); !bytes.Equal(got, want) {
+		got, reached := runSchema(t, fx.schemaBin, 0)
+		if !bytes.Equal(got, want) {
 			t.Errorf("schema without a mutant printed\n%s\nthe original printed\n%s", got, want)
 		}
+		checkReach(t, 0, reached, got, want)
 	})
 	for _, p := range fx.plain {
 		name := fmt.Sprintf("id%d_%s_%s_line%d", p.id, p.mt, p.tok, fx.fset.Position(p.pos).Line)
@@ -297,10 +406,11 @@ func (fx *stmtFixture) runBehave(t *testing.T, mustPrint []string) {
 				"go.mod": fx.gomod, fx.name + ".go": plainSource(t, fx.src, fx.fset, p), fx.name + "_test.go": fx.driver,
 			}
 			want := runFixture(t, buildFixture(t, files))
-			got := runFixture(t, fx.schemaBin, "GREMLINS_MUTANT="+strconv.Itoa(p.id))
+			got, reached := runSchema(t, fx.schemaBin, p.id)
 			if !bytes.Equal(got, want) {
 				t.Errorf("schema with mutant %d printed\n%s\nthe plain mutant printed\n%s", p.id, got, want)
 			}
+			checkReach(t, p.id, reached, got, origOut)
 		})
 	}
 }

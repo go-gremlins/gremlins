@@ -76,7 +76,9 @@ const schemaFakeEnv = "GREMLINS_SCHEMA_FAKE"
 // doing what schemaFakeEnv says: pass or fail, print go test's timeout
 // marker, or kill itself. A mode ending in -if-mutant applies only to mutant 7
 // (and, when asked, with the build's overlay or in package b); otherwise the
-// binary passes.
+// binary passes. It reports mutant 7 reached, unless the mode has -unreached,
+// or -unreached-in-b and the package is b. With -unrecorded it says that it
+// could not record that.
 func TestSchemaFakeBinary(_ *testing.T) {
 	mode := os.Getenv(schemaFakeEnv)
 	if mode == "" {
@@ -84,6 +86,15 @@ func TestSchemaFakeBinary(_ *testing.T) {
 	}
 	overlayOK := os.Getenv("GREMLINS_FAKE_OVERLAY") == "" || strings.HasSuffix(lastOverlay(os.Getenv("GOFLAGS")), "overlay.json")
 	wd, _ := os.Getwd()
+	unreached := strings.Contains(mode, "-unreached") && (!strings.Contains(mode, "-unreached-in-b") || filepath.Base(wd) == "b")
+	mode = strings.Replace(strings.Replace(mode, "-unreached-in-b", "", 1), "-unreached", "", 1)
+	if strings.Contains(mode, "-unrecorded") {
+		_, _ = fmt.Fprintln(os.Stderr, schemata.ReachNotRecorded+"open reached: no such file or directory")
+		mode, unreached = strings.Replace(mode, "-unrecorded", "", 1), true
+	}
+	if reach := os.Getenv("GREMLINS_REACHED"); reach != "" && !unreached && os.Getenv("GREMLINS_MUTANT") == "7" {
+		_ = os.WriteFile(reach, nil, 0o600) //nolint:gosec // G703: the reach file the test named
+	}
 	inB := !strings.Contains(mode, "-in-b") || filepath.Base(wd) == "b"
 	mode = strings.Replace(mode, "-in-b", "", 1)
 	if strings.HasSuffix(mode, "-if-mutant") && (os.Getenv("GREMLINS_MUTANT") != "7" || !overlayOK || !inB) {
@@ -163,6 +174,8 @@ func setFake(t *testing.T, mode string) {
 	t.Helper()
 	t.Setenv(schemaFakeEnv, mode)
 	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	// Without it a coverage binary adds a warning to the fake's output.
+	t.Setenv("GOCOVERDIR", t.TempDir())
 }
 
 // schemaTestMutant is a RUNNABLE mutant at the > of a one-line package.
@@ -233,6 +246,12 @@ func TestSchemaRunVerdicts(t *testing.T) {
 		"a binary ended by a signal reached no verdict":   {mode: "signal", want: mutator.Errored, reason: mutator.ReasonSignal},
 		"a pass whose child holds the output still lived": {mode: "orphan", want: mutator.Lived},
 		"a refused mutant ID is no kill":                  {mode: "badid", want: mutator.Errored, reason: mutator.ReasonStartFailed},
+		"a pass that never reached it is NOT COVERED":     {mode: "pass-unreached", want: mutator.NotCovered, reason: mutator.ReasonNotReached},
+		"a failure that never reached it is no kill":      {mode: "fail-unreached", want: mutator.Errored, reason: mutator.ReasonNotReached},
+		"a pass that could not record its reach lived":    {mode: "pass-unrecorded", want: mutator.Lived},
+		"a failure that could not record it is a kill":    {mode: "fail-unrecorded", want: mutator.Killed},
+		"a timeout that never reached it is a timeout":    {mode: "timeout-unreached", want: mutator.RunTimedOut, reason: mutator.ReasonTimeout},
+		"a refused mutant ID is refused without reach":    {mode: "badid-unreached", want: mutator.Errored, reason: mutator.ReasonStartFailed},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
@@ -257,6 +276,46 @@ func TestSchemaRunOfABinaryThatCannotStartHasNoVerdict(t *testing.T) {
 	got := s.runOne("", nil, binaryRun{pkg: "example.com/a", bin: "a.test", dir: missing})
 	if got.status != mutator.Errored || got.outcome.Reason != mutator.ReasonStartFailed {
 		t.Errorf("got %s (reason %q), want ERRORED for a run that did not start", got.status, got.outcome.Reason)
+	}
+}
+
+func TestSchemaRunNamesTheTestsThatFailedWithoutReachingTheMutant(t *testing.T) {
+	var out, eOut bytes.Buffer
+	log.Init(&out, &eOut)
+	defer log.Reset()
+	for mode, want := range map[string]string{"fail-unreached": "example.com/a.TestX", "panic-unreached": "panic: boom"} {
+		eOut.Reset()
+		setFake(t, mode)
+		s, _ := newTestSchemaExecutor(t, &fakeSchemaBinary{})
+		got := s.runOne("", nil, binaryRun{pkg: "example.com/a", bin: "a.test", dir: t.TempDir()})
+		if got.outcome.Detail != want || s.legacy.mutant.KilledBy() != nil {
+			t.Errorf("%s: detail %q, killed by %q; want %q and no kill", mode, got.outcome.Detail, s.legacy.mutant.KilledBy(), want)
+		}
+		if line := "failed without reaching the mutant: " + want; !strings.Contains(eOut.String(), line) {
+			t.Errorf("%s: log lacks %q:\n%s", mode, line, eOut.String())
+		}
+	}
+}
+
+func TestSchemaRunLeavesNoReachFile(t *testing.T) {
+	setFake(t, "pass")
+	s, _ := newTestSchemaExecutor(t, &fakeSchemaBinary{})
+	s.runOne("", nil, binaryRun{pkg: "example.com/a", bin: "a.test", dir: t.TempDir()})
+	if left, err := os.ReadDir(s.legacy.wdDealer.WorkDir()); err != nil || len(left) != 0 {
+		t.Errorf("the run left %v (%v)", left, err)
+	}
+}
+
+func TestSchemaRunWithoutAPlaceForItsReachFileHasNoVerdict(t *testing.T) {
+	setFake(t, "pass")
+	fake := &fakeSchemaBinary{}
+	s, _ := newTestSchemaExecutor(t, fake)
+	if err := os.RemoveAll(s.legacy.wdDealer.WorkDir()); err != nil {
+		t.Fatal(err)
+	}
+	got := s.runOne("", nil, binaryRun{pkg: "example.com/a", bin: "a.test", dir: t.TempDir()})
+	if got.status != mutator.Errored || got.outcome.Reason != mutator.ReasonStartFailed || len(fake.args) != 0 {
+		t.Errorf("got %s (reason %q) after %d runs, want ERRORED before any", got.status, got.outcome.Reason, len(fake.args))
 	}
 }
 
@@ -305,12 +364,13 @@ func TestSchemaRunPassesTheMutantTheOverlayAndTheBounds(t *testing.T) {
 
 func TestBinaryEnvStripsTheInheritedMutant(t *testing.T) {
 	t.Setenv("GREMLINS_MUTANT", "3")
+	t.Setenv("GREMLINS_REACHED", "/r")
 	t.Setenv("GOFLAGS", "")
 	env := binaryEnv("/w", "/d", "/o.json")
-	// Only the variable a schema binary reads: whoever runs the tests may set
+	// Only the variables a schema binary reads: whoever runs the tests may set
 	// others, such as GREMLINS_CACHE_DIR.
 	for _, kv := range env {
-		if strings.HasPrefix(kv, "GREMLINS_MUTANT=") {
+		if strings.HasPrefix(kv, "GREMLINS_MUTANT=") || strings.HasPrefix(kv, "GREMLINS_REACHED=") {
 			t.Errorf("binaryEnv kept %s", kv)
 		}
 	}
@@ -328,7 +388,9 @@ func TestCombineRuns(t *testing.T) {
 		runs []runResult
 		want mutator.Status
 	}{
-		"no runs":                                     {want: mutator.Lived},
+		"no runs":                                     {want: mutator.NotCovered},
+		"no run reached the mutant":                   {runs: []runResult{r(mutator.NotCovered), r(mutator.NotCovered)}, want: mutator.NotCovered},
+		"one run reached the mutant":                  {runs: []runResult{r(mutator.NotCovered), r(mutator.Lived)}, want: mutator.Lived},
 		"every run passed":                            {runs: []runResult{r(mutator.Lived), r(mutator.Lived)}, want: mutator.Lived},
 		"no verdict beats a pass":                     {runs: []runResult{r(mutator.Lived), r(mutator.Errored)}, want: mutator.Errored},
 		"the backstop beats no verdict":               {runs: []runResult{r(mutator.Errored), r(mutator.TimedOut)}, want: mutator.TimedOut},
@@ -428,6 +490,39 @@ func TestSchemaExecutorLivesWhenEveryPackagePasses(t *testing.T) {
 
 	if got := <-outCh; got.Status() != mutator.Lived || len(fake.args) != 2 || got.KilledBy() != nil {
 		t.Errorf("got %s by %q after %d runs, want LIVED by none after both", got.Status(), got.KilledBy(), len(fake.args))
+	}
+}
+
+func TestSchemaExecutorLivesWhenOnePackageReachesTheMutant(t *testing.T) {
+	for mode, want := range map[string]mutator.Status{"pass-unreached-in-b": mutator.Lived, "pass-unreached": mutator.NotCovered} {
+		setFake(t, mode)
+		s, outCh := twoPackageExecutor(t, &fakeSchemaBinary{})
+		s.Start(workerpool.NewWorker(1, "w"))
+
+		if got := <-outCh; got.Status() != want {
+			t.Errorf("%s: got %s, want %s", mode, got.Status(), want)
+		}
+	}
+}
+
+// TestSchemaExecutorRerunThatPassesWithoutReachIsFlaky confirms a kill with a
+// rerun that passes and never reaches the mutant: the kill did not repeat.
+func TestSchemaExecutorRerunThatPassesWithoutReachIsFlaky(t *testing.T) {
+	setFake(t, "fail")
+	fake := &fakeSchemaBinary{}
+	s, outCh := newTestSchemaExecutor(t, fake)
+	s.legacy.confirmKills = 1
+	s.legacy.execContext = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		if len(fake.args) == 1 {
+			t.Setenv(schemaFakeEnv, "pass-unreached")
+		}
+
+		return fake.execContext(ctx, name, args...)
+	}
+	s.Start(workerpool.NewWorker(1, "w"))
+
+	if got := <-outCh; got.Status() != mutator.Flaky || len(fake.args) != 2 {
+		t.Errorf("got %s after %d runs, want FLAKY after 2", got.Status(), len(fake.args))
 	}
 }
 
