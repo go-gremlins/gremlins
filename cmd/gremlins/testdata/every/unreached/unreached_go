@@ -1,0 +1,7 @@
+package unreached
+
+// Lives and Dies are each run by their own test, but not in a run against the
+// schema build with a mutant switched on.
+func Lives(a, b int) int { return a + b }
+
+func Dies(a, b int) int { return a - b }

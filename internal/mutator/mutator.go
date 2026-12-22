@@ -113,6 +113,7 @@ const (
 	ReasonSuppressed    Reason = "suppressed"
 	ReasonNotInDiff     Reason = "not_in_diff"
 	ReasonCached        Reason = "cached"
+	ReasonNotReached    Reason = "not_reached"
 )
 
 // Outcome is what testing a mutant found besides its status.

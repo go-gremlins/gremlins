@@ -18,6 +18,7 @@
 package coverage
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -51,6 +52,28 @@ type Result struct {
 	// tree, empty when the coverage run or the profile's fingerprint does.
 	BaselineUnverified string
 }
+
+// BaselineError is go test failing on the unmutated code: a test failed, or a
+// package or its tests did not build. go test exits 1 for each of them.
+type BaselineError struct {
+	err    error
+	failed []string
+}
+
+func (e *BaselineError) Error() string {
+	const most = 10
+	why := strings.Join(e.failed[:min(len(e.failed), most)], ", ")
+	switch {
+	case len(e.failed) == 0:
+		why = e.err.Error()
+	case len(e.failed) > most:
+		why += fmt.Sprintf(" and %d more", len(e.failed)-most)
+	}
+
+	return "the unmutated tests do not pass: " + why
+}
+
+func (e *BaselineError) Unwrap() error { return e.err }
 
 // Coverage is responsible for executing a Go test with coverage via the Run() method,
 // then parsing the result coverage report file.
@@ -461,11 +484,49 @@ func (c *Coverage) executeCoverage() (time.Duration, []byte, error) {
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		log.Infof("\n%s\n", string(out))
+		// go test exits 1 when the suite fails; any other end, such as a
+		// signal, says nothing about the tests.
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			err = &BaselineError{err: err, failed: failedTests(string(out))}
+		}
 
 		return 0, nil, err
 	}
 
 	return time.Since(start), out, nil
+}
+
+// failedTests returns what failed in go test's output: each top-level test as
+// "<import path>.<test name>", and a package that names none, such as one that
+// does not build, as go test's own line has it.
+func failedTests(out string) []string {
+	var failed, tests []string
+	for line := range strings.Lines(out) {
+		line = strings.TrimRight(line, "\r\n")
+		if name, ok := strings.CutPrefix(line, "--- FAIL: "); ok {
+			name, _, _ = strings.Cut(name, " ")
+			tests = append(tests, name)
+
+			continue
+		}
+		// A package's line comes after those of its tests.
+		result, rest, _ := strings.Cut(line, "\t")
+		pkg, _, _ := strings.Cut(rest, "\t")
+		switch {
+		case result == "FAIL" && pkg != "" && len(tests) == 0:
+			failed = append(failed, pkg)
+		case result == "FAIL" && pkg != "":
+			for _, name := range tests {
+				failed = append(failed, pkg+"."+name)
+			}
+		case result != "ok  ":
+			continue
+		}
+		tests = nil
+	}
+
+	return failed
 }
 
 func (c *Coverage) scanPath() []string {

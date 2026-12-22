@@ -76,7 +76,10 @@ gremlins unleash --silent --diff origin/main -o "$dir/report.json"
 untracked files. [`--silent`](commands/index.md#silent) drops the line Gremlins prints per mutant and the summary,
 which are all in the report, and keeps errors and the progress line. `-o` writes the
 [JSON report](commands/unleash/index.md#output) to a file, here outside the repo so that it doesn't end up in the
-change. `-o -` writes it to stdout instead, but agents' shells often merge stdout and stderr, so a file is safer.
+change. `-o -` writes it to stdout instead, but agents' shells often merge stdout and stderr, so a file is safer. On a
+long run, a file named `report.jsonl` gets
+[one line per mutant as it finishes](commands/unleash/index.md#output-format), to start on the first survivors early.
+Its last line, whose `event` is `run`, holds the totals and the verdict: a file without it isn't a finished run.
 
 To test the whole module, or some packages, pass their paths instead of `--diff`; they must all be in the same
 module. Such a run can take far longer than a change: add [`--dry-run`](commands/unleash/index.md#dry-run) first,
@@ -104,7 +107,9 @@ The top level has the run's totals: `test_efficacy`, `mutations_coverage`, `muta
 
 `verdict` says how the run was judged: `pass`, and `exit_code` and `reasons` when it didn't. Gremlins writes a report for
 every run that reaches a verdict, including one with no mutant in scope, and removes the old one when a run starts, so a
-missing report means Gremlins failed. A passing run whose mutants are all `SKIPPED` tested nothing: say so rather than
+missing report means Gremlins failed, and so does a `.jsonl` one without its final `run` line. When the unmutated tests
+fail or don't build, the report has no mutants, `baseline.status` is `failed` and `baseline.reason` names what failed:
+fix that first. A passing run whose mutants are all `SKIPPED` tested nothing: say so rather than
 call it a pass.
 
 ### 3. Write the test, then prove it
@@ -126,10 +131,15 @@ When every mutant is handled, run step 1 again, and report from that last report
 Not every mutant that isn't KILLED needs a test:
 
 - `NOT COVERED` needs a test that reaches the code, unless its `coverage_reason` says a code change is the only fix.
-  Report those instead of making the change.
+  Report those instead of making the change. With the `reason` `not_reached`, the block counts as
+  covered, but the mutant's own code didn't run. Look first for a condition that stops the evaluation before it: in
+  `if a && b+1 > 0`, write a test where `a` is true. If nothing does, a test does reach the code, but it isn't one of
+  those picked for the mutant: see
+  [A mutant the tests never reach](commands/unleash/schemata.md#a-mutant-the-tests-never-reach).
 - `TIMED OUT` and `RUN TIMED OUT`: rerun the mutant alone with `--mutant` before believing it. A slow machine or
   too many workers can cause it.
-- `ERRORED` points to resources (memory, disk, [workers](commands/unleash/workers.md)), not to tests.
+- `ERRORED` points to resources (memory, disk, [workers](commands/unleash/workers.md)), not to tests, unless its
+  `reason` is `not_reached`: then a test failed before it got to the mutant, and that test is worth reporting.
 - `FLAKY` is a kill that didn't repeat: the test is flaky, and that's worth reporting.
 - `NOT VIABLE` mutants don't compile, and `SKIPPED` ones are out of scope. Leave both alone.
 - A mutant that behaves like the original for every input is probably equivalent, and no test can kill it. In
