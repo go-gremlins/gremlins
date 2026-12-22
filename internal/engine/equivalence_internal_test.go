@@ -465,7 +465,8 @@ func TestDetectEquivalentTurnsTheCheckOn(t *testing.T) {
 	for _, on := range []bool{false, true} {
 		configuration.Set(configuration.UnleashDetectEquivalentKey, on)
 		d := NewExecutorDealer(t.Context(), gomodule.GoModule{Root: "."}, workdir.NewCachedDealer(t.TempDir()), time.Second)
-		configuration.Reset()
+		// A Reset would turn every mutator off for the tests that run after this one.
+		configuration.Set(configuration.UnleashDetectEquivalentKey, false)
 		ex, _ := d.NewExecutor(schemaTestMutant(t), nil, nil).(*mutantExecutor)
 		if got := ex.equivalence != nil; got != on {
 			t.Errorf("detect-equivalent %t: check on %t", on, got)
