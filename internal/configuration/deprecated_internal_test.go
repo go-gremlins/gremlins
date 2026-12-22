@@ -132,17 +132,22 @@ func TestApplyRenamed(t *testing.T) {
 func TestApplyRenamedKeepsAVariableWhoseNameDoesNotChange(t *testing.T) {
 	t.Cleanup(Reset)
 	t.Setenv("GREMLINS_UNLEASH_NEW_NAME", "e")
+	t.Setenv("GREMLINS_UNLEASH_OTHER_OLD", "o")
 	if err := initViper([]string{t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
 
-	warnings, err := applyRenamed([]Renamed{{OldKey: "unleash.new.name", NewKey: "unleash.new-name"}}, "")
+	warnings, err := applyRenamed([]Renamed{
+		{OldKey: "unleash.new.name", NewKey: "unleash.new-name"},
+		{OldKey: "unleash.other-old", NewKey: "unleash.other-new"},
+	}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(warnings) != 0 {
-		t.Errorf("want no warning, got %q", warnings)
+	want := []string{DeprecationWarning("GREMLINS_UNLEASH_OTHER_OLD", "", "GREMLINS_UNLEASH_OTHER_NEW", false)}
+	if !slices.Equal(warnings, want) {
+		t.Errorf("want a warning for the other variable alone, got %q", warnings)
 	}
 	if got := viper.Get("unleash.new-name"); got != "e" {
 		t.Errorf("want e, got %v", got)

@@ -505,12 +505,8 @@ func (r *rewriter) fusesInto(op token.Token, e ast.Expr, operands ...ast.Expr) e
 // isMul reports whether x is a *, under any parentheses and unary + or -.
 func isMul(x ast.Expr) bool {
 	x = ast.Unparen(x)
-	for {
-		u, ok := x.(*ast.UnaryExpr)
-		if !ok || (u.Op != token.SUB && u.Op != token.ADD) {
-			break
-		}
-		x = ast.Unparen(u.X)
+	if u, ok := x.(*ast.UnaryExpr); ok && (u.Op == token.SUB || u.Op == token.ADD) {
+		return isMul(u.X)
 	}
 	b, ok := x.(*ast.BinaryExpr)
 

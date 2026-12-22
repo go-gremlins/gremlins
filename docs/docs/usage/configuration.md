@@ -55,6 +55,7 @@ unleash:
   dry-run: false
   tags: ""
   output: ""
+  output-format: ""
   ci-output: ""
   diff: ""
   output-statuses: ""
@@ -101,7 +102,7 @@ mutants:
   invert-assignments:
     enabled: true
   invert-bitwise:
-    enabled: false
+    enabled: true
   invert-bitwise-assignments:
     enabled: true
   invert-negatives:
@@ -109,7 +110,7 @@ mutants:
   invert-logical:
     enabled: true
   invert-loop-control:
-    enabled: false
+    enabled: true
   remove-self-assignments:
     enabled: true
 

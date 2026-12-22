@@ -17,6 +17,7 @@
   "mutants_runnable": 0,
   "elapsed_time": 142.123,
   "baseline_verified": true,
+  "baseline": {"status": "passed"},
   "mutator_statistics": {
     "arithmetic_base": 1,
     "conditionals_negation": 1,
