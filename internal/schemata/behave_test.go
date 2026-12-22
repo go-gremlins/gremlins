@@ -29,11 +29,13 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -152,23 +154,18 @@ func TestFormsBehave(t *testing.T) {
 	}
 }
 
-// TestSchemaKeepsTheOrder requires a schema with no mutant on to return what the
-// original does where a call, or a panic, comes before an operator.
+// TestSchemaKeepsTheOrder runs every order case with and without the schema, no
+// mutant on, where a call changes all it can reach. With j at 0 a division
+// panics: the calls made before it must be the same.
 func TestSchemaKeepsTheOrder(t *testing.T) {
 	skipBuilds(t)
 	t.Parallel()
-	src := []byte(`package p
-
-type counter struct{ n int }
-
-func (c *counter) next() int { c.n *= 10; return c.n }
-
-func Reads(c *counter) int { return c.n*2 + 1 + c.next() }
-
-func Calls(c *counter, zero int) int { return 1/zero + c.next() }
-
-func Panics(s []int, zero int) int { return s[1] + 1/zero }
-`)
+	src := bytes.NewBufferString(orderDecls)
+	var list strings.Builder
+	for i, name := range slices.Sorted(maps.Keys(orderCases)) {
+		src.WriteString(orderSource(fmt.Sprint("f", i), orderCases[name].body))
+		fmt.Fprintf(&list, "\t{%q, f%d},\n", name, i)
+	}
 	driver := []byte(`package p
 
 import (
@@ -177,30 +174,60 @@ import (
 )
 
 func TestPrint(t *testing.T) {
-	fmt.Println("Reads", Reads(&counter{n: 1}))
-	c := &counter{n: 1}
-	for _, f := range []func() int{func() int { return Calls(c, 0) }, func() int { return Panics([]int{1}, 0) }} {
-		func() {
-			defer func() { fmt.Println(c.n, recover()) }()
-			f()
-		}()
+	for _, tc := range cases {
+		for _, j := range []int{2, 0} {
+			global = 1
+			p := &node{x: 3, next: &node{x: 5}}
+			xs, bs, rs := make([]int, 20), []byte("x"), []rune("x")
+			m, ma := map[string]int{"a": 1}, map[any]int{2: 1}
+			c := make(chan int, 99)
+			c <- 1
+			change = func() {
+				p.x++
+				p.next.x++
+				p.f[0]++
+				for i := range xs {
+					xs[i]++
+				}
+				bs[0], rs[0] = 'a', 'a'
+				m["a"]++
+				m[fmt.Sprint(len(m))] = 1
+				c <- 1
+			}
+			func() {
+				defer func() { fmt.Println(tc.name, j, recover() != nil, global, p.x) }()
+				r, b := tc.f(p, node{x: 1, next: p}, xs, bs, rs, m, ma, 1, j, 1, 2.5, true, c, 2, 2)
+				fmt.Println(r, b, xs, m)
+			}()
+		}
 	}
 }
-`)
+
+var cases = []struct {
+	name string
+	f    func(*node, node, []int, []byte, []rune, map[string]int, map[any]int, int, int, uint, float64, bool, chan int, any, any) (int, bool)
+}{
+` + list.String() + "}\n")
 	fset := token.NewFileSet()
-	f, info := typeCheck(t, fset, "p.go", src)
+	f, info := typeCheck(t, fset, "p.go", src.Bytes())
 	sites, _ := discover(f, info)
 	h := &schemata.HelperSet{}
-	out, errs := schemata.Render(fset, fset.File(f.Pos()), src, sites, schemata.NewRewriter(info, []*ast.File{f}, testPrefix, h))
+	out, errs := schemata.Render(fset, fset.File(f.Pos()), src.Bytes(), sites, schemata.NewRewriter(info, []*ast.File{f}, testPrefix, h))
 	for _, e := range errs {
 		if !errors.Is(e.Err, schemata.ErrUnsupported) {
 			t.Errorf("site at %s: %v", fset.Position(e.Site.Node.Pos()), e.Err)
 		}
 	}
-	want := runFixture(t, buildFixture(t, map[string][]byte{"p.go": src, "p_test.go": driver}))
+	want := runFixture(t, buildFixture(t, map[string][]byte{"p.go": src.Bytes(), "p_test.go": driver}))
 	got := runFixture(t, buildFixture(t, map[string][]byte{"p.go": out, "p_test.go": driver, "gremlins_schemata.go": helperFile(t, h, "p", testPrefix)}))
-	if !bytes.Equal(got, want) {
-		t.Errorf("the schema printed\n%s\nthe original printed\n%s", got, want)
+	wantLines, gotLines := strings.Split(string(want), "\n"), strings.Split(string(got), "\n")
+	if len(wantLines) < 2*len(orderCases) || len(gotLines) != len(wantLines) {
+		t.Fatalf("the schema printed\n%s\nthe original printed\n%s", got, want)
+	}
+	for i, line := range wantLines {
+		if gotLines[i] != line {
+			t.Errorf("the schema printed %q, the original %q, before %q", gotLines[i], line, wantLines[min(i+1, len(wantLines)-1)])
+		}
 	}
 }
 

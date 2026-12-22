@@ -28,8 +28,10 @@ import (
 // Go leaves open whether x*2 in x*2 + f() is evaluated before or after the call
 // to f, and gc does the latter: it makes a statement's calls first, in order, and
 // computes the rest after them. A helper is a call too. So in MUL(x, 2) + f() it
-// reads x before f can change it, QUO(x, y) + f() panics before f runs, and
-// s[i] + QUO(x, y) divides by zero where the original's index was out of range.
+// reads x before f can change it, and QUO(x, y) + f() panics before f runs.
+//
+// Which of two panics comes first may change too, as in s[i] + QUO(x, y). That
+// is left alone: only a test that recovers and checks which one it was can tell.
 
 // inOrder refuses an expression site whose helper would run at another moment
 // than the operator does, when that could show.
@@ -37,22 +39,16 @@ func (r *rewriter) inOrder(site ast.Expr) error {
 	if b, ok := site.(*ast.BinaryExpr); ok && logical(b) {
 		return nil
 	}
-	before, after := r.neighbours(site)
-	if slices.ContainsFunc(after, r.hoisted) && r.within(site, r.sensitive) {
+	if slices.ContainsFunc(r.after(site), r.hoisted) && r.within(site, r.sensitive) {
 		return fmt.Errorf("%w: a later call in the statement comes before the operation", ErrUnsupported)
-	}
-	mayPanic := func(e ast.Expr) bool { return r.within(e, r.panics) }
-	if slices.ContainsFunc(before, mayPanic) && mayPanic(site) {
-		return fmt.Errorf("%w: another operation in the statement panics before this one", ErrUnsupported)
 	}
 
 	return nil
 }
 
-// neighbours returns the expressions evaluated together with site, those written
-// before it and those after it.
-func (r *rewriter) neighbours(site ast.Expr) ([]ast.Expr, []ast.Expr) {
-	var before, after []ast.Expr
+// after returns the expressions evaluated together with site and written after it.
+func (r *rewriter) after(site ast.Expr) []ast.Expr {
+	var after []ast.Expr
 	nodes, around := r.evaluatedWith(site)
 	seen := false
 	for _, n := range nodes {
@@ -65,15 +61,13 @@ func (r *rewriter) neighbours(site ast.Expr) ([]ast.Expr, []ast.Expr) {
 				return true
 			case seen:
 				after = append(after, e)
-			default:
-				before = append(before, e)
 			}
 
 			return false
 		})
 	}
 
-	return before, after
+	return after
 }
 
 // evaluatedWith returns what is evaluated together with e: the part of its
@@ -94,15 +88,9 @@ func (r *rewriter) evaluatedWith(e ast.Expr) ([]ast.Node, map[ast.Node]bool) {
 			}
 		case *ast.BinaryExpr:
 			alone = logical(p)
-		case *ast.AssignStmt:
-			// The one variable = or := stores to comes last.
-			alone = (p.Tok == token.ASSIGN || p.Tok == token.DEFINE) && len(p.Rhs) == 1 && p.Rhs[0] == child
-			if !alone {
-				return []ast.Node{p}, around
-			}
 		case *ast.SendStmt:
 			return r.comms(p), around
-		case *ast.ReturnStmt, *ast.IncDecStmt, *ast.ExprStmt, *ast.ValueSpec:
+		case *ast.AssignStmt, *ast.ReturnStmt, *ast.IncDecStmt, *ast.ExprStmt, *ast.ValueSpec:
 			return []ast.Node{p}, around
 		case ast.Stmt:
 			// An if, a for, a switch, a case or a range evaluates the expression alone.
@@ -138,8 +126,7 @@ func (r *rewriter) comms(st *ast.SendStmt) []ast.Node {
 // logical reports whether e is a && or a ||.
 func logical(e *ast.BinaryExpr) bool { return e.Op == token.LAND || e.Op == token.LOR }
 
-// hoisted reports whether e holds, outside function literals, a call, a receive,
-// or a && or || with an operand that may panic.
+// hoisted reports whether e holds a call or a receive outside function literals.
 func (r *rewriter) hoisted(e ast.Expr) bool {
 	found := false
 	ast.Inspect(e, func(n ast.Node) bool {
@@ -150,8 +137,6 @@ func (r *rewriter) hoisted(e ast.Expr) bool {
 			found = found || r.calls(n)
 		case *ast.UnaryExpr:
 			found = found || n.Op == token.ARROW
-		case *ast.BinaryExpr:
-			found = found || logical(n) && (r.within(n.X, r.panics) || r.within(n.Y, r.panics))
 		}
 
 		return !found
@@ -208,6 +193,8 @@ func (r *rewriter) sensitive(e ast.Expr) bool {
 		return r.shared(e)
 	case *ast.IndexExpr:
 		return r.isMap(e.X) || r.panics(e)
+	case *ast.CallExpr:
+		return r.readsSlice(e) || r.panics(e)
 	}
 
 	return r.panics(e)
@@ -243,15 +230,39 @@ func (r *rewriter) panics(e ast.Expr) bool {
 		if r.info.Types[e.Fun].IsBuiltin() {
 			return types.ExprString(ast.Unparen(e.Fun)) == "make"
 		}
-		// A slice converts to an array, or to a pointer to one, if long enough.
-		_, fromSlice := typeUnder(r.info.Types[e.Args[0]].Type).(*types.Slice)
-		_, toBasic := typeUnder(r.info.Types[e.Fun].Type).(*types.Basic)
-		_, toSlice := typeUnder(r.info.Types[e.Fun].Type).(*types.Slice)
 
-		return fromSlice && !toBasic && !toSlice
+		// A slice converts to an array, or to a pointer to one, if long enough.
+		return r.readsSlice(e) && !basicWith(r.info.Types[e.Fun].Type, types.IsString)
 	}
 
 	return false
+}
+
+// readsSlice reports whether c is a conversion that reads the elements or the
+// length of a slice: one to a string, an array, or a pointer to an array.
+func (r *rewriter) readsSlice(c *ast.CallExpr) bool {
+	fun := r.info.Types[c.Fun]
+	if !fun.IsType() {
+		return false
+	}
+	from := r.info.Types[c.Args[0]].Type
+	if _, ok := typeUnder(from).(*types.Slice); !ok && !isTypeParam(from) {
+		return false
+	}
+	switch t := typeUnder(fun.Type).(type) {
+	case *types.Basic:
+		return t.Info()&types.IsString != 0
+	case *types.Array, *types.Pointer:
+		return true
+	}
+
+	return isTypeParam(fun.Type)
+}
+
+func isTypeParam(t types.Type) bool {
+	_, ok := types.Unalias(t).(*types.TypeParam)
+
+	return ok
 }
 
 func (r *rewriter) operatorPanics(e *ast.BinaryExpr) bool {
