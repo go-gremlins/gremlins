@@ -192,7 +192,7 @@ and its `README.md`, linked from this repo's pull request.
 ## Module Structure
 
 ```text
-cmd/                    - CLI commands (main.go, unleash.go, cobra setup)
+cmd/                    - CLI commands (main.go, unleash.go, merge.go, cobra setup)
 internal/
   configuration/        - Config handling (Viper-based)
   coverage/            - Test coverage analysis
@@ -206,6 +206,7 @@ internal/
   procgroup/           - Run a command in its own process group, kill the tree
   report/              - Result formatting and output
   schemata/            - Mutant schemata: all mutants in one test build
+  shard/               - Which share of a run's mutants a machine tests
 ```
 
 ## Quality Standards

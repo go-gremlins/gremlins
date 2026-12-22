@@ -108,6 +108,9 @@ func TestMutantFunctionAndPackage(t *testing.T) {
 		if m.Pkg() != "example.com/calc" {
 			t.Errorf("%s: want package example.com/calc, got %q", m.ID(), m.Pkg())
 		}
+		if m.Outcome() != (mutator.Outcome{}) {
+			t.Errorf("%s: want no outcome without a reason to skip it, got %+v", m.ID(), m.Outcome())
+		}
 	}
 }
 

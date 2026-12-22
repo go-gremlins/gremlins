@@ -58,6 +58,9 @@ Gremlins could not run (1): an invalid flag or configuration, no Go module, a co
 
 Code 19 is returned whatever `--fail-on` says, and before a threshold failure.
 
+With [`--shard`](#shard), codes 10, 11, 12 and 19 come from [`gremlins merge`](../merge.md), which judges the whole
+run; a shard that tested its share exits 0.
+
 On the first SIGINT or SIGTERM, the mutants still being tested are stopped and logged as SKIPPED, and the run exits
 130. A second signal stops Gremlins at once.
 
@@ -244,6 +247,11 @@ report=/path/to/report.json
 absolute path of that file. The lines are written even when a threshold fails
 the run, but not when Gremlins fails before reporting or when no mutant is in
 scope. `--output` and `--silent` work as they do without this flag.
+
+With [`--shard`](#shard), the scores and counts are those of that share alone.
+gremlins-action always passes this flag, so the outputs of a sharded step are
+partial too: for those of the whole run, pass `--ci-output` to
+[`gremlins merge`](../merge.md#ci-output).
 
 The key names are stable: new keys may be added, but none is renamed or removed.
 
@@ -841,6 +849,10 @@ The output file in JSON format and has the following structure:
   //(15)
   "package_timeouts": {"github.com/go-gremlins/gremlins": 12.5},
   //(23)
+  "shard": {"index": 2, "count": 5, "digest": "9f86d081884c7d65..."},
+  //(24)
+  "environment": {"os": "linux", "arch": "amd64", "go": "go1.27.5", "gremlins": "v0.11.0", "goflags": "", "cgo_enabled": "1"},
+  //(25)
   "diff": {
     "base": "origin/main",
     "files": [
@@ -991,6 +1003,11 @@ The output file in JSON format and has the following structure:
     [`--test-selection`](#test-selection) it follows the tests selected, and [`--retry-timed-out`](#retry-timed-out)
     shortens the first run. Absent when one fixed timeout holds for every mutant, which `timeout` then gives: with
     `--mutant` and in [integration mode](#integration-mode).
+24. Only with [`--shard`](#shard): the share of the mutants this report holds. `digest` covers the module's code and
+    the mutants of every shard, so shards of the same run have the same one. A shard isn't judged, so its report has no
+    `verdict`, unless the shard itself failed: that of the [merged report](../merge.md) is the run's.
+25. What the run tested with: the platform, the Go version, `GOFLAGS` and `CGO_ENABLED`, as `go env` gives them in the
+    module, and the version of Gremlins, `(devel)` for a build that recorded none.
 
 [//]: # (@formatter:off)
 !!! warning
@@ -1184,6 +1201,30 @@ that is cut off too, its mutants are tested as without `--schemata`.
 ```shell
 gremlins unleash --schemata --schemata-build-timeout=20m
 ```
+
+### Shard
+
+:material-flag: `--shard` · :material-sign-direction: Default: empty
+
+Tests only one share of the mutants, written `i/n`, so that `n` machines or CI jobs split a run too long for one:
+
+```shell
+gremlins unleash --shard 2/5 --output shard-2.json
+```
+
+The share comes from a hash of each [mutant's ID](#mutant-ids), so every machine splits the run the same way, and an
+edit moves only the mutants whose ID it changes.
+
+A shard sees too few mutants to be judged, so it exits 0 whatever its scores and the statuses in
+[`--fail-on`](#fail-on). Once every shard is done, [`gremlins merge`](../merge.md) combines their reports into the
+report of the whole run, checks the thresholds the shards were given and exits with the run's code. A shard therefore
+needs [`--output`](#output), except in a [dry run](#dry-run). It can't be combined with [`--mutant`](#mutant).
+
+`--shard` is a flag only: the configuration file and the environment can't set it, because a run that is always a shard
+would always pass.
+
+Each shard gathers coverage and builds the test map for itself. See
+[Gather coverage once](../merge.md#gather-coverage-once) to spare it that.
 
 ### Tags
 
