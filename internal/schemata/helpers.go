@@ -106,7 +106,7 @@ func {{.}}Reached() {
 		if p := {{.}}ReachedFile; p != "" {
 			f, err := {{.}}os.OpenFile(p, {{.}}os.O_CREATE|{{.}}os.O_WRONLY, 0o600)
 			if err != nil {
-				_, _ = {{.}}ReachedErr.WriteString("\ngremlins: GREMLINS_REACHED: " + err.Error() + "\n")
+				_, _ = {{.}}ReachedErr.WriteString("\ngremlins: GREMLINS_REACHED: cannot create the file\n")
 				return
 			}
 			_ = f.Close()
