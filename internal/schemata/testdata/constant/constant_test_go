@@ -2,6 +2,7 @@ package constant
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 )
 
@@ -13,7 +14,7 @@ func show(name string, f func() []any) {
 			fmt.Printf("%s: recovered %v\n", name, r)
 		}
 	}()
-	fmt.Printf("%s: %#v\n", name, f())
+	fmt.Printf("%s: %s\n", name, workerShow(reflect.ValueOf(f())))
 }
 
 func list(v ...any) []any { return v }

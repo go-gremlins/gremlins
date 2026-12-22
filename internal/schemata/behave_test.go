@@ -160,7 +160,7 @@ func runFixture(t *testing.T, bin string, env ...string) []byte {
 		t.Fatalf("%s does not end: a fixture's functions must, under every mutant\n%.2000s", bin, out)
 	}
 
-	// A panic's stack differs between two builds; its message does not.
+	// A panic's stack differs between two builds.
 	if i := bytes.Index(out, []byte("\ngoroutine ")); i >= 0 {
 		out = out[:i+1]
 	}

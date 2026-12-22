@@ -102,8 +102,9 @@ func NullRunFailed(reason string) bool {
 // when its package's rewritten files cannot be written, or when the build or
 // the second null run of a package testPkgs names for it fails. A netted
 // mutant has a reason and an error log line (a warning when the null run
-// failed) carrying the reason's first line, cut to 200 bytes; a reason the
-// line cuts is logged whole once per package.
+// failed, information when the rewrite does not support the site) carrying the
+// reason's first line, cut to 200 bytes; a reason the line cuts is logged whole
+// once per package.
 // Every mutant of runnable ends in exactly one of Placed and Netted. Prepare
 // writes nothing outside workDir, which the caller removes. A relative
 // mod.Root is taken from the working directory. The error is the context's,
@@ -172,10 +173,8 @@ func prepare(ctx context.Context, mod gomodule.GoModule, workDir, tags string, r
 		if r := p.reasons[i]; r != "" {
 			plan.Netted = append(plan.Netted, NetEntry{Mutator: m, Reason: r, Red: p.red[i]})
 			short := shortReason(r)
-			logf := log.Errorf
+			logf := fallbackLog(r)
 			if NullRunFailed(r) {
-				// An ordinary fallback: the coverage run saw these tests pass.
-				logf = log.Warnf
 				logf("schemata: %s at %s goes through the per-mutant path: the tests of %s it selects fail against the schema build with no mutant: %s\n",
 					m.Type(), m.Position(), p.red[i], strings.TrimPrefix(short, nullFailed))
 			} else {
@@ -194,6 +193,20 @@ func prepare(ctx context.Context, mod gomodule.GoModule, workDir, tags string, r
 	log.Infof("schemata: %d mutants placed, %d netted\n", len(plan.Placed), len(plan.Netted))
 
 	return plan, nil
+}
+
+// fallbackLog returns the function that logs a mutant netted for reason. Only a
+// fallback that points at something broken is an error.
+func fallbackLog(reason string) func(string, ...any) {
+	switch {
+	case strings.HasPrefix(reason, ErrUnsupported.Error()):
+		return log.Infof
+	case NullRunFailed(reason):
+		// The coverage run saw these tests pass.
+		return log.Warnf
+	}
+
+	return log.Errorf
 }
 
 // preparer holds the netting state of one Prepare: reasons[i] is the reason

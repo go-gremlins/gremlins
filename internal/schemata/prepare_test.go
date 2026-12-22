@@ -136,10 +136,21 @@ func TestPrepare(t *testing.T) {
 		t.Errorf("info log lacks the counts:\n%s", out.String())
 	}
 	checkPlacedLogged(t, out.String(), plan)
+	checkNettedLogged(t, out.String(), eOut.String(), plan)
+}
+
+// checkNettedLogged requires a line for each netted mutant, in info alone when
+// its site is unsupported, which --silent hides, and in errs alone otherwise.
+func checkNettedLogged(t *testing.T, info, errs string, plan schemata.Plan) {
+	t.Helper()
 	for _, n := range plan.Netted {
+		want, other := errs, info
+		if strings.HasPrefix(n.Reason, schemata.ErrUnsupported.Error()) {
+			want, other = other, want
+		}
 		line := nettedLine(n, n.Reason)
-		if !strings.Contains(eOut.String(), line) {
-			t.Errorf("error log lacks %q", line)
+		if !strings.Contains(want, line) || strings.Contains(other, line) {
+			t.Errorf("%q is not in its log alone\ninfo:\n%s\nerror:\n%s", line, info, errs)
 		}
 	}
 }

@@ -2,31 +2,37 @@ package compiletime
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 )
+
+// show prints name and vs with their types.
+func show(name string, vs []any) {
+	fmt.Printf("%s: %s\n", name, workerShow(reflect.ValueOf(vs)))
+}
 
 func list(v ...any) []any { return v }
 
 func TestPrint(t *testing.T) {
-	fmt.Println("Outside:", outside, len(grid{}), Param([2]int{}))
-	fmt.Println("Init:", started)
-	fmt.Println("Literal:", Literal(1))
-	fmt.Println("Local:", Local(3))
-	fmt.Println("Lengths:", list(Lengths()))
-	fmt.Println("Iota:", list(Iota()))
-	fmt.Println("Index:", list(Index()))
-	fmt.Println("Flags:", list(Flags()))
-	fmt.Println("Method:", num(1).Method(1, ""))
-	fmt.Println("Generic:", Generic[string, int]("x", 1, 2, 3))
-	fmt.Println("Recovered:", Recovered())
-	fmt.Println("Labels:", Labels(3), Labels(30))
-	fmt.Println("Nested:", Nested(7))
-	fmt.Println("Lines:", list(Lines()))
-	fmt.Println("LineAfter:", LineAfter())
-	fmt.Println("Reuse:", list(Reuse(7)))
-	fmt.Println("Tight:", Tight(1))
+	show("Outside", list(outside, len(grid{}), Param([2]int{})))
+	show("Init", list(started))
+	show("Literal", list(Literal(1)))
+	show("Local", list(Local(3)))
+	show("Lengths", list(Lengths()))
+	show("Iota", list(Iota()))
+	show("Index", list(Index()))
+	show("Flags", list(Flags()))
+	show("Method", list(num(1).Method(1, "")))
+	show("Generic", list(Generic[string, int]("x", 1, 2, 3)))
+	show("Recovered", list(Recovered()))
+	show("Labels", list(Labels(3), Labels(30)))
+	show("Nested", list(Nested(7)))
+	show("Lines", list(Lines()))
+	show("LineAfter", list(LineAfter()))
+	show("Reuse", list(Reuse(7)))
+	show("Tight", list(Tight(1)))
 	var out []int
 	NoResult(&out)
 	OneLine(&out)
-	fmt.Println("NoResult:", out)
+	show("NoResult", list(out))
 }
