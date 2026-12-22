@@ -23,6 +23,24 @@ import (
 	"go/types"
 )
 
+// typeName returns the type t, basic or named, as the source at pos can name it.
+func (r *rewriter) typeName(t types.Type, pos token.Pos) (string, error) {
+	b, ok := types.Unalias(t).(*types.Basic)
+	if !ok {
+		return r.spell(t, pos)
+	}
+	scope, err := r.scopeAt(pos)
+	if err != nil {
+		return "", err
+	}
+	// No name at all leads to an untyped type.
+	if _, obj := scope.LookupParent(b.Name(), pos); obj == nil || obj != types.Universe.Lookup(b.Name()) {
+		return "", fmt.Errorf("%w: %s is shadowed or no type name at the site", ErrUnsupported, b.Name())
+	}
+
+	return b.Name(), nil
+}
+
 // spell returns the named type t as the source at pos can name it: by a name
 // that resolves at pos to it, or qualified by the name of an import of its
 // package. A type no name at pos reaches, or one with type arguments, is refused.

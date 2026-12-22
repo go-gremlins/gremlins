@@ -2,17 +2,18 @@ package stmt
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 )
 
-// show prints name and f's result, or the value f panicked with.
+// show prints name and f's result with its types, or the value f panicked with.
 func show(name string, f func() any) {
 	defer func() {
 		if r := recover(); r != nil {
 			fmt.Printf("%s: panic: %v\n", name, r)
 		}
 	}()
-	fmt.Printf("%s: %v\n", name, f())
+	fmt.Printf("%s: %s\n", name, workerShow(reflect.ValueOf(f())))
 }
 
 func TestPrint(t *testing.T) {

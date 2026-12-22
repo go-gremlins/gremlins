@@ -64,7 +64,10 @@ var fixtures = []fixture{
 			mutator.IncrementDecrement, mutator.InvertNegatives, mutator.InvertBitwise, mutator.InvertLogical,
 		},
 		// recover still catching, and the side-effecting key evaluated once.
-		prints: []string{"Recovered: true", "IncMap: [map[k:1] 1]", "Closures: [0 1 2]", "Order: [false 6]"},
+		prints: []string{
+			"Recovered: bool(true)", `IncMap: [map[string]int(map[string]int{"k":1}) int(1)]`,
+			"Closures: []int([]int{0, 1, 2})", "Order: [bool(false) int(6)]",
+		},
 		silent: map[string]int{
 			// An increment of a nil map panics either way.
 			"IncNilMap INCREMENT_DECREMENT": 1,
@@ -87,9 +90,10 @@ var fixtures = []fixture{
 		silent: map[string]int{"InCase REMOVE_SELF_ASSIGNMENTS": 1},
 		// Each side effect once, the label taken, the closures per iteration.
 		prints: []string{
-			"AddAssignSideEffectLHS: [[1 4 3] 1]", "AddAssignSideEffectRHS: [6 1]",
-			"MapAssignNamedMap: [map[a:9 b:9] 2]", "LabelledAssign: [4 13]", "ForPostAddAssign: [0 3 6 9]",
-			"SimpleShiftConst: [[48 6 96 6] map[0:48 1:1 2:24] 128 33]",
+			"AddAssignSideEffectLHS: [[]int([]int{1, 4, 3}) int(1)]", "AddAssignSideEffectRHS: [int(6) int(1)]",
+			`MapAssignNamedMap: [stmt.counts(stmt.counts{"a":9, "b":9}) int(2)]`, "LabelledAssign: []int([]int{4, 13})",
+			"ForPostAddAssign: []int([]int{0, 3, 6, 9})",
+			"SimpleShiftConst: [[]uint([]uint{0x30, 0x6, 0x60, 0x6}) map[int]uint(map[int]uint{0:0x30, 1:0x1, 2:0x18}) uint8(0x80) uint8(0x21)]",
 		},
 	},
 	{
@@ -109,11 +113,33 @@ var fixtures = []fixture{
 		},
 	},
 	{
+		// Sites in constants. Those whose value the compiler needs are refused, and
+		// a constant shift count, which has no type of its own.
+		name: "constant",
+		mutators: []mutator.Type{
+			mutator.ArithmeticBase, mutator.ConditionalsBoundary, mutator.ConditionalsNegation,
+			mutator.InvertNegatives, mutator.InvertBitwise, mutator.InvertLogical,
+		},
+		prints: []string{
+			"Group: [int(19)]", "Rune: [int32(98) float64(3) uint8(0x61)]", "TypeOnly: [int(3) uintptr(0x6)]",
+			"PanicsShort: recovered runtime error: index out of range [2] with length 1",
+		},
+		refused: map[string]int{
+			"doubled ARITHMETIC_BASE": 1, "table ARITHMETIC_BASE": 1, "Shift ARITHMETIC_BASE": 1, "Table ARITHMETIC_BASE": 2,
+		},
+		silent: map[string]int{
+			// Both conditions have an operand that decides them: base > 6 is false.
+			"Compare CONDITIONALS_NEGATION": 1, "Compare INVERT_LOGICAL": 1,
+			// The operand of len is not evaluated.
+			"TypeOnly ARITHMETIC_BASE": 1,
+		},
+	},
+	{
 		// Sites that take an untyped operand's type from their context, which the
-		// schema must not compute in int: they are refused.
+		// schema must not compute in int. The array length is refused.
 		name:     "untyped",
-		mutators: []mutator.Type{mutator.ArithmeticBase},
-		refused:  map[string]int{"Mask ARITHMETIC_BASE": 1, "Third ARITHMETIC_BASE": 1, "Len ARITHMETIC_BASE": 1},
+		mutators: []mutator.Type{mutator.ArithmeticBase, mutator.InvertNegatives},
+		refused:  map[string]int{"Len ARITHMETIC_BASE": 1},
 		prints:   []string{"Mask: [7 18446744073709551615]", "Third: [1 0]", "Neg: -32", "Typed: 13", "Len: 5"},
 	},
 	{
@@ -134,7 +160,7 @@ var fixtures = []fixture{
 		},
 		// The lengths are above 0 once their statement has assigned.
 		silent: map[string]int{"ShiftEntry CONDITIONALS_BOUNDARY": 2},
-		prints: []string{"GuardNil: false", "Sum: a b c 7"},
+		prints: []string{"GuardNil: bool(false)", "Sum: a b c int(7)"},
 	},
 }
 
