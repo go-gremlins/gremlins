@@ -266,7 +266,8 @@ func goCmd(t *testing.T, dir string, env []string, args ...string) ([]byte, erro
 // TestHelpersMatchTokenMutations runs every helper with its mutant inactive,
 // absent (id 0, with GREMLINS_MUTANT unset, empty and "0") and active,
 // and requires the result to equal the original operator, or -- for exactly
-// the active id -- the operator engine.TokenMutation rewrites it to.
+// the active id -- the operator engine.TokenMutation rewrites it to. The run
+// must report its mutant reached exactly when one is active.
 func TestHelpersMatchTokenMutations(t *testing.T) {
 	skipBuilds(t)
 	t.Parallel()
@@ -314,11 +315,16 @@ func TestHelpersMatchTokenMutations(t *testing.T) {
 			if env != "" {
 				cmd.Env = append(cmd.Env, "GREMLINS_MUTANT"+env)
 			}
+			reach := filepath.Join(t.TempDir(), "reached")
+			cmd.Env = append(cmd.Env, "GREMLINS_REACHED="+reach)
 			out, err := cmd.Output()
 			if err != nil {
 				t.Fatalf("run: %v", err)
 			}
 			checkLines(t, sites, ids, active, out)
+			if _, err := os.Stat(reach); (err == nil) != (active != 0) {
+				t.Errorf("reach file: %v, with mutant %d active", err, active)
+			}
 		})
 	}
 }
@@ -347,9 +353,12 @@ func TestActivePanicsOnAValueThatIsNoMutantID(t *testing.T) {
 	}
 }
 
-// withoutMutant is the environment with any GREMLINS_MUTANT left out.
+// withoutMutant is the environment with any GREMLINS_MUTANT and
+// GREMLINS_REACHED left out.
 func withoutMutant() []string {
-	return slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GREMLINS_MUTANT=") })
+	return slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		return strings.HasPrefix(kv, "GREMLINS_MUTANT=") || strings.HasPrefix(kv, "GREMLINS_REACHED=")
+	})
 }
 
 func checkLines(t *testing.T, sites []site, ids [][]int, active int, out []byte) {

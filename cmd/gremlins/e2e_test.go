@@ -224,7 +224,8 @@ func TestUnleashEndToEnd(t *testing.T) {
 }
 
 // TestSchemataMatchesTheDefaultRunner runs a fixture with a site for every
-// mutator through both runners and wants the same status at every position.
+// mutator through both runners and wants the same status at every position,
+// but for the mutants a schemata run never reaches.
 func TestSchemataMatchesTheDefaultRunner(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds gremlins and runs it on a fixture module")
@@ -250,8 +251,22 @@ func TestSchemataMatchesTheDefaultRunner(t *testing.T) {
 	want, _ := run()
 	got, log := run("--schemata")
 
-	if !slices.Equal(got, want) {
-		t.Errorf("--schemata judged\n%q\nthe default runner\n%q", got, want)
+	// Package unreached's tests don't run its mutants' code in the schema
+	// build, so --schemata says so; every other status is the same.
+	reached := slices.Clone(want)
+	for i, m := range want {
+		if strings.HasPrefix(m, "unreached/") {
+			reached[i] = strings.NewReplacer(" LIVED", " NOT COVERED", " KILLED", " ERRORED").Replace(m)
+		}
+	}
+	slices.Sort(reached)
+	for _, status := range []string{" LIVED", " KILLED"} {
+		if !slices.ContainsFunc(want, func(m string) bool { return strings.HasPrefix(m, "unreached/") && strings.HasSuffix(m, status) }) {
+			t.Errorf("no mutant of unreached is%s with the per-mutant runner: %q", status, want)
+		}
+	}
+	if !slices.Equal(got, reached) {
+		t.Errorf("--schemata judged\n%q\nwant\n%q", got, reached)
 	}
 	for _, mt := range mutator.Types {
 		if !slices.ContainsFunc(want, func(m string) bool { return strings.Contains(m, " "+mt.String()+" ") }) {

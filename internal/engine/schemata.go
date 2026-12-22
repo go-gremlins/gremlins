@@ -329,7 +329,7 @@ func (m *MutantExecutorDealer) schemaNullRun(ctx context.Context, targets schema
 func binaryEnv(workDir, dir, overlay string) []string {
 	flag, _ := overlayFlag(overlay) // checked before any binary runs
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
-		return strings.HasPrefix(kv, "GREMLINS_MUTANT=")
+		return strings.HasPrefix(kv, "GREMLINS_MUTANT=") || strings.HasPrefix(kv, "GREMLINS_REACHED=")
 	})
 
 	return append(env,

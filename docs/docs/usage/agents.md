@@ -126,10 +126,13 @@ When every mutant is handled, run step 1 again, and report from that last report
 Not every mutant that isn't KILLED needs a test:
 
 - `NOT COVERED` needs a test that reaches the code, unless its `coverage_reason` says a code change is the only fix.
-  Report those instead of making the change.
+  Report those instead of making the change. With the `reason` `not_reached`, tests do reach the code, but not the
+  ones picked for the mutant: see
+  [A mutant the tests never reach](commands/unleash/schemata.md#a-mutant-the-tests-never-reach).
 - `TIMED OUT` and `RUN TIMED OUT`: rerun the mutant alone with `--mutant` before believing it. A slow machine or
   too many workers can cause it.
-- `ERRORED` points to resources (memory, disk, [workers](commands/unleash/workers.md)), not to tests.
+- `ERRORED` points to resources (memory, disk, [workers](commands/unleash/workers.md)), not to tests, unless its
+  `reason` is `not_reached`: then a test failed before it got to the mutant, and that test is worth reporting.
 - `FLAKY` is a kill that didn't repeat: the test is flaky, and that's worth reporting.
 - `NOT VIABLE` mutants don't compile, and `SKIPPED` ones are out of scope. Leave both alone.
 - A mutant that behaves like the original for every input is probably equivalent, and no test can kill it. In

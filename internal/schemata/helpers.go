@@ -83,9 +83,28 @@ var {{.}}Active = func() int {
 	return n
 }()
 `),
+	def("Reached", true, nil, []string{"os", "sync"}, `
+// {{.}}ReachedFile is read at start, before a test can change the environment.
+var {{.}}ReachedFile = {{.}}os.Getenv("GREMLINS_REACHED")
+
+var {{.}}ReachedOnce {{.}}sync.Once
+
+// {{.}}Reached records that the active mutant's code ran, once per process, by
+// creating {{.}}ReachedFile.
+func {{.}}Reached() {
+	{{.}}ReachedOnce.Do(func() {
+		if p := {{.}}ReachedFile; p != "" {
+			if f, err := {{.}}os.OpenFile(p, {{.}}os.O_CREATE|{{.}}os.O_WRONLY, 0o600); err == nil {
+				_ = f.Close()
+			}
+		}
+	})
+}
+`),
 	def("Xor", true, nil, nil, `
 func {{.}}Xor[B ~bool](id int, b B) B {
 	if id != 0 && {{.}}Active == id {
+		{{.}}Reached()
 		return !b
 	}
 	return b
@@ -111,6 +130,7 @@ type {{.}}Integer interface {
 // and INVERT_NEGATIVES (idN) at a binary -, and both rewrite l - r to l + r.
 func {{.}}SUB[T {{.}}Number](idA, idN int, l, r T) T {
 	if {{.}}Active != 0 && ({{.}}Active == idA || {{.}}Active == idN) {
+		{{.}}Reached()
 		return l + r
 	}
 	return l - r
@@ -125,6 +145,7 @@ func {{.}}SUB[T {{.}}Number](idA, idN int, l, r T) T {
 // Go and wraps.
 func {{.}}NEG[T {{.}}Number](idA, idN int, x T) T {
 	if {{.}}Active != 0 && ({{.}}Active == idA || {{.}}Active == idN) {
+		{{.}}Reached()
 		return +x
 	}
 	return -x
@@ -134,6 +155,7 @@ func {{.}}NEG[T {{.}}Number](idA, idN int, x T) T {
 // {{.}}POS is unary plus; ARITHMETIC_BASE rewrites +x to -x.
 func {{.}}POS[T {{.}}Number](id int, x T) T {
 	if id != 0 && {{.}}Active == id {
+		{{.}}Reached()
 		return -x
 	}
 	return +x
@@ -142,6 +164,7 @@ func {{.}}POS[T {{.}}Number](id int, x T) T {
 	def("IncDec", true, []string{numberHelper}, nil, `
 func {{.}}IncDec[T {{.}}Number](id int, p *T, inc bool) {
 	if id != 0 && {{.}}Active == id {
+		{{.}}Reached()
 		inc = !inc
 	}
 	if inc {
@@ -154,6 +177,7 @@ func {{.}}IncDec[T {{.}}Number](id int, p *T, inc bool) {
 	def("IncDecMap", true, []string{numberHelper}, nil, `
 func {{.}}IncDecMap[M ~map[K]V, K comparable, V {{.}}Number](id int, m M, k K, inc bool) {
 	if id != 0 && {{.}}Active == id {
+		{{.}}Reached()
 		inc = !inc
 	}
 	if inc {
@@ -225,7 +249,7 @@ func (s assignSpec) def(onMap bool) helperDef {
 	for i, mt := range s.mts {
 		idNames[i] = assignIDNames[mt]
 		to, _ := assignMutation(mt, s.tok)
-		fmt.Fprintf(&arms, "\tcase %[1]s != 0 && {{.}}Active == %[1]s:\n\t\t%[2]s %[3]s v\n", idNames[i], target, to)
+		fmt.Fprintf(&arms, "\tcase %[1]s != 0 && {{.}}Active == %[1]s:\n\t\t{{.}}Reached()\n\t\t%[2]s %[3]s v\n", idNames[i], target, to)
 	}
 	src := fmt.Sprintf("\n// {{.}}%[1]s is %[2]s %[3]s v.\nfunc {{.}}%[1]s[%[4]s](%[5]s int, %[6]s) {\n\tswitch {\n%[7]s\tdefault:\n\t\t%[2]s %[3]s v\n\t}\n}\n",
 		name, target, s.tok, tparams, strings.Join(idNames, ", "), params, arms.String())
@@ -240,8 +264,10 @@ func ordered(name, op, boundary, negation string) helperDef {
 func {{.}}`+name+`[T {{.}}cmp.Ordered](idB, idN int, l, r T) bool {
 	switch {
 	case {{.}}Active != 0 && {{.}}Active == idB:
+		{{.}}Reached()
 		return l `+boundary+` r
 	case {{.}}Active != 0 && {{.}}Active == idN:
+		{{.}}Reached()
 		return l `+negation+` r
 	}
 	return l `+op+` r
@@ -255,6 +281,7 @@ func arith(name, constraint, op, mutated string) helperDef {
 	return def(name, true, []string{constraint}, nil, `
 func {{.}}`+name+`[T {{.}}`+constraint+`](id int, l, r T) T {
 	if id != 0 && {{.}}Active == id {
+		{{.}}Reached()
 		return l `+mutated+` r
 	}
 	return l `+op+` r
@@ -268,6 +295,7 @@ func shift(name, op, mutated string) helperDef {
 	return def(name, true, []string{integerHelper}, nil, `
 func {{.}}`+name+`[T {{.}}Integer, U {{.}}Integer](id int, l T, r U) T {
 	if id != 0 && {{.}}Active == id {
+		{{.}}Reached()
 		return l `+mutated+` r
 	}
 	return l `+op+` r
@@ -298,13 +326,14 @@ func (h *HelperSet) Use(name string) {
 	}
 }
 
-// File returns the gofmt-formatted file declaring Active and the used helpers
-// for package pkgName, every identifier and import name starting with prefix.
+// File returns the gofmt-formatted file declaring Active, Reached and the used
+// helpers for package pkgName, every identifier and import name starting with
+// prefix.
 func (h *HelperSet) File(pkgName, prefix string) ([]byte, error) {
 	var body bytes.Buffer
 	var imports []string
 	for _, d := range helperDefs {
-		if d.name != "Active" && !h.used[d.name] {
+		if d.name != "Active" && d.name != "Reached" && !h.used[d.name] {
 			continue
 		}
 		if err := d.template.Execute(&body, prefix); err != nil {

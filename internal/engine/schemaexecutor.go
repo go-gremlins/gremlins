@@ -21,9 +21,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-gremlins/gremlins/internal/engine/workerpool"
@@ -79,7 +81,16 @@ func (s *schemaExecutor) Start(w *workerpool.Worker) {
 	all := func() (mutator.Status, mutator.Outcome) {
 		return s.runAll(s.build.Overlay, sel.tests, runs)
 	}
-	status, outcome := m.confirmKill(sel, all, all)
+	rerun := func() (mutator.Status, mutator.Outcome) {
+		status, outcome := all()
+		if status == mutator.NotCovered {
+			// The run it repeats reached the mutant: this is a pass.
+			return mutator.Lived, mutator.Outcome{}
+		}
+
+		return status, outcome
+	}
+	status, outcome := m.confirmKill(sel, all, rerun)
 	// A rerun that did not confirm the kill leaves the names of the first run.
 	if status != mutator.Killed {
 		m.mutant.SetKilledBy(nil)
@@ -148,11 +159,11 @@ type runResult struct {
 
 // combineRuns is the verdict over the package runs, read as one go test over
 // the same packages is: a kill first, then a binary's own timeout, then the
-// backstop, then a run with no verdict; otherwise the mutant LIVED, as it
-// does when there were no runs.
+// backstop, then an ERRORED run; otherwise the mutant LIVED if any run
+// reached it, and is NOT COVERED if none did, or if there were no runs.
 func combineRuns(results []runResult) (mutator.Status, mutator.Outcome) {
 	if len(results) == 0 {
-		return mutator.Lived, mutator.Outcome{}
+		return mutator.NotCovered, mutator.Outcome{Reason: mutator.ReasonNotReached}
 	}
 	r := slices.MaxFunc(results, func(a, b runResult) int { return cmp.Compare(a.rank(), b.rank()) })
 
@@ -180,11 +191,26 @@ func (r runResult) rank() int {
 }
 
 // runOne runs one package's test binary with the mutant switched on and
-// classifies the run as the default runner does: a failing run kills the
-// mutant, a passing one lets it live.
+// classifies the run as the per-mutant runner does, except that a run whose
+// tests never reached the mutant says nothing about it: a pass is NOT COVERED
+// instead of LIVED, a failure ERRORED instead of KILLED.
 func (s *schemaExecutor) runOne(overlay string, tests []string, r binaryRun) runResult {
 	m := s.legacy
 	pos := m.mutant.Position()
+
+	// A directory of the run's own, outside the module: no other run can
+	// report this one's mutant as reached, and no test of the module sees it.
+	// It is removed below, so nothing but MkdirTemp may name it: Abs of the
+	// empty name a failure returns would be the working directory.
+	workDir, _ := filepath.Abs(m.wdDealer.WorkDir())
+	reachDir, err := os.MkdirTemp(workDir, "reached-*")
+	if err != nil {
+		log.Errorf("test run for %s in %s did not start: %v\n", pos, r.pkg, err)
+
+		return runResult{status: mutator.Errored, outcome: mutator.Outcome{Reason: mutator.ReasonStartFailed, Detail: err.Error()}}
+	}
+	defer func() { _ = os.RemoveAll(reachDir) }()
+	reachFile := filepath.Join(reachDir, "reached")
 
 	timeout := m.runTimeout(r.pkg, tests)
 	ctx, cancel := context.WithTimeout(m.runCtx, timeout+schemaBackstopGrace)
@@ -193,6 +219,7 @@ func (s *schemaExecutor) runOne(overlay string, tests []string, r binaryRun) run
 	cmd.Dir = r.dir
 	cmd.Env = append(binaryEnv(m.wdDealer.WorkDir(), r.dir, overlay),
 		"GREMLINS_MUTANT="+strconv.Itoa(s.id),
+		"GREMLINS_REACHED="+reachFile,
 	)
 	out := &outputScanner{}
 	cmd.Stdout = out
@@ -201,6 +228,8 @@ func (s *schemaExecutor) runOne(overlay string, tests []string, r binaryRun) run
 	procgroup.Setup(cmd)
 
 	used, err := run(ctx, cmd, m.testMemoryLimit)
+	_, statErr := os.Stat(reachFile)
+	reached := statErr == nil
 
 	switch {
 	case err != nil && m.runCtx.Err() != nil:
@@ -228,8 +257,18 @@ func (s *schemaExecutor) runOne(overlay string, tests []string, r binaryRun) run
 		log.Errorf("test run for %s in %s refused its mutant ID: %s\n", pos, r.pkg, out.outputHead())
 
 		return runResult{status: mutator.Errored, outcome: mutator.Outcome{Reason: mutator.ReasonStartFailed, Detail: out.outputHead()}}
-	case cmd.ProcessState.ExitCode() == 0:
+	case cmd.ProcessState.ExitCode() == 0 && reached:
 		return runResult{status: mutator.Lived}
+	case cmd.ProcessState.ExitCode() == 0:
+		return runResult{status: mutator.NotCovered, outcome: mutator.Outcome{Reason: mutator.ReasonNotReached}}
+	case !reached:
+		detail := strings.Join(out.failedTestsIn(r.pkg), ", ")
+		if detail == "" {
+			detail = out.outputHead()
+		}
+		log.Errorf("test run for %s in %s failed without reaching the mutant: %s\n", pos, r.pkg, detail)
+
+		return runResult{status: mutator.Errored, outcome: mutator.Outcome{Reason: mutator.ReasonNotReached, Detail: detail}}
 	default:
 		m.mutant.SetKilledBy(out.failedTestsIn(r.pkg))
 
