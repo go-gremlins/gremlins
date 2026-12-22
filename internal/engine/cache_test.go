@@ -74,6 +74,7 @@ func TestBig(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = os.Getenv("CACHE_PROBE")
+	t.TempDir() // reads GOTMPDIR, which every gremlins run sets anew
 	if !Big(5) || Big(0) {
 		t.Fatal("wrong")
 	}

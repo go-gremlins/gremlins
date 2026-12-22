@@ -508,6 +508,42 @@ func TestAnEntryIsBelievedOnlyWhenItValidates(t *testing.T) {
 	}
 }
 
+// TestAReadOfAnIgnoredVariableIsNotCompared looks up a verdict whose tests read
+// variables the key leaves out: GOTMPDIR, which t.TempDir reads and every run
+// sets anew, and those --cache-env-ignore names. Any other read still counts,
+// and so does an ignored one once a run no longer ignores it.
+func TestAReadOfAnIgnoredVariableIsNotCompared(t *testing.T) {
+	s := newSandbox(t)
+	c := s.cache(t, Options{EnvIgnore: []string{"RUN_*"}})
+	env := func(run, probe string) []string {
+		return []string{"GOTMPDIR=/tmp/" + run, "RUN_ID=" + run, "PROBE=" + probe}
+	}
+	ev := Evidence{
+		Testlog:     completeLog(t, s, "getenv GOTMPDIR", "getenv RUN_ID", "getenv PROBE"),
+		Env:         env("1", "a"),
+		LogComplete: true,
+		ExitedZero:  true,
+		Started:     time.Now(),
+	}
+	k := key(t, c, s)
+	if stored, err := c.Store(k, testPkg, mutator.Lived, ev); err != nil || !stored {
+		t.Fatalf("store: %v %v", stored, err)
+	}
+	if _, hit := c.Lookup(k, env("2", "a")); !hit {
+		t.Error("another run's GOTMPDIR and RUN_ID make a miss")
+	}
+	if _, hit := c.Lookup(k, env("2", "b")); hit {
+		t.Error("a changed PROBE is a hit")
+	}
+	strict := s.cache(t, Options{})
+	if key(t, strict, s) != k {
+		t.Fatal("the ignore list alone changes the key")
+	}
+	if _, hit := strict.Lookup(k, env("2", "a")); hit {
+		t.Error("a changed RUN_ID is a hit for a run that does not ignore it")
+	}
+}
+
 // TestTheTestLogIsReadRelativeToWhereTheTestRan pins the path arithmetic: a
 // relative name is resolved against the package directory, a chdir moves
 // that base and is itself an input, a path inside the module is named
