@@ -1,3 +1,5 @@
 # Diff fixtures are parsed byte for byte: CRLF line endings would make them a
 # different diff.
 *.diff -text
+# The report viewer is a copy of a published file, kept as it is.
+internal/report/viewer/mutation-test-elements.js -text -diff linguist-vendored

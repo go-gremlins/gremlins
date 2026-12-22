@@ -215,6 +215,19 @@ var RenamedTypes = []RenamedType{
 	{Old: "INVERT_LOOPCTRL", Type: InvertLoopControl},
 }
 
+// Change is the edit a Mutator makes to its source file: Text takes the place
+// of Source[From:To].
+type Change struct {
+	// File is the file that is changed, whatever a //line directive in it
+	// says. Like the name in a Position, it is relative to the directory the
+	// run started in.
+	File string
+	Text string
+	// Source is the file as it was when the Mutator was found.
+	Source   []byte
+	From, To int
+}
+
 // Mutator represents a possible mutation of the source code.
 type Mutator interface {
 	// ID returns the mutant's stable ID: path:function:TYPE#n, with the path
@@ -269,6 +282,9 @@ type Mutator interface {
 
 	// MutatedSnippet returns the mutated code snippet around the mutation point.
 	MutatedSnippet() []byte
+
+	// Change returns what the Mutator changes in its source file.
+	Change() Change
 
 	// TestsRun returns the tests that were run against the Mutator, empty when
 	// the whole test suite of its package ran.

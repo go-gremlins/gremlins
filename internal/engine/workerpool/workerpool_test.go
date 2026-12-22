@@ -222,6 +222,8 @@ func (fakeMutant) OrigSnippet() []byte {
 	panic("not used in test")
 }
 
+func (fakeMutant) Change() mutator.Change { return mutator.Change{} }
+
 func (fakeMutant) MutatedSnippet() []byte {
 	panic("not used in test")
 }

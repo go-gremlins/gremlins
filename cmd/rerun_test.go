@@ -26,6 +26,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +35,7 @@ import (
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/execution"
+	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
@@ -585,5 +587,23 @@ func TestUnleashRejectsAnUnknownOutputFormat(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), "--output-format") {
 		t.Errorf("want --output-format refused before the run, got %v", err)
+	}
+}
+
+// A mutant's package is where its file is, not where a //line directive points.
+func TestSelectMutantsLooksWhereTheFileIs(t *testing.T) {
+	root := rerunModule(t)
+	src := "package calc\n\n//line grammar/calc.y:3\nfunc Neg(n int) bool { return n < 0 }\n"
+	if err := os.WriteFile(filepath.Join(root, "calc", "neg.go"), []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	viper.Set(configuration.MutantTypeEnabledKey(mutator.ConditionalsNegation), true)
+	defer viper.Reset()
+	mod := gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."}
+
+	_, sel, err := selectMutants(mod, []string{"calc/neg.go:Neg:CONDITIONALS_NEGATION#1"})
+
+	if err != nil || !slices.Equal(sel.dirs, []string{"calc"}) {
+		t.Errorf("want calc selected, got %v, %v", sel.dirs, err)
 	}
 }
