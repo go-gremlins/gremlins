@@ -43,6 +43,12 @@ version in a comment so Dependabot can update it:
 
 The action verifies every Gremlins archive it downloads against the
 release's `checksums.txt` and fails the step if the SHA-256 does not match.
+From Gremlins 0.9.2, it also checks that `checksums.txt` was signed by the
+Gremlins release workflow, and fails the step if the signature is missing or
+wrong. This needs Sigstore's public keys, from `tuf-repo-cdn.sigstore.dev`: if
+the runner can't fetch them, the action logs a warning and relies on the
+checksum alone. Behind a proxy, set `NODE_USE_ENV_PROXY: 1` in the step's `env`
+so that the keys are fetched through `HTTPS_PROXY`.
 
 ## Use the version pinned by your module
 
