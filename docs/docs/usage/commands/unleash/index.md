@@ -102,7 +102,10 @@ mutants, and writes it as `coverage_reason` in the [JSON output](#output):
   clause or the default shows that `b+1` was evaluated. A test that reaches one fixes it, or give the expression a
   case of its own.
 
-A NOT COVERED mutant with no reason needs a test that runs its line.
+A NOT COVERED mutant with no reason needs a test that runs its line. With [`--schemata`](#schemata), one whose `reason`
+is `not_reached` is in a block the coverage run did run, but its own code didn't run: a condition such as the `a` of
+`a && b+1 > 0` stopped before it, or the tests that run it weren't the ones picked for the mutant. See
+[A mutant the tests never reach](schemata.md#a-mutant-the-tests-never-reach).
 
 ## Flags
 
@@ -407,6 +410,44 @@ You can provide a few rules. File is skipped if matches any regexp.
 ```shell
 gremlins unleash -E "_(gen|wrap).go$" -E "^(generate|wrap)/" -E "internal/super_old/"
 ```
+
+### Exclude calls
+
+:material-flag: `--exclude-calls` · :material-sign-direction: Default: empty
+
+Skips the mutants inside the arguments of calls to the given functions. It is meant for logging and debugging calls,
+whose arguments are rarely worth a test.
+
+```shell
+gremlins unleash --exclude-calls 'log.*,log/slog.*,fmt.Print*'
+```
+
+```go
+slog.Info("done", "left", total-done) // the subtraction is SKIPPED
+logger.Info("done", "left", total-done) // SKIPPED too, when logger is a *slog.Logger
+```
+
+A pattern is the package's import path, a dot, and the name of a function or of a type and its method. Each `*` in the
+name stands for any text. Separate several patterns with commas, or repeat the flag; in the configuration file,
+`unleash.exclude-calls` is a list.
+
+| Pattern | Calls it matches |
+|---|---|
+| `log.*` | Every function of `log`, and every method of its types, such as `(*log.Logger).Printf` |
+| `log/slog.Logger.*` | The methods of `slog.Logger`, whatever the variable is called |
+| `fmt.Print*` | `fmt.Print`, `fmt.Printf` and `fmt.Println` |
+| `example.com/app/internal/debug.Dump` | One function of your own |
+
+- The function is found from the types, so an import alias, a dot import or an embedded logger doesn't matter. A
+  method called through an interface is matched under the interface, not under the type behind it. A call through a
+  local variable or a struct field that holds a function is not matched, nor is a method of an interface without a
+  name, such as `interface{ Trace(int) }`.
+- Everything between the call's parentheses is skipped, including nested calls, except the bodies of function literals:
+  a mutant there is skipped only when a matching call inside the body holds it. The code around the call, such as an
+  `if` that guards it, is not skipped either.
+- The mutants are reported as `SKIPPED`, with the reason `excluded_call` in the [JSON report](#output), so they count
+  in neither the test efficacy nor the mutator coverage. To skip a single place, use a
+  [`//nomutant` directive](../../nomutant-directive.md).
 
 ### Diff
 
@@ -896,9 +937,12 @@ The output file in JSON format and has the following structure:
     `start_failed` for a TIMED OUT, RUN TIMED OUT or ERRORED mutant; `apply_failed` for one that could not be written; `build_failed`
     for NOT VIABLE; `suppressed` for one a
     [`//nomutant`](../../nomutant-directive.md) directive SKIPPED, with the directive's note in `reason_detail`;
+    `excluded_call` for one SKIPPED by [`--exclude-calls`](#exclude-calls), with the function in `reason_detail`;
     `not_in_diff` for one SKIPPED because `--diff` did not change its line; `cached` for one whose status came from
-    the [verdict cache](#cache-dir), with no run to time.
-    `reason_detail` otherwise holds the signal, the memory used, the error or the first line of go's output.
+    the [verdict cache](#cache-dir), with no run to time; `not_reached` for one whose tests ran with
+    [`--schemata`](#schemata) and never reached its code: NOT COVERED when they passed, ERRORED when they failed.
+    `reason_detail` otherwise holds the signal, the memory used, the error, the tests that failed or the first line
+    of go's output.
 21. Present only when the status comes from a second run, after the first
     timed out. See [Retry timed out](#retry-timed-out).
 22. Whether the unmutated tests passed: `passed`, `failed`, or `not_verified` when nothing showed them passing, with
@@ -998,9 +1042,11 @@ place yet and how its results compare with the per-mutant runner.
 The binaries run in the module's own package directories, as `go test` runs
 them, so tests that read their testdata see what they always see. A mutant's
 status comes from its tests, as without the flag: `KILLED` when one fails,
-`LIVED` when they all pass. At the end of the run the log says how many
-mutants ran against the schema build and how many fell back to a build of
-their own.
+`LIVED` when they all pass. If the mutant's code never ran, a pass is
+`NOT COVERED` and a failure `ERRORED`: see
+[A mutant the tests never reach](schemata.md#a-mutant-the-tests-never-reach).
+At the end of the run the log says how many mutants ran against the schema
+build and how many fell back to a build of their own.
 
 Before any mutant runs, each binary runs once with no mutant switched on,
 with every test the run's mutants select in its package, within the bound a
