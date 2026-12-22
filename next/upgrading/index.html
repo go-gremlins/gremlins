@@ -443,6 +443,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#your-scores-may-change" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Your scores may change
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -461,7 +472,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#your-scores-may-change" class="md-nav__link">
+  <a href="#your-scores-may-change_1" class="md-nav__link">
     <span class="md-ellipsis">
       
         Your scores may change
@@ -511,7 +522,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#your-scores-may-change_1" class="md-nav__link">
+  <a href="#your-scores-may-change_2" class="md-nav__link">
     <span class="md-ellipsis">
       
         Your scores may change
@@ -550,7 +561,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#your-scores-may-change_2" class="md-nav__link">
+  <a href="#your-scores-may-change_3" class="md-nav__link">
     <span class="md-ellipsis">
       
         Your scores may change
@@ -1673,6 +1684,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#your-scores-may-change" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Your scores may change
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1691,7 +1713,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#your-scores-may-change" class="md-nav__link">
+  <a href="#your-scores-may-change_1" class="md-nav__link">
     <span class="md-ellipsis">
       
         Your scores may change
@@ -1741,7 +1763,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#your-scores-may-change_1" class="md-nav__link">
+  <a href="#your-scores-may-change_2" class="md-nav__link">
     <span class="md-ellipsis">
       
         Your scores may change
@@ -1780,7 +1802,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#your-scores-may-change_2" class="md-nav__link">
+  <a href="#your-scores-may-change_3" class="md-nav__link">
     <span class="md-ellipsis">
       
         Your scores may change
@@ -1969,8 +1991,13 @@ release. A run that uses it prints a warning on the standard error that names th
   A script that matches the old names must use the new ones. Their old names still work as input: see
   <a href="#deprecated-names">Deprecated names</a>.</li>
 </ul>
-<h2 id="0100">0.10.0<a class="headerlink" href="#0100" title="Permanent link">&para;</a></h2>
 <h3 id="your-scores-may-change">Your scores may change<a class="headerlink" href="#your-scores-may-change" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>invert-bitwise</code> and <code>invert-loop-control</code> are on by default, so every mutator now is. Turn either off with
+  <code>mutants.&lt;name&gt;.enabled: false</code> in the <a href="../usage/configuration/#reference">configuration</a>.</li>
+</ul>
+<h2 id="0100">0.10.0<a class="headerlink" href="#0100" title="Permanent link">&para;</a></h2>
+<h3 id="your-scores-may-change_1">Your scores may change<a class="headerlink" href="#your-scores-may-change_1" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong><a href="../usage/commands/unleash/#test-selection"><code>--test-selection</code></a> is on by default.</strong> Each mutant runs only the
   tests that execute its line, instead of its package's whole suite. A line that the whole suite never reaches but a
@@ -2004,7 +2031,7 @@ release. A run that uses it prints a warning on the standard error that names th
   <code>main@origin</code>. Git-only repositories and CI checkouts are unaffected, and a colocated repository without <code>jj</code> on the
   <code>PATH</code> still uses git.</li>
 </ul>
-<h3 id="your-scores-may-change_1">Your scores may change<a class="headerlink" href="#your-scores-may-change_1" title="Permanent link">&para;</a></h3>
+<h3 id="your-scores-may-change_2">Your scores may change<a class="headerlink" href="#your-scores-may-change_2" title="Permanent link">&para;</a></h3>
 <ul>
 <li><code>invert-logical</code>, <code>invert-assignments</code>, <code>remove-self-assignments</code> and <code>invert-bwassign</code> are on by default. Turn any of
   them off with <code>mutants.&lt;name&gt;.enabled: false</code> in the <a href="../usage/configuration/#reference">configuration</a>.</li>
@@ -2028,7 +2055,7 @@ release. A run that uses it prints a warning on the standard error that names th
   changed Go files but the run walked none of them. A script that treats any non-zero code as a test failure should
   check the <a href="../usage/commands/unleash/#exit-codes">exit codes</a>.</li>
 </ul>
-<h3 id="your-scores-may-change_2">Your scores may change<a class="headerlink" href="#your-scores-may-change_2" title="Permanent link">&para;</a></h3>
+<h3 id="your-scores-may-change_3">Your scores may change<a class="headerlink" href="#your-scores-may-change_3" title="Permanent link">&para;</a></h3>
 <ul>
 <li>Files under <code>testdata/</code> and <code>vendor/</code> are no longer mutated, since <code>go test ./...</code> skips them too.</li>
 </ul>
