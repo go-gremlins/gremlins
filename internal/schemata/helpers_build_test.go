@@ -47,6 +47,7 @@ type siteKind int
 const (
 	kindBinary    siteKind = iota // helper(ids..., l, r) vs l tok r
 	kindUnary                     // helper(ids..., x) vs tok x
+	kindConst                     // Const(id, l tok r, l mutated r) vs l tok r
 	kindXor                       // Xor(id, l tok r) vs l tok r
 	kindIncDec                    // IncDec(id, &v, inc) vs v tok
 	kindIncDecMap                 // IncDecMap(id, m, k, inc) vs m[k] tok, m a map[string]int or, if named, a myMap
@@ -123,6 +124,10 @@ func helperSites() []site {
 	sites = append(sites,
 		site{helper: "NEG", kind: kindUnary, tok: token.SUB, operands: "unI", muts: neg, zero: true},
 		site{helper: "POS", kind: kindUnary, tok: token.ADD, operands: "unI", muts: ab, zero: true})
+	for _, ops := range []string{"ordI", "ordF", "ordN", "addU"} {
+		sites = append(sites, site{helper: "Const", kind: kindConst, tok: token.ADD, operands: ops, muts: ab})
+	}
+	sites = append(sites, site{helper: "Const", kind: kindConst, tok: token.ADD, operands: "ordI", muts: ab, zero: true})
 	cn := []mutator.Type{mutator.ConditionalsNegation}
 	for _, tok := range []token.Token{token.EQL, token.NEQ} {
 		for _, ops := range []string{"ordI", "ordF"} {
@@ -207,6 +212,11 @@ func fixtureMain(t *testing.T, sites []site) (string, [][]int) {
 		switch s.kind {
 		case kindBinary:
 			exprs = append(exprs, fmt.Sprintf("%s(%s, p[0], p[1])", h, idArgs))
+			for _, tk := range toks {
+				exprs = append(exprs, fmt.Sprintf("p[0] %s p[1]", tk))
+			}
+		case kindConst:
+			exprs = append(exprs, fmt.Sprintf("%s(%s, p[0] %s p[1], p[0] %s p[1])", h, idArgs, toks[0], toks[1]))
 			for _, tk := range toks {
 				exprs = append(exprs, fmt.Sprintf("p[0] %s p[1]", tk))
 			}
@@ -476,6 +486,10 @@ func escapeFixture(set string) string {
 		h := testPrefix + name
 		ids := strings.Repeat("0, ", assignIDCount(name))
 		switch {
+		case name == "Const":
+			call("_ = %s(0, n, n)", h)
+			call("_ = %s(0, f, f)", h)
+			call("_ = %s(0, s, s)", h)
 		case name == "Xor":
 			call("_ = %s(0, n < 1)", h)
 		case slices.Contains([]string{"LSS", "LEQ", "GTR", "GEQ"}, name):

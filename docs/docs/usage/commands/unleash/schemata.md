@@ -50,13 +50,12 @@ the per-mutant [`--compile-allowance`](index.md#compile-allowance).
 
 A site can only become a helper call where Go allows a function call:
 
-- an operator in a constant expression, whose value the compiler needs: a
-  `const` declaration, `iota` arithmetic, or the length in an array type,
-  such as the `+` in `[n + 1]int`;
+- an operator in a constant the compiler needs while building: a `const`
+  declaration, `iota` arithmetic, the length in an array type, such as the
+  `+` in `[n + 1]int`, or an index in an array or slice literal;
 - an operator in a type constraint, such as the `|` in `~int | ~string`;
-- an operator whose operands are both untyped without their context, such
-  as `1<<n - 1` assigned to a `uint64`: as helper arguments they would be
-  `int`;
+- an operator whose type can't be written at that place, such as an untyped
+  constant shift whose type another package keeps unexported;
 - a floating-point or complex `*` outside a conversion: the compiler may
   fuse it with a later add into one instruction that rounds once (on arm64,
   ppc64le, s390x and riscv64), which a helper call would round twice;

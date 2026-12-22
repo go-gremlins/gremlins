@@ -81,7 +81,8 @@ func HelperFileName(prefix string) string {
 // dropped and the package rendered again from its original source, until it
 // type-checks. A type error inside no placed site drops every site of the
 // package with ErrUnattributable. Every input site ends in exactly one of
-// placed and dropped. When no site is placed, files is empty. The
+// placed and dropped, those of one constant expression as one site (see
+// GroupConstantSites). When no site is placed, files is empty. The
 // type-checks load packages under ctx; once it ends, every site still placed
 // is dropped.
 func RewritePackage(ctx context.Context, pkg *packages.Package, sites []Site, tags string) (map[string][]byte, []Site, []SiteError) {
@@ -112,6 +113,7 @@ func rewritePackage(ctx context.Context, pkg *packages.Package, sites []Site, ta
 		return nil, nil, dropAll(nil, sites, fmt.Errorf("schemata: %s already exists", helperPath))
 	}
 
+	sites = GroupConstantSites(pkg.TypesInfo, pkg.Syntax, sites)
 	files, dropped := groupSites(pkg, sites)
 	// Every round drops a site, and a site dropped for a type error is
 	// restored at most once (see restoreChildren): twice the work.

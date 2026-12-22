@@ -176,7 +176,7 @@ func FuzzSchemaTypeChecks(f *testing.F) {
 			t.Skip()
 		}
 		file := parsed[0]
-		sites, _ := discover(file, info)
+		sites := schemata.GroupConstantSites(info, parsed, compiling(fset, file))
 		prefix := schemata.ChoosePrefix(parsed)
 		h := &schemata.HelperSet{}
 		out, errs := schemata.Render(fset, fset.File(file.Pos()), src, sites, schemata.NewRewriter(info, parsed, prefix, h))
@@ -193,6 +193,38 @@ func FuzzSchemaTypeChecks(f *testing.F) {
 			t.Fatalf("schema does not type-check: %v\n%s\nbecame\n%s\nwith helpers\n%s", err, src, out, helpers)
 		}
 	})
+}
+
+// compiling returns the sites of file without the constant mutants that don't
+// compile, such as a division by zero, which the engine never hands over.
+func compiling(fset *token.FileSet, file *ast.File) []schemata.Site {
+	sites, _ := discover(file)
+	stdImporterMu.Lock()
+	defer stdImporterMu.Unlock()
+	var out []schemata.Site
+	for _, s := range sites {
+		var op *token.Token
+		switch n := s.Node.(type) {
+		case *ast.BinaryExpr:
+			op = &n.Op
+		case *ast.UnaryExpr:
+			op = &n.Op
+		}
+		if op != nil {
+			s.Muts = slices.DeleteFunc(s.Muts, func(m schemata.Mutant) bool {
+				*op, _ = engine.TokenMutation(m.Type, s.Tok)
+				defer func() { *op = s.Tok }()
+				_, err := (&types.Config{Importer: stdImporter}).Check("p", fset, []*ast.File{file}, nil)
+
+				return err != nil
+			})
+		}
+		if len(s.Muts) > 0 {
+			out = append(out, s)
+		}
+	}
+
+	return out
 }
 
 // checkPackage parses and type-checks files as one package, returning the

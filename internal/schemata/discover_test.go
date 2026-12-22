@@ -46,14 +46,21 @@ type plainMutant struct {
 // and numbers their mutants from 1 in source position order. The | of a type
 // union is left out: the engine's mutant there (~int & ~string) never
 // compiles, the rewriter refuses it (TestNewRewriter), and the fixtures
-// promise only mutants that compile. Constant-valued sites have no form and
-// are left out too.
-func discover(f *ast.File, info *types.Info) ([]schemata.Site, []plainMutant) {
-	return discoverFor(f, info, formsMutators)
+// promise only mutants that compile.
+func discover(f *ast.File) ([]schemata.Site, []plainMutant) {
+	return discoverFor(f, formsMutators)
+}
+
+// discoverGrouped is discover's sites, those in one constant gathered as the
+// rewrite of a package gathers them.
+func discoverGrouped(f *ast.File, info *types.Info) []schemata.Site {
+	sites, _ := discover(f)
+
+	return schemata.GroupConstantSites(info, []*ast.File{f}, sites)
 }
 
 // discoverFor is discover restricted to the mutators mts.
-func discoverFor(f *ast.File, info *types.Info, mts []mutator.Type) ([]schemata.Site, []plainMutant) {
+func discoverFor(f *ast.File, mts []mutator.Type) ([]schemata.Site, []plainMutant) {
 	type found struct {
 		node ast.Node
 		pos  token.Pos
@@ -84,9 +91,6 @@ func discoverFor(f *ast.File, info *types.Info, mts []mutator.Type) ([]schemata.
 			return true
 		}
 		if slices.ContainsFunc(typeExprs, func(x ast.Node) bool { return x.Pos() <= n.Pos() && n.End() <= x.End() }) {
-			return true
-		}
-		if e, ok := n.(ast.Expr); ok && info.Types[e].Value != nil {
 			return true
 		}
 		cands, ok := engine.MutantTypesFor(tn)

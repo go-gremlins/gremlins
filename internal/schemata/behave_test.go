@@ -121,7 +121,7 @@ func TestFormsBehave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sites, plain := discover(f, info)
+	sites, plain := discover(f)
 	covered := map[mutator.Type]bool{}
 	for _, p := range plain {
 		covered[p.mt] = true
@@ -270,8 +270,9 @@ func renderFixture(t *testing.T, name string, mts []mutator.Type, allowRefused b
 	if err != nil {
 		t.Fatal(err)
 	}
-	sites, plain := discoverFor(f, info, mts)
+	sites, plain := discoverFor(f, mts)
 	sites, fx.plain, fx.gone = viable(t, name, gomod, src, fx.fset, sites, plain)
+	sites = schemata.GroupConstantSites(info, []*ast.File{f}, sites)
 
 	prefix := schemata.ChoosePrefix([]*ast.File{f, df})
 	h := &schemata.HelperSet{}
@@ -424,25 +425,43 @@ func TestLoopCtrlFormsBehave(t *testing.T) {
 	})
 }
 
+// TestConstantsBehave renders testdata/constant, whose sites are in constants,
+// with every expression mutator. Only the sites whose value the compiler needs
+// are refused.
+func TestConstantsBehave(t *testing.T) {
+	skipBuilds(t)
+	t.Parallel()
+	fx := renderFixture(t, "constant", formsMutators, true)
+	checkRefused(t, fx, []string{"* line 21", "- line 23", "+ line 124", "/ line 125"})
+	fx.runBehave(t, []string{
+		"Group: []interface {}{19}\n", "Rune: []interface {}{98, 3, 0x61}\n", "TypeOnly: []interface {}{3, 0x6}\n",
+		"PanicsShort: panic: runtime error: index out of range [2] with length 1\n",
+	})
+}
+
 // TestUntypedOperandsBehave renders testdata/untyped, whose sites take an
-// untyped operand's type from their context or sit in a constant expression,
-// with the default mutators. Those sites must be refused, not rewritten into
-// a schema that fails to build or computes in int, and the rest must behave.
+// untyped operand's type from their context, with the default mutators: the
+// schema must not compute in int. Only the array length is refused.
 func TestUntypedOperandsBehave(t *testing.T) {
 	skipBuilds(t)
 	t.Parallel()
 	fx := renderFixture(t, "untyped", []mutator.Type{mutator.ArithmeticBase, mutator.InvertNegatives}, true)
+	checkRefused(t, fx, []string{"+ line 28"})
+	fx.runBehave(t, []string{
+		"Mask: [7 18446744073709551615]\n", "Third: [1 0]\n", "Neg: -32\n", "Typed: 13\n", "Len: 5\n",
+	})
+}
+
+// checkRefused requires fx's refused sites to be want, each "token line n".
+func checkRefused(t *testing.T, fx *stmtFixture, want []string) {
+	t.Helper()
 	var refused []string
 	for _, e := range fx.refused {
 		refused = append(refused, fmt.Sprintf("%s line %d", e.Site.Tok, fx.fset.Position(e.Site.Node.Pos()).Line))
 	}
-	want := []string{"- line 6", "/ line 12", "- line 17", "+ line 28"}
 	if !slices.Equal(refused, want) {
 		t.Errorf("refused %v, want %v", refused, want)
 	}
-	fx.runBehave(t, []string{
-		"Mask: [7 18446744073709551615]\n", "Third: [1 0]\n", "Neg: -32\n", "Typed: 13\n", "Len: 5\n",
-	})
 }
 
 // skipBuilds skips a test that builds and runs Go programs under -short.

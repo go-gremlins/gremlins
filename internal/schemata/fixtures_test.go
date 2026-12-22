@@ -101,7 +101,7 @@ func pkgSites(pkg *packages.Package) []schemata.Site {
 	var all []schemata.Site
 	next := 0
 	for _, f := range pkg.Syntax {
-		sites, plain := discover(f, pkg.TypesInfo)
+		sites, plain := discover(f)
 		for _, s := range sites {
 			for i := range s.Muts {
 				s.Muts[i].ID += next

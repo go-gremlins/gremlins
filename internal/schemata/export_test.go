@@ -19,6 +19,9 @@ package schemata
 // AssignMutation exposes assignMutation, which the tests hold to the engine's table.
 var AssignMutation = assignMutation
 
+// ConstMutation exposes constMutation, held to the same table.
+var ConstMutation = constMutation
+
 // Mirrors of the helper constraints, held against the generated helpers.
 var (
 	NumberConstraint  = numberConstraint

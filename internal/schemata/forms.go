@@ -87,7 +87,8 @@ func (s srcRange) End() token.Pos { return s.end }
 
 // NewRewriter returns the Rewriter turning each site into a helper call, or a
 // switch on the active mutant, that evaluates the operands as the original did.
-// info must hold the package's Types, Uses and Scopes; constant sites are refused.
+// info must hold the package's Types, Uses and Scopes. A constant site is refused
+// unless GroupConstantSites gathered it.
 // The Rewriter is not safe for concurrent use: it records helpers in h and
 // builds a parent map of files on its first call.
 func NewRewriter(info *types.Info, files []*ast.File, prefix string, h *HelperSet) Rewriter {
@@ -110,6 +111,9 @@ type rewriter struct {
 func (r *rewriter) rewrite(s Site, inner func(ast.Node) string) (string, error) {
 	if len(s.Muts) == 0 {
 		return "", fmt.Errorf("%w: site has no mutants", ErrUnsupported)
+	}
+	if len(s.Members) > 0 {
+		return r.constant(s, inner)
 	}
 	if r.inConstant(s.Node) {
 		return "", fmt.Errorf("%w: %s inside a constant expression", ErrUnsupported, s.Tok)
@@ -198,14 +202,23 @@ func ids(s Site, mts ...mutator.Type) ([]int, error) {
 // call returns prefix+name(ids..., args...) and records the helper. An
 // argument that starts on a new line follows its comma directly.
 func (r *rewriter) call(name string, ids []int, args ...string) string {
+	return r.callAs("", name, ids, args...)
+}
+
+// callAs is call with the helper instantiated with the type targ, unless it is
+// "".
+func (r *rewriter) callAs(targ, name string, ids []int, args ...string) string {
 	r.h.Use(name)
+	if targ != "" {
+		targ = "[" + targ + "]"
+	}
 	parts := make([]string, 0, len(ids)+len(args))
 	for _, id := range ids {
 		parts = append(parts, strconv.Itoa(id))
 	}
 	parts = append(parts, args...)
 	var b strings.Builder
-	b.WriteString(r.prefix + name + "(")
+	b.WriteString(r.prefix + name + targ + "(")
 	for i, p := range parts {
 		switch {
 		case i == 0:
@@ -244,24 +257,26 @@ func (r *rewriter) binary(s Site, e *ast.BinaryExpr, inner func(ast.Node) string
 		if err != nil {
 			return "", err
 		}
-		if err := r.operands(e, orderedConstraint); err != nil {
+		targ, err := r.operands(e, orderedConstraint)
+		if err != nil {
 			return "", err
 		}
 
-		return convert(conv, r.call(orderedHelpers[e.Op], id, operandText(e, inner)...)), nil
+		return convert(conv, r.callAs(targ, orderedHelpers[e.Op], id, operandText(e, inner)...)), nil
 	case token.SUB:
 		id, err := ids(s, mutator.ArithmeticBase, mutator.InvertNegatives)
 		if err != nil {
 			return "", err
 		}
-		if err := r.operands(e, numberConstraint); err != nil {
+		targ, err := r.operands(e, numberConstraint)
+		if err != nil {
 			return "", err
 		}
 		if err := r.fusesInto(e.Op, e, e.X, e.Y); err != nil {
 			return "", err
 		}
 
-		return r.call("SUB", id, operandText(e, inner)...), nil
+		return r.callAs(targ, "SUB", id, operandText(e, inner)...), nil
 	case token.ADD, token.MUL, token.QUO, token.REM:
 		id, err := ids(s, mutator.ArithmeticBase)
 		if err != nil {
@@ -271,7 +286,8 @@ func (r *rewriter) binary(s Site, e *ast.BinaryExpr, inner func(ast.Node) string
 		if e.Op == token.REM {
 			c = integerConstraint
 		}
-		if err := r.operands(e, c); err != nil {
+		targ, err := r.operands(e, c)
+		if err != nil {
 			return "", err
 		}
 		if err := r.fused(e); err != nil {
@@ -281,17 +297,18 @@ func (r *rewriter) binary(s Site, e *ast.BinaryExpr, inner func(ast.Node) string
 			return "", err
 		}
 
-		return r.call(arithHelpers[e.Op], id, operandText(e, inner)...), nil
+		return r.callAs(targ, arithHelpers[e.Op], id, operandText(e, inner)...), nil
 	case token.AND, token.OR, token.XOR, token.AND_NOT:
 		id, err := ids(s, mutator.InvertBitwise)
 		if err != nil {
 			return "", err
 		}
-		if err := r.operands(e, integerConstraint); err != nil {
+		targ, err := r.operands(e, integerConstraint)
+		if err != nil {
 			return "", err
 		}
 
-		return r.call(bitwiseHelpers[e.Op], id, operandText(e, inner)...), nil
+		return r.callAs(targ, bitwiseHelpers[e.Op], id, operandText(e, inner)...), nil
 	case token.SHL, token.SHR:
 		id, err := ids(s, mutator.InvertBitwise)
 		if err != nil {
@@ -344,21 +361,13 @@ func (r *rewriter) shift(e *ast.BinaryExpr, id []int, inner func(ast.Node) strin
 		return r.call(name, id, operandText(e, inner)...), nil
 	}
 	// The context of a constant shift is an integer type, or it would not
-	// compile; an alias of one is spelled by the type it stands for.
-	t, ok := types.Unalias(r.info.Types[e].Type).(*types.Basic)
-	if !ok || t.Info()&types.IsUntyped != 0 {
-		return "", fmt.Errorf("%w: shift of an untyped constant in a %s context", ErrUnsupported, r.info.Types[e].Type)
-	}
-	scope, err := r.scopeAt(e.Pos())
+	// compile.
+	targ, err := r.typeName(r.info.Types[e].Type, e.Pos())
 	if err != nil {
 		return "", err
 	}
-	if _, obj := scope.LookupParent(t.Name(), e.Pos()); obj != types.Universe.Lookup(t.Name()) {
-		return "", fmt.Errorf("%w: %s is shadowed at the shift", ErrUnsupported, t.Name())
-	}
-	out := r.call(name, id, operandText(e, inner)...)
 
-	return r.prefix + name + "[" + t.Name() + "]" + strings.TrimPrefix(out, r.prefix+name), nil
+	return r.callAs(targ, name, id, operandText(e, inner)...), nil
 }
 
 // logicalOperands refuses a && or || in a named-bool context with an operand that
@@ -446,25 +455,29 @@ func (r *rewriter) nonParenParent(e ast.Expr) ast.Node {
 }
 
 // operands refuses a binary site unless both operands have one type, satisfying c,
-// for the helper's type parameter to be inferred as.
-func (r *rewriter) operands(e *ast.BinaryExpr, c *types.Interface) error {
+// for the helper's type parameter. It returns that type when the call must name
+// it, or "" when it is inferred.
+func (r *rewriter) operands(e *ast.BinaryExpr, c *types.Interface) (string, error) {
 	l, rt := r.info.Types[e.X].Type, r.info.Types[e.Y].Type
 	if l == nil || rt == nil {
-		return fmt.Errorf("%w: operand without type information", ErrUnsupported)
+		return "", fmt.Errorf("%w: operand without type information", ErrUnsupported)
+	}
+	// Both operands of a site that compiles have one type, unless one is an
+	// untyped constant.
+	if untyped(l) {
+		l = rt
+	}
+	if err := satisfies(l, c); err != nil {
+		return "", err
 	}
 	// The checker records an untyped operand with the type the context gave
 	// it, but as a helper argument it takes its default type: 1<<n - 1 in a
 	// uint64 context would become SUB(id, 1<<n, 1), an int.
 	if r.untypedInSource(e.X) && r.untypedInSource(e.Y) {
-		return fmt.Errorf("%w: %s of operands that are untyped without their context", ErrUnsupported, e.Op)
-	}
-	// Both operands of a site that compiles have one type, unless one is an
-	// untyped constant (both are a constant expression, refused earlier).
-	if untyped(l) {
-		l = rt
+		return r.typeName(l, e.Pos())
 	}
 
-	return satisfies(l, c)
+	return "", nil
 }
 
 // fused refuses a floating-point * the compiler may fuse into a later add as
@@ -495,7 +508,8 @@ func (r *rewriter) fusesInto(op token.Token, e ast.Expr, operands ...ast.Expr) e
 	default:
 		return nil
 	}
-	if !r.isFloat(e) || !slices.ContainsFunc(operands, isMul) {
+	isProduct := func(x ast.Expr) bool { return r.info.Types[x].Value == nil && isMul(x) }
+	if !r.isFloat(e) || !slices.ContainsFunc(operands, isProduct) {
 		return nil
 	}
 
@@ -633,9 +647,6 @@ func (r *rewriter) unary(s Site, e *ast.UnaryExpr, inner func(ast.Node) string) 
 	if t == nil {
 		return "", fmt.Errorf("%w: unary operand without type information", ErrUnsupported)
 	}
-	if r.untypedInSource(e.X) {
-		return "", fmt.Errorf("%w: unary %s of an operand that is untyped without its context", ErrUnsupported, e.Op)
-	}
 	if err := satisfies(t, numberConstraint); err != nil {
 		return "", err
 	}
@@ -646,7 +657,14 @@ func (r *rewriter) unary(s Site, e *ast.UnaryExpr, inner func(ast.Node) string) 
 	// comments kept.
 	x := strings.TrimLeft(inner(srcRange{e.OpPos + 1, e.End()}), " \t")
 
-	return r.call(name, id, x), nil
+	targ := ""
+	if r.untypedInSource(e.X) {
+		if targ, err = r.typeName(t, e.Pos()); err != nil {
+			return "", err
+		}
+	}
+
+	return r.callAs(targ, name, id, x), nil
 }
 
 // incDec rewrites x++ / x-- as a helper call taking &x, or the map and key for a

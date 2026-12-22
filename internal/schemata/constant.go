@@ -1,0 +1,243 @@
+/*
+ * Copyright 2026 The Gremlins Authors
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
+ */
+
+package schemata
+
+import (
+	"fmt"
+	"go/ast"
+	"go/scanner"
+	"go/token"
+	"go/types"
+	"strconv"
+	"strings"
+
+	"github.com/go-gremlins/gremlins/internal/mutator"
+)
+
+// A constant can't take a helper call for one of its operators: the compiler
+// folds the whole expression exactly, where a call would compute at run time
+// in the context's type. So the outermost constant expression is rewritten as
+// one, a choice between the original and each mutant, all folded by the
+// compiler:
+//
+//	2*n + 1 -> _gConst(8, _gConst(7, 2*n + 1, ((2)/(n)) + 1), ((2*n)-(1)))
+
+// constMutations mirrors the engine's table for the operators of constant
+// expressions, as assignMutations does for op=.
+var constMutations = map[mutator.Type]map[token.Token]token.Token{
+	mutator.ArithmeticBase: {
+		token.ADD: token.SUB, token.SUB: token.ADD, token.MUL: token.QUO, token.QUO: token.MUL, token.REM: token.MUL,
+	},
+	mutator.ConditionalsBoundary: {
+		token.GEQ: token.GTR, token.GTR: token.GEQ, token.LEQ: token.LSS, token.LSS: token.LEQ,
+	},
+	mutator.ConditionalsNegation: {
+		token.EQL: token.NEQ, token.NEQ: token.EQL, token.GEQ: token.LSS,
+		token.GTR: token.LEQ, token.LEQ: token.GTR, token.LSS: token.GEQ,
+	},
+	mutator.InvertNegatives: {token.SUB: token.ADD},
+	mutator.InvertBitwise: {
+		token.AND: token.OR, token.OR: token.AND, token.XOR: token.AND, token.AND_NOT: token.AND,
+		token.SHL: token.SHR, token.SHR: token.SHL,
+	},
+	mutator.InvertLogical: {token.LAND: token.LOR, token.LOR: token.LAND},
+}
+
+func constMutation(mt mutator.Type, tok token.Token) (token.Token, bool) {
+	to, ok := constMutations[mt][tok]
+
+	return to, ok
+}
+
+// GroupConstantSites returns sites with those inside each outermost constant
+// expression gathered into one Site, in the place of the first: its Node is the
+// expression, its Members the sites and its Muts all their mutants. A constant
+// the compiler needs, such as an array length, is left as it is, to be refused.
+// info must hold the Types of files, the package syntax the sites come from.
+func GroupConstantSites(info *types.Info, files []*ast.File, sites []Site) []Site {
+	r := &rewriter{info: info, files: files}
+	out := make([]Site, 0, len(sites))
+	at := map[ast.Expr]int{}
+	for _, s := range sites {
+		c := r.outermostConstant(s.Node)
+		if c == nil || r.compileTime(c) != "" {
+			out = append(out, s)
+
+			continue
+		}
+		i, ok := at[c]
+		if !ok {
+			i = len(out)
+			at[c] = i
+			out = append(out, Site{Node: c, Tok: token.ILLEGAL})
+		}
+		out[i].Members = append(out[i].Members, s)
+		out[i].Muts = append(out[i].Muts, s.Muts...)
+	}
+
+	return out
+}
+
+// outermostConstant returns the largest constant expression that the operator
+// expression n is, or is part of, or nil.
+func (r *rewriter) outermostConstant(n ast.Node) ast.Expr {
+	switch n.(type) {
+	case *ast.BinaryExpr, *ast.UnaryExpr:
+	default:
+		return nil
+	}
+	var c ast.Expr
+	for ok := true; ok; n, ok = r.parent(n) {
+		if e, isExpr := n.(ast.Expr); isExpr && r.info.Types[e].Value != nil {
+			c = e
+		}
+	}
+
+	return c
+}
+
+// compileTime names the construct around the constant c in which Go accepts
+// only a constant, or returns "". A map's key may be any value.
+func (r *rewriter) compileTime(c ast.Node) string {
+	child := c
+	for n, ok := r.parent(c); ok; child, n = n, r.parents[n] {
+		switch n := n.(type) {
+		case nil:
+			return ""
+		case *ast.GenDecl:
+			if n.Tok == token.CONST {
+				return "a const declaration"
+			}
+		case *ast.ArrayType:
+			if n.Len == child {
+				return "an array length"
+			}
+		case *ast.KeyValueExpr:
+			if n.Key == child && r.info.Types[n.Key].Value != nil && !r.mapLiteral(r.parents[n]) {
+				return "an array or slice index"
+			}
+		}
+	}
+
+	return ""
+}
+
+// mapLiteral reports whether n is a composite literal of a map type.
+func (r *rewriter) mapLiteral(n ast.Node) bool {
+	lit, ok := n.(*ast.CompositeLit)
+	if !ok {
+		return false
+	}
+	t := r.info.Types[lit].Type
+	if t == nil {
+		return false
+	}
+	_, ok = t.Underlying().(*types.Map)
+
+	return ok
+}
+
+// constant rewrites the constant expression s.Node as a choice between it and
+// its value under each mutant of s.Members.
+func (r *rewriter) constant(s Site, inner func(ast.Node) string) (string, error) {
+	c, ok := s.Node.(ast.Expr)
+	if !ok {
+		return "", fmt.Errorf("%w: %T site", ErrUnsupported, s.Node)
+	}
+	targ, err := r.constantType(c)
+	if err != nil {
+		return "", err
+	}
+	out := inner(c)
+	for _, m := range s.Members {
+		for _, mu := range m.Muts {
+			if mu.ID < 1 {
+				return "", fmt.Errorf("%w: mutant ID %d, but IDs start at 1", ErrUnsupported, mu.ID)
+			}
+			to, ok := constMutation(mu.Type, m.Tok)
+			if !ok {
+				return "", fmt.Errorf("%w: no form for %s at %s", ErrUnsupported, mu.Type, m.Tok)
+			}
+			mutated := inner(srcRange{c.Pos(), m.Node.Pos()}) + mutatedOperation(m.Node, to, inner) + inner(srcRange{m.Node.End(), c.End()})
+			out = r.callAs(targ, "Const", []int{mu.ID}, out, oneLine(mutated))
+		}
+	}
+
+	return out, nil
+}
+
+// mutatedOperation is the text of n, a unary or binary expression, with the
+// operator to. The parentheses keep the operands n has, as the printer of the
+// per-mutant runner's file does.
+func mutatedOperation(n ast.Node, to token.Token, inner func(ast.Node) string) string {
+	if u, ok := n.(*ast.UnaryExpr); ok {
+		return "(" + to.String() + "(" + inner(u.X) + "))"
+	}
+	b, _ := n.(*ast.BinaryExpr)
+
+	return "((" + inner(b.X) + ") " + to.String() + " (" + inner(b.Y) + "))"
+}
+
+// oneLine returns the expression text without its line breaks and comments:
+// the original beside it already holds the site's lines.
+func oneLine(text string) string {
+	if !strings.Contains(text, "\n") {
+		return text
+	}
+	fset := token.NewFileSet()
+	var sc scanner.Scanner
+	sc.Init(fset.AddFile("", -1, len(text)), []byte(text), nil, 0)
+	var words []string
+	for {
+		_, tok, lit := sc.Scan()
+		switch {
+		case tok == token.EOF:
+			return strings.TrimSuffix(strings.Join(words, " "), " ;")
+		case tok == token.STRING && strings.Contains(lit, "\n"):
+			s, _ := strconv.Unquote(lit) // the text type-checked
+			lit = strconv.Quote(s)
+		case tok == token.SEMICOLON || lit == "":
+			lit = tok.String()
+		}
+		words = append(words, lit)
+	}
+}
+
+// constantType returns the type to instantiate the helper with for the constant
+// c, or "" when it is inferred. An untyped constant takes its type from the
+// context, which a helper call would hide.
+func (r *rewriter) constantType(c ast.Expr) (string, error) {
+	// In T(0.1) the constant is recorded as a float64, but converts to T exactly:
+	// through a float64 it would round twice.
+	if call, ok := r.nonParenParent(c).(*ast.CallExpr); ok {
+		if _, ok := types.Unalias(r.info.Types[call.Fun].Type).(*types.TypeParam); ok && r.info.Types[call.Fun].IsType() {
+			return "", fmt.Errorf("%w: constant converted to a type parameter", ErrUnsupported)
+		}
+	}
+	t := r.info.Types[c].Type
+	b, ok := t.Underlying().(*types.Basic)
+	inferred := !r.untypedInSource(c)
+	if ok && b.Info()&types.IsBoolean != 0 {
+		// A comparison of typed operands is an untyped bool too.
+		inferred = types.Identical(t, types.Typ[types.Bool]) || untyped(t)
+	}
+	if inferred {
+		return "", nil
+	}
+
+	return r.typeName(t, c.Pos())
+}

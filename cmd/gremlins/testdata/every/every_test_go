@@ -22,3 +22,10 @@ func TestSum(t *testing.T) {
 		t.Fatal("wrong sum")
 	}
 }
+
+// TestScaled leaves the comparison unchecked, so its mutants live.
+func TestScaled(t *testing.T) {
+	if n, m, _ := Scaled(255); n != 13 || m != 7 {
+		t.Fatalf("got %d, %d", n, m)
+	}
+}
