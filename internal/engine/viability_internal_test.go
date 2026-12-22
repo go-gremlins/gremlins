@@ -132,6 +132,8 @@ func TestTypeViabilityKeepsTheCheckedPackageAndItsAncestors(t *testing.T) {
 		{"a/b", []string{"a", "a/b"}},
 		{"a", []string{"a", "a/b"}},
 		{"c", []string{"c"}},
+		{"a/b", []string{"a/b"}},
+		{"a", []string{"a"}},
 	} {
 		base := filepath.Base(step.pkg)
 		plus := token.Position{Filename: filepath.Join(root, step.pkg, base+".go"), Line: 4, Column: 11}

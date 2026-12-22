@@ -230,9 +230,6 @@ func declKey(fn *ast.FuncDecl) string {
 
 // isRegularFile reports whether e is a regular file, following a symbolic link.
 func isRegularFile(dir string, e fs.DirEntry) bool {
-	if e.Type()&fs.ModeSymlink == 0 {
-		return e.Type().IsRegular()
-	}
 	info, err := os.Stat(filepath.Join(dir, e.Name()))
 
 	return err == nil && info.Mode().IsRegular()
