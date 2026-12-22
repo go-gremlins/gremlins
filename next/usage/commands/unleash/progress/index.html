@@ -1561,8 +1561,8 @@ above it, and the status is erased when the run ends:</p>
 <div class="highlight"><pre><span></span><code>⠼ [█████████░░░░░░░░░░░] 45%
 142/310 · 12m40s · killed 98 · lived 31 · timed out 2 · errored 1 · slowest 1m12s/2m40s engine/engine.go:212
 </code></pre></div>
-<p>Everywhere else (CI, a pipe, <code>gremlins unleash 2&gt;log</code>) Gremlins prints the second line alone, without colour, every 30
-seconds:</p>
+<p>Everywhere else (CI, a pipe, <code>gremlins unleash 2&gt;log</code>), and always on Windows, Gremlins prints the second line alone,
+without colour, every 30 seconds:</p>
 <div class="highlight"><pre><span></span><code>142/310 · 12m40s · killed 98 · lived 31 · timed out 2 · errored 1 · slowest 1m12s/2m40s engine/engine.go:212
 </code></pre></div>
 <p>With <a href="../../#silent"><code>--silent</code></a> there is no live view, even on a terminal, but the plain line still prints every 30
