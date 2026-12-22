@@ -18,6 +18,7 @@ package coverage_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -183,15 +184,42 @@ func TestCoverageRunFails(t *testing.T) {
 
 	t.Run("failure of: go mod download", func(t *testing.T) {
 		cov := coverage.NewWithCmd(fakeExecCommandFailure(0), "workdir", mod)
-		if _, err := cov.Run(); err == nil {
+		_, err := cov.Run()
+		if err == nil {
 			t.Error("expected run to report an error")
+		}
+		if _, ok := errors.AsType[*coverage.BaselineError](err); ok {
+			t.Errorf("want no word on the baseline before the tests ran, got %v", err)
 		}
 	})
 
 	t.Run("failure of: go test", func(t *testing.T) {
 		cov := coverage.NewWithCmd(fakeExecCommandFailure(1), "workdir", mod)
-		if _, err := cov.Run(); err == nil {
-			t.Error("expected run to report an error")
+		_, err := cov.Run()
+		if _, ok := errors.AsType[*coverage.BaselineError](err); !ok {
+			t.Errorf("want a failed baseline, got %v", err)
+		}
+		if _, ok := errors.AsType[*exec.ExitError](err); !ok || !strings.Contains(err.Error(), "the unmutated tests do not pass: exit status 1") {
+			t.Errorf("want go test's own error in it, got %v", err)
+		}
+	})
+
+	// go test exits 2 when it can't run at all, which is not the suite failing.
+	t.Run("go test that cannot run", func(t *testing.T) {
+		calls := 0
+		cov := coverage.NewWithCmd(func(command string, args ...string) *exec.Cmd {
+			calls++
+			cmd := fakeExecCommandFailure(calls-2)(command, args...)
+			cmd.Env = append(cmd.Env, "GO_TEST_PROCESS_EXIT=2")
+
+			return cmd
+		}, "workdir", mod)
+		_, err := cov.Run()
+		if err == nil || !strings.Contains(err.Error(), "exit status 2") {
+			t.Fatalf("want go test to exit 2, got %v", err)
+		}
+		if _, ok := errors.AsType[*coverage.BaselineError](err); ok {
+			t.Errorf("want no word on the baseline, got %v", err)
 		}
 	})
 }
@@ -387,6 +415,9 @@ func TestCoverageProcessSuccess(_ *testing.T) {
 func TestCoverageProcessFailure(_ *testing.T) {
 	if os.Getenv("GO_TEST_PROCESS") != "1" {
 		return
+	}
+	if os.Getenv("GO_TEST_PROCESS_EXIT") == "2" {
+		os.Exit(2) // skipcq: RVV-A0003
 	}
 	os.Exit(1) // skipcq: RVV-A0003
 }

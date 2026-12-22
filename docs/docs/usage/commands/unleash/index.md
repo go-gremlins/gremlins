@@ -709,6 +709,8 @@ gremlins unleash --output - | jq '.files[].mutations[] | select(.status == "LIVE
 
 To write to a file that is itself named `-`, give it a path: `--output ./-`.
 
+A file whose name ends in `.jsonl` gets the report as [JSON Lines](#output-format), one line per mutant as it finishes.
+
 The output file in JSON format and has the following structure:
 
 [//]: # (@formatter:off)
@@ -737,6 +739,8 @@ The output file in JSON format and has the following structure:
   "mutants_runnable": 0,
   "elapsed_time": 123.456,
   "baseline_verified": true,
+  "baseline": {"status": "passed"},
+  //(22)
   //(6)
   "verdict": {
     "pass": false,
@@ -748,6 +752,8 @@ The output file in JSON format and has the following structure:
   //(14)
   "timeout": 12.5,
   //(15)
+  "package_timeouts": {"github.com/go-gremlins/gremlins": 12.5},
+  //(23)
   "diff": {
     "base": "origin/main",
     "files": [
@@ -855,8 +861,9 @@ The output file in JSON format and has the following structure:
     mutants' own verdict, as the process exits. `tested` counts every mutant that is neither NOT COVERED nor SKIPPED,
     including one whose status came from the [verdict cache](#cache-dir); `matched_files` the changed Go files the
     run walked under `--diff`, and otherwise the files with a mutant. The report is written for every run that ends
-    with a verdict, including one with no mutants in scope and a `--diff` that matched no file. A run removes the
-    report an earlier run left at the same path before it starts, so a missing report always means a failure. A
+    with a verdict, including one with no mutants in scope and a `--diff` that matched no file, and for one that
+    stopped because the unmutated tests failed. A run removes the report an earlier run left at the same path before
+    it starts, so a missing report always means a failure. A
     directory as `--output` stops the run before it starts; a link or a device such as `/dev/stdout` is written
     through and never removed.
 15. The longest any mutant's tests were allowed, in seconds: the whole run's timeout. A mutant whose packages
@@ -881,11 +888,48 @@ The output file in JSON format and has the following structure:
     `reason_detail` otherwise holds the signal, the memory used, the error or the first line of go's output.
 21. Present only when the status comes from a second run, after the first
     timed out. See [Retry timed out](#retry-timed-out).
+22. Whether the unmutated tests passed: `passed`, `failed`, or `not_verified` when nothing showed them passing, with
+    the reason in `reason`. A run whose tests `failed` stops there: its report holds no mutants, and its `verdict`
+    doesn't pass. `baseline_verified` is true only for `passed`. See [Coverage profile](#coverage-profile).
+23. How long, in seconds, the tests of each package are allowed, from the package's own time in the coverage run. A
+    mutant whose tests span several packages gets the longest of theirs, and one with a package that is not listed
+    gets `timeout`. `timeout_used` can be shorter: under [`--test-selection`](#test-selection) it follows the tests
+    selected, and [`--retry-timed-out`](#retry-timed-out) shortens the first run. Absent with `--mutant` and in
+    [integration mode](#integration-mode), where `timeout` holds for every mutant.
 
 [//]: # (@formatter:off)
 !!! warning
     The JSON output file is not _pretty printed_; it is optimised for machine reading.
 [//]: # (@formatter:on)
+
+### Output format
+
+:material-flag: `--output-format` · :material-sign-direction: Default: empty - by the extension of `--output`
+
+The format of the [`--output`](#output) report: `json`, the report above, or `jsonl`, the same report as
+[JSON Lines](https://jsonlines.org). Without this flag, a file whose name ends in `.jsonl` gets JSON Lines, and
+anything else, standard output included, gets JSON.
+
+With `jsonl`, Gremlins writes one line for each mutant as soon as it has its final status, so a script or an agent can
+act on the first survivors while the run goes on:
+
+```shell
+gremlins unleash --output - --output-format jsonl | jq -c 'select(.status == "LIVED") | {id, original, mutated}'
+```
+
+Each line is a JSON object whose `event` says what it holds:
+
+```json
+{"event":"mutant","file_name":"myFile.go","id":"myFile.go:parseArgs:CONDITIONALS_NEGATION#1","status":"LIVED"}
+{"event":"run","schema_version":1,"mutants_total":1,"mutants_lived":1,"verdict":{"pass":true,"tested":1}}
+```
+
+- `mutant`: the fields of an entry of `mutations`, with the `file_name` of the file that holds it. Mutants come in the
+  order they finish.
+- `run`: the last line, with every other field of the report but `files`.
+
+The examples above leave out most fields. A report whose last line is not a `run` comes from a run that was
+interrupted or failed.
 
 ### Remove self-assignments
 

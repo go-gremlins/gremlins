@@ -18,6 +18,7 @@
 package coverage
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -51,6 +52,14 @@ type Result struct {
 	// tree, empty when the coverage run or the profile's fingerprint does.
 	BaselineUnverified string
 }
+
+// BaselineError is go test failing on the unmutated code: a test failed, or a
+// package did not build.
+type BaselineError struct{ err error }
+
+func (e *BaselineError) Error() string { return "the unmutated tests do not pass: " + e.err.Error() }
+
+func (e *BaselineError) Unwrap() error { return e.err }
 
 // Coverage is responsible for executing a Go test with coverage via the Run() method,
 // then parsing the result coverage report file.
@@ -461,6 +470,12 @@ func (c *Coverage) executeCoverage() (time.Duration, []byte, error) {
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		log.Infof("\n%s\n", string(out))
+		// go test exits 1 when the suite fails; any other end, such as a
+		// signal, says nothing about the tests.
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			err = &BaselineError{err: err}
+		}
 
 		return 0, nil, err
 	}
