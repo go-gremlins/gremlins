@@ -300,9 +300,9 @@ that has just run that suite itself — a CI pipeline with its own coverage gate
 for instance — is paying for it twice, and on a large suite the coverage run can
 cost more than the mutation testing that follows it.
 
-The coverage run is also the baseline check: if the unmutated tests fail, the
-run stops. Reusing a profile skips that run, so Gremlins checks the profile
-instead:
+The coverage run is also the baseline check: if the unmutated tests fail or
+don't build, the run stops. Reusing a profile skips that run, so Gremlins
+checks the profile instead:
 
 - A profile saved by [`--coverage-profile-out`](#coverage-profile-out) carries a
   fingerprint of the tree and settings of the green run that produced it. It is
@@ -861,13 +861,13 @@ The output file in JSON format and has the following structure:
     as a test binary that crashed before a test failed, or a kill served from a cache entry written before this field.
 14. Whether the run passes, and if not the exit code it ends with and why. For a [`--mutant`](#mutant) run that is the
     mutants' own verdict, as the process exits. `tested` counts every mutant that is neither NOT COVERED nor SKIPPED,
-    including one whose status came from the [verdict cache](#cache-dir); `matched_files` the changed Go files the
-    run walked under `--diff`, and otherwise the files with a mutant. The report is written for every run that ends
-    with a verdict, including one with no mutants in scope and a `--diff` that matched no file, and for one that
-    stopped because the unmutated tests failed. A run removes the report an earlier run left at the same path before
-    it starts, so a missing report always means a failure. A
-    directory as `--output` stops the run before it starts; a link or a device such as `/dev/stdout` is written
-    through and never removed.
+    including one whose status came from the [verdict cache](#cache-dir); `matched_files` the changed Go files the run
+    walked under `--diff`, and otherwise the files with a mutant. The report is written for every run that ends with a
+    verdict, including one with no mutants in scope and a `--diff` that matched no file, and for one that stopped
+    because the unmutated tests failed. A run removes the report an earlier run left at the same path before it
+    starts, so a missing report always means a failure. So does a [JSON Lines](#output-format) report without its
+    final `run` line: that run didn't finish. A directory as `--output` stops the run before it starts; a link or a
+    device such as `/dev/stdout` is written through and never removed.
 15. The longest any mutant's tests were allowed, in seconds: the whole run's timeout. A mutant whose packages
     all have their own time from the coverage run gets a shorter one, in `timeout_used`. See
     [Timeout coefficient](#timeout-coefficient).
@@ -891,13 +891,15 @@ The output file in JSON format and has the following structure:
 21. Present only when the status comes from a second run, after the first
     timed out. See [Retry timed out](#retry-timed-out).
 22. Whether the unmutated tests passed: `passed`, `failed`, or `not_verified` when nothing showed them passing, with
-    the reason in `reason`. A run whose tests `failed` stops there: its report holds no mutants, and its `verdict`
-    doesn't pass. `baseline_verified` is true only for `passed`. See [Coverage profile](#coverage-profile).
+    the reason in `reason`. `failed` also covers a package or a test that doesn't build. `reason` then names the first
+    ten that failed, tests as `<import path>.<test name>`. Such a run stops there: its report holds no mutants, and its
+    `verdict` doesn't pass. `baseline_verified` is true only for `passed`. See [Coverage profile](#coverage-profile).
 23. How long, in seconds, the tests of each package are allowed, from the package's own time in the coverage run. A
-    mutant whose tests span several packages gets the longest of theirs, and one with a package that is not listed
-    gets `timeout`. `timeout_used` can be shorter: under [`--test-selection`](#test-selection) it follows the tests
-    selected, and [`--retry-timed-out`](#retry-timed-out) shortens the first run. Absent with `--mutant` and in
-    [integration mode](#integration-mode), where `timeout` holds for every mutant.
+    mutant whose tests span several packages gets the longest of theirs, and one with a package that has no time of
+    its own gets `timeout`. Packages with no tests are left out: they run none. `timeout_used` can be shorter: under
+    [`--test-selection`](#test-selection) it follows the tests selected, and [`--retry-timed-out`](#retry-timed-out)
+    shortens the first run. Absent when one fixed timeout holds for every mutant, which `timeout` then gives: with
+    `--mutant` and in [integration mode](#integration-mode).
 
 [//]: # (@formatter:off)
 !!! warning
@@ -930,8 +932,8 @@ Each line is a JSON object whose `event` says what it holds:
   order they finish.
 - `run`: the last line, with every other field of the report but `files`.
 
-The examples above leave out most fields. A report whose last line is not a `run` comes from a run that was
-interrupted or failed.
+The examples above leave out most fields. A file whose last line is not a `run` isn't a finished run: it was
+interrupted or it failed, so don't read the mutants it holds as the whole result.
 
 ### Remove self-assignments
 

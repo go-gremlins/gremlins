@@ -186,7 +186,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if err := resolveCIOutput(); err != nil {
 			return err
 		}
-		stream, err := report.OpenStream()
+		stream, err := report.NewStream()
 		if err != nil {
 			return err
 		}
