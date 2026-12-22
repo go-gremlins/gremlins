@@ -319,8 +319,8 @@ func TestNewRewriterConstants(t *testing.T) {
 		"local_const_id":   {src: "func f() { const c = 1 + 2 }", tok: token.ADD, muts: []mutator.Type{mutator.ConditionalsBoundary}, refusal: "no form for"},
 		"line_directive":   {src: "func f() {\n//line x.y:7\nconst c = 1 + 2\n}", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "constant +"},
 		"line_directive_2": {src: "func f() { const c = /*line x.y:7:1*/ 1 + 2 }", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "constant +"},
-		"big_body":         {src: "func f() string {" + body(1<<20+1) + "}", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "1 copies of a function body"},
-		"largest_body":     {src: "func f() string {" + body(1<<20) + "}", tok: token.ADD, muts: []mutator.Type{ab}, want: "if _zzActive == 1 { _zzReached(); /*line :3:18*/" + strings.Replace(body(1<<20), "1 + 2", "((1) - (2))", 1) + " }; /*line :3:18*/"},
+		"big_body":         {src: "func f() string {" + body(256<<10+1) + "}", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "1 copies of a function body"},
+		"largest_body":     {src: "func f() string {" + body(256<<10) + "}", tok: token.ADD, muts: []mutator.Type{ab}, want: "if _zzActive == 1 { _zzReached(); /*line :3:18*/" + strings.Replace(body(256<<10), "1 + 2", "((1) - (2))", 1) + " }; /*line :3:18*/"},
 		"local_lines":      {src: "func f() {\n\tconst c = 1 +\n\t\t(2 +\n\t\t\t3)\n}", tok: token.ADD, muts: []mutator.Type{ab}, want: "if _zzActive == 1 { _zzReached(); /*line :3:11*/\n\tconst c = (\n(1) - ((2 +\n\t\t\t3)))\n; return }; /*line :3:11*/"},
 		"param_length":     {src: "func f(a [1 + 2]int) {}", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "constant +"},
 		"slice_value":      {src: "func f() []int { return []int{0: 1 + 2} }", tok: token.ADD, muts: []mutator.Type{ab}, want: "_zzConst[int](1, 1 + 2, ((1) - (2)))"},
@@ -350,6 +350,24 @@ func TestGroupConstantSites(t *testing.T) {
 	}
 	if want := []string{"+ 0 1", "ILLEGAL 2 3", "- 0 2", "ILLEGAL 1 1", "+ 0 1", "ILLEGAL 3 4", "ILLEGAL 1 1"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// TestRenderCopiesBeforeATouchingStatement checks that the copies of a body
+// whose first statement touches its brace go before that statement's site, and
+// not inside it.
+func TestRenderCopiesBeforeATouchingStatement(t *testing.T) {
+	t.Parallel()
+	src := []byte("package p\n\nfunc f(x int) int {x++; const n = 1 + 1; return x + n}\n")
+	fset := token.NewFileSet()
+	f, info := typeCheck(t, fset, "p.go", src)
+	rw := schemata.NewRewriter(info, []*ast.File{f}, testPrefix, &schemata.HelperSet{})
+	out, errs := schemata.Render(fset, fset.File(f.Pos()), src, discoverGrouped(fset, f, info), rw)
+	if len(errs) > 0 {
+		t.Errorf("not placed: %v", errs)
+	}
+	if want := "func f(x int) int {if _zzActive == "; !strings.Contains(string(out), want) {
+		t.Errorf("got %s, want %q in it", out, want)
 	}
 }
 

@@ -115,8 +115,13 @@ func buildForest(fset *token.FileSet, file *token.File, sites []Site) ([]*siteNo
 		nodes = append(nodes, &siteNode{site: s, start: start, end: end})
 	}
 	// Outer sites before the sites they contain; stable keeps caller order
-	// among identical ranges so the later duplicate is the one reported.
+	// among identical ranges so the later duplicate is the one reported. An
+	// empty site is before the text at its position, not inside it.
 	slices.SortStableFunc(nodes, func(a, b *siteNode) int {
+		if a.start == b.start && (a.end == a.start) != (b.end == b.start) {
+			return cmp.Compare(a.end, b.end)
+		}
+
 		return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end))
 	})
 

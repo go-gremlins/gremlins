@@ -550,7 +550,7 @@ func TestCompileTimeBehave(t *testing.T) {
 	checkRefused(t, fx, []string{"+ line 10", "* line 12", "+ line 14"})
 	fx.runBehave(t, []string{
 		"Init: 5\n", "Recovered: boom4\n", "Lines: [-9 144 TestPrint 147]\n", "LineAfter: 153\n", "NoResult: [2 2]\n",
-		"Reuse: [100 deferred 5]\n",
+		"Reuse: [100 deferred 5]\n", "Tight: 4\n",
 	})
 }
 

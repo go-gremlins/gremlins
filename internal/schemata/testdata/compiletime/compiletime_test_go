@@ -24,6 +24,7 @@ func TestPrint(t *testing.T) {
 	fmt.Println("Lines:", list(Lines()))
 	fmt.Println("LineAfter:", LineAfter())
 	fmt.Println("Reuse:", list(Reuse(7)))
+	fmt.Println("Tight:", Tight(1))
 	var out []int
 	NoResult(&out)
 	OneLine(&out)

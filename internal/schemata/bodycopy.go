@@ -38,8 +38,8 @@ import (
 
 // maxCopies is the most text, in bytes, the copies of one body may add: a big
 // function with many such constants would take longer to compile than its
-// mutants do one by one.
-const maxCopies = 1 << 20
+// mutants do one by one, and gigabytes of memory.
+const maxCopies = 256 << 10
 
 // bodyStart is the Node of the Site standing for the compile-time sites of a
 // function body: the empty range after its opening brace, at line and column.

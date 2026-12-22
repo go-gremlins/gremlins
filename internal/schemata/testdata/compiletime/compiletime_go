@@ -190,6 +190,9 @@ func (f fail) Error() string { return string(f) }
 
 func split(x int) (int, int) { return x / 2, x % 2 }
 
+// Tight is not formatted: its first statement touches the brace.
+func Tight(x int) int {x++; const n = 1 + 1; return x + n}
+
 // Uncalled is reached by no test.
 func Uncalled() int {
 	const n = 1 + 1

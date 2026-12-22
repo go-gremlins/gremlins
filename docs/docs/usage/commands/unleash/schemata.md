@@ -57,7 +57,7 @@ the call does what the operator did:
   slice literal. A function's signature is outside its body. Inside a body,
   Gremlins places the mutant in a second copy of the body, which runs instead
   when the mutant is switched on. A file with `//line` directives, or a body
-  whose copies would come to more than 1 MiB, gets none;
+  whose copies would come to more than 256 KiB, gets none;
 - a mutant of a constant that doesn't compile, such as `1` for `-1` beside a
   `case 1`: the per-mutant runner finds it `NOT VIABLE`;
 - an operator in a constant shift count, such as the `-` in `x << (n - 1)`
