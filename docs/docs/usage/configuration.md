@@ -21,7 +21,7 @@ The configuration file can be placed in (in order of precedence)
 
 1. `./.gremlins.yaml` (the current directory)
 2. The module root
-3. `/etc/gremlins/.gremlins.yaml`
+3. `/etc/gremlins/.gremlins.yaml` (not on Windows)
 4. `$XDG_CONFIG_HOME/gremlins/.gremlins.yaml`
 5. `$HOME/.gremlins.yaml`
 

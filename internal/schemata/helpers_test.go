@@ -39,7 +39,7 @@ import (
 const testPrefix = "_zz"
 
 var allHelpers = []string{
-	"Active", "Xor", "LSS", "LEQ", "GTR", "GEQ",
+	"Active", "Reached", "Xor", "LSS", "LEQ", "GTR", "GEQ",
 	"ADD", "SUB", "MUL", "QUO", "REM", "NEG", "POS", "IncDec", "IncDecMap",
 	"AND", "OR", "XOR", "ANDNOT", "SHL", "SHR",
 	"ADDAssign", "ADDAssignMap", "ADDAssignStr", "ADDAssignStrMap", "SUBAssign", "SUBAssignMap",
@@ -173,19 +173,20 @@ func TestAllocationsParsing(t *testing.T) {
 
 // TestEscapeSetsCoverEveryHelper holds the hand-listed escape sets to the
 // list of all helpers: a helper added to one and not the other would go
-// unchecked for allocation. Active is declared by every file and needs no call.
+// unchecked for allocation. Every file declares Active and Reached, and the
+// other helpers call them.
 func TestEscapeSetsCoverEveryHelper(t *testing.T) {
 	t.Parallel()
 	var union []string
 	for _, names := range escapeSets {
 		union = append(union, names...)
 	}
-	union = append(union, "Active")
+	union = append(union, "Active", "Reached")
 	slices.Sort(union)
 	want := slices.Clone(allHelpers)
 	slices.Sort(want)
 	if !slices.Equal(union, want) {
-		t.Errorf("escape sets plus Active = %v, allHelpers = %v", union, want)
+		t.Errorf("escape sets plus Active and Reached = %v, allHelpers = %v", union, want)
 	}
 }
 
