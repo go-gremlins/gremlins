@@ -410,8 +410,9 @@ func TestPrepareLogsShortReasons(t *testing.T) {
 			t.Errorf("error log lacks %q", line)
 		}
 	}
-	for _, p := range []string{bad, ok} {
-		full := fmt.Sprintf("schemata: in full, for %s: %s\n", p, g.reasons[p][0])
+	// A red null run is a warning, a failed build an error.
+	for p, level := range map[string]string{bad: "WARNING", ok: "ERROR"} {
+		full := fmt.Sprintf("%s: schemata: in full, for %s: %s\n", level, p, g.reasons[p][0])
 		if c := strings.Count(logged, full); c != 1 {
 			t.Errorf("full reason of %s logged %d times, want once:\n%s", p, c, logged)
 		}
@@ -587,6 +588,12 @@ func TestARedNullRunNamesItsTestsAndOverridesOtherReasons(t *testing.T) {
 	}
 	if !strings.Contains(eOut.String(), "--- FAIL: TestAdd") {
 		t.Errorf("the log does not name the failing test:\n%s", eOut.String())
+	}
+	// The per-mutant runner still judges these mutants: a warning, not an error.
+	for line := range strings.Lines(eOut.String()) {
+		if strings.Contains(line, "fail against the schema build") && !strings.HasPrefix(line, "WARNING: ") {
+			t.Errorf("a red null run is not logged as a warning: %s", line)
+		}
 	}
 }
 
