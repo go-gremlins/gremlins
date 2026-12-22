@@ -92,7 +92,7 @@ Each entry of `files[]` has a `file_name` and its `mutations[]`. The fields an a
 | Field | What it holds |
 |---|---|
 | `id` | A stable ID, for `--mutant`. Editing test files doesn't change it. |
-| `status` | `LIVED`, `KILLED`, `NOT COVERED`, `TIMED OUT`, `RUN TIMED OUT`, `NOT VIABLE`, `ERRORED`, `FLAKY` or `SKIPPED`. |
+| `status` | `LIVED`, `KILLED`, `NOT COVERED`, `TIMED OUT`, `RUN TIMED OUT`, `NOT VIABLE`, `ERRORED`, `FLAKY`, `EQUIVALENT` or `SKIPPED`. |
 | `line`, `column`, `function` | Where the mutant is. |
 | `original`, `mutated` | The line before and after the change. |
 | `tests_run` | With `--test-selection` on (the default), the tests that reached the mutant and still passed: the first ones to strengthen. |
@@ -144,7 +144,9 @@ Not every mutant that isn't KILLED needs a test:
 - `NOT VIABLE` mutants don't compile, and `SKIPPED` ones are out of scope. Leave both alone.
 - A mutant that behaves like the original for every input is probably equivalent, and no test can kill it. In
   `if a > b { return a }; return b`, turning `>` into `>=` changes nothing, since `a == b` returns the same value
-  either way. Leave it, or silence it with a `//nomutant:` directive and the reason.
+  either way. Leave it, or silence it with a `//nomutant:` directive and the reason. With
+  [`--detect-equivalent`](commands/unleash/index.md#detect-equivalent), Gremlins marks some of these `EQUIVALENT`
+  itself: leave those alone, and don't look for a test.
 
 ## Long runs
 

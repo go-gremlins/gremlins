@@ -83,6 +83,7 @@ unleash:
   cache-env-ignore: ""
   fail-on: "" #(7)
   confirm-kills: 0 #(12)
+  detect-equivalent: false #(19)
   threshold: #(5)
     efficacy: 0
     mutant-coverage: 0
@@ -159,6 +160,9 @@ mutants:
 18. By default empty. List functions, such as `log.*` and `log/slog.*`, to skip the
     mutants inside the arguments of calls to them. See the
     [`unleash` command](commands/unleash/index.md#exclude-calls).
+19. By default `false`. Set to `true` to report the `LIVED` mutants that compile
+    to the same code as the original as `EQUIVALENT`, left out of test efficacy.
+    See the [`unleash` command](commands/unleash/index.md#detect-equivalent).
 
 For further information check the specific command documentation.
 
@@ -209,8 +213,8 @@ unleash:
 - With `--diff`, a package may have a mutant or two in the run, so one LIVED
   mutant reads as 0% or 50%. `min-mutants`, or
   `--threshold-min-mutants`, holds a package to its thresholds
-  only when it has at least that many mutants (KILLED, LIVED or NOT COVERED);
-  by default `0`, every package is held.
+  only when it has at least that many mutants (KILLED, LIVED, EQUIVALENT or
+  NOT COVERED); by default `0`, every package is held.
 
 The keys are matched without regard to case, as the configuration file does
 not keep it.

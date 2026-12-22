@@ -62,6 +62,7 @@ func knownKeys() []string {
 		UnleashTestMapWorkersKey,
 		UnleashFailOnKey,
 		UnleashConfirmKillsKey,
+		UnleashDetectEquivalentKey,
 		UnleashExcludeFiles,
 		UnleashExcludeCalls,
 		UnleashDiffRef,

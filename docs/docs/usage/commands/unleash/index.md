@@ -48,6 +48,7 @@ See [What stays stable](../../../stability.md#exit-codes).
 | 19   | Mutants were run, but every one ended `TIMED OUT`, `RUN TIMED OUT`, `ERRORED`, `NOT VIABLE` or `FLAKY`: the tests judged none of them |
 | 20   | `--diff` changed Go files, but none of them is a file the run walked; the files are listed                               |
 | 21   | `--mutant`: a mutant is FLAKY                                                                                            |
+| 22   | `--mutant`: a mutant is EQUIVALENT, so no test can kill it                                                               |
 | 130  | The run was interrupted by SIGINT or SIGTERM before it finished                                                          |
 
 `gremlins unleash --help` lists the same codes, for the version installed.
@@ -60,10 +61,11 @@ Code 19 is returned whatever `--fail-on` says, and before a threshold failure.
 On the first SIGINT or SIGTERM, the mutants still being tested are stopped and logged as SKIPPED, and the run exits
 130. A second signal stops Gremlins at once.
 
-With [`--mutant`](#mutant), the code comes from the selected mutants (0, 13 to 18, or 21) rather than from the
+With [`--mutant`](#mutant), the code comes from the selected mutants (0, 13 to 18, 21, or 22) rather than from the
 thresholds, `--fail-on` or code 19. When they end differently, it is that of the most urgent status: ERRORED (17),
-FLAKY (21), TIMED OUT or RUN TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes before
-one that needs a test.
+FLAKY (21), TIMED OUT or RUN TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13),
+EQUIVALENT (22). A mutant with no verdict comes before one that needs a test, and that one before a mutant no test can
+kill.
 
 ## Mutant IDs
 
@@ -229,6 +231,7 @@ mutants-timed-out=0
 mutants-run-timed-out=0
 mutants-errored=0
 mutants-flaky=0
+mutants-equivalent=0
 mutants-skipped=0
 mutants-runnable=0
 report=/path/to/report.json
@@ -386,6 +389,35 @@ gremlins unleash --cross-package
     [`--coverpkg`](#cover-packages) with your module's packages so the coverage run counts it,
     or keep [`--test-selection`](#test-selection) on (the default), whose map sees those lines.
 [//]: # (@formatter:on)
+
+### Detect equivalent
+
+:material-flag: `--detect-equivalent` · :material-sign-direction: Default: `false`
+
+Some mutants can't change what the code does, so no test can ever kill them: `x * 1` turned into `x / 1` is still `x`.
+They end up `LIVED`, pull test efficacy down and can fail a threshold that no test would fix.
+
+With this flag, Gremlins compiles the package of each `LIVED` mutant once more, with the mutant and without running
+anything, and compares the result with the compiled original. If the compiler made the same code of both, the mutant is
+reported as `EQUIVALENT`. It is left out of test efficacy. It still counts as covered in mutator coverage, so
+the flag never lowers that score.
+
+```shell
+gremlins unleash --detect-equivalent
+```
+
+An `EQUIVALENT` mutant is certain, for the platform and the build tags of the run. A `LIVED` one is not certain to need
+a test: the compiler finds only some equivalent mutants, since two pieces of code can differ and still always do the
+same. In `if a > b { return a }; return b`, turning `>` into `>=` changes nothing, but it does change the comparison the
+compiler writes. Silence such a mutant with a [`//nomutant`](../../nomutant-directive.md) directive.
+
+A few mutants are never checked, and stay `LIVED`, because the compiled package doesn't show all they do: those in a
+generic function or a method of a generic type, which the compiler turns into code only where it is used, and those
+outside a declared function's body, such as in a constant that only other packages read.
+
+It costs one compile of a package per `LIVED` mutant, plus one per package that has any. The tests don't run again. If a
+compile fails, the log says so and the mutant stays `LIVED`. When the original of a package fails to compile three
+times, Gremlins stops trying, and every mutant left in that package stays `LIVED`.
 
 ### Exclude files
 
@@ -563,6 +595,7 @@ Output
 - `r` - RUNNABLE
 - `e` - ERRORED
 - `f` - FLAKY
+- `q` - EQUIVALENT
 
 ### Diff statuses output
 
@@ -787,6 +820,7 @@ The output file in JSON format and has the following structure:
   "mutants_run_timed_out": 0,
   "mutants_errored": 0,
   "mutants_flaky": 0,
+  "mutants_equivalent": 0,
   "mutants_skipped": 0,
   "mutants_runnable": 0,
   "elapsed_time": 123.456,
@@ -904,7 +938,8 @@ The output file in JSON format and has the following structure:
 10. `original` and `mutated` are the lines the mutant rewrites, before and after. They are set only for mutants that
     were run, so not for NOT COVERED, SKIPPED or dry-run ones.
 11. The tests run against the mutant when [`--test-selection`](#test-selection) narrowed them; for a LIVED mutant,
-    the tests that reached it and still passed. Absent when the package's whole suite ran.
+    the tests that reached it and still passed. Absent when the package's whole suite ran, and on an EQUIVALENT
+    mutant, which no test can kill.
 12. On a NOT COVERED mutant whose line the coverage profile can't show as run, why, and whether a test or a code
     change fixes it; see [Why a mutant is NOT COVERED](#why-a-mutant-is-not-covered). Absent otherwise.
 13. On a KILLED mutant, the top-level tests that failed against it, as `<import path>.<test name>`. Tests run with
@@ -1289,7 +1324,7 @@ gremlins unleash --threshold-efficacy 80
 
 :material-flag: `--threshold-min-mutants` · :material-sign-direction: Default: 0
 
-How many mutants (KILLED, LIVED or NOT COVERED) a package listed under `unleash.threshold.packages` needs before its
+How many mutants (KILLED, LIVED, EQUIVALENT or NOT COVERED) a package listed under `unleash.threshold.packages` needs before its
 own thresholds hold. It has no effect on the thresholds of the run as a whole. By default it is zero, which holds every
 listed package. See [Package thresholds](../../configuration.md#package-thresholds).
 
@@ -1307,10 +1342,10 @@ When set, it makes Gremlins exit with an error (code 11) if the
 _mutant coverage_ is below the threshold. The threshold is satisfied when the
 actual coverage is greater than or equal to the configured value. By default
 it is zero, which means no coverage fails the run. A run with no
-killed, lived or not covered mutant does not fail this threshold. The value must be between 0 and 100.
+killed, lived, equivalent or not covered mutant does not fail this threshold. The value must be between 0 and 100.
 
 The _mutant coverage_ is calculated as `(KILLED + LIVED) / (KILLED + LIVED + NOT_COVERED)` and assesses how many mutants
-are covered by tests.
+are covered by tests. With [`--detect-equivalent`](#detect-equivalent), an EQUIVALENT mutant counts as a LIVED one does here.
 
 ```shell
 gremlins unleash --threshold-mutant-coverage 80
