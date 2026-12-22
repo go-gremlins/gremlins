@@ -64,6 +64,11 @@ These names are deprecated and work until 2.0:
   `baseline.status` is `failed` and its `verdict` doesn't pass; the exit code is still 1. A script that took a missing
   report to mean red tests must read `baseline.status` instead.
 
+### Your scores may change
+
+- `invert-bitwise` and `invert-loop-control` are on by default, so every mutator now is. Turn either off with
+  `mutants.<name>.enabled: false` in the [configuration](usage/configuration.md#reference).
+
 ## 0.10.0
 
 ### Your scores may change
