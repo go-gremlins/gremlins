@@ -96,3 +96,8 @@ func (f flags) isOn() bool { return f.on }
 func Method(f flags) bool { return f.isOn() }
 
 func Glued(a int) bool { return(a > 2) }
+
+func Folded() bool {
+	const size = 4
+	return size*2 == 8
+}

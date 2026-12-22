@@ -54,4 +54,7 @@ type Site struct {
 	Node ast.Node
 	Tok  token.Token
 	Muts []Mutant
+	// Members are the sites a constant expression's Site stands for, whose
+	// Tok is token.ILLEGAL (see GroupConstantSites).
+	Members []Site
 }

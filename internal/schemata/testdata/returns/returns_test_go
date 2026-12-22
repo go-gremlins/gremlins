@@ -48,4 +48,5 @@ func TestPrint(t *testing.T) {
 	show("Generic", func() any { return []bool{Generic(1, 2), Generic(2, 2), Generic("b", "a")} })
 	show("Glued", func() any { return []bool{Glued(2), Glued(3)} })
 	show("Method", func() any { return []bool{Method(flags{on: true}), Method(flags{})} })
+	show("Folded", func() any { return Folded() })
 }
