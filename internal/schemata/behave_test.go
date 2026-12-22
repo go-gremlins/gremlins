@@ -28,6 +28,7 @@ import (
 	"maps"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -157,8 +158,14 @@ func runFixture(t *testing.T, bin string, env ...string) []byte {
 		out = out[:i+1]
 	}
 
-	return fmt.Appendf(out, "exit code %d\n", cmd.ProcessState.ExitCode())
+	return fmt.Appendf(anyPanic(out), "exit code %d\n", cmd.ProcessState.ExitCode())
 }
+
+var panicMessage = regexp.MustCompile(`panic: [^\n|]*`)
+
+// anyPanic returns out without what its panics say. Which of two panics in a
+// statement comes first may differ in the schema: see inOrder.
+func anyPanic(out []byte) []byte { return panicMessage.ReplaceAll(out, []byte("panic ")) }
 
 // skipBuilds skips a test that builds and runs Go programs under -short.
 func skipBuilds(t testing.TB) {

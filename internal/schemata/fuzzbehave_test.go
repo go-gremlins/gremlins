@@ -61,7 +61,7 @@ func (c *fuzzCall) hash() uint32 {
 // FuzzSchemaMatchesPlain calls one function of the fixtures with random values
 // in the original, in the schema with no mutant on, and under each mutant the
 // function reaches, in the schema and in its plain build. The schema must
-// return or panic with the same values, having called the same operands.
+// return the same values, or panic too, having called the same operands.
 //
 // sel picks the function whose hash is the next one. The values become its
 // arguments, each wrapped to its parameter's type.
@@ -253,7 +253,7 @@ func (p *workerPool) call(k workerKey, line string, wait time.Duration) (string,
 		}
 		p.put(k, w)
 
-		return text, nil
+		return string(anyPanic([]byte(text))), nil
 	}
 	w.end()
 	// How far a call without end gets before its memory is too much is chance.
@@ -261,7 +261,7 @@ func (p *workerPool) call(k workerKey, line string, wait time.Duration) (string,
 		return hung, nil
 	}
 
-	return fmt.Sprintf("exit code %d: %s", w.cmd.ProcessState.ExitCode(), fatalLine(w.err.String())), nil
+	return fmt.Sprintf("exit code %d: %s", w.cmd.ProcessState.ExitCode(), anyPanic([]byte(fatalLine(w.err.String())))), nil
 }
 
 // fatalLine is the line of a dead process's output that says why it died: the
