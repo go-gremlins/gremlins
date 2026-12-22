@@ -17,8 +17,11 @@
 // Package internal provides data structures for the Gremlins JSON output format.
 package internal
 
-// SchemaVersion is the version of the JSON report. It changes only when a
-// field is removed or changes meaning; added fields keep it.
+// SchemaVersion is the version of the JSON report. It goes up when a field is
+// removed, renamed or changes meaning, or when an existing value of a field
+// such as type or status is removed or renamed. Added fields and values keep
+// it. From 1.0 on it goes up only in a major release. The rule for readers is
+// in docs/docs/stability.md.
 const SchemaVersion = 1
 
 // OutputResult is the data structure for the Gremlins file output format.

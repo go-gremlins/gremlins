@@ -30,6 +30,7 @@ only count as not covered. To test such a file, run Gremlins where it is built, 
 ## Exit codes
 
 Every exit code `unleash` uses. Scripts and agents can rely on them: a code keeps its meaning across releases.
+See [What stays stable](../../../stability.md#exit-codes).
 
 | Code | Meaning                                                                                                                  |
 |------|--------------------------------------------------------------------------------------------------------------------------|
@@ -80,7 +81,8 @@ declared name for a package-level `var`, `const` or `type`); the mutant type; an
 type in that function in source order. The ID stays the same across runs, whatever directory Gremlins is run from,
 and across edits outside the function, including ones that move its lines. It changes when the file is renamed or
 moved, when the function or its receiver type is renamed, or when a mutant of the same type is added or removed
-earlier in the same function.
+earlier in the same function. An upgrade of Gremlins can also change it: see
+[What stays stable](../../../stability.md#mutant-ids).
 
 ## Why a mutant is NOT COVERED
 
@@ -103,7 +105,10 @@ mutants, and writes it as `coverage_reason` in the [JSON output](#output):
   clause or the default shows that `b+1` was evaluated. A test that reaches one fixes it, or give the expression a
   case of its own.
 
-A NOT COVERED mutant with no reason needs a test that runs its line.
+A NOT COVERED mutant with no reason needs a test that runs its line. With [`--schemata`](#schemata), one whose `reason`
+is `not_reached` is in a block the coverage run did run, but its own code didn't run: a condition such as the `a` of
+`a && b+1 > 0` stopped before it, or the tests that run it weren't the ones picked for the mutant. See
+[A mutant the tests never reach](schemata.md#a-mutant-the-tests-never-reach).
 
 ## Flags
 
@@ -391,9 +396,13 @@ gremlins unleash --cross-package
 
 Allows to exclude generated or not important files.
 
-If a file path matches a regular expression, it is skipped from execution and threshold calculation.
+If a file's path matches a regular expression, it is skipped from execution and threshold calculation. The path starts
+at the module root, with `/` between directories, whichever packages the run is given. The file names in the console and
+in the report start at the directory the run is given instead, so take the path from a mutant's ID, which has all of it.
 
-The default is to skip only test files.
+Whatever this flag says, Gremlins never mutates test files, `vendor` directories, directories whose names start with `.`
+or `_`, nested modules, and files the `go` command does not build here. It leaves out `testdata` directories too, unless
+the run is given a directory inside one. By default it mutates everything else, generated code included.
 
 ```shell
 gremlins unleash --exclude-files "_(gen|wrap).go"
@@ -404,6 +413,44 @@ You can provide a few rules. File is skipped if matches any regexp.
 ```shell
 gremlins unleash -E "_(gen|wrap).go$" -E "^(generate|wrap)/" -E "internal/super_old/"
 ```
+
+### Exclude calls
+
+:material-flag: `--exclude-calls` · :material-sign-direction: Default: empty
+
+Skips the mutants inside the arguments of calls to the given functions. It is meant for logging and debugging calls,
+whose arguments are rarely worth a test.
+
+```shell
+gremlins unleash --exclude-calls 'log.*,log/slog.*,fmt.Print*'
+```
+
+```go
+slog.Info("done", "left", total-done) // the subtraction is SKIPPED
+logger.Info("done", "left", total-done) // SKIPPED too, when logger is a *slog.Logger
+```
+
+A pattern is the package's import path, a dot, and the name of a function or of a type and its method. Each `*` in the
+name stands for any text. Separate several patterns with commas, or repeat the flag; in the configuration file,
+`unleash.exclude-calls` is a list.
+
+| Pattern | Calls it matches |
+|---|---|
+| `log.*` | Every function of `log`, and every method of its types, such as `(*log.Logger).Printf` |
+| `log/slog.Logger.*` | The methods of `slog.Logger`, whatever the variable is called |
+| `fmt.Print*` | `fmt.Print`, `fmt.Printf` and `fmt.Println` |
+| `example.com/app/internal/debug.Dump` | One function of your own |
+
+- The function is found from the types, so an import alias, a dot import or an embedded logger doesn't matter. A
+  method called through an interface is matched under the interface, not under the type behind it. A call through a
+  local variable or a struct field that holds a function is not matched, nor is a method of an interface without a
+  name, such as `interface{ Trace(int) }`.
+- Everything between the call's parentheses is skipped, including nested calls, except the bodies of function literals:
+  a mutant there is skipped only when a matching call inside the body holds it. The code around the call, such as an
+  `if` that guards it, is not skipped either.
+- The mutants are reported as `SKIPPED`, with the reason `excluded_call` in the [JSON report](#output), so they count
+  in neither the test efficacy nor the mutator coverage. To skip a single place, use a
+  [`//nomutant` directive](../../nomutant-directive.md).
 
 ### Diff
 
@@ -599,6 +646,9 @@ example if you are analysing integration or E2E tests. In this scenario, you can
 However, you should be aware that integration mode is generally much slower, and you can also get
 slightly different results depending on your test suite.
 
+A line that only another package's tests run is still `NOT COVERED`, because the coverage run counts each package's own
+tests by default. Add [`--coverpkg`](#cover-packages) with your module's packages, such as `./...`, to test those too.
+
 ```shell
 gremlins unleash --integration
 ```
@@ -685,7 +735,7 @@ Without a [coverage profile](#coverage-profile), the summary says `Baseline: not
 `"baseline_verified": false`. A KILLED mutant alone cannot tell you whether the unmutated tests passed.
 
 The status of each mutant is printed, and `--output` writes the usual JSON report. The exit code is 0 when every
-mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, see [Exit codes](#exit-codes)).
+mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, or 21, see [Exit codes](#exit-codes)).
 
 Thresholds and `--fail-on` do not apply. An ID that matches no mutant, or a prefix that matches several, is an error
 that names the candidates, so a stale ID never passes by testing nothing. IDs change when the code they name changes
@@ -845,8 +895,9 @@ The output file in JSON format and has the following structure:
 
 [//]: # (@formatter:on)
 
-1. The version of this format. Fields may be added within a version; it changes only when a field is removed or
-   changes meaning.
+1. The version of this format. It works like a major version number: it goes up only when a field is removed, renamed
+   or changes meaning, or when an existing value is removed or renamed. A minor release of Gremlins can add fields and
+   values without changing it. See [What stays stable](../../../stability.md#json-report).
 2. This is a percentage expressed as floating point number.
 3. This is a percentage expressed as floating point number.
 4. Every mutant in `files`, whatever its status. The `mutants_*` status counts add up to it.
@@ -869,10 +920,11 @@ The output file in JSON format and has the following structure:
     including one whose status came from the [verdict cache](#cache-dir); `matched_files` the changed Go files the run
     walked under `--diff`, and otherwise the files with a mutant. The report is written for every run that ends with a
     verdict, including one with no mutants in scope and a `--diff` that matched no file, and for one that stopped
-    because the unmutated tests failed. A run removes the report an earlier run left at the same path before it
-    starts, so a missing report always means a failure. So does a [JSON Lines](#output-format) report without its
-    final `run` line: that run didn't finish. A directory as `--output` stops the run before it starts; a link or a
-    device such as `/dev/stdout` is written through and never removed.
+    because the unmutated tests failed. A run removes the report an earlier run left at the same path before it checks
+    its settings, so a missing report always means a failure. So does a [JSON Lines](#output-format) report without its
+    final `run` line: that run didn't finish. Only a command line or a configuration file Gremlins cannot read stops it
+    sooner, with exit code 1. A directory as `--output` stops the run before it starts; a link or a device such as
+    `/dev/stdout` is written through and never removed.
 15. The longest any mutant's tests were allowed, in seconds: the whole run's timeout. A mutant whose packages
     all have their own time from the coverage run gets a shorter one, in `timeout_used`. See
     [Timeout coefficient](#timeout-coefficient).
@@ -890,9 +942,12 @@ The output file in JSON format and has the following structure:
     `start_failed` for a TIMED OUT, RUN TIMED OUT or ERRORED mutant; `apply_failed` for one that could not be written; `build_failed`
     for NOT VIABLE; `suppressed` for one a
     [`//nomutant`](../../nomutant-directive.md) directive SKIPPED, with the directive's note in `reason_detail`;
+    `excluded_call` for one SKIPPED by [`--exclude-calls`](#exclude-calls), with the function in `reason_detail`;
     `not_in_diff` for one SKIPPED because `--diff` did not change its line; `cached` for one whose status came from
-    the [verdict cache](#cache-dir), with no run to time.
-    `reason_detail` otherwise holds the signal, the memory used, the error or the first line of go's output.
+    the [verdict cache](#cache-dir), with no run to time; `not_reached` for one whose tests ran with
+    [`--schemata`](#schemata) and never reached its code: NOT COVERED when they passed, ERRORED when they failed.
+    `reason_detail` otherwise holds the signal, the memory used, the error, the tests that failed or the first line
+    of go's output.
 21. Present only when the status comes from a second run, after the first
     timed out. See [Retry timed out](#retry-timed-out).
 22. Whether the unmutated tests passed: `passed`, `failed`, or `not_verified` when nothing showed them passing, with
@@ -995,9 +1050,11 @@ place yet and how its results compare with the per-mutant runner.
 The binaries run in the module's own package directories, as `go test` runs
 them, so tests that read their testdata see what they always see. A mutant's
 status comes from its tests, as without the flag: `KILLED` when one fails,
-`LIVED` when they all pass. At the end of the run the log says how many
-mutants ran against the schema build and how many fell back to a build of
-their own.
+`LIVED` when they all pass. If the mutant's code never ran, a pass is
+`NOT COVERED` and a failure `ERRORED`: see
+[A mutant the tests never reach](schemata.md#a-mutant-the-tests-never-reach).
+At the end of the run the log says how many mutants ran against the schema
+build and how many fell back to a build of their own.
 
 Before any mutant runs, each binary runs once with no mutant switched on,
 with every test the run's mutants select in its package, within the bound a
@@ -1238,7 +1295,7 @@ When set, it makes Gremlins exit with an error (code 10) if the _test efficacy_
 is below the threshold. The threshold is satisfied when the actual efficacy is
 greater than or equal to the configured value (so `--threshold-efficacy 100`
 is met when every reached mutant is killed). By default it is zero, which
-means Gremlins never exits with an error. A run with no killed or lived mutant
+means no efficacy fails the run. A run with no killed or lived mutant
 has no efficacy and does not fail this threshold. The value must be between 0 and 100.
 
 The _test efficacy_ is calculated as `KILLED / (KILLED + LIVED)` and assesses how effective are the tests.
@@ -1268,7 +1325,7 @@ Formerly `--threshold-mcover`, which is [deprecated](../../../upgrading.md#depre
 When set, it makes Gremlins exit with an error (code 11) if the
 _mutant coverage_ is below the threshold. The threshold is satisfied when the
 actual coverage is greater than or equal to the configured value. By default
-it is zero, which means Gremlins never exits with an error. A run with no
+it is zero, which means no coverage fails the run. A run with no
 killed, lived or not covered mutant does not fail this threshold. The value must be between 0 and 100.
 
 The _mutant coverage_ is calculated as `(KILLED + LIVED) / (KILLED + LIVED + NOT_COVERED)` and assesses how many mutants

@@ -43,6 +43,7 @@ nav:
   - Install: install.md
   - Go and platform support: support.md
   - Upgrading: upgrading.md
+  - What stays stable: stability.md
   - Quick start: quick-start.md
   - Usage:
       - Commands:

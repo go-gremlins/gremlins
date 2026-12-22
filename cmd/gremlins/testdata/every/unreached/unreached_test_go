@@ -1,0 +1,49 @@
+package unreached
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+// TestLives checks nothing, so its mutant is LIVED by the per-mutant runner.
+// With the mutant switched on in the schema build it passes without running
+// Lives: NOT COVERED.
+func TestLives(t *testing.T) {
+	if !switchedOn(t) {
+		Lives(2, 1)
+	}
+}
+
+// TestDies kills its mutant with the per-mutant runner. With the mutant
+// switched on in the schema build it fails before Dies runs: ERRORED.
+func TestDies(t *testing.T) {
+	if switchedOn(t) {
+		t.Fatal("fails before the mutant runs")
+	}
+	if Dies(2, 1) != 1 {
+		t.Fatal("wrong difference")
+	}
+}
+
+// switchedOn reports whether this binary holds a rewrite of this package and
+// runs one of its mutants: the last -overlay in GOFLAGS, the one the go
+// command uses, names the package, and the run records reach.
+func switchedOn(t *testing.T) bool {
+	t.Helper()
+	var path string
+	for _, f := range strings.Fields(os.Getenv("GOFLAGS")) {
+		if v, ok := strings.CutPrefix(strings.Trim(f, `'"`), "-overlay="); ok {
+			path = v
+		}
+	}
+	if path == "" || os.Getenv("GREMLINS_REACHED") == "" {
+		return false
+	}
+	overlay, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return strings.Contains(string(overlay), "unreached.go")
+}

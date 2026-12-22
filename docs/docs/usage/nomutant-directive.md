@@ -151,6 +151,9 @@ your build.
   effect; it is not silently dropped.
 - File-level `exclude-files` rules and `//nomutant:` directives are
   independent. Either one is sufficient to suppress a mutation.
+- `exclude-calls` skips the mutants inside calls to the functions it lists,
+  such as logging, wherever they are. A directive that also covers the
+  mutant gives the reason in the report.
 - Disabling a mutator type via configuration takes effect before the
   directive is evaluated; if a mutator type is disabled globally, the
   directive has nothing to suppress.
