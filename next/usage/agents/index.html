@@ -1776,7 +1776,7 @@ whose report counts the mutants (<code>mutants_runnable</code>, <code>mutants_no
 </tr>
 <tr>
 <td><code>status</code></td>
-<td><code>LIVED</code>, <code>KILLED</code>, <code>NOT COVERED</code>, <code>TIMED OUT</code>, <code>RUN TIMED OUT</code>, <code>NOT VIABLE</code>, <code>ERRORED</code>, <code>FLAKY</code> or <code>SKIPPED</code>.</td>
+<td><code>LIVED</code>, <code>KILLED</code>, <code>NOT COVERED</code>, <code>TIMED OUT</code>, <code>RUN TIMED OUT</code>, <code>NOT VIABLE</code>, <code>ERRORED</code>, <code>FLAKY</code>, <code>EQUIVALENT</code> or <code>SKIPPED</code>.</td>
 </tr>
 <tr>
 <td><code>line</code>, <code>column</code>, <code>function</code></td>
@@ -1838,7 +1838,9 @@ all for the version installed. Before keeping a test, it's worth asking what wro
 <li><code>NOT VIABLE</code> mutants don't compile, and <code>SKIPPED</code> ones are out of scope. Leave both alone.</li>
 <li>A mutant that behaves like the original for every input is probably equivalent, and no test can kill it. In
   <code>if a &gt; b { return a }; return b</code>, turning <code>&gt;</code> into <code>&gt;=</code> changes nothing, since <code>a == b</code> returns the same value
-  either way. Leave it, or silence it with a <code>//nomutant:</code> directive and the reason.</li>
+  either way. Leave it, or silence it with a <code>//nomutant:</code> directive and the reason. With
+  <a href="../commands/unleash/#detect-equivalent"><code>--detect-equivalent</code></a>, Gremlins marks some of these <code>EQUIVALENT</code>
+  itself: leave those alone, and don't look for a test.</li>
 </ul>
 <h2 id="long-runs">Long runs<a class="headerlink" href="#long-runs" title="Permanent link">&para;</a></h2>
 <p>A run can take longer than an agent's command timeout. Agents that can should run Gremlins in the background and

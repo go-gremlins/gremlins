@@ -1578,7 +1578,7 @@ follows has the totals.</p>
 <li><code>slowest</code>: the <code>go test</code> run that has used the largest share of its deadline at the moment, its elapsed time against
   that deadline, and the position of the mutant. It is left out when no run is in progress.</li>
 </ul>
-<p><code>NOT VIABLE</code>, <code>FLAKY</code> and <code>SKIPPED</code> mutants count in the first number but have no field of their own, so the four
+<p><code>NOT VIABLE</code>, <code>FLAKY</code>, <code>EQUIVALENT</code> and <code>SKIPPED</code> mutants count in the first number but have no field of their own, so the four
 counts may not add up to it.</p>
 <p>A <code>TIMED OUT</code> mutant held back for <code>--retry-timed-out</code> is not done yet. It counts only when the retry gives its verdict,
 so the bar stays below 100% while the retries run, and <code>slowest</code> names the mutant being retried.</p>

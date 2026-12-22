@@ -1740,6 +1740,7 @@ working for a while, with a warning: see
 <span class="w">  </span><span class="nt">cache-env-ignore</span><span class="p">:</span><span class="w"> </span><span class="s">""</span>
 <span class="w">  </span><span class="nt">fail-on</span><span class="p">:</span><span class="w"> </span><span class="s">""</span><span class="w"> </span><span class="c1">#(7)</span>
 <span class="w">  </span><span class="nt">confirm-kills</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span><span class="w"> </span><span class="c1">#(12)</span>
+<span class="w">  </span><span class="nt">detect-equivalent</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span><span class="w"> </span><span class="c1">#(19)</span>
 <span class="w">  </span><span class="nt">threshold</span><span class="p">:</span><span class="w"> </span><span class="c1">#(5)</span>
 <span class="w">    </span><span class="nt">efficacy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span>
 <span class="w">    </span><span class="nt">mutant-coverage</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span>
@@ -1813,6 +1814,9 @@ working for a while, with a warning: see
 <li>By default empty. List functions, such as <code>log.*</code> and <code>log/slog.*</code>, to skip the
     mutants inside the arguments of calls to them. See the
     <a href="../commands/unleash/#exclude-calls"><code>unleash</code> command</a>.</li>
+<li>By default <code>false</code>. Set to <code>true</code> to report the <code>LIVED</code> mutants that compile
+    to the same code as the original as <code>EQUIVALENT</code>, left out of test efficacy.
+    See the <a href="../commands/unleash/#detect-equivalent"><code>unleash</code> command</a>.</li>
 </ol>
 <p>For further information check the specific command documentation.</p>
 <div class="admonition tip">
@@ -1856,8 +1860,8 @@ example.com/app/billing: efficacy 50.00% (1/2) is below 100.00%
 <li>With <code>--diff</code>, a package may have a mutant or two in the run, so one LIVED
   mutant reads as 0% or 50%. <code>min-mutants</code>, or
   <code>--threshold-min-mutants</code>, holds a package to its thresholds
-  only when it has at least that many mutants (KILLED, LIVED or NOT COVERED);
-  by default <code>0</code>, every package is held.</li>
+  only when it has at least that many mutants (KILLED, LIVED, EQUIVALENT or
+  NOT COVERED); by default <code>0</code>, every package is held.</li>
 </ul>
 <p>The keys are matched without regard to case, as the configuration file does
 not keep it.</p>

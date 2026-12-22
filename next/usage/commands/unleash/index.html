@@ -1630,6 +1630,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#detect-equivalent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Detect equivalent
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#exclude-files" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2291,6 +2302,10 @@ See <a href="../../../stability/#exit-codes">What stays stable</a>.</p>
 <td><code>--mutant</code>: a mutant is FLAKY</td>
 </tr>
 <tr>
+<td>22</td>
+<td><code>--mutant</code>: a mutant is EQUIVALENT, so no test can kill it</td>
+</tr>
+<tr>
 <td>130</td>
 <td>The run was interrupted by SIGINT or SIGTERM before it finished</td>
 </tr>
@@ -2302,10 +2317,11 @@ See <a href="../../../stability/#exit-codes">What stays stable</a>.</p>
 <p>Code 19 is returned whatever <code>--fail-on</code> says, and before a threshold failure.</p>
 <p>On the first SIGINT or SIGTERM, the mutants still being tested are stopped and logged as SKIPPED, and the run exits
 130. A second signal stops Gremlins at once.</p>
-<p>With <a href="#mutant"><code>--mutant</code></a>, the code comes from the selected mutants (0, 13 to 18, or 21) rather than from the
+<p>With <a href="#mutant"><code>--mutant</code></a>, the code comes from the selected mutants (0, 13 to 18, 21, or 22) rather than from the
 thresholds, <code>--fail-on</code> or code 19. When they end differently, it is that of the most urgent status: ERRORED (17),
-FLAKY (21), TIMED OUT or RUN TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes before
-one that needs a test.</p>
+FLAKY (21), TIMED OUT or RUN TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13),
+EQUIVALENT (22). A mutant with no verdict comes before one that needs a test, and that one before a mutant no test can
+kill.</p>
 <h2 id="mutant-ids">Mutant IDs<a class="headerlink" href="#mutant-ids" title="Permanent link">&para;</a></h2>
 <p>Every mutant has an ID, printed after it in the console and written as <code>id</code> in the <a href="#output">JSON output</a>:</p>
 <div class="highlight"><pre><span></span><code>         LIVED CONDITIONALS_BOUNDARY at cli.go:42:9 [internal/cli/cli.go:parseArgs:CONDITIONALS_BOUNDARY#2]
@@ -2426,6 +2442,7 @@ mutants-timed-out=0
 mutants-run-timed-out=0
 mutants-errored=0
 mutants-flaky=0
+mutants-equivalent=0
 mutants-skipped=0
 mutants-runnable=0
 report=/path/to/report.json
@@ -2533,6 +2550,26 @@ the whole module.</p>
 <a href="#cover-packages"><code>--coverpkg</code></a> with your module's packages so the coverage run counts it,
 or keep <a href="#test-selection"><code>--test-selection</code></a> on (the default), whose map sees those lines.</p>
 </div>
+<h3 id="detect-equivalent">Detect equivalent<a class="headerlink" href="#detect-equivalent" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--detect-equivalent</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>false</code></p>
+<p>Some mutants can't change what the code does, so no test can ever kill them: <code>x * 1</code> turned into <code>x / 1</code> is still <code>x</code>.
+They end up <code>LIVED</code>, pull test efficacy down and can fail a threshold that no test would fix.</p>
+<p>With this flag, Gremlins compiles the package of each <code>LIVED</code> mutant once more, with the mutant and without running
+anything, and compares the result with the compiled original. If the compiler made the same code of both, the mutant is
+reported as <code>EQUIVALENT</code>. It is left out of test efficacy. It still counts as covered in mutator coverage, so
+the flag never lowers that score.</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--detect-equivalent
+</code></pre></div>
+<p>An <code>EQUIVALENT</code> mutant is certain, for the platform and the build tags of the run. A <code>LIVED</code> one is not certain to need
+a test: the compiler finds only some equivalent mutants, since two pieces of code can differ and still always do the
+same. In <code>if a &gt; b { return a }; return b</code>, turning <code>&gt;</code> into <code>&gt;=</code> changes nothing, but it does change the comparison the
+compiler writes. Silence such a mutant with a <a href="../../nomutant-directive/"><code>//nomutant</code></a> directive.</p>
+<p>A few mutants are never checked, and stay <code>LIVED</code>, because the compiled package doesn't show all they do: those in a
+generic function or a method of a generic type, which the compiler turns into code only where it is used, and those
+outside a declared function's body, such as in a constant that only other packages read.</p>
+<p>It costs one compile of a package per <code>LIVED</code> mutant, plus one per package that has any. The tests don't run again. If a
+compile fails, the log says so and the mutant stays <code>LIVED</code>. When the original of a package fails to compile three
+times, Gremlins stops trying, and every mutant left in that package stays <code>LIVED</code>.</p>
 <h3 id="exclude-files">Exclude files<a class="headerlink" href="#exclude-files" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--exclude-files/-E</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
 <p>Allows to exclude generated or not important files.</p>
@@ -2670,6 +2707,7 @@ Alternative to <code>gremlins r | grep LIVED</code> configured from file.</p>
 <li><code>r</code> - RUNNABLE</li>
 <li><code>e</code> - ERRORED</li>
 <li><code>f</code> - FLAKY</li>
+<li><code>q</code> - EQUIVALENT</li>
 </ul>
 <h3 id="diff-statuses-output">Diff statuses output<a class="headerlink" href="#diff-statuses-output" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--output-diff-statuses</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty - no diffs shown</p>
@@ -2807,6 +2845,7 @@ can pipe it without a temporary file:</p>
 <span class="w">  </span><span class="nt">"mutants_run_timed_out"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"mutants_errored"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"mutants_flaky"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"mutants_equivalent"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"mutants_skipped"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"mutants_runnable"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"elapsed_time"</span><span class="p">:</span><span class="w"> </span><span class="mf">123.456</span><span class="p">,</span>
@@ -2922,7 +2961,8 @@ can pipe it without a temporary file:</p>
 <li><code>original</code> and <code>mutated</code> are the lines the mutant rewrites, before and after. They are set only for mutants that
     were run, so not for NOT COVERED, SKIPPED or dry-run ones.</li>
 <li>The tests run against the mutant when <a href="#test-selection"><code>--test-selection</code></a> narrowed them; for a LIVED mutant,
-    the tests that reached it and still passed. Absent when the package's whole suite ran.</li>
+    the tests that reached it and still passed. Absent when the package's whole suite ran, and on an EQUIVALENT
+    mutant, which no test can kill.</li>
 <li>On a NOT COVERED mutant whose line the coverage profile can't show as run, why, and whether a test or a code
     change fixes it; see <a href="#why-a-mutant-is-not-covered">Why a mutant is NOT COVERED</a>. Absent otherwise.</li>
 <li>On a KILLED mutant, the top-level tests that failed against it, as <code>&lt;import path&gt;.&lt;test name&gt;</code>. Tests run with
@@ -3223,7 +3263,7 @@ has no efficacy and does not fail this threshold. The value must be between 0 an
 </code></pre></div>
 <h3 id="threshold-min-mutants">Threshold min mutants<a class="headerlink" href="#threshold-min-mutants" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--threshold-min-mutants</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: 0</p>
-<p>How many mutants (KILLED, LIVED or NOT COVERED) a package listed under <code>unleash.threshold.packages</code> needs before its
+<p>How many mutants (KILLED, LIVED, EQUIVALENT or NOT COVERED) a package listed under <code>unleash.threshold.packages</code> needs before its
 own thresholds hold. It has no effect on the thresholds of the run as a whole. By default it is zero, which holds every
 listed package. See <a href="../../configuration/#package-thresholds">Package thresholds</a>.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--diff<span class="w"> </span>origin/main<span class="w"> </span>--threshold-min-mutants<span class="w"> </span><span class="m">5</span>
@@ -3235,9 +3275,9 @@ listed package. See <a href="../../configuration/#package-thresholds">Package th
 <em>mutant coverage</em> is below the threshold. The threshold is satisfied when the
 actual coverage is greater than or equal to the configured value. By default
 it is zero, which means no coverage fails the run. A run with no
-killed, lived or not covered mutant does not fail this threshold. The value must be between 0 and 100.</p>
+killed, lived, equivalent or not covered mutant does not fail this threshold. The value must be between 0 and 100.</p>
 <p>The <em>mutant coverage</em> is calculated as <code>(KILLED + LIVED) / (KILLED + LIVED + NOT_COVERED)</code> and assesses how many mutants
-are covered by tests.</p>
+are covered by tests. With <a href="#detect-equivalent"><code>--detect-equivalent</code></a>, an EQUIVALENT mutant counts as a LIVED one does here.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--threshold-mutant-coverage<span class="w"> </span><span class="m">80</span>
 </code></pre></div>
 <p>Both thresholds can also be set for single packages in the configuration
