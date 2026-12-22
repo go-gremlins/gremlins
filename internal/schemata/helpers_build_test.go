@@ -363,6 +363,38 @@ func TestActivePanicsOnAValueThatIsNoMutantID(t *testing.T) {
 	}
 }
 
+// TestReachedSaysWhenItCannotRecord runs an active mutant whose reach file
+// can't be created, with os.Stderr taken by the program as a test may do.
+func TestReachedSaysWhenItCannotRecord(t *testing.T) {
+	skipBuilds(t)
+	t.Parallel()
+	h := &schemata.HelperSet{}
+	h.Use("Xor")
+	main := "package main\n\nimport \"os\"\n\nfunc main() {\n\tprintln(\"unfinished\")\n\tos.Stderr = nil\n\t" +
+		testPrefix + "Xor(1, true)\n\t" + testPrefix + "Xor(1, true)\n}\n"
+	dir := writeModule(t, map[string][]byte{"main.go": []byte(main), "helpers.go": helperFile(t, h, "main", testPrefix)})
+	bin := filepath.Join(dir, "fixture"+exeSuffix())
+	if out, err := goCmd(t, dir, nil, "build", "-o", bin, "."); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	for name, tc := range map[string]struct {
+		id, reach string
+		want      int
+	}{
+		"a missing directory": {id: "1", reach: filepath.Join(dir, "missing", "reached"), want: 1},
+		"another mutant":      {id: "2", reach: filepath.Join(dir, "missing", "reached")},
+		"a place for it":      {id: "1", reach: filepath.Join(dir, "reached")},
+		"nothing to record":   {id: "1"},
+	} {
+		cmd := exec.Command(bin) //nolint:gosec // G204: the binary this test just built
+		cmd.Env = append(withoutMutant(), "GREMLINS_MUTANT="+tc.id, "GREMLINS_REACHED="+tc.reach)
+		out, err := cmd.CombinedOutput()
+		if got := strings.Count(string(out), "\n"+schemata.ReachNotRecorded); err != nil || got != tc.want {
+			t.Errorf("%s: %d lines say so, want %d (%v)\n%s", name, got, tc.want, err, out)
+		}
+	}
+}
+
 // withoutMutant is the environment with any GREMLINS_MUTANT and
 // GREMLINS_REACHED left out.
 func withoutMutant() []string {

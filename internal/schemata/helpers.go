@@ -33,6 +33,10 @@ import (
 // no mutant ID, so that the run can be told apart from a kill.
 const BadMutantPanic = "gremlins: GREMLINS_MUTANT="
 
+// ReachNotRecorded starts the line a schema binary prints on its standard error
+// when the mutant's code ran but the file that records it can't be created.
+const ReachNotRecorded = "gremlins: GREMLINS_REACHED: "
+
 // ErrUnknownHelper is the panic value of HelperSet.Use for a name that is not
 // one of the fixed helpers.
 var ErrUnknownHelper = errors.New("schemata: unknown helper")
@@ -86,19 +90,26 @@ var {{.}}Active = func() int {
 }()
 `),
 	def("Reached", true, nil, []string{"os", "sync"}, `
-// {{.}}ReachedFile is read at start, before a test can change the environment.
+// {{.}}ReachedFile and {{.}}ReachedErr are read at start, before a test can
+// change the environment or os.Stderr.
 var {{.}}ReachedFile = {{.}}os.Getenv("GREMLINS_REACHED")
+
+var {{.}}ReachedErr = {{.}}os.Stderr
 
 var {{.}}ReachedOnce {{.}}sync.Once
 
 // {{.}}Reached records that the active mutant's code ran, once per process, by
-// creating {{.}}ReachedFile.
+// creating {{.}}ReachedFile. A test can make that impossible, with a chroot or by
+// using up the file descriptors: Gremlins then reads it from the output.
 func {{.}}Reached() {
 	{{.}}ReachedOnce.Do(func() {
 		if p := {{.}}ReachedFile; p != "" {
-			if f, err := {{.}}os.OpenFile(p, {{.}}os.O_CREATE|{{.}}os.O_WRONLY, 0o600); err == nil {
-				_ = f.Close()
+			f, err := {{.}}os.OpenFile(p, {{.}}os.O_CREATE|{{.}}os.O_WRONLY, 0o600)
+			if err != nil {
+				_, _ = {{.}}ReachedErr.WriteString("\ngremlins: GREMLINS_REACHED: " + err.Error() + "\n")
+				return
 			}
+			_ = f.Close()
 		}
 	})
 }

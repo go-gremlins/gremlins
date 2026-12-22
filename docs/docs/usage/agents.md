@@ -126,8 +126,10 @@ When every mutant is handled, run step 1 again, and report from that last report
 Not every mutant that isn't KILLED needs a test:
 
 - `NOT COVERED` needs a test that reaches the code, unless its `coverage_reason` says a code change is the only fix.
-  Report those instead of making the change. With the `reason` `not_reached`, tests do reach the code, but not the
-  ones picked for the mutant: see
+  Report those instead of making the change. With the `reason` `not_reached`, the block counts as
+  covered, but the mutant's own code didn't run. Look first for a condition that stops the evaluation before it: in
+  `if a && b+1 > 0`, write a test where `a` is true. If nothing does, a test does reach the code, but it isn't one of
+  those picked for the mutant: see
   [A mutant the tests never reach](commands/unleash/schemata.md#a-mutant-the-tests-never-reach).
 - `TIMED OUT` and `RUN TIMED OUT`: rerun the mutant alone with `--mutant` before believing it. A slow machine or
   too many workers can cause it.
