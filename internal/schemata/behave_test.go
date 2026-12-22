@@ -29,6 +29,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -139,8 +140,8 @@ func TestFormsBehave(t *testing.T) {
 	if t.Failed() {
 		t.FailNow()
 	}
-	if got, want := bytes.Count(out, []byte("\n")), bytes.Count(src, []byte("\n")); got != want {
-		t.Fatalf("rewrite has %d lines, original %d", got, want)
+	if got, want := funcLines(t, out), funcLines(t, src); !maps.Equal(got, want) {
+		t.Fatalf("rewrite has functions at lines %v, original %v", got, want)
 	}
 	schemaBin := buildFixture(t, map[string][]byte{
 		"forms.go": out, "forms_test.go": driver, "gremlins_schemata.go": helperFile(t, h, "forms", prefix),
@@ -272,7 +273,7 @@ func renderFixture(t *testing.T, name string, mts []mutator.Type, allowRefused b
 	}
 	sites, plain := discoverFor(f, mts)
 	sites, fx.plain, fx.gone = viable(t, name, gomod, src, fx.fset, sites, plain)
-	sites = schemata.GroupConstantSites(info, []*ast.File{f}, sites)
+	sites = schemata.GroupConstantSites(fx.fset, info, []*ast.File{f}, sites)
 
 	prefix := schemata.ChoosePrefix([]*ast.File{f, df})
 	h := &schemata.HelperSet{}
@@ -289,8 +290,8 @@ func renderFixture(t *testing.T, name string, mts []mutator.Type, allowRefused b
 	if t.Failed() {
 		t.FailNow()
 	}
-	if got, want := bytes.Count(out, []byte("\n")), bytes.Count(src, []byte("\n")); got != want {
-		t.Fatalf("rewrite has %d lines, original %d", got, want)
+	if got, want := funcLines(t, out), funcLines(t, src); !maps.Equal(got, want) {
+		t.Fatalf("rewrite has functions at lines %v, original %v", got, want)
 	}
 	fx.schemaBin = buildFixture(t, map[string][]byte{
 		"go.mod": gomod, name + ".go": out, name + "_test.go": driver, "gremlins_schemata.go": helperFile(t, h, name, prefix),
@@ -298,6 +299,25 @@ func renderFixture(t *testing.T, name string, mts []mutator.Type, allowRefused b
 	fx.origBin = buildFixture(t, map[string][]byte{"go.mod": gomod, name + ".go": src, name + "_test.go": driver})
 
 	return fx
+}
+
+// funcLines maps the end of each function of src to the line a stack trace
+// would give it.
+func funcLines(t *testing.T, src []byte) map[string]int {
+	t.Helper()
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "p.go", src, parser.ParseComments)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, src)
+	}
+	lines := map[string]int{}
+	for i, d := range f.Decls {
+		if fn, ok := d.(*ast.FuncDecl); ok {
+			lines[fmt.Sprint(i, fn.Name.Name)] = fset.Position(fn.End()).Line
+		}
+	}
+
+	return lines
 }
 
 // runBehave is the subtest per run: with no mutant the schema must print
@@ -427,26 +447,41 @@ func TestLoopCtrlFormsBehave(t *testing.T) {
 
 // TestConstantsBehave renders testdata/constant, whose sites are in constants,
 // with every expression mutator. Only the sites whose value the compiler needs
-// are refused.
+// outside any function are refused.
 func TestConstantsBehave(t *testing.T) {
 	skipBuilds(t)
 	t.Parallel()
 	fx := renderFixture(t, "constant", formsMutators, true)
-	checkRefused(t, fx, []string{"* line 21", "- line 23", "+ line 124", "/ line 125"})
+	checkRefused(t, fx, []string{"* line 21", "- line 23"})
 	fx.runBehave(t, []string{
 		"Group: []interface {}{19}\n", "Rune: []interface {}{98, 3, 0x61}\n", "TypeOnly: []interface {}{3, 0x6}\n",
 		"PanicsShort: panic: runtime error: index out of range [2] with length 1\n",
 	})
 }
 
+// TestCompileTimeBehave renders testdata/compiletime, whose sites are in
+// constants the compiler needs, with every expression mutator: under each
+// mutant id a function must behave, down to its line numbers and its caller,
+// as the plain mutant's does. Only sites outside any function body are refused.
+func TestCompileTimeBehave(t *testing.T) {
+	skipBuilds(t)
+	t.Parallel()
+	fx := renderFixture(t, "compiletime", formsMutators, true)
+	checkRefused(t, fx, []string{"+ line 10", "* line 12", "+ line 14"})
+	fx.runBehave(t, []string{
+		"Init: 5\n", "Recovered: boom4\n", "Lines: [-9 144 TestPrint 147]\n", "LineAfter: 153\n", "NoResult: [2 2]\n",
+		"Reuse: [100 deferred 5]\n",
+	})
+}
+
 // TestUntypedOperandsBehave renders testdata/untyped, whose sites take an
 // untyped operand's type from their context, with the default mutators: the
-// schema must not compute in int. Only the array length is refused.
+// schema must not compute in int. Nothing is refused.
 func TestUntypedOperandsBehave(t *testing.T) {
 	skipBuilds(t)
 	t.Parallel()
 	fx := renderFixture(t, "untyped", []mutator.Type{mutator.ArithmeticBase, mutator.InvertNegatives}, true)
-	checkRefused(t, fx, []string{"+ line 28"})
+	checkRefused(t, fx, nil)
 	fx.runBehave(t, []string{
 		"Mask: [7 18446744073709551615]\n", "Third: [1 0]\n", "Neg: -32\n", "Typed: 13\n", "Len: 5\n",
 	})

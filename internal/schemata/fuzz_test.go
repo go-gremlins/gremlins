@@ -176,7 +176,7 @@ func FuzzSchemaTypeChecks(f *testing.F) {
 			t.Skip()
 		}
 		file := parsed[0]
-		sites := schemata.GroupConstantSites(info, parsed, compiling(fset, file))
+		sites := schemata.GroupConstantSites(fset, info, parsed, compiling(fset, file))
 		prefix := schemata.ChoosePrefix(parsed)
 		h := &schemata.HelperSet{}
 		out, errs := schemata.Render(fset, fset.File(file.Pos()), src, sites, schemata.NewRewriter(info, parsed, prefix, h))

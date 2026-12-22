@@ -65,25 +65,37 @@ func constMutation(mt mutator.Type, tok token.Token) (token.Token, bool) {
 
 // GroupConstantSites returns sites with those inside each outermost constant
 // expression gathered into one Site, in the place of the first: its Node is the
-// expression, its Members the sites and its Muts all their mutants. A constant
-// the compiler needs, such as an array length, is left as it is, to be refused.
-// info must hold the Types of files, the package syntax the sites come from.
-func GroupConstantSites(info *types.Info, files []*ast.File, sites []Site) []Site {
+// expression, its Members the sites and its Muts all their mutants. Those in
+// constants the compiler needs, such as an array length, are gathered by the
+// function body around them, whose start is then the Node; outside any function
+// they are left as they are, to be refused. info must hold the Types of files,
+// the package syntax the sites come from.
+func GroupConstantSites(fset *token.FileSet, info *types.Info, files []*ast.File, sites []Site) []Site {
 	r := &rewriter{info: info, files: files}
 	out := make([]Site, 0, len(sites))
-	at := map[ast.Expr]int{}
+	at := map[ast.Node]int{}
 	for _, s := range sites {
 		c := r.outermostConstant(s.Node)
-		if c == nil || r.compileTime(c) != "" {
+		if c == nil {
 			out = append(out, s)
 
 			continue
 		}
-		i, ok := at[c]
+		var group ast.Node = c
+		if r.compileTime(c) {
+			body, ok := r.enclosingBody(fset, c)
+			if !ok {
+				out = append(out, s)
+
+				continue
+			}
+			group = body
+		}
+		i, ok := at[group]
 		if !ok {
 			i = len(out)
-			at[c] = i
-			out = append(out, Site{Node: c, Tok: token.ILLEGAL})
+			at[group] = i
+			out = append(out, Site{Node: group, Tok: token.ILLEGAL})
 		}
 		out[i].Members = append(out[i].Members, s)
 		out[i].Muts = append(out[i].Muts, s.Muts...)
@@ -110,30 +122,31 @@ func (r *rewriter) outermostConstant(n ast.Node) ast.Expr {
 	return c
 }
 
-// compileTime names the construct around the constant c in which Go accepts
-// only a constant, or returns "". A map's key may be any value.
-func (r *rewriter) compileTime(c ast.Node) string {
+// compileTime reports whether Go accepts only a constant where c is: in a const
+// declaration, an array length or an index in an array or slice literal. A
+// map's key may be any value.
+func (r *rewriter) compileTime(c ast.Node) bool {
 	child := c
 	for n, ok := r.parent(c); ok; child, n = n, r.parents[n] {
 		switch n := n.(type) {
 		case nil:
-			return ""
+			return false
 		case *ast.GenDecl:
 			if n.Tok == token.CONST {
-				return "a const declaration"
+				return true
 			}
 		case *ast.ArrayType:
 			if n.Len == child {
-				return "an array length"
+				return true
 			}
 		case *ast.KeyValueExpr:
 			if n.Key == child && r.info.Types[n.Key].Value != nil && !r.mapLiteral(r.parents[n]) {
-				return "an array or slice index"
+				return true
 			}
 		}
 	}
 
-	return ""
+	return false
 }
 
 // mapLiteral reports whether n is a composite literal of a map type.
@@ -154,6 +167,9 @@ func (r *rewriter) mapLiteral(n ast.Node) bool {
 // constant rewrites the constant expression s.Node as a choice between it and
 // its value under each mutant of s.Members.
 func (r *rewriter) constant(s Site, inner func(ast.Node) string) (string, error) {
+	if b, ok := s.Node.(bodyStart); ok {
+		return r.bodyCopies(s, b, inner)
+	}
 	c, ok := s.Node.(ast.Expr)
 	if !ok {
 		return "", fmt.Errorf("%w: %T site", ErrUnsupported, s.Node)

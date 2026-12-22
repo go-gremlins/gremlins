@@ -53,10 +53,10 @@ func discover(f *ast.File) ([]schemata.Site, []plainMutant) {
 
 // discoverGrouped is discover's sites, those in one constant gathered as the
 // rewrite of a package gathers them.
-func discoverGrouped(f *ast.File, info *types.Info) []schemata.Site {
+func discoverGrouped(fset *token.FileSet, f *ast.File, info *types.Info) []schemata.Site {
 	sites, _ := discover(f)
 
-	return schemata.GroupConstantSites(info, []*ast.File{f}, sites)
+	return schemata.GroupConstantSites(fset, info, []*ast.File{f}, sites)
 }
 
 // discoverFor is discover restricted to the mutators mts.

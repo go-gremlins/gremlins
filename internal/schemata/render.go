@@ -71,7 +71,7 @@ type siteNode struct {
 }
 
 // Render returns src, the bytes of file, with each site replaced by its rewrite.
-// No line outside a site moves; a site whose rewrite fails keeps its text and is reported.
+// No line outside a site changes its number; a site whose rewrite fails keeps its text and is reported.
 // A space keeps a rewrite apart from an identifier or keyword it would fuse with.
 // Each node is one site: the engine yields one mutant per type at a node
 // (-x gives ARITHMETIC_BASE and INVERT_NEGATIVES), so the caller merges them
@@ -166,7 +166,7 @@ func renderNode(fset *token.FileSet, file *token.File, src []byte, n *siteNode, 
 		errs = append(errs, SiteError{Site: n.site, Err: err})
 		text = original
 		n.fallback = true
-	case strings.Count(text, "\n") != strings.Count(string(src[n.start:n.end]), "\n"):
+	case !isBodyStart(n.site) && strings.Count(text, "\n") != strings.Count(original, "\n"):
 		errs = append(errs, SiteError{Site: n.site, Err: errNewlineChanged})
 		text = original
 		n.fallback = true

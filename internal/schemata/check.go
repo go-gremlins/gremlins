@@ -113,7 +113,7 @@ func rewritePackage(ctx context.Context, pkg *packages.Package, sites []Site, ta
 		return nil, nil, dropAll(nil, sites, fmt.Errorf("schemata: %s already exists", helperPath))
 	}
 
-	sites = GroupConstantSites(pkg.TypesInfo, pkg.Syntax, sites)
+	sites = GroupConstantSites(pkg.Fset, pkg.TypesInfo, pkg.Syntax, sites)
 	files, dropped := groupSites(pkg, sites)
 	// Every round drops a site, and a site dropped for a type error is
 	// restored at most once (see restoreChildren): twice the work.

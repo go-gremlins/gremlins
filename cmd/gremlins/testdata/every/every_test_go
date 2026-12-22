@@ -29,3 +29,9 @@ func TestScaled(t *testing.T) {
 		t.Fatalf("got %d, %d", n, m)
 	}
 }
+
+func TestSlots(t *testing.T) {
+	if n, ok := Slots(2); n != 6 || !ok {
+		t.Fatalf("got %d, %v", n, ok)
+	}
+}
