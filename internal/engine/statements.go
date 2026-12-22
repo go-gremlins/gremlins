@@ -67,7 +67,7 @@ func boolReturns(mutations map[ast.Node][]StatementMutation, file *token.File, f
 		case *ast.ReturnStmt:
 			// A bare return of a named result has no expression to replace.
 			if len(n.Results) != 1 {
-				return false
+				break
 			}
 			expr := n.Results[0]
 			for _, constant := range []string{"true", "false"} {
@@ -79,8 +79,6 @@ func boolReturns(mutations map[ast.Node][]StatementMutation, file *token.File, f
 					Edits: []mutator.Edit{{Text: constant, From: file.Offset(expr.Pos()), To: file.Offset(expr.End())}},
 				})
 			}
-
-			return false
 		}
 
 		return true

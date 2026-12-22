@@ -35,13 +35,15 @@ func (p *preparer) statement(lp *packages.Package, i int, edits []mutator.Edit) 
 	pos := p.muts[i].Position()
 	for _, f := range lp.Syntax {
 		tf := lp.Fset.File(f.Pos())
-		if filepath.Clean(tf.Name()) != p.file(i) || edits[len(edits)-1].To > tf.Size() {
+		if filepath.Clean(tf.Name()) != p.file(i) {
 			continue
 		}
 		// A line directive moves the position the engine gives, not the offset.
 		if at := tf.PositionFor(tf.Pos(pos.Offset), false); at.Line != pos.Line || at.Column != pos.Column {
 			continue
 		}
+		// Pos puts an offset past the end of a file that got shorter at its end,
+		// which no statement holds.
 		for _, e := range edits {
 			mu.Edits = append(mu.Edits, Edit{Text: e.Text, From: tf.Pos(e.From), To: tf.Pos(e.To)})
 		}

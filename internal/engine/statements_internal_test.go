@@ -88,7 +88,7 @@ func TestReturnBoolMutants(t *testing.T) {
 		},
 		"not a single bool result": {
 			src: "package a\n\ntype B bool\n\nfunc F() (int, bool) { return 1, true }\n\nfunc G() (a, b bool) { return true, true }\n\n" +
-				"func H() B { return true }\n\nfunc I() int { return 1 }\n\nfunc J() {}\n",
+				"func H() B { return true }\n\nfunc I() int { return 1 }\n\nfunc J() {}\n\nfunc K() (a, b bool) { return G() }\n",
 		},
 		"a declaration without a body": {
 			src: "package a\n\nfunc F() bool\n",
