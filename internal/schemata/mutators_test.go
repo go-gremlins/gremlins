@@ -125,14 +125,12 @@ var fixtures = []fixture{
 			mutator.InvertBitwiseAssignments, mutator.InvertLogical, mutator.InvertLoopControl,
 			mutator.InvertNegatives, mutator.RemoveSelfAssignments,
 		},
-		// Those a helper would evaluate before a call or a panic that comes first
-		// in the plain source.
+		// Those a helper would evaluate before a call that comes first in the plain
+		// source.
 		refused: map[string]int{
-			"Quotients ARITHMETIC_BASE": 2, "Shifts INVERT_BITWISE": 1, "Mixed ARITHMETIC_BASE": 2,
-			"Reads ARITHMETIC_BASE": 4, "Reads CONDITIONALS_BOUNDARY": 1, "Reads CONDITIONALS_NEGATION": 1,
-			"Swap ARITHMETIC_BASE": 1, "Swap INVERT_BITWISE": 1, "Select ARITHMETIC_BASE": 1,
-			"Panics ARITHMETIC_BASE": 4, "Panics INVERT_BITWISE": 1, "Store ARITHMETIC_BASE": 3,
-			"Compare CONDITIONALS_NEGATION": 1,
+			"Quotients ARITHMETIC_BASE": 1, "Shifts INVERT_BITWISE": 1, "Mixed ARITHMETIC_BASE": 1,
+			"Reads ARITHMETIC_BASE": 4, "Swap ARITHMETIC_BASE": 1, "Swap INVERT_BITWISE": 1,
+			"Select ARITHMETIC_BASE": 1, "Compare CONDITIONALS_NEGATION": 1,
 		},
 		// The lengths are above 0 once their statement has assigned.
 		silent: map[string]int{"ShiftEntry CONDITIONALS_BOUNDARY": 2},
