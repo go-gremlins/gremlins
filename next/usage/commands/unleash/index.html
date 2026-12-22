@@ -1935,6 +1935,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#output-format" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Output format
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#remove-self-assignments" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2420,9 +2431,9 @@ is covered, since there is no point mutating code no test exercises. A caller
 that has just run that suite itself — a CI pipeline with its own coverage gate,
 for instance — is paying for it twice, and on a large suite the coverage run can
 cost more than the mutation testing that follows it.</p>
-<p>The coverage run is also the baseline check: if the unmutated tests fail, the
-run stops. Reusing a profile skips that run, so Gremlins checks the profile
-instead:</p>
+<p>The coverage run is also the baseline check: if the unmutated tests fail or
+don't build, the run stops. Reusing a profile skips that run, so Gremlins
+checks the profile instead:</p>
 <ul>
 <li>A profile saved by <a href="#coverage-profile-out"><code>--coverage-profile-out</code></a> carries a
   fingerprint of the tree and settings of the green run that produced it. It is
@@ -2676,6 +2687,7 @@ can pipe it without a temporary file:</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output<span class="w"> </span>-<span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span><span class="s1">'.files[].mutations[] | select(.status == "LIVED")'</span>
 </code></pre></div>
 <p>To write to a file that is itself named <code>-</code>, give it a path: <code>--output ./-</code>.</p>
+<p>A file whose name ends in <code>.jsonl</code> gets the report as <a href="#output-format">JSON Lines</a>, one line per mutant as it finishes.</p>
 <p>The output file in JSON format and has the following structure:</p>
 <div class="highlight"><pre><span></span><code><span class="p">{</span>
 <span class="w">  </span><span class="nt">"schema_version"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
@@ -2700,6 +2712,8 @@ can pipe it without a temporary file:</p>
 <span class="w">  </span><span class="nt">"mutants_runnable"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"elapsed_time"</span><span class="p">:</span><span class="w"> </span><span class="mf">123.456</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"baseline_verified"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"baseline"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"passed"</span><span class="p">},</span>
+<span class="w">  </span><span class="c1">//(22)</span>
 <span class="w">  </span><span class="c1">//(6)</span>
 <span class="w">  </span><span class="nt">"verdict"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="nt">"pass"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
@@ -2711,6 +2725,8 @@ can pipe it without a temporary file:</p>
 <span class="w">  </span><span class="c1">//(14)</span>
 <span class="w">  </span><span class="nt">"timeout"</span><span class="p">:</span><span class="w"> </span><span class="mf">12.5</span><span class="p">,</span>
 <span class="w">  </span><span class="c1">//(15)</span>
+<span class="w">  </span><span class="nt">"package_timeouts"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"github.com/go-gremlins/gremlins"</span><span class="p">:</span><span class="w"> </span><span class="mf">12.5</span><span class="p">},</span>
+<span class="w">  </span><span class="c1">//(23)</span>
 <span class="w">  </span><span class="nt">"diff"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="nt">"base"</span><span class="p">:</span><span class="w"> </span><span class="s2">"origin/main"</span><span class="p">,</span>
 <span class="w">    </span><span class="nt">"files"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
@@ -2814,12 +2830,13 @@ can pipe it without a temporary file:</p>
     as a test binary that crashed before a test failed, or a kill served from a cache entry written before this field.</li>
 <li>Whether the run passes, and if not the exit code it ends with and why. For a <a href="#mutant"><code>--mutant</code></a> run that is the
     mutants' own verdict, as the process exits. <code>tested</code> counts every mutant that is neither NOT COVERED nor SKIPPED,
-    including one whose status came from the <a href="#cache-dir">verdict cache</a>; <code>matched_files</code> the changed Go files the
-    run walked under <code>--diff</code>, and otherwise the files with a mutant. The report is written for every run that ends
-    with a verdict, including one with no mutants in scope and a <code>--diff</code> that matched no file. A run removes the
-    report an earlier run left at the same path before it starts, so a missing report always means a failure. A
-    directory as <code>--output</code> stops the run before it starts; a link or a device such as <code>/dev/stdout</code> is written
-    through and never removed.</li>
+    including one whose status came from the <a href="#cache-dir">verdict cache</a>; <code>matched_files</code> the changed Go files the run
+    walked under <code>--diff</code>, and otherwise the files with a mutant. The report is written for every run that ends with a
+    verdict, including one with no mutants in scope and a <code>--diff</code> that matched no file, and for one that stopped
+    because the unmutated tests failed. A run removes the report an earlier run left at the same path before it
+    starts, so a missing report always means a failure. So does a <a href="#output-format">JSON Lines</a> report without its
+    final <code>run</code> line: that run didn't finish. A directory as <code>--output</code> stops the run before it starts; a link or a
+    device such as <code>/dev/stdout</code> is written through and never removed.</li>
 <li>The longest any mutant's tests were allowed, in seconds: the whole run's timeout. A mutant whose packages
     all have their own time from the coverage run gets a shorter one, in <code>timeout_used</code>. See
     <a href="#timeout-coefficient">Timeout coefficient</a>.</li>
@@ -2842,11 +2859,41 @@ can pipe it without a temporary file:</p>
     <code>reason_detail</code> otherwise holds the signal, the memory used, the error or the first line of go's output.</li>
 <li>Present only when the status comes from a second run, after the first
     timed out. See <a href="#retry-timed-out">Retry timed out</a>.</li>
+<li>Whether the unmutated tests passed: <code>passed</code>, <code>failed</code>, or <code>not_verified</code> when nothing showed them passing, with
+    the reason in <code>reason</code>. <code>failed</code> also covers a package or a test that doesn't build. <code>reason</code> then names the first
+    ten that failed, tests as <code>&lt;import path&gt;.&lt;test name&gt;</code>. Such a run stops there: its report holds no mutants, and its
+    <code>verdict</code> doesn't pass. <code>baseline_verified</code> is true only for <code>passed</code>. See <a href="#coverage-profile">Coverage profile</a>.</li>
+<li>How long, in seconds, the tests of each package are allowed, from the package's own time in the coverage run. A
+    mutant whose tests span several packages gets the longest of theirs, and one with a package that has no time of
+    its own gets <code>timeout</code>. Packages with no tests are left out: they run none. <code>timeout_used</code> can be shorter: under
+    <a href="#test-selection"><code>--test-selection</code></a> it follows the tests selected, and <a href="#retry-timed-out"><code>--retry-timed-out</code></a>
+    shortens the first run. Absent when one fixed timeout holds for every mutant, which <code>timeout</code> then gives: with
+    <code>--mutant</code> and in <a href="#integration-mode">integration mode</a>.</li>
 </ol>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p>The JSON output file is not <em>pretty printed</em>; it is optimised for machine reading.</p>
 </div>
+<h3 id="output-format">Output format<a class="headerlink" href="#output-format" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--output-format</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty - by the extension of <code>--output</code></p>
+<p>The format of the <a href="#output"><code>--output</code></a> report: <code>json</code>, the report above, or <code>jsonl</code>, the same report as
+<a href="https://jsonlines.org">JSON Lines</a>. Without this flag, a file whose name ends in <code>.jsonl</code> gets JSON Lines, and
+anything else, standard output included, gets JSON.</p>
+<p>With <code>jsonl</code>, Gremlins writes one line for each mutant as soon as it has its final status, so a script or an agent can
+act on the first survivors while the run goes on:</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output<span class="w"> </span>-<span class="w"> </span>--output-format<span class="w"> </span>jsonl<span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>-c<span class="w"> </span><span class="s1">'select(.status == "LIVED") | {id, original, mutated}'</span>
+</code></pre></div>
+<p>Each line is a JSON object whose <code>event</code> says what it holds:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"event"</span><span class="p">:</span><span class="s2">"mutant"</span><span class="p">,</span><span class="nt">"file_name"</span><span class="p">:</span><span class="s2">"myFile.go"</span><span class="p">,</span><span class="nt">"id"</span><span class="p">:</span><span class="s2">"myFile.go:parseArgs:CONDITIONALS_NEGATION#1"</span><span class="p">,</span><span class="nt">"status"</span><span class="p">:</span><span class="s2">"LIVED"</span><span class="p">}</span>
+<span class="p">{</span><span class="nt">"event"</span><span class="p">:</span><span class="s2">"run"</span><span class="p">,</span><span class="nt">"schema_version"</span><span class="p">:</span><span class="mi">1</span><span class="p">,</span><span class="nt">"mutants_total"</span><span class="p">:</span><span class="mi">1</span><span class="p">,</span><span class="nt">"mutants_lived"</span><span class="p">:</span><span class="mi">1</span><span class="p">,</span><span class="nt">"verdict"</span><span class="p">:{</span><span class="nt">"pass"</span><span class="p">:</span><span class="kc">true</span><span class="p">,</span><span class="nt">"tested"</span><span class="p">:</span><span class="mi">1</span><span class="p">}}</span>
+</code></pre></div>
+<ul>
+<li><code>mutant</code>: the fields of an entry of <code>mutations</code>, with the <code>file_name</code> of the file that holds it. Mutants come in the
+  order they finish.</li>
+<li><code>run</code>: the last line, with every other field of the report but <code>files</code>.</li>
+</ul>
+<p>The examples above leave out most fields. A file whose last line is not a <code>run</code> isn't a finished run: it was
+interrupted or it failed, so don't read the mutants it holds as the whole result.</p>
 <h3 id="remove-self-assignments">Remove self-assignments<a class="headerlink" href="#remove-self-assignments" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--remove-self-assignments</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>true</code></p>
 <p>Enables/disables the <a href="../../mutations/remove_self_assignments/">REMOVE_SELF ASSIGNMENTS</a> mutant type.</p>

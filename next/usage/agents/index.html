@@ -1726,7 +1726,10 @@ gremlins<span class="w"> </span>unleash<span class="w"> </span>--silent<span cla
 untracked files. <a href="../commands/#silent"><code>--silent</code></a> drops the line Gremlins prints per mutant and the summary,
 which are all in the report, and keeps errors and the progress line. <code>-o</code> writes the
 <a href="../commands/unleash/#output">JSON report</a> to a file, here outside the repo so that it doesn't end up in the
-change. <code>-o -</code> writes it to stdout instead, but agents' shells often merge stdout and stderr, so a file is safer.</p>
+change. <code>-o -</code> writes it to stdout instead, but agents' shells often merge stdout and stderr, so a file is safer. On a
+long run, a file named <code>report.jsonl</code> gets
+<a href="../commands/unleash/#output-format">one line per mutant as it finishes</a>, to start on the first survivors early.
+Its last line, whose <code>event</code> is <code>run</code>, holds the totals and the verdict: a file without it isn't a finished run.</p>
 <p>To test the whole module, or some packages, pass their paths instead of <code>--diff</code>; they must all be in the same
 module. Such a run can take far longer than a change: add <a href="../commands/unleash/#dry-run"><code>--dry-run</code></a> first,
 whose report counts the mutants (<code>mutants_runnable</code>, <code>mutants_not_covered</code>) without running any test.</p>
@@ -1779,7 +1782,9 @@ whose report counts the mutants (<code>mutants_runnable</code>, <code>mutants_no
 <p><code>mutants_total</code> counts every mutant, whatever its status, and the <code>mutants_*</code> counts for each status add up to it.</p>
 <p><code>verdict</code> says how the run was judged: <code>pass</code>, and <code>exit_code</code> and <code>reasons</code> when it didn't. Gremlins writes a report for
 every run that reaches a verdict, including one with no mutant in scope, and removes the old one when a run starts, so a
-missing report means Gremlins failed. A passing run whose mutants are all <code>SKIPPED</code> tested nothing: say so rather than
+missing report means Gremlins failed, and so does a <code>.jsonl</code> one without its final <code>run</code> line. When the unmutated tests
+fail or don't build, the report has no mutants, <code>baseline.status</code> is <code>failed</code> and <code>baseline.reason</code> names what failed:
+fix that first. A passing run whose mutants are all <code>SKIPPED</code> tested nothing: say so rather than
 call it a pass.</p>
 <h3 id="3-write-the-test-then-prove-it">3. Write the test, then prove it<a class="headerlink" href="#3-write-the-test-then-prove-it" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--silent<span class="w"> </span>--mutant<span class="w"> </span>&lt;id&gt;<span class="w"> </span>-o<span class="w"> </span><span class="s2">"</span><span class="nv">$dir</span><span class="s2">/mutant.json"</span>

@@ -1990,6 +1990,12 @@ release. A run that uses it prints a warning on the standard error that names th
   <code>id</code>, in the console, and in <code>--ci-output</code>. In <code>mutator_statistics</code>, <code>invert_loop_ctrl</code> is now <code>invert_loop_control</code>.
   A script that matches the old names must use the new ones. Their old names still work as input: see
   <a href="#deprecated-names">Deprecated names</a>.</li>
+<li><strong>An <code>--output</code> file whose name ends in <code>.jsonl</code> now holds <a href="../usage/commands/unleash/#output-format">JSON Lines</a></strong>,
+  one line per mutant and a last one for the run, instead of a single JSON object. To keep the JSON report under that
+  name, pass <code>--output-format json</code>.</li>
+<li><strong>A run whose unmutated tests fail now writes a report.</strong> It used to leave none. The report has no mutants, its
+  <code>baseline.status</code> is <code>failed</code> and its <code>verdict</code> doesn't pass; the exit code is still 1. A script that took a missing
+  report to mean red tests must read <code>baseline.status</code> instead.</li>
 </ul>
 <h3 id="your-scores-may-change">Your scores may change<a class="headerlink" href="#your-scores-may-change" title="Permanent link">&para;</a></h3>
 <ul>
