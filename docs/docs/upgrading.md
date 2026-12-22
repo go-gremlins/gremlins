@@ -56,6 +56,12 @@ These names are deprecated and work until 2.0:
   `id`, in the console, and in `--ci-output`. In `mutator_statistics`, `invert_loop_ctrl` is now `invert_loop_control`.
   A script that matches the old names must use the new ones. Their old names still work as input: see
   [Deprecated names](#deprecated-names).
+- **An `--output` file whose name ends in `.jsonl` now holds [JSON Lines](usage/commands/unleash/index.md#output-format)**,
+  one line per mutant and a last one for the run, instead of a single JSON object. To keep the JSON report under that
+  name, pass `--output-format json`.
+- **A run whose unmutated tests fail now writes a report.** It used to leave none. The report has no mutants, its
+  `baseline.status` is `failed` and its `verdict` doesn't pass; the exit code is still 1. A script that took a missing
+  report to mean red tests must read `baseline.status` instead.
 
 ### Your scores may change
 
