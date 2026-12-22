@@ -192,7 +192,7 @@ func TestUnleashEndToEnd(t *testing.T) {
 			cmd := exec.Command(gremlinsBin, append(args, pkg)...) //nolint:gosec // the binary this test built
 			cmd.Dir = mod
 			// The flaky fixture's test fails only until this file exists.
-			cmd.Env = append(os.Environ(), "FLAKY_MARKER="+filepath.Join(t.TempDir(), "failed-once"))
+			cmd.Env = append(fixtureEnv(), "FLAKY_MARKER="+filepath.Join(t.TempDir(), "failed-once"))
 			var log bytes.Buffer
 			cmd.Stdout = &log
 			cmd.Stderr = &log
@@ -237,6 +237,7 @@ func TestSchemataMatchesTheDefaultRunner(t *testing.T) {
 		args := append([]string{"unleash", "--workers", "2", "--test-selection", "--output", out, "--invert-bitwise", "--invert-loop-control"}, extra...)
 		cmd := exec.Command(gremlinsBin, append(args, ".")...) //nolint:gosec // the binary this test built
 		cmd.Dir = mod
+		cmd.Env = fixtureEnv()
 		var log bytes.Buffer
 		cmd.Stdout = &log
 		cmd.Stderr = &log
@@ -288,6 +289,51 @@ func TestSchemataMatchesTheDefaultRunner(t *testing.T) {
 	}
 	if line := fmt.Sprintf("Schemata: %d mutant(s) ran against the schema build, 2 fell back", tested-2); !strings.Contains(log, line) {
 		t.Errorf("log lacks %q:\n%s", line, log)
+	}
+}
+
+// fixtureToolchainVar names a Go toolchain, such as go1.26.12, to test the
+// fixture modules with. Gremlins itself is still built with the toolchain
+// running these tests. CI sets it to the previous Go release.
+const fixtureToolchainVar = "E2E_FIXTURE_GOTOOLCHAIN"
+
+// fixtureEnv is the environment gremlins runs in on a fixture module.
+func fixtureEnv() []string {
+	env := os.Environ()
+	if tc := os.Getenv(fixtureToolchainVar); tc != "" {
+		env = append(env, "GOTOOLCHAIN="+tc)
+	}
+
+	return env
+}
+
+// TestFixtureToolchain fails if the toolchain asked for is not the one the
+// fixtures get, so the CI job for it can't pass on another.
+func TestFixtureToolchain(t *testing.T) {
+	want := os.Getenv(fixtureToolchainVar)
+	if want == "" {
+		t.Skip(fixtureToolchainVar + " is not set")
+	}
+	t.Parallel()
+	mods, err := filepath.Glob(filepath.Join("testdata", "*", "go.mod"))
+	if err != nil || len(mods) == 0 {
+		t.Fatalf("no fixture modules: %v", err)
+	}
+	for _, mod := range mods {
+		fixture := filepath.Base(filepath.Dir(mod))
+		cmd := exec.Command("go", "env", "GOVERSION")
+		cmd.Dir = copyFixture(t, fixture)
+		cmd.Env = fixtureEnv()
+		// Not CombinedOutput: go reports a toolchain download on stderr.
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("go env in %s: %v\n%s", fixture, err, stderr.String())
+		}
+		if got := strings.TrimSpace(string(out)); got != want {
+			t.Errorf("fixture %s is tested with %s, want %s", fixture, got, want)
+		}
 	}
 }
 
