@@ -63,6 +63,12 @@ These names are deprecated and work until 2.0:
   too: `gremlins unleash -E "internal/" ./internal/db` used to test `db`, and now excludes every file. A run with no
   mutants exits 0, so a CI job could pass without testing anything. Start such a pattern with `^` and the path from the
   module root. Runs of the whole module are unaffected.
+- **An `--output` file whose name ends in `.jsonl` now holds [JSON Lines](usage/commands/unleash/index.md#output-format)**,
+  one line per mutant and a last one for the run, instead of a single JSON object. To keep the JSON report under that
+  name, pass `--output-format json`.
+- **A run whose unmutated tests fail now writes a report.** It used to leave none. The report has no mutants, its
+  `baseline.status` is `failed` and its `verdict` doesn't pass; the exit code is still 1. A script that took a missing
+  report to mean red tests must read `baseline.status` instead.
 
 ### Your scores may change
 

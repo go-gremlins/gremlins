@@ -83,6 +83,17 @@
             "output.json"
           ]
         },
+        "output-format": {
+          "title": "Output format",
+          "description": "The format of the output file: json, or jsonl for one line per mutant as it finishes; empty means by the file's extension, json for any but .jsonl",
+          "type": "string",
+          "default": "",
+          "enum": [
+            "",
+            "json",
+            "jsonl"
+          ]
+        },
         "cache-dir": {
           "title": "Cache dir",
           "description": "A directory outside the module in which each mutant's verdict is kept and reused while nothing it depends on changes; empty means no cache",

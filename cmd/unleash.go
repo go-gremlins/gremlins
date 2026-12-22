@@ -67,6 +67,7 @@ const (
 	paramOutputStatuses     = "output-statuses"
 	paramOutputDiffStatuses = "output-diff-statuses"
 	paramOutput             = "output"
+	paramOutputFormat       = "output-format"
 	paramCIOutput           = "ci-output"
 	paramIntegrationMode    = "integration"
 	paramExcludeFiles       = "exclude-files"
@@ -186,6 +187,11 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if err := resolveCIOutput(); err != nil {
 			return err
 		}
+		stream, err := report.NewStream()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = stream.Close() }()
 		log.Infoln("Starting...")
 		if memoryLimit != 0 && !engine.MemoryLimitEnforced { //nomutant:conditionals-negation only Windows gets here, and its tests kill it
 			log.Infof("--%s is not enforced on %s: test runs have no memory limit\n", paramTestMemoryLimit, runtime.GOOS)
@@ -226,12 +232,19 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		wg.Add(1)
 		var results report.Results
 		go runWithCancel(ctx, wg, func(c context.Context) {
-			results, err = run(c, mod, workDir, sel)
+			results, err = run(c, mod, workDir, sel, engine.WithJudged(stream.Mutant))
 		})
 		wg.Wait()
 		// An interrupted run has judged only part of the module, so it must not pass.
 		if ctx.Err() != nil {
 			return fmt.Errorf("run interrupted: %w", ctx.Err())
+		}
+		results.Stream = stream
+		var red *coverage.BaselineError
+		if errors.As(err, &red) {
+			results.Module, results.CallingDir = mod.Name, mod.CallingDir
+
+			return report.BaselineFailed(results, err)
 		}
 		if err != nil {
 			return err
@@ -455,10 +468,9 @@ func moduleSnapshot(root, workDir, cacheDir string) gomodule.Snapshot {
 	return gomodule.TakeSnapshot(root, skip...)
 }
 
-func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantSelection) (report.Results, error) {
+func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantSelection, engineOpts ...engine.Option) (report.Results, error) {
 	var fDiff diff.Diff
 	var covOpts []coverage.Option
-	var engineOpts []engine.Option
 	var opts []engine.ExecutorDealerOption
 	if len(sel.ids) > 0 {
 		// Selected mutants skip the coverage run and --diff, and map only their
@@ -552,6 +564,7 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 	}
 	results.BaselineUnverified = cProfile.BaselineUnverified
 	results.Timeout = jDealer.Timeout()
+	results.PackageTimeouts = jDealer.PackageTimeouts()
 	if fDiff != nil {
 		results.DiffBase = configuration.Get[string](configuration.UnleashDiffRef)
 	}
@@ -700,6 +713,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramCoverageProfileOut, CfgKey: configuration.UnleashCoverageProfileOutKey, DefaultV: "", Usage: "save the coverage profile of a green run here, with a fingerprint of the tree, for a later --coverage-profile"},
 		{Name: paramDiff, CfgKey: configuration.UnleashDiffRef, Shorthand: "D", DefaultV: "", Usage: "diff base: a git ref, or a jj revision in a jj repository"},
 		{Name: paramOutput, CfgKey: configuration.UnleashOutputKey, Shorthand: "o", DefaultV: "", Usage: "set the output file for machine readable results, - for stdout"},
+		{Name: paramOutputFormat, CfgKey: configuration.UnleashOutputFormatKey, DefaultV: "", Usage: "the format of --output, allowed values - 'json', 'jsonl' for one line per mutant as it finishes; empty means by the file's extension, json for any but .jsonl"},
 		{Name: paramCIOutput, CfgKey: configuration.UnleashCIOutputKey, DefaultV: "", Usage: "append the results as key=value lines to this file; meant for gremlins-action, which passes $GITHUB_OUTPUT"},
 		{Name: paramIntegrationMode, CfgKey: configuration.UnleashIntegrationMode, Shorthand: "i", DefaultV: false, Usage: "makes Gremlins run the complete test suite for each mutation"},
 		{Name: paramExcludeFiles, CfgKey: configuration.UnleashExcludeFiles, Shorthand: "E", DefaultV: []string{}, Usage: "leave out the files whose path from the module root matches this regexp; repeat the flag for several"},
