@@ -1992,6 +1992,45 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Output format">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#json-lines" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        JSON Lines
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#html" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        HTML
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#mutation-testing-elements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        mutation-testing-elements
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -2824,7 +2863,8 @@ can pipe it without a temporary file:</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output<span class="w"> </span>-<span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span><span class="s1">'.files[].mutations[] | select(.status == "LIVED")'</span>
 </code></pre></div>
 <p>To write to a file that is itself named <code>-</code>, give it a path: <code>--output ./-</code>.</p>
-<p>A file whose name ends in <code>.jsonl</code> gets the report as <a href="#output-format">JSON Lines</a>, one line per mutant as it finishes.</p>
+<p>A file whose name ends in <code>.html</code> gets a <a href="#html">page to open in a browser</a>, and one whose name ends in <code>.jsonl</code> gets
+<a href="#json-lines">JSON Lines</a>, one line per mutant as it finishes. See <a href="#output-format">Output format</a>.</p>
 <p>The output file in JSON format and has the following structure:</p>
 <div class="highlight"><pre><span></span><code><span class="p">{</span>
 <span class="w">  </span><span class="nt">"schema_version"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
@@ -3020,9 +3060,40 @@ can pipe it without a temporary file:</p>
 </div>
 <h3 id="output-format">Output format<a class="headerlink" href="#output-format" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--output-format</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty - by the extension of <code>--output</code></p>
-<p>The format of the <a href="#output"><code>--output</code></a> report: <code>json</code>, the report above, or <code>jsonl</code>, the same report as
-<a href="https://jsonlines.org">JSON Lines</a>. Without this flag, a file whose name ends in <code>.jsonl</code> gets JSON Lines, and
-anything else, standard output included, gets JSON.</p>
+<p>The format of the <a href="#output"><code>--output</code></a> report. Without this flag the file's extension selects it, and standard output
+gets <code>json</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Format</th>
+<th>Extension</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>json</code></td>
+<td>any other</td>
+<td>The report described in <a href="#output">Output</a></td>
+</tr>
+<tr>
+<td><code>jsonl</code></td>
+<td><code>.jsonl</code></td>
+<td>The same report as <a href="#json-lines">JSON Lines</a>, written while the run goes on</td>
+</tr>
+<tr>
+<td><code>html</code></td>
+<td><code>.html</code>, <code>.htm</code></td>
+<td>A <a href="#html">page</a> that shows each mutant in the source</td>
+</tr>
+<tr>
+<td><code>elements</code></td>
+<td>none</td>
+<td>The <a href="#mutation-testing-elements">JSON format</a> of Stryker and its dashboard</td>
+</tr>
+</tbody>
+</table>
+<h4 id="json-lines">JSON Lines<a class="headerlink" href="#json-lines" title="Permanent link">&para;</a></h4>
 <p>With <code>jsonl</code>, Gremlins writes one line for each mutant as soon as it has its final status, so a script or an agent can
 act on the first survivors while the run goes on:</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output<span class="w"> </span>-<span class="w"> </span>--output-format<span class="w"> </span>jsonl<span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>-c<span class="w"> </span><span class="s1">'select(.status == "LIVED") | {id, original, mutated}'</span>
@@ -3038,6 +3109,77 @@ act on the first survivors while the run goes on:</p>
 </ul>
 <p>The examples above leave out most fields. A file whose last line is not a <code>run</code> isn't a finished run: it was
 interrupted or it failed, so don't read the mutants it holds as the whole result.</p>
+<h4 id="html">HTML<a class="headerlink" href="#html" title="Permanent link">&para;</a></h4>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output<span class="w"> </span>report.html
+</code></pre></div>
+<p>The page lists the files with their scores, and shows each mutant in its source, with the code it put there and the
+tests that ran against it. It is one file that needs no network, so it can be kept as a CI artifact. It holds the
+source of every file with a mutant, and the run's settings, such as the path given to <a href="#output"><code>--output</code></a>: share it
+as you would share the code.</p>
+<p>The page is the viewer of <a href="https://github.com/stryker-mutator/mutation-testing-elements">mutation-testing-elements</a>,
+which other mutation testing tools use too, and its scores are that project's, not Gremlins'. Its <em>mutation score</em> counts
+a timed-out mutant as detected and a NOT COVERED one as undetected, while <a href="#threshold-efficacy">test efficacy</a> leaves
+both out. Its colors change at 60 and 80, whatever the thresholds of the run.</p>
+<h4 id="mutation-testing-elements">mutation-testing-elements<a class="headerlink" href="#mutation-testing-elements" title="Permanent link">&para;</a></h4>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output<span class="w"> </span>mutation.json<span class="w"> </span>--output-format<span class="w"> </span>elements
+</code></pre></div>
+<p>The data behind the HTML page, in the
+<a href="https://github.com/stryker-mutator/mutation-testing-elements/tree/master/packages/report-schema">JSON format</a> that
+Stryker and other tools share, for whatever reads it, such as the Stryker dashboard. The statuses map as follows; the
+reason of a mutant, where it has one, is in <code>statusReason</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Gremlins</th>
+<th>mutation-testing-elements</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>KILLED</code></td>
+<td><code>Killed</code></td>
+</tr>
+<tr>
+<td><code>LIVED</code></td>
+<td><code>Survived</code></td>
+</tr>
+<tr>
+<td><code>NOT COVERED</code></td>
+<td><code>NoCoverage</code></td>
+</tr>
+<tr>
+<td><code>TIMED OUT</code>, <code>RUN TIMED OUT</code></td>
+<td><code>Timeout</code></td>
+</tr>
+<tr>
+<td><code>NOT VIABLE</code></td>
+<td><code>CompileError</code></td>
+</tr>
+<tr>
+<td><code>ERRORED</code>, <code>FLAKY</code></td>
+<td><code>RuntimeError</code>, which the score leaves out; <code>statusReason</code> starts with <code>FLAKY</code></td>
+</tr>
+<tr>
+<td><code>SKIPPED</code></td>
+<td><code>Ignored</code></td>
+</tr>
+<tr>
+<td><code>EQUIVALENT</code></td>
+<td><code>Ignored</code>, which the score leaves out; <code>statusReason</code> starts with <code>EQUIVALENT</code></td>
+</tr>
+<tr>
+<td><code>RUNNABLE</code></td>
+<td><code>Pending</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>coveredBy</code> holds the tests that <a href="#test-selection"><code>--test-selection</code></a> ran against the mutant, and <code>testFiles</code> groups
+the tests by package, under a name such as <code>example.com/pkg/*_test.go</code>, since Gremlins doesn't know the file of each.
+<code>config</code> holds the run's settings.</p>
+<p>A mutant is shown in the file it changes, even where a <code>//line</code> directive makes the other formats name another one. Its
+<code>replacement</code> includes the parentheses Gremlins adds to keep the grouping, so <code>a || b || c</code> can become <code>(a || b) &amp;&amp; c</code>.</p>
+<p>Unlike <code>json</code> and <code>jsonl</code>, <code>html</code> and <code>elements</code> can't say why a run tested nothing. They write no report when the
+unmutated tests fail, or when <a href="#diff"><code>--diff</code></a> changed Go files and none of them is in the run.</p>
 <h3 id="remove-self-assignments">Remove self-assignments<a class="headerlink" href="#remove-self-assignments" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--remove-self-assignments</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>true</code></p>
 <p>Enables/disables the <a href="../../mutations/remove_self_assignments/">REMOVE_SELF ASSIGNMENTS</a> mutant type.</p>

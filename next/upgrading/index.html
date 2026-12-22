@@ -2025,8 +2025,9 @@ release. A run that uses it prints a warning on the standard error that names th
   mutants exits 0, so a CI job could pass without testing anything. Start such a pattern with <code>^</code> and the path from the
   module root. Runs of the whole module are unaffected.</li>
 <li><strong>An <code>--output</code> file whose name ends in <code>.jsonl</code> now holds <a href="../usage/commands/unleash/#output-format">JSON Lines</a></strong>,
-  one line per mutant and a last one for the run, instead of a single JSON object. To keep the JSON report under that
-  name, pass <code>--output-format json</code>.</li>
+  one line per mutant and a last one for the run, instead of a single JSON object. One whose name ends in <code>.html</code> or
+  <code>.htm</code> now holds a <a href="../usage/commands/unleash/#html">page</a>. To keep the JSON report under such a name, pass
+  <code>--output-format json</code>.</li>
 <li><strong>A run whose unmutated tests fail now writes a report.</strong> It used to leave none. The report has no mutants, its
   <code>baseline.status</code> is <code>failed</code> and its <code>verdict</code> doesn't pass; the exit code is still 1. A script that took a missing
   report to mean red tests must read <code>baseline.status</code> instead.</li>
@@ -2039,6 +2040,9 @@ release. A run that uses it prints a warning on the standard error that names th
   <code>KILLED</code> ones <code>ERRORED</code>: those whose code never ran in their tests. Both have the <code>reason</code> <code>not_reached</code> in the JSON
   report. Test efficacy and mutator coverage can move, and a run with <code>--fail-on errored</code> can fail where it passed: see
   <a href="../usage/commands/unleash/schemata/#a-mutant-the-tests-never-reach">A mutant the tests never reach</a>.</li>
+<li>A mutant in code that a <code>//line</code> directive attributes to another file, as in goyacc's output, can go from <code>LIVED</code> to
+  <code>KILLED</code>. When such a mutant was run and that file existed, its code went in the wrong file, so it was always
+  <code>LIVED</code>. With Go 1.27 most of them don't run: they are <code>NOT COVERED</code>, as before.</li>
 </ul>
 <h2 id="0100">0.10.0<a class="headerlink" href="#0100" title="Permanent link">&para;</a></h2>
 <h3 id="your-scores-may-change_1">Your scores may change<a class="headerlink" href="#your-scores-may-change_1" title="Permanent link">&para;</a></h3>
