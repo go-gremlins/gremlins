@@ -83,9 +83,9 @@ own and `--schemata` run first: the per-mutant runner took 25 minutes 38
 seconds and `--schemata` 14 minutes 6 seconds. 1,776 mutants ran against the
 build and 31 fell back to one build each, among them 25 operators in a
 constant expression and 5 floating-point `*`. Every mutant got the same
-status from both runners, before `--schemata` recorded reach. The figures
-depend on the module and the machine; the CI job below prints both run times
-on every change.
+status from both runners, before `--schemata` recorded reach and placed
+mutants in constants. The figures depend on the module and the machine; the
+CI job below prints both run times on every change.
 
 Gremlins checks this on every change to its main branch: a CI job runs its
 own mutation tests with each runner and fails if any status differs for a
