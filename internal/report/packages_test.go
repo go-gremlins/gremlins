@@ -215,6 +215,16 @@ func TestCheckThresholdsUnreadableModule(t *testing.T) {
 	}
 }
 
+// Without a package threshold there is nothing to match, so the module is not
+// read.
+func TestCheckThresholdsWithoutPackagesReadsNoModule(t *testing.T) {
+	setPackages(t, map[string]any{})
+
+	if err := report.CheckThresholds(modName, filepath.Join(t.TempDir(), "missing")); err != nil {
+		t.Errorf("want no error, got %v", err)
+	}
+}
+
 func mutantIn(file string, st mutator.Status) mutator.Mutator {
 	return stubMutant{status: st, mutantType: mutator.ConditionalsNegation, position: newPosition(file, 1, 1)}
 }
