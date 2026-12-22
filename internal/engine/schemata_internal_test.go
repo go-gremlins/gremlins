@@ -167,6 +167,8 @@ func setFake(t *testing.T, mode string) {
 	t.Helper()
 	t.Setenv(schemaFakeEnv, mode)
 	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	// Without it a coverage binary adds a warning to the fake's output.
+	t.Setenv("GOCOVERDIR", t.TempDir())
 }
 
 // schemaTestMutant is a RUNNABLE mutant at the > of a one-line package.
