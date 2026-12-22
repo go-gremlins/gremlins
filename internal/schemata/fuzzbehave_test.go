@@ -28,6 +28,7 @@ import (
 	"hash/fnv"
 	"io"
 	"math"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -155,22 +156,28 @@ func (c *fuzzCall) check(t *testing.T, vals string) {
 	}
 	got := workers.askAll(t, asks, line, quick)
 	original := got[0]
-	if original == hung {
+	if original.text == hung {
 		original = workers.ask(t, asks[0], line, patient)
 	}
-	if original == hung {
+	if original.text == hung {
 		t.Fatalf("%s(%s) does not end: a fixture's functions must", c.name, vals)
 	}
-	if again := workers.ask(t, asks[0], line, patient); again != original {
-		t.Fatalf("%s(%s) is not deterministic:\n%s\nand then\n%s", c.name, vals, original, again)
+	if again := workers.ask(t, asks[0], line, patient); again.text != original.text {
+		t.Fatalf("%s(%s) is not deterministic:\n%s\nand then\n%s", c.name, vals, original.text, again.text)
 	}
-	compare := func(name string, plain, schema workerKey, want, got string) {
+	compare := func(name string, plain, schema workerKey, want, got answer) {
 		// Only one that ran out of time may just be slow.
-		if want != got && (want == hung || got == hung) {
+		if want.text != got.text && (want.text == hung || got.text == hung) {
 			want, got = workers.ask(t, plain, line, patient), workers.ask(t, schema, line, patient)
 		}
-		if got != want {
-			t.Errorf("%s(%s) with %s: the schema did\n%s\nthe plain source\n%s", c.name, vals, name, got, want)
+		if got.text != want.text {
+			t.Errorf("%s(%s) with %s: the schema did\n%s\nthe plain source\n%s", c.name, vals, name, got.text, want.text)
+		}
+		switch {
+		case schema.id == 0 && got.reached:
+			t.Errorf("%s(%s): the schema without a mutant reported a site reached", c.name, vals)
+		case schema.id != 0 && !got.reached && got.text != original.text:
+			t.Errorf("%s(%s) with %s: the mutant changed the result without reporting its site reached", c.name, vals, name)
 		}
 	}
 	compare("no mutant", asks[0], asks[1], original, got[1])
@@ -184,6 +191,12 @@ func (c *fuzzCall) check(t *testing.T, vals string) {
 type workerKey struct {
 	bin string
 	id  int
+}
+
+// answer is what a call did, and whether the process ever reached its mutant.
+type answer struct {
+	text    string
+	reached bool
 }
 
 // hung is the answer of a call that did not end in time, or in memory.
@@ -208,14 +221,15 @@ type worker struct {
 	in     io.WriteCloser
 	out    *bufio.Reader
 	err    *bytes.Buffer
+	reach  string
 	used   int
 	cancel context.CancelFunc
 }
 
 // askAll asks every one of keys at once.
-func (p *workerPool) askAll(t *testing.T, keys []workerKey, line string, wait time.Duration) []string {
+func (p *workerPool) askAll(t *testing.T, keys []workerKey, line string, wait time.Duration) []answer {
 	t.Helper()
-	out := make([]string, len(keys))
+	out := make([]answer, len(keys))
 	errs := make([]error, len(keys))
 	var wg sync.WaitGroup
 	for i, k := range keys {
@@ -229,7 +243,7 @@ func (p *workerPool) askAll(t *testing.T, keys []workerKey, line string, wait ti
 	return out
 }
 
-func (p *workerPool) ask(t *testing.T, k workerKey, line string, wait time.Duration) string {
+func (p *workerPool) ask(t *testing.T, k workerKey, line string, wait time.Duration) answer {
 	t.Helper()
 
 	return p.askAll(t, []workerKey{k}, line, wait)[0]
@@ -237,31 +251,37 @@ func (p *workerPool) ask(t *testing.T, k workerKey, line string, wait time.Durat
 
 // call sends line to k's worker and returns what it did: its answer, or how the
 // process ended, or hung after wait.
-func (p *workerPool) call(k workerKey, line string, wait time.Duration) (string, error) {
+func (p *workerPool) call(k workerKey, line string, wait time.Duration) (answer, error) {
 	w, err := p.take(k)
 	if err != nil {
-		return "", err
+		return answer{}, err
 	}
 	timer := time.AfterFunc(wait, w.cancel)
 	// A process that has died answers nothing, which the read reports.
 	_, _ = io.WriteString(w.in, line)
 	text, err := w.out.ReadString('\n')
 	inTime := timer.Stop()
+	_, statErr := os.Stat(w.reach) //nolint:gosec // G703: under the harness's own directory
+	a := answer{reached: statErr == nil}
 	if err == nil && inTime {
-		if text, err = strconv.Unquote(strings.TrimSuffix(text, "\n")); err != nil {
-			return "", fmt.Errorf("%s gave an answer that is no string: %w", k.bin, err)
+		if a.text, err = strconv.Unquote(strings.TrimSuffix(text, "\n")); err != nil {
+			return a, fmt.Errorf("%s answered %q: %w", k.bin, text, err)
 		}
 		p.put(k, w)
+		a.text = string(anyPanic([]byte(a.text)))
 
-		return string(anyPanic([]byte(text))), nil
+		return a, nil
 	}
 	w.end()
 	// How far a call without end gets before its memory is too much is chance.
 	if !inTime || w.cmd.ProcessState.ExitCode() == memoryExit {
-		return hung, nil
-	}
+		a.text = hung
 
-	return fmt.Sprintf("exit code %d: %s", w.cmd.ProcessState.ExitCode(), anyPanic([]byte(fatalLine(w.err.String())))), nil
+		return a, nil
+	}
+	a.text = fmt.Sprintf("exit code %d: %s", w.cmd.ProcessState.ExitCode(), anyPanic([]byte(fatalLine(w.err.String()))))
+
+	return a, nil
 }
 
 // fatalLine is the line of a dead process's output that says why it died: the
@@ -287,12 +307,21 @@ func (p *workerPool) take(k workerKey) (*worker, error) {
 	if w != nil {
 		return w, nil
 	}
+	reach, err := os.CreateTemp(os.Getenv(harnessDirEnv), "reached")
+	if err != nil {
+		return nil, err
+	}
+	// Only the name was wanted: the schema creates the file.
+	_ = reach.Close()
+	if err := os.Remove(reach.Name()); err != nil { //nolint:gosec // G703: under the harness's own directory
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	w = &worker{err: &bytes.Buffer{}, cancel: cancel}
+	w = &worker{err: &bytes.Buffer{}, reach: reach.Name(), cancel: cancel}
 	w.cmd = exec.CommandContext(ctx, k.bin, "-test.run=^TestWorker$", "-test.timeout=0") //nolint:gosec // G204: a binary the harness built
 	w.cmd.Dir = filepath.Dir(k.bin)
 	w.cmd.Env = append(withoutMutant(), "GREMLINS_WORKER=1", "GOMAXPROCS=1", "GOTRACEBACK=none",
-		"GREMLINS_MUTANT="+strconv.Itoa(k.id))
+		"GREMLINS_MUTANT="+strconv.Itoa(k.id), "GREMLINS_REACHED="+w.reach)
 	w.cmd.Stderr = w.err
 	out, err := w.cmd.StdoutPipe()
 	if err == nil {
@@ -352,4 +381,5 @@ func (w *worker) end() {
 	_ = w.cmd.Wait()
 	timer.Stop()
 	w.cancel()
+	_ = os.Remove(w.reach)
 }

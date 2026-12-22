@@ -26,6 +26,7 @@ import (
 	"go/ast"
 	"go/token"
 	"maps"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -60,9 +61,12 @@ func TestSchemaMatchesPlain(t *testing.T) {
 			}
 			t.Run("id0", func(t *testing.T) {
 				t.Parallel()
-				got := runFixture(t, h.Schema)
+				got, reached := runSchema(t, h.Schema, 0)
 				if !bytes.Equal(got, original) {
 					t.Errorf("the schema without a mutant printed\n%s\nthe original printed\n%s", got, original)
+				}
+				if reached {
+					t.Error("the schema without a mutant reported a site reached")
 				}
 			})
 			silent := make([]bool, len(h.Mutants))
@@ -73,9 +77,12 @@ func TestSchemaMatchesPlain(t *testing.T) {
 						t.Parallel()
 						want := runFixture(t, m.Plain)
 						silent[i] = bytes.Equal(want, original)
-						got := runFixture(t, h.Schema, "GREMLINS_MUTANT="+strconv.Itoa(m.ID))
+						got, reached := runSchema(t, h.Schema, m.ID)
 						if !bytes.Equal(got, want) {
 							t.Errorf("the schema printed\n%s\nthe plain mutant printed\n%s", got, want)
+						}
+						if !reached && !bytes.Equal(got, original) {
+							t.Error("the mutant changed the output without reporting its site reached")
 						}
 					})
 				}
@@ -159,6 +166,17 @@ func runFixture(t *testing.T, bin string, env ...string) []byte {
 	}
 
 	return fmt.Appendf(anyPanic(out), "exit code %d\n", cmd.ProcessState.ExitCode())
+}
+
+// runSchema runs the schema binary bin with mutant id switched on, and
+// returns its output and whether it reported the mutant's site reached.
+func runSchema(t *testing.T, bin string, id int) ([]byte, bool) {
+	t.Helper()
+	reach := filepath.Join(t.TempDir(), "reached")
+	out := runFixture(t, bin, "GREMLINS_MUTANT="+strconv.Itoa(id), "GREMLINS_REACHED="+reach)
+	_, err := os.Stat(reach)
+
+	return out, err == nil
 }
 
 var panicMessage = regexp.MustCompile(`panic: [^\n|]*`)

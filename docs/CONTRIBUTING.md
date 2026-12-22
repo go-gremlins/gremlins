@@ -92,11 +92,13 @@ of [`--schemata`](https://gremlins.dev/latest/usage/commands/unleash/schemata/).
    entry in `internal/engine/mappings.go`. One that changes a statement is a case in `StatementMutations`, in
    `internal/engine/statements.go`: it lists the edits to the statement's source, and both runners make the mutant from
    that list.
-2. **Its schemata form**, in `internal/schemata`: code that does what the source does, or what the plain mutant does when
-   the mutant is switched on. A site the form can't handle is refused with `ErrUnsupported`, and its mutant runs on the
-   per-mutant runner. If the mutator has no form at all, add it to `perMutantOnly` in `internal/schemata/mutators_test.go`
-   with the reason, and skip the next step. The Schemata column of the table in `docs/docs/usage/mutations/index.md` says
-   which of the two it is, and a test holds it to that list.
+2. **Its schemata form**, in `internal/schemata`: code that does what the source does, or what the plain mutant does
+   when the mutant is switched on. Where the mutant takes effect, the form calls the generated `Reached`, which is how
+   Gremlins tells a mutant that lived from one no test ran; the helpers do it themselves. A site the form can't handle
+   is refused with `ErrUnsupported`, and its mutant runs on the per-mutant runner. If the mutator has no form at all,
+   add it to `perMutantOnly` in `internal/schemata/mutators_test.go` with the reason, and skip the next step. The
+   Schemata column of the table in `docs/docs/usage/mutations/index.md` says which of the two it is, and a test holds it
+   to that list.
 3. **A fixture**: a module in `internal/schemata/testdata/<name>/` with `go.mod`, the package in `<name>_go`, and a
    `TestPrint` in `<name>_test_go` that prints what each function returns for chosen values. Add it to `fixtures` in
    `mutators_test.go` with the mutators it covers, or add functions to a fixture that is there.

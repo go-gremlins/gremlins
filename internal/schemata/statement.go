@@ -90,7 +90,7 @@ func (r *rewriter) returned(s Site, n *ast.ReturnStmt, inner func(ast.Node) stri
 		if !holds(n, m.Edits) {
 			return "", fmt.Errorf("%w: the edits of mutant %d are not in the statement", ErrUnsupported, m.ID)
 		}
-		fmt.Fprintf(&b, " case %d: %s;", m.ID, edited(n, m.Edits, inner))
+		fmt.Fprintf(&b, " case %d: %sReached(); %s;", m.ID, r.prefix, edited(n, m.Edits, inner))
 	}
 	b.WriteString(" }; " + inner(n))
 

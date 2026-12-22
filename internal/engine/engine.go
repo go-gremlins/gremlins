@@ -64,6 +64,8 @@ type Engine struct {
 	// viability, when set, drops the mutants the compiler would reject.
 	viability Viability
 	progress  Progress
+	// judged, when set, is called with each mutant once it has its final status.
+	judged func(mutator.Mutator)
 }
 
 // CodeData is used to check if the mutant should be executed.
@@ -132,6 +134,16 @@ func WithViability(v Viability) Option {
 func WithProgress(p Progress) Option {
 	return func(m Engine) Engine {
 		m.progress = p
+
+		return m
+	}
+}
+
+// WithJudged calls f with every mutant of the run, one at a time, as each gets
+// its final status.
+func WithJudged(f func(mutator.Mutator)) Option {
+	return func(m Engine) Engine {
+		m.judged = f
 
 		return m
 	}
@@ -621,8 +633,7 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 
 			continue
 		}
-		mu.progress.Judged(m)
-		mu.logger.Mutant(m)
+		mu.report(m)
 		mutants = append(mutants, m)
 	}
 	mu.retryAlone(ctx, timedOut, newExecutor)
@@ -662,8 +673,16 @@ func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator, ne
 				m.SetRetried(true)
 			}
 		}
-		mu.progress.Judged(m)
-		mu.logger.Mutant(m)
+		mu.report(m)
+	}
+}
+
+// report tells whoever follows the run that m has its final status.
+func (mu *Engine) report(m mutator.Mutator) {
+	mu.progress.Judged(m)
+	mu.logger.Mutant(m)
+	if mu.judged != nil {
+		mu.judged(m)
 	}
 }
 

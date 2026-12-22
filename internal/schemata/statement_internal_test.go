@@ -124,11 +124,11 @@ func TestReturnForm(t *testing.T) {
 	}{
 		"both": {
 			muts: []Mutant{{ID: 3, Type: rt, Edits: edit("true")}, {ID: 4, Type: rt, Edits: edit("false")}},
-			want: "switch zActive { case 3: return /* c */ true; case 4: return /* c */ false; }; return /* c */ a > 2",
+			want: "switch zActive { case 3: zReached(); return /* c */ true; case 4: zReached(); return /* c */ false; }; return /* c */ a > 2",
 		},
 		"two edits": {
 			muts: []Mutant{{ID: 1, Type: rt, Edits: []Edit{{Text: "b", From: expr, To: expr + 1}, {Text: "3", From: end - 1, To: end}}}},
-			want: "switch zActive { case 1: return /* c */ b > 3; }; return /* c */ a > 2",
+			want: "switch zActive { case 1: zReached(); return /* c */ b > 3; }; return /* c */ a > 2",
 		},
 		"another mutator": {muts: []Mutant{{ID: 1, Type: other, Edits: edit("true")}}, refusal: "no form for ARITHMETIC_BASE"},
 		"a second mutant's": {
@@ -139,7 +139,7 @@ func TestReturnForm(t *testing.T) {
 		"edits before":   {muts: []Mutant{{ID: 1, Type: rt, Edits: []Edit{{From: ret.Pos() - 1, To: end}}}}, refusal: "are not in the statement"},
 		"edits past it":  {muts: []Mutant{{ID: 1, Type: rt, Edits: []Edit{{From: expr, To: end + 1}}}}, refusal: "are not in the statement"},
 		"no mutant":      {refusal: "no mutants"},
-		"from its start": {muts: []Mutant{{ID: 1, Type: rt, Edits: []Edit{{Text: "panic(1)", From: ret.Pos(), To: end}}}}, want: "switch zActive { case 1: panic(1); }; return /* c */ a > 2"},
+		"from its start": {muts: []Mutant{{ID: 1, Type: rt, Edits: []Edit{{Text: "panic(1)", From: ret.Pos(), To: end}}}}, want: "switch zActive { case 1: zReached(); panic(1); }; return /* c */ a > 2"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
