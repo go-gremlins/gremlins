@@ -158,16 +158,29 @@ func (v *workerValues) value(t reflect.Type, name string) reflect.Value {
 }
 
 // workerShow is x with its type, and what it points to rather than its address.
+// What an interface holds is shown with the type it has there.
 func workerShow(x reflect.Value) string {
+	if !x.IsValid() {
+		return "nil"
+	}
+	if err, ok := x.Interface().(error); ok && err != nil {
+		return fmt.Sprintf("%T(%v)", err, err)
+	}
+	if xs, ok := x.Interface().([]any); ok {
+		shown := make([]string, len(xs))
+		for i, v := range xs {
+			shown[i] = workerShow(reflect.ValueOf(v))
+		}
+
+		return "[" + strings.Join(shown, " ") + "]"
+	}
 	switch {
 	case x.Kind() == reflect.Func:
 		return "func"
+	case x.Kind() == reflect.Interface:
+		return workerShow(x.Elem())
 	case x.Kind() == reflect.Pointer && !x.IsNil():
 		return "&" + workerShow(x.Elem())
-	}
-
-	if err, ok := x.Interface().(error); ok && err != nil {
-		return fmt.Sprintf("%T(%v)", err, err)
 	}
 
 	return fmt.Sprintf("%s(%#v)", x.Type(), x)

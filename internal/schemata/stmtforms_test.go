@@ -41,6 +41,24 @@ func TestAssignMutationsMatchEngine(t *testing.T) {
 	}
 }
 
+// TestConstMutationsMatchEngine is TestAssignMutationsMatchEngine for the
+// operators of constants.
+func TestConstMutationsMatchEngine(t *testing.T) {
+	t.Parallel()
+	for _, mt := range mutator.Types {
+		for tok := token.ILLEGAL; tok <= token.TILDE; tok++ {
+			if tok.Precedence() == token.LowestPrec {
+				continue
+			}
+			want, wok := engine.TokenMutation(mt, tok)
+			got, gok := schemata.ConstMutation(mt, tok)
+			if got != want || gok != wok {
+				t.Errorf("%s %s: constants rewrite to %s (%v), engine to %s (%v)", mt, tok, got, gok, want, wok)
+			}
+		}
+	}
+}
+
 // TestNewRewriterAssign is TestNewRewriter for the op= statement forms.
 func TestNewRewriterAssign(t *testing.T) {
 	t.Parallel()

@@ -2,6 +2,7 @@ package operands
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 )
 
@@ -23,7 +24,8 @@ func each[T any](name string, vs ...T) func() T {
 	}
 }
 
-// show prints name, what f prints and returns, or the value it panicked with.
+// show prints name, what f prints, and what it returns with its types or the
+// value it panicked with.
 func show(name string, f func() any) {
 	fmt.Print(name, ": ")
 	defer func() {
@@ -31,7 +33,7 @@ func show(name string, f func() any) {
 			fmt.Println("panic:", r)
 		}
 	}()
-	fmt.Println(f())
+	fmt.Println(workerShow(reflect.ValueOf(f())))
 }
 
 func TestPrint(t *testing.T) {
