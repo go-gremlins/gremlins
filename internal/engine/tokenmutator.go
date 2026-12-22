@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"go/ast"
 	"go/printer"
 	"go/token"
@@ -140,6 +141,10 @@ func (m *TokenMutator) Pkg() string {
 // The token is mutated and put back under the file's lock, because the AST is
 // shared by every mutant of the file.
 func (m *TokenMutator) Apply(dir string) (string, error) {
+	// An empty dir would write into the current directory: the user's source.
+	if dir == "" {
+		return "", errors.New("no directory to write the mutant into")
+	}
 	fileLock(m.Position().Filename).Lock()
 	defer fileLock(m.Position().Filename).Unlock()
 
