@@ -45,5 +45,6 @@ func TestPrint(t *testing.T) {
 	show("Literal", func() any { return []int{Literal(1, 2), Literal(2, 1)} })
 	show("Inside", func() any { return []bool{Inside(1), Inside(2), Inside(9)} })
 	show("Generic", func() any { return []bool{Generic(1, 2), Generic("b", "a")} })
+	show("Glued", func() any { return []bool{Glued(2), Glued(3)} })
 	show("Method", func() any { return []bool{Method(flags{on: true}), Method(flags{})} })
 }

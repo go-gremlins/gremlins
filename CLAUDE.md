@@ -133,8 +133,8 @@ make clean
 2. Coverage analysis determines testable code
 3. `Engine.Run()` walks file tree, parses Go AST
 4. For each token, check `TokenMutantType` mapping for applicable
-   mutations; `spanMutations` finds the mutants that replace a
-   stretch of source instead (`internal/engine/spanmutants.go`)
+   mutations; `StatementMutations` lists the ones that change a
+   statement instead (`internal/engine/statements.go`)
 5. Create mutators with status (`Runnable`, `NotCovered`, `Skipped`)
 6. Worker pool processes runnable mutants:
    - Apply mutation via `Mutator.Apply()` into the worker's directory

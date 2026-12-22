@@ -76,13 +76,23 @@ func boolReturns(mutations map[ast.Node][]StatementMutation, file *token.File, f
 				}
 				mutations[n] = append(mutations[n], StatementMutation{
 					Type: mutator.ReturnBool, Pos: n.Pos(), End: expr.End(),
-					Edits: []mutator.Edit{{Text: constant, From: file.Offset(expr.Pos()), To: file.Offset(expr.End())}},
+					Edits: []mutator.Edit{replaced(file, expr, n.Return, token.RETURN, constant)},
 				})
 			}
 		}
 
 		return true
 	})
+}
+
+// replaced is the edit of expr into text, with a space where expr followed the
+// keyword at pos directly, as in return(x).
+func replaced(file *token.File, expr ast.Expr, pos token.Pos, keyword token.Token, text string) mutator.Edit {
+	if expr.Pos() == pos+token.Pos(len(keyword.String())) {
+		text = " " + text
+	}
+
+	return mutator.Edit{Text: text, From: file.Offset(expr.Pos()), To: file.Offset(expr.End())}
 }
 
 // returnsOneBool reports whether a function has a single result of the

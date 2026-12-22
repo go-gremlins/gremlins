@@ -70,6 +70,10 @@ func TestReturnBoolMutants(t *testing.T) {
 			src:  "package a\n\nfunc F() bool {\n\tif g() {\n\t\treturn true\n\t}\n\treturn false\n}\n",
 			want: []string{`RETURN_BOOL "true" -> "false"`, `RETURN_BOOL "false" -> "true"`},
 		},
+		"an expression right after the keyword": {
+			src:  "package a\n\nfunc F(x int) bool { return(x > 0) }\n",
+			want: []string{`RETURN_BOOL "(x > 0)" -> " true"`, `RETURN_BOOL "(x > 0)" -> " false"`},
+		},
 		"a named result": {
 			src:  "package a\n\nfunc F(x int) (ok bool) { return x > 0 }\n",
 			want: []string{`RETURN_BOOL "x > 0" -> "true"`, `RETURN_BOOL "x > 0" -> "false"`},

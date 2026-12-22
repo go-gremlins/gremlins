@@ -94,3 +94,5 @@ func Generic[T int | string](a, b T) bool { return a < b }
 func (f flags) isOn() bool { return f.on }
 
 func Method(f flags) bool { return f.isOn() }
+
+func Glued(a int) bool { return(a > 2) }
