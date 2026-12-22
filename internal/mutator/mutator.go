@@ -237,6 +237,10 @@ type Mutator interface {
 	// EndPosition returns the token.Position where the mutated token ends.
 	EndPosition() token.Position
 
+	// TokenChange returns where the mutated token is in the file on disk, with
+	// the column in Unicode code points, and the token before and after.
+	TokenChange() (token.Position, string, string)
+
 	// Pos returns the token.Pos of the Mutator.
 	Pos() token.Pos
 

@@ -23,6 +23,7 @@ import (
 	"go/token"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -1102,6 +1103,10 @@ func (stubMutant) Apply(_ string) (string, error) {
 	panic("implement me")
 }
 
+func (s stubMutant) TokenChange() (token.Position, string, string) {
+	return s.position, ">=", ">"
+}
+
 func (s stubMutant) OrigSnippet() []byte {
 	return s.originSnippet
 }
@@ -1761,93 +1766,123 @@ func TestReportCIOutputTotalCountsNotCovered(t *testing.T) {
 	}
 }
 
-type schemaMutant struct {
-	stubMutant
-}
-
-func (m schemaMutant) TokenChange() (token.Position, string, string) {
-	return m.position, ">", ">="
-}
-
-func TestReportSARIF(t *testing.T) {
+// reportSARIF returns the only run of the SARIF report of results.
+func reportSARIF(t *testing.T, results report.Results) map[string]any {
+	t.Helper()
 	defer viper.Reset()
-	t.Chdir(t.TempDir())
-	viper.Set(configuration.UnleashOutputKey, "report.sarif")
-	result := report.Results{
-		CallingDir: "calc",
-		Mutants: []mutator.Mutator{
-			stubMutant{status: mutator.Killed, position: fakePosition},
-			stubMutant{status: mutator.NotCovered, position: fakePosition},
-			stubMutant{
-				status: mutator.Lived, mutantType: mutator.ConditionalsBoundary,
-				id:             "calc/a #1.go:Clamp:CONDITIONALS_BOUNDARY#1",
-				position:       newPosition("a #1.go", 7, 4),
-				originSnippet:  []byte("\tif n < 0 {"),
-				mutatedSnippet: []byte("\tif n <= 0 {"),
-			},
-			// A schema mutant has no snippets.
-			schemaMutant{stubMutant{
-				status: mutator.Lived, mutantType: mutator.ConditionalsBoundary,
-				id:       "calc/other.go:Positive:CONDITIONALS_BOUNDARY#1",
-				position: newPosition("other.go", 10, 2),
-			}},
-		},
-	}
-	if _, err := doLogged(t, result); err != nil {
+	output := filepath.Join(t.TempDir(), "report.sarif")
+	viper.Set(configuration.UnleashOutputKey, output)
+	if _, err := doLogged(t, results); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile("report.sarif")
+	data, err := os.ReadFile(output) //nolint:gosec // the test's own output
 	if err != nil {
 		t.Fatal(err)
 	}
-	const expected = `{
-		"version":"2.1.0",
-		"runs":[{
-			"tool":{"driver":{"name":"Gremlins"}},
-			"columnKind":"unicodeCodePoints",
-			"results":[{
-				"ruleId":"CONDITIONALS_BOUNDARY",
-				"message":{"text":"Tests passed after changing {0} to {1}.","arguments":["\tif n < 0 {","\tif n <= 0 {"]},
-				"partialFingerprints":{"primaryLocationLineHash":"calc/a #1.go:Clamp:CONDITIONALS_BOUNDARY#1"},
-				"locations":[{"physicalLocation":{
-					"artifactLocation":{"uri":"calc/a%20%231.go"},
-					"region":{"startLine":4,"startColumn":7}
-				}}]
-			},{
-				"ruleId":"CONDITIONALS_BOUNDARY",
-				"message":{"text":"Tests passed after changing {0} to {1}.","arguments":[">",">="]},
-				"partialFingerprints":{"primaryLocationLineHash":"calc/other.go:Positive:CONDITIONALS_BOUNDARY#1"},
-				"locations":[{"physicalLocation":{
-					"artifactLocation":{"uri":"calc/other.go"},
-					"region":{"startLine":2,"startColumn":10}
-				}}]
-			}]
-		}]
-	}`
-	var got, want any
+	var got struct {
+		Schema  string           `json:"$schema"`
+		Version string           `json:"version"`
+		Runs    []map[string]any `json:"runs"`
+	}
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal([]byte(expected), &want); err != nil {
+	if got.Schema != "https://json.schemastore.org/sarif-2.1.0.json" || got.Version != "2.1.0" || len(got.Runs) != 1 {
+		t.Fatalf("want one SARIF 2.1.0 run, got %s", data)
+	}
+
+	return got.Runs[0]
+}
+
+func TestReportSARIF(t *testing.T) {
+	repo := t.TempDir()
+	if err := os.Mkdir(filepath.Join(repo, ".git"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("SARIF report (-want +got):\n%s", diff)
+	for name, tc := range map[string]struct{ root, wantDir string }{
+		"paths start at the repository root":                {root: filepath.Join(repo, "services", "api"), wantDir: "services/api/calc"},
+		"paths start at the module root without repository": {root: t.TempDir(), wantDir: "calc"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			run := reportSARIF(t, report.Results{
+				Root:       tc.root,
+				CallingDir: "calc",
+				Mutants: []mutator.Mutator{
+					stubMutant{status: mutator.Killed, position: fakePosition},
+					stubMutant{status: mutator.NotCovered, position: fakePosition},
+					stubMutant{
+						status: mutator.Lived, mutantType: mutator.ConditionalsBoundary,
+						id:       "calc/a #1.go:Clamp:CONDITIONALS_BOUNDARY#1",
+						position: newPosition("a #1.go", 7, 4),
+					},
+				},
+			})
+
+			want := []any{map[string]any{
+				"ruleId":              "CONDITIONALS_BOUNDARY",
+				"message":             map[string]any{"text": "Tests passed after changing >= to >."},
+				"partialFingerprints": map[string]any{"primaryLocationLineHash": "calc/a #1.go:Clamp:CONDITIONALS_BOUNDARY#1"},
+				"locations": []any{map[string]any{"physicalLocation": map[string]any{
+					"artifactLocation": map[string]any{"uri": tc.wantDir + "/a%20%231.go"},
+					"region":           map[string]any{"startLine": 4.0, "startColumn": 7.0, "endLine": 4.0, "endColumn": 9.0},
+				}}},
+			}}
+			if diff := cmp.Diff(want, run["results"]); diff != "" {
+				t.Errorf("SARIF results (-want +got):\n%s", diff)
+			}
+			if run["columnKind"] != "unicodeCodePoints" {
+				t.Errorf("want columns in code points, got %v", run["columnKind"])
+			}
+		})
 	}
 }
 
+// SARIF asks for an empty array when nothing was found, and null means no analysis.
 func TestReportSARIFWithoutSurvivors(t *testing.T) {
-	defer viper.Reset()
-	t.Chdir(t.TempDir())
-	viper.Set(configuration.UnleashOutputKey, "empty.sarif")
-	if _, err := doLogged(t, report.Results{}); err != nil {
-		t.Fatal(err)
+	run := reportSARIF(t, report.Results{})
+	if results, ok := run["results"].([]any); !ok || len(results) != 0 {
+		t.Errorf("want an empty results array, got %v", run["results"])
 	}
-	data, err := os.ReadFile("empty.sarif")
+}
+
+func TestReportSARIFHasARuleForEveryMutator(t *testing.T) {
+	data, err := json.Marshal(reportSARIF(t, report.Results{}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(data, []byte(`"results":[]`)) {
-		t.Errorf("want an empty results array, got %s", data)
+	type text struct{ Text, Markdown string }
+	var run struct {
+		Tool struct {
+			Driver struct {
+				Name  string
+				Rules []struct {
+					ID, HelpURI                             string
+					ShortDescription, FullDescription, Help text
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal(data, &run); err != nil {
+		t.Fatal(err)
+	}
+	if run.Tool.Driver.Name != "Gremlins" {
+		t.Errorf("want the tool named Gremlins, got %q", run.Tool.Driver.Name)
+	}
+	rules := run.Tool.Driver.Rules
+	if len(rules) != len(mutator.Types) {
+		t.Fatalf("want %d rules, got %d", len(mutator.Types), len(rules))
+	}
+	for i, mt := range mutator.Types {
+		r := rules[i]
+		if r.ID != mt.String() || r.ShortDescription.Text == "" || r.FullDescription.Text == "" {
+			t.Errorf("want %s described, got %+v", mt, r)
+		}
+		if !strings.Contains(r.Help.Text, r.HelpURI) || !strings.Contains(r.Help.Markdown, "("+r.HelpURI+")") {
+			t.Errorf("%s: want its help to link %s, got %+v", mt, r.HelpURI, r.Help)
+		}
+		page, ok := strings.CutPrefix(r.HelpURI, "https://gremlins.dev/latest/usage/mutations/")
+		if _, err := os.Stat(filepath.Join("../../docs/docs/usage/mutations", path.Clean(page)+".md")); !ok || err != nil {
+			t.Errorf("%s: want a link to a page of the docs, got %s: %v", mt, r.HelpURI, err)
+		}
 	}
 }

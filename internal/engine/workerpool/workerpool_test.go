@@ -218,6 +218,10 @@ func (fakeMutant) Apply(_ string) (string, error) {
 	panic("not used in test")
 }
 
+func (fakeMutant) TokenChange() (token.Position, string, string) {
+	panic("not used in test")
+}
+
 func (fakeMutant) OrigSnippet() []byte {
 	panic("not used in test")
 }

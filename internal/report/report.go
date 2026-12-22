@@ -50,6 +50,8 @@ var (
 // and the time it took to discover and test them.
 type Results struct {
 	Module string
+	// Root is the module's root folder.
+	Root string
 	// CallingDir is the folder the run started in, relative to the module
 	// root; a mutant's file name is relative to it.
 	CallingDir string
@@ -96,8 +98,7 @@ type TestMapStats struct {
 }
 
 type reportStatus struct {
-	files        map[string][]internal.Mutation
-	sarifResults []sarifObject
+	files map[string][]internal.Mutation
 
 	results Results
 	verdict internal.Verdict
@@ -134,14 +135,8 @@ func newReport(results Results) *reportStatus {
 		total:              len(results.Mutants),
 	}
 	rep.files = make(map[string][]internal.Mutation)
-	if filepath.Ext(configuration.Get[string](configuration.UnleashOutputKey)) == ".sarif" {
-		rep.sarifResults = []sarifObject{}
-	}
 	for _, m := range results.Mutants {
 		original, mutated := changedLines(m)
-		if rep.sarifResults != nil && m.Status() == mutator.Lived {
-			rep.sarifResults = append(rep.sarifResults, sarifResult(results.CallingDir, m, original, mutated))
-		}
 		rep.files[m.Position().Filename] = append(rep.files[m.Position().Filename], internal.Mutation{
 			ID:        m.ID(),
 			Package:   m.Pkg(),
@@ -394,8 +389,8 @@ var stdout io.Writer = os.Stdout
 
 func (r *reportStatus) fileReport() error {
 	if output := configuration.Get[string](configuration.UnleashOutputKey); output != "" {
-		if r.sarifResults != nil {
-			return writeReport(output, sarifReport(r.sarifResults))
+		if filepath.Ext(output) == ".sarif" {
+			return writeReport(output, sarifReport(r.results))
 		}
 
 		files := make([]internal.OutputFile, 0, len(r.files))

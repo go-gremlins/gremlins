@@ -217,6 +217,10 @@ func (m *mutantStub) Apply(_ string) (string, error) {
 	return m.overlay, nil
 }
 
+func (*mutantStub) TokenChange() (token.Position, string, string) {
+	return token.Position{}, "", ""
+}
+
 func (*mutantStub) OrigSnippet() []byte {
 	return nil
 }

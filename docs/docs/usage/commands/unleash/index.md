@@ -703,11 +703,14 @@ gremlins unleash --output=output.json
 gremlins unleash --diff origin/main -o mutants.sarif
 ```
 
-The second command reports one result per LIVED mutant on a changed line. Each result names the mutator as
-the rule and shows the original and mutated code. A mutant run with [schemata](#schemata) shows the operator
-change. File paths start at the module root. Lines and columns start at one, and columns count Unicode code points.
-The [mutant ID](#mutant-ids) is the `primaryLocationLineHash` in `partialFingerprints`. With no survivors the
-results array is empty. The run keeps its usual exit code.
+The second command reports one result per LIVED mutant on a changed line, for tools such as GitHub code scanning. The
+rule is the mutator, with a link to its page in these docs, and the message names the operator before and after. File
+paths start at the root of the git or jj repository, or at the module root outside one. Columns count Unicode code
+points. The [mutant ID](#mutant-ids) is the `primaryLocationLineHash` in `partialFingerprints`.
+
+The SARIF report leaves out every other mutant, such as those that are NOT COVERED, TIMED OUT, ERRORED or FLAKY, and the
+verdict of the run. A [dry run](#dry-run) writes an empty list of results, the same as a run with no survivors, so rely
+on the [exit code](#exit-codes) to know whether a run passed, and don't upload the report of a dry run.
 
 With `-`, the report goes to standard output and the run's progress to standard error, so a script or an agent
 can pipe it without a temporary file:

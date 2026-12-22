@@ -513,8 +513,8 @@ func TestRunReportsTheFolderItStartedIn(t *testing.T) {
 
 	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(mapFS))
 	res := mut.Run(context.Background())
-	if res.CallingDir != "internal/billing" {
-		t.Errorf("want the calling dir internal/billing, got %q", res.CallingDir)
+	if res.CallingDir != "internal/billing" || res.Root != mod.Root {
+		t.Errorf("want the calling dir internal/billing in %s, got %q in %q", mod.Root, res.CallingDir, res.Root)
 	}
 }
 

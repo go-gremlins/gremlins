@@ -17,53 +17,95 @@
 package report
 
 import (
-	"go/token"
+	"fmt"
 	"net/url"
 	"path/filepath"
 
+	"github.com/go-gremlins/gremlins/internal/diff"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
+const mutationDocs = "https://gremlins.dev/latest/usage/mutations/"
+
+// sarifRules describes each mutator, with the name of its page in the docs.
+var sarifRules = map[mutator.Type]struct{ page, title, change string }{
+	mutator.ArithmeticBase:           {"arithmetic_base", "Arithmetic base", "Replaces an arithmetic operator with another, such as + with -."},
+	mutator.ConditionalsBoundary:     {"conditionals_boundary", "Conditionals boundary", "Moves the boundary of a comparison, such as > to >=."},
+	mutator.ConditionalsNegation:     {"conditionals_negation", "Conditionals negation", "Negates a comparison, such as == to !=."},
+	mutator.IncrementDecrement:       {"increment_decrement", "Increment decrement", "Swaps ++ and --."},
+	mutator.InvertAssignments:        {"invert_assignments", "Invert assignments", "Replaces an arithmetic assignment with another, such as += with -=."},
+	mutator.InvertBitwise:            {"invert_bitwise", "Invert bitwise", "Replaces a bitwise operator with another, such as & with |."},
+	mutator.InvertBitwiseAssignments: {"invert_bitwise_assignments", "Invert bitwise assignments", "Replaces a bitwise assignment with another, such as &= with |=."},
+	mutator.InvertLogical:            {"invert_logical", "Invert logical operators", "Swaps && and ||."},
+	mutator.InvertLoopControl:        {"invert_loop", "Invert loop control", "Swaps break and continue."},
+	mutator.InvertNegatives:          {"invert_negatives", "Invert negatives", "Replaces a minus sign with a plus, such as -x with +x."},
+	mutator.RemoveSelfAssignments:    {"remove_self_assignments", "Remove self-assignments", "Drops the operation from an assignment, such as += to =."},
+}
+
 type sarifObject map[string]any
 
-type tokenChange interface {
-	TokenChange() (token.Position, string, string)
+func sarifText(text string) sarifObject {
+	return sarifObject{"text": text}
 }
 
-func sarifResult(dir string, m mutator.Mutator, before, after string) sarifObject {
-	pos := m.Position()
-	if tm, ok := m.(tokenChange); ok {
-		var original, replacement string
-		pos, original, replacement = tm.TokenChange()
-		if before == "" {
-			before, after = original, replacement
+func sarifReport(results Results) sarifObject {
+	rules := make([]sarifObject, 0, len(mutator.Types))
+	for _, mt := range mutator.Types {
+		rules = append(rules, sarifRule(mt))
+	}
+	// Code scanning reads paths from the root of the repository. Outside one,
+	// they start at the module root.
+	dir, _ := diff.RepoDir(results.Root)
+	dir = filepath.Join(dir, results.CallingDir)
+	survivors := []sarifObject{}
+	for _, m := range results.Mutants {
+		if m.Status() == mutator.Lived {
+			survivors = append(survivors, sarifResult(dir, m))
 		}
 	}
-	path := filepath.ToSlash(filepath.Join(dir, pos.Filename))
-	uri := url.URL{Path: path}
-	location := sarifObject{
-		"artifactLocation": sarifObject{"uri": uri.String()},
-		"region":           sarifObject{"startLine": pos.Line, "startColumn": pos.Column},
-	}
 
 	return sarifObject{
-		"ruleId": m.Type().String(),
-		"message": sarifObject{
-			"text":      "Tests passed after changing {0} to {1}.",
-			"arguments": []string{before, after},
-		},
-		"partialFingerprints": sarifObject{"primaryLocationLineHash": m.ID()},
-		"locations":           []sarifObject{{"physicalLocation": location}},
+		"$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+		"version": "2.1.0",
+		"runs": []sarifObject{{
+			"tool":       sarifObject{"driver": sarifObject{"name": "Gremlins", "rules": rules}},
+			"columnKind": "unicodeCodePoints",
+			"results":    survivors,
+		}},
 	}
 }
 
-func sarifReport(results []sarifObject) sarifObject {
+func sarifRule(mt mutator.Type) sarifObject {
+	const help = "The tests pass with this change. Add one that fails with it."
+	rule := sarifRules[mt]
+	link := mutationDocs + rule.page + "/"
+
 	return sarifObject{
-		"version": "2.1.0",
-		"runs": []sarifObject{{
-			"tool":       sarifObject{"driver": sarifObject{"name": "Gremlins"}},
-			"columnKind": "unicodeCodePoints",
-			"results":    results,
-		}},
+		"id":               mt.String(),
+		"shortDescription": sarifText(rule.title),
+		"fullDescription":  sarifText(rule.change),
+		"helpUri":          link,
+		"help": sarifObject{
+			"text":     fmt.Sprintf("%s See %s", help, link),
+			"markdown": fmt.Sprintf("%s See [%s](%s).", help, rule.title, link),
+		},
+	}
+}
+
+func sarifResult(dir string, m mutator.Mutator) sarifObject {
+	pos, before, after := m.TokenChange()
+	uri := url.URL{Path: filepath.ToSlash(filepath.Join(dir, pos.Filename))}
+
+	return sarifObject{
+		"ruleId":              m.Type().String(),
+		"message":             sarifText(fmt.Sprintf("Tests passed after changing %s to %s.", before, after)),
+		"partialFingerprints": sarifObject{"primaryLocationLineHash": m.ID()},
+		"locations": []sarifObject{{"physicalLocation": sarifObject{
+			"artifactLocation": sarifObject{"uri": uri.String()},
+			"region": sarifObject{
+				"startLine": pos.Line, "startColumn": pos.Column,
+				"endLine": pos.Line, "endColumn": pos.Column + len(before),
+			},
+		}}},
 	}
 }
