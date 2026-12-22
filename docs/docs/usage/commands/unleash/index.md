@@ -30,6 +30,7 @@ only count as not covered. To test such a file, run Gremlins where it is built, 
 ## Exit codes
 
 Every exit code `unleash` uses. Scripts and agents can rely on them: a code keeps its meaning across releases.
+See [What stays stable](../../../stability.md#exit-codes).
 
 | Code | Meaning                                                                                                                  |
 |------|--------------------------------------------------------------------------------------------------------------------------|
@@ -77,7 +78,8 @@ declared name for a package-level `var`, `const` or `type`); the mutant type; an
 type in that function in source order. The ID stays the same across runs, whatever directory Gremlins is run from,
 and across edits outside the function, including ones that move its lines. It changes when the file is renamed or
 moved, when the function or its receiver type is renamed, or when a mutant of the same type is added or removed
-earlier in the same function.
+earlier in the same function. An upgrade of Gremlins can also change it: see
+[What stays stable](../../../stability.md#mutant-ids).
 
 ## Why a mutant is NOT COVERED
 
@@ -851,8 +853,9 @@ The JSON report has this structure:
 
 [//]: # (@formatter:on)
 
-1. The version of this format. Fields may be added within a version; it changes only when a field is removed or
-   changes meaning.
+1. The version of this format. It works like a major version number: it goes up only when a field is removed, renamed
+   or changes meaning, or when an existing value is removed or renamed. A minor release of Gremlins can add fields and
+   values without changing it. See [What stays stable](../../../stability.md#json-report).
 2. This is a percentage expressed as floating point number.
 3. This is a percentage expressed as floating point number.
 4. Every mutant in `files`, whatever its status. The `mutants_*` status counts add up to it.
