@@ -36,8 +36,6 @@ type NodeToken struct {
 	// sub is read once here: workers write mutated tokens into the shared AST
 	// while the walk goes on, so fits must not read the token later.
 	sub bool
-
-	runeColumn int
 }
 
 // NewTokenNode checks if the ast.Node implementation is supported by

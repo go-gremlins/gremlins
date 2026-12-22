@@ -41,6 +41,8 @@ import (
 //     ran past their -timeout: they started, and did not finish.
 //   - Flaky means that the tests killed the TokenMutant, but a rerun of them
 //     with --confirm-kills passed.
+//   - Equivalent means that the TokenMutant lived, and --detect-equivalent found
+//     that it compiles to the same code as the original, so no test can kill it.
 type Status int
 
 // Currently supported MutantStatus.
@@ -55,6 +57,7 @@ const (
 	Errored
 	RunTimedOut
 	Flaky
+	Equivalent
 )
 
 // Statuses allows to iterate over Status.
@@ -69,6 +72,7 @@ var Statuses = []Status{
 	Errored,
 	RunTimedOut,
 	Flaky,
+	Equivalent,
 }
 
 func (ms Status) String() string {
@@ -93,6 +97,8 @@ func (ms Status) String() string {
 		return "RUN TIMED OUT"
 	case Flaky:
 		return "FLAKY"
+	case Equivalent:
+		return "EQUIVALENT"
 	default:
 		panic("this should not happen")
 	}
@@ -209,6 +215,22 @@ var RenamedTypes = []RenamedType{
 	{Old: "INVERT_LOOPCTRL", Type: InvertLoopControl},
 }
 
+// Change is the edit a Mutator makes to its source file: Text takes the place
+// of Source[From:To].
+type Change struct {
+	// File is the file that is changed, whatever a //line directive in it
+	// says. Like the name in a Position, it is relative to the directory the
+	// run started in.
+	File string
+	Text string
+	// Source is the file as it was when the Mutator was found.
+	Source   []byte
+	From, To int
+	// Old and New are the operator before and after, without the parentheses
+	// Text can hold.
+	Old, New token.Token
+}
+
 // Mutator represents a possible mutation of the source code.
 type Mutator interface {
 	// ID returns the mutant's stable ID: path:function:TYPE#n, with the path
@@ -239,10 +261,6 @@ type Mutator interface {
 	// EndPosition returns the token.Position where the mutated token ends.
 	EndPosition() token.Position
 
-	// TokenChange returns where the mutated token is in the file on disk, with
-	// the column in Unicode code points, and the token before and after.
-	TokenChange() (token.Position, string, string)
-
 	// Pos returns the token.Pos of the Mutator.
 	Pos() token.Pos
 
@@ -267,6 +285,9 @@ type Mutator interface {
 
 	// MutatedSnippet returns the mutated code snippet around the mutation point.
 	MutatedSnippet() []byte
+
+	// Change returns what the Mutator changes in its source file.
+	Change() Change
 
 	// TestsRun returns the tests that were run against the Mutator, empty when
 	// the whole test suite of its package ran.

@@ -30,28 +30,32 @@ import (
 
 // The formats of --output.
 const (
-	formatJSON  = "json"
-	formatJSONL = "jsonl"
-	formatSARIF = "sarif"
+	formatJSON     = "json"
+	formatJSONL    = "jsonl"
+	formatElements = "elements"
+	formatHTML     = "html"
+	formatSARIF    = "sarif"
 )
 
 // OutputFormat returns the format --output is written in: --output-format, or
 // without it the one the file's extension names, JSON for any other.
 func OutputFormat() (string, error) {
 	switch f := configuration.Get[string](configuration.UnleashOutputFormatKey); f {
-	case formatJSON, formatJSONL, formatSARIF:
+	case formatJSON, formatJSONL, formatElements, formatHTML, formatSARIF:
 		return f, nil
 	case "":
 		switch filepath.Ext(configuration.Get[string](configuration.UnleashOutputKey)) {
-		case "." + formatJSONL:
+		case ".jsonl":
 			return formatJSONL, nil
-		case "." + formatSARIF:
+		case ".html", ".htm":
+			return formatHTML, nil
+		case ".sarif":
 			return formatSARIF, nil
 		default:
 			return formatJSON, nil
 		}
 	default:
-		return "", fmt.Errorf("--output-format: unknown format %q, want json, jsonl or sarif", f)
+		return "", fmt.Errorf("--output-format: unknown format %q, want json, jsonl, elements, html or sarif", f)
 	}
 }
 
@@ -105,7 +109,8 @@ func (s *Stream) Mutant(m mutator.Mutator) {
 	})
 }
 
-// Close closes the file the Stream writes, if it has opened it.
+// Close closes the file of a run that ends without its report, if the Stream
+// has opened it.
 func (s *Stream) Close() error {
 	if s == nil || s.w == nil {
 		return nil
@@ -114,9 +119,13 @@ func (s *Stream) Close() error {
 	return s.w.Close()
 }
 
-// finish writes the run's line, and returns the first error of the stream.
+// finish writes the run's line and closes the file, since a failed write may
+// only show then. It returns the first error of the stream.
 func (s *Stream) finish(result internal.OutputResult) error {
 	s.write(internal.RunLine{Event: internal.EventRun, OutputResult: result})
+	if s.err == nil {
+		s.err = s.w.Close()
+	}
 	if s.err != nil {
 		return fmt.Errorf("impossible to write the --output report: %w", s.err)
 	}

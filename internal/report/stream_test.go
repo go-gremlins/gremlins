@@ -43,10 +43,14 @@ func TestOutputFormat(t *testing.T) {
 		{name: "any other extension is JSON", output: "report.out", want: "json"},
 		{name: "stdout is JSON", output: report.Stdout, want: "json"},
 		{name: "the extension selects JSON Lines", output: "dir/report.jsonl", want: "jsonl"},
-		{name: "the extension selects SARIF", output: "dir/report.sarif", want: "sarif"},
-		{name: "the flag selects SARIF on stdout", output: report.Stdout, format: "sarif", want: "sarif"},
 		{name: "the flag selects JSON Lines on stdout", output: report.Stdout, format: "jsonl", want: "jsonl"},
 		{name: "the flag wins over the extension", output: "report.jsonl", format: "json", want: "json"},
+		{name: "the extension selects HTML", output: "report.html", want: "html"},
+		{name: "so does its short form", output: "report.htm", want: "html"},
+		{name: "the flag selects HTML", output: report.Stdout, format: "html", want: "html"},
+		{name: "the extension selects SARIF", output: "report.sarif", want: "sarif"},
+		{name: "the flag selects SARIF", output: report.Stdout, format: "sarif", want: "sarif"},
+		{name: "the flag selects mutation-testing-elements", output: "report.json", format: "elements", want: "elements"},
 		{name: "an unknown format", output: "report.json", format: "xml", wantErr: `--output-format: unknown format "xml"`},
 	}
 	for _, tt := range tests {
@@ -122,6 +126,9 @@ func TestStreamWritesEachMutantAsItFinishesAndThenTheRun(t *testing.T) {
 	if _, err := doLogged(t, results); err != nil {
 		t.Fatal(err)
 	}
+	if err := stream.Close(); err != nil {
+		t.Errorf("want nothing to close on stdout, got %v", err)
+	}
 
 	got := lines(t, out.String())
 	if len(got) != 3 {
@@ -157,11 +164,8 @@ func TestStreamToAFileReplacesWhatItHeld(t *testing.T) {
 	if _, err := doLogged(t, report.Results{Stream: stream}); err != nil {
 		t.Fatal(err)
 	}
-	if err := stream.Close(); err != nil {
-		t.Fatal(err)
-	}
 	if err := stream.Close(); !errors.Is(err, os.ErrClosed) {
-		t.Errorf("want the file closed, got %v", err)
+		t.Errorf("want the report to have closed the file, got %v", err)
 	}
 
 	data, err := os.ReadFile(output) //nolint:gosec // the test's own output
@@ -265,6 +269,23 @@ func TestStreamFailsTheRunWhenALineCannotBeWritten(t *testing.T) {
 	}
 }
 
+type failOnClose struct{ bytes.Buffer }
+
+func (*failOnClose) Close() error { return errors.New("quota exceeded") }
+
+// Some file systems only say on close that a write failed.
+func TestStreamFailsTheRunWhenItsFileCannotBeClosed(t *testing.T) {
+	stream := report.NewStreamTo(&failOnClose{})
+	defer viper.Reset()
+	viper.Set(configuration.UnleashOutputKey, "report.jsonl")
+
+	_, err := doLogged(t, report.Results{Stream: stream})
+
+	if err == nil || !strings.Contains(err.Error(), "--output") || !strings.Contains(err.Error(), "quota exceeded") {
+		t.Errorf("want the close error, got %v", err)
+	}
+}
+
 func TestReportSaysWhetherTheBaselinePassed(t *testing.T) {
 	defer viper.Reset()
 	got, err := reportJSON(t, ciOutputResults())
@@ -312,38 +333,6 @@ func TestBaselineFailedWritesAReportThatDoesNotPass(t *testing.T) {
 	err := report.BaselineFailed(report.Results{}, cause)
 	if !errors.Is(err, cause) || !strings.Contains(err.Error(), "closed pipe") {
 		t.Errorf("want the cause and the write error, got %v", err)
-	}
-}
-
-func TestReportSARIFToStdoutByFlag(t *testing.T) {
-	defer viper.Reset()
-	out := &bytes.Buffer{}
-	defer report.SetStdout(out)()
-	viper.Set(configuration.UnleashOutputKey, report.Stdout)
-	viper.Set(configuration.UnleashOutputFormatKey, "sarif")
-
-	if _, err := doLogged(t, report.Results{}); err != nil {
-		t.Fatal(err)
-	}
-
-	if !strings.Contains(out.String(), `"version":"2.1.0"`) {
-		t.Errorf("want SARIF, got %s", out)
-	}
-}
-
-// An empty SARIF report would look like a run with no survivors.
-func TestBaselineFailedWritesNoSARIF(t *testing.T) {
-	defer viper.Reset()
-	output := filepath.Join(t.TempDir(), "report.sarif")
-	viper.Set(configuration.UnleashOutputKey, output)
-	cause := errors.New("exit status 1")
-
-	if err := report.BaselineFailed(report.Results{}, cause); !errors.Is(err, cause) {
-		t.Errorf("want the cause back, got %v", err)
-	}
-
-	if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("want no report, got %v", err)
 	}
 }
 

@@ -82,6 +82,7 @@ const (
 	paramTestMapWorkers     = "test-map-workers"
 	paramFailOn             = "fail-on"
 	paramConfirmKills       = "confirm-kills"
+	paramDetectEquivalent   = "detect-equivalent"
 	paramTimeoutMin         = "timeout-min"
 	paramTimeoutMax         = "timeout-max"
 	paramCompileAllowance   = "compile-allowance"
@@ -365,10 +366,8 @@ func selectMutants(mod gomodule.GoModule, prefixes []string) (gomodule.GoModule,
 	if err != nil {
 		return mod, sel, fmt.Errorf("cannot list the module's mutants for --%s: %w", paramMutant, err)
 	}
-	files := map[string]string{}
 	var ids []string
 	for _, m := range found {
-		files[m.ID()] = m.Position().Filename
 		ids = append(ids, m.ID())
 	}
 	for _, prefix := range prefixes {
@@ -377,7 +376,9 @@ func selectMutants(mod gomodule.GoModule, prefixes []string) (gomodule.GoModule,
 			return mod, sel, err
 		}
 		sel.ids = append(sel.ids, id)
-		if dir := path.Dir(files[id]); !slices.Contains(sel.dirs, dir) {
+		// Not from the mutant's Position: a //line directive can move that.
+		file, _, _ := strings.Cut(id, ":")
+		if dir := path.Dir(file); !slices.Contains(sel.dirs, dir) {
 			sel.dirs = append(sel.dirs, dir)
 		}
 	}
@@ -710,7 +711,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 
 	fls := []*flags.Flag{
 		{Name: paramDryRun, CfgKey: configuration.UnleashDryRunKey, Shorthand: "d", DefaultV: false, Usage: "find mutations but do not executes tests"},
-		{Name: paramOutputStatuses, CfgKey: configuration.UnleashOutputStatusesKey, DefaultV: "", Usage: "print only statuses from this flag, allowed values - 'lctkvsref'"},
+		{Name: paramOutputStatuses, CfgKey: configuration.UnleashOutputStatusesKey, DefaultV: "", Usage: "print only statuses from this flag, allowed values - 'lctkvsrefq'"},
 		{Name: paramOutputDiffStatuses, CfgKey: configuration.UnleashOutputDiffStatusesKey, DefaultV: "", Usage: "print diff for mutants with these statuses, allowed values - 'lk'"},
 		{Name: paramBuildTags, CfgKey: configuration.UnleashTagsKey, Shorthand: "t", DefaultV: "", Usage: "a comma-separated list of build tags"},
 		{Name: paramCoverPackages, CfgKey: configuration.UnleashCoverPkgKey, DefaultV: "", Usage: "a comma-separated list of patterns of the packages whose code the coverage run measures in every test; empty means each test measures its own package"},
@@ -719,7 +720,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramCoverageProfileOut, CfgKey: configuration.UnleashCoverageProfileOutKey, DefaultV: "", Usage: "save the coverage profile of a green run here, with a fingerprint of the tree, for a later --coverage-profile"},
 		{Name: paramDiff, CfgKey: configuration.UnleashDiffRef, Shorthand: "D", DefaultV: "", Usage: "diff base: a git ref, or a jj revision in a jj repository"},
 		{Name: paramOutput, CfgKey: configuration.UnleashOutputKey, Shorthand: "o", DefaultV: "", Usage: "set the output file for machine readable results, - for stdout"},
-		{Name: paramOutputFormat, CfgKey: configuration.UnleashOutputFormatKey, DefaultV: "", Usage: "the format of --output, allowed values - 'json', 'jsonl' for one line per mutant as it finishes, 'sarif' for the LIVED mutants as SARIF 2.1.0; empty means by the file's extension, json for any but .jsonl and .sarif"},
+		{Name: paramOutputFormat, CfgKey: configuration.UnleashOutputFormatKey, DefaultV: "", Usage: "the format of --output, allowed values - 'json', 'jsonl' for one line per mutant as it finishes, 'elements' for the mutation-testing-elements JSON that Stryker uses, 'html' for a page to open in a browser, 'sarif' for the LIVED mutants as SARIF 2.1.0; empty means by the file's extension, .jsonl, .html or .sarif, json for any other"},
 		{Name: paramCIOutput, CfgKey: configuration.UnleashCIOutputKey, DefaultV: "", Usage: "append the results as key=value lines to this file; meant for gremlins-action, which passes $GITHUB_OUTPUT"},
 		{Name: paramIntegrationMode, CfgKey: configuration.UnleashIntegrationMode, Shorthand: "i", DefaultV: false, Usage: "makes Gremlins run the complete test suite for each mutation"},
 		{Name: paramExcludeFiles, CfgKey: configuration.UnleashExcludeFiles, Shorthand: "E", DefaultV: []string{}, Usage: "leave out the files whose path from the module root matches this regexp; repeat the flag for several"},
@@ -733,6 +734,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramTestMemoryLimit, CfgKey: configuration.UnleashTestMemoryLimitKey, DefaultV: "", Usage: "cap on the resident memory of each mutant's go test and test binary, in bytes with an optional M or G suffix (e.g. 2G); a run over it is ended and the mutant is ERRORED. Not enforced on Windows; empty or 0 means no limit"},
 		{Name: paramFailOn, CfgKey: configuration.UnleashFailOnKey, DefaultV: "", Usage: "a comma-separated list of statuses that fail the run when any mutant ends in one, allowed values - 'timed-out', 'errored', 'flaky'"},
 		{Name: paramConfirmKills, CfgKey: configuration.UnleashConfirmKillsKey, DefaultV: 0, Usage: "run a KILLED mutant's tests this many more times; a mutant a rerun passes is FLAKY instead, and one a rerun reaches no verdict on keeps that status. 0 is off"},
+		{Name: paramDetectEquivalent, CfgKey: configuration.UnleashDetectEquivalentKey, DefaultV: false, Usage: "compile each LIVED mutant once more, and report it as EQUIVALENT, left out of test efficacy, when the compiler makes the same code of it as of the original"},
 		{Name: paramCrossPackage, CfgKey: configuration.UnleashCrossPackageKey, DefaultV: false, Usage: "also run the tests of the packages that depend on the mutated one"},
 		{Name: paramTestSelection, CfgKey: configuration.UnleashTestSelectionKey, DefaultV: true, Usage: "run only the tests that execute the mutated line"},
 		{Name: paramTestMapDir, CfgKey: configuration.UnleashTestMapDirKey, DefaultV: "", Usage: "keep the map of which tests execute which lines, which --test-selection uses, under this directory, in gremlins/testmap; empty means the user cache directory"},

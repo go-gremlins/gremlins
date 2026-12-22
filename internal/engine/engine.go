@@ -33,7 +33,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/go-gremlins/gremlins/internal/coverage"
 	"github.com/go-gremlins/gremlins/internal/diff"
@@ -327,26 +326,16 @@ func (mu *Engine) runOnFile(fileName string) {
 	}) {
 		return
 	}
-	source, err := mu.fs.Open(fileName)
+	src, err := fs.ReadFile(mu.fs, fileName)
 	if err != nil {
-		log.Errorf("could not open %s, skipping: %v\n", fileName, err)
+		log.Errorf("could not read %s, skipping: %v\n", fileName, err)
 
 		return
 	}
 	set := token.NewFileSet()
-	src, err := io.ReadAll(source)
-	_ = source.Close()
-	var file *ast.File
-	if err == nil {
-		file, err = parser.ParseFile(set, fileName, src, parser.ParseComments)
-	}
-	if file == nil {
-		// ParseFile returns a partial AST for recoverable syntax errors; a nil
-		// file means the source was too broken to produce anything.
-		log.Errorf("could not parse %s, skipping: %v\n", fileName, err)
-
-		return
-	}
+	// Given the source, ParseFile always returns an AST, a partial one for a
+	// file with syntax errors.
+	file, _ := parser.ParseFile(set, fileName, src, parser.ParseComments)
 
 	evaluated := append(evaluatedCases(set, file, mu.codeData.Cov), funcLitGaps(set, file, mu.codeData.Cov)...)
 	// Package-level declarations run when the package is initialised, before any of its tests.
@@ -358,7 +347,6 @@ func (mu *Engine) runOnFile(fileName string) {
 	ids := newMutantIDs(idPath)
 	calls := mu.excludedCalls.callsIn(file)
 
-	var previous token.Position
 	skip := map[ast.Node]bool{}
 	for _, scope := range declScopes(file) {
 		ids.decl = scope.name
@@ -376,30 +364,11 @@ func (mu *Engine) runOnFile(fileName string) {
 			if !ok {
 				return true
 			}
-			pos := set.PositionFor(n.TokPos, false)
-			pos.Column = runeColumn(src, previous, pos)
-			n.runeColumn = pos.Column
-			previous = pos
-			mu.findMutations(fileName, set, file, n, evaluated, reasons, directives, calls, ids)
+			mu.findMutations(fileName, src, set, file, n, evaluated, reasons, directives, calls, ids)
 
 			return true
 		})
 	}
-}
-
-// Go counts bytes. Count code points from the last operator on the line
-// to avoid rescanning long expressions. The AST can visit operators in
-// either order.
-func runeColumn(src []byte, previous, pos token.Position) int {
-	if pos.Line != previous.Line {
-		return 1 + utf8.RuneCount(src[pos.Offset-pos.Column+1:pos.Offset])
-	}
-
-	end := max(pos.Offset, previous.Offset)
-	forward := utf8.RuneCount(src[previous.Offset:end])
-	backward := utf8.RuneCount(src[pos.Offset:end])
-
-	return previous.Column + forward - backward
 }
 
 // packageTested reports whether the tests of fileName's package ran: the package has a test file
@@ -462,7 +431,7 @@ func fieldTypes(fields *ast.FieldList) []ast.Expr {
 	return types
 }
 
-func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, evaluated []span, reasons []reasonSpan, directives *directiveIndex, calls []callArgs, ids *mutantIDs) {
+func (mu *Engine) findMutations(fileName string, src []byte, set *token.FileSet, file *ast.File, node *NodeToken, evaluated []span, reasons []reasonSpan, directives *directiveIndex, calls []callArgs, ids *mutantIDs) {
 	mutantTypes, ok := MutantTypesFor(node)
 	if !ok {
 		return
@@ -478,6 +447,7 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 		}
 		mutantType := mt
 		tm := NewTokenMutant(pkg, set, file, node)
+		tm.SetSource(src)
 		tm.SetType(mutantType)
 		tm.SetID(ids.next(mutantType))
 		tm.SetFunction(ids.decl)
@@ -652,7 +622,7 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 
 			continue
 		}
-		mu.report(m)
+		mu.report(ctx, m)
 		mutants = append(mutants, m)
 	}
 	mu.retryAlone(ctx, timedOut, newExecutor)
@@ -692,15 +662,16 @@ func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator, ne
 				m.SetRetried(true)
 			}
 		}
-		mu.report(m)
+		mu.report(ctx, m)
 	}
 }
 
-// report tells whoever follows the run that m has its final status.
-func (mu *Engine) report(m mutator.Mutator) {
+// report tells whoever follows the run that m has its final status. Once ctx is
+// done that may not be so: a mutant cut short comes back as SKIPPED.
+func (mu *Engine) report(ctx context.Context, m mutator.Mutator) {
 	mu.progress.Judged(m)
 	mu.logger.Mutant(m)
-	if mu.judged != nil {
+	if mu.judged != nil && ctx.Err() == nil {
 		mu.judged(m)
 	}
 }

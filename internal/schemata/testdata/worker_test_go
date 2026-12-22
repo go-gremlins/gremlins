@@ -1,0 +1,187 @@
+// The harness adds this file, with its package clause and the list workerFuncs,
+// to each fixture: it calls the fixture's functions with the values it reads.
+package fixture
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"reflect"
+	"runtime/metrics"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A mutant can make a loop append forever, which would take the machine's memory
+// before the run's time is up.
+func init() {
+	go func() {
+		mem := []metrics.Sample{{Name: "/memory/classes/total:bytes"}}
+		for ; ; time.Sleep(5 * time.Millisecond) {
+			if metrics.Read(mem); mem[0].Value.Uint64() > 1<<29 {
+				fmt.Fprintln(os.Stderr, "the harness's memory limit is reached")
+				os.Exit(3)
+			}
+		}
+	}()
+}
+
+// workerValues are what one call draws its arguments from, each kind in turn.
+type workerValues struct {
+	ints   [2]int64
+	uints  [2]uint64
+	floats [2]float64
+	strs   [2]string
+	bools  [2]bool
+	drawn  map[reflect.Kind]int
+	// operands are what the function arguments return.
+	operands []reflect.Value
+	printed  strings.Builder
+}
+
+// TestWorker reads one call per line, a function's index and the values, and
+// prints one quoted line with what the call did.
+func TestWorker(t *testing.T) {
+	if os.Getenv("GREMLINS_WORKER") == "" {
+		t.Skip("run by the harness")
+	}
+	in := bufio.NewScanner(os.Stdin)
+	in.Buffer(nil, 1<<28)
+	for in.Scan() {
+		v := &workerValues{drawn: map[reflect.Kind]int{}}
+		var fn int
+		if _, err := fmt.Sscanf(in.Text(), "%d %d %d %d %d %g %g %q %q %t %t", &fn, &v.ints[0], &v.ints[1], &v.uints[0], &v.uints[1],
+			&v.floats[0], &v.floats[1], &v.strs[0], &v.strs[1], &v.bools[0], &v.bools[1]); err != nil {
+			t.Fatalf("bad call %q: %v", in.Text(), err)
+		}
+		// The harness gives up on a call before this, unless it is gone.
+		orphan := time.AfterFunc(time.Minute, func() { os.Exit(1) })
+		fmt.Printf("%q\n", v.call(reflect.ValueOf(workerFuncs[fn])))
+		orphan.Stop()
+	}
+}
+
+// call calls f and returns the operands it called, its results or the value it
+// panicked with, and what it left in its arguments.
+func (v *workerValues) call(f reflect.Value) (out string) {
+	args := make([]reflect.Value, f.Type().NumIn())
+	for i := range args {
+		args[i] = v.value(f.Type().In(i), fmt.Sprint("arg", i))
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			out = fmt.Sprint(" panic: ", r)
+		}
+		for _, a := range append(args, v.operands...) {
+			out += " | " + workerShow(a)
+		}
+		out = v.printed.String() + out
+	}()
+	for _, r := range f.Call(args) {
+		out += " " + workerShow(r)
+	}
+
+	return out
+}
+
+// draw returns which of n values the next argument of kind k takes.
+func (v *workerValues) draw(k reflect.Kind, n int) int {
+	v.drawn[k]++
+
+	return (v.drawn[k] - 1) % n
+}
+
+func (v *workerValues) float() float64 {
+	return []float64{v.floats[0], v.floats[1], float64(v.ints[0]), float64(v.uints[0])}[v.draw(reflect.Float64, 4)]
+}
+
+func (v *workerValues) bool() bool {
+	return []bool{v.bools[0], v.bools[1], v.bools[0] != v.bools[1]}[v.draw(reflect.Bool, 3)]
+}
+
+// value returns the next argument of type t, wrapping a number to its size. A
+// function prints name each time it is called, and returns one value.
+func (v *workerValues) value(t reflect.Type, name string) reflect.Value {
+	x := reflect.New(t).Elem()
+	switch t.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		x.SetInt([]int64{v.ints[0], v.ints[1], int64(v.uints[0]), int64(v.uints[1])}[v.draw(reflect.Int, 4)])
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		x.SetUint([]uint64{v.uints[0], v.uints[1], uint64(v.ints[0]), uint64(v.ints[1])}[v.draw(reflect.Uint, 4)])
+	case reflect.Float32, reflect.Float64:
+		x.SetFloat(v.float())
+	case reflect.Complex64, reflect.Complex128:
+		x.SetComplex(complex(v.float(), v.float()))
+	case reflect.String:
+		x.SetString([]string{v.strs[0], v.strs[1], v.strs[0] + v.strs[1]}[v.draw(reflect.String, 3)])
+	case reflect.Bool:
+		x.SetBool(v.bool())
+	case reflect.Slice:
+		// Up to three elements, so that an index is often out of range.
+		for i := v.uints[0] % 4; i > 0; i-- {
+			x.Set(reflect.Append(x, v.value(t.Elem(), name)))
+		}
+	case reflect.Array:
+		for i := 0; i < t.Len(); i++ {
+			x.Index(i).Set(v.value(t.Elem(), name))
+		}
+	case reflect.Struct:
+		for i := 0; i < t.NumField(); i++ {
+			// An unexported field is set through its address.
+			f := x.Field(i)
+			reflect.NewAt(f.Type(), f.Addr().UnsafePointer()).Elem().Set(v.value(f.Type(), name))
+		}
+	case reflect.Pointer:
+		if !v.bool() {
+			x.Set(reflect.New(t.Elem()))
+			x.Elem().Set(v.value(t.Elem(), name))
+		}
+	case reflect.Map:
+		if !v.bool() {
+			x.Set(reflect.MakeMap(t))
+			x.SetMapIndex(v.value(t.Key(), name), v.value(t.Elem(), name))
+		}
+	case reflect.Func:
+		r := v.value(t.Out(0), name)
+		v.operands = append(v.operands, r)
+		x.Set(reflect.MakeFunc(t, func([]reflect.Value) []reflect.Value {
+			v.printed.WriteString(name + " ")
+
+			return []reflect.Value{r}
+		}))
+	default:
+		panic("the harness lets no " + t.String() + " through")
+	}
+
+	return x
+}
+
+// workerShow is x with its type, and what it points to rather than its address.
+// What an interface holds is shown with the type it has there.
+func workerShow(x reflect.Value) string {
+	if !x.IsValid() {
+		return "nil"
+	}
+	if err, ok := x.Interface().(error); ok && err != nil {
+		return fmt.Sprintf("%T(%v)", err, err)
+	}
+	if xs, ok := x.Interface().([]any); ok {
+		shown := make([]string, len(xs))
+		for i, v := range xs {
+			shown[i] = workerShow(reflect.ValueOf(v))
+		}
+
+		return "[" + strings.Join(shown, " ") + "]"
+	}
+	switch {
+	case x.Kind() == reflect.Func:
+		return "func"
+	case x.Kind() == reflect.Interface:
+		return workerShow(x.Elem())
+	case x.Kind() == reflect.Pointer && !x.IsNil():
+		return "&" + workerShow(x.Elem())
+	}
+
+	return fmt.Sprintf("%s(%#v)", x.Type(), x)
+}

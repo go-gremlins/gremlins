@@ -1,4 +1,4 @@
-// Package stmt is the fixture for TestStmtFormsBehave: one function per
+// Package stmt is the fixture for the statement forms: one function per
 // schemata statement form. Every plain token mutant the engine's type check
 // admits compiles.
 package stmt
@@ -85,7 +85,7 @@ L:
 
 // NestedSiteInLHS has the + site inside every arm.
 func NestedSiteInLHS(i int) []int {
-	a := []int{0, 0, 0, 0}
+	a := []int{1, 2, 3, 4}
 	a[i+1] += 2
 	return a
 }
@@ -242,8 +242,9 @@ func SimpleShiftConst(x uint, b uint8) ([]uint, map[int]uint, uint8, uint8) {
 // SimpleFloat and SimpleString cover the other element types.
 func SimpleFloat(x, y float64) (float64, map[string]float64) {
 	m := map[string]float64{"k": x}
-	for x /= y; ; {
-		break
+	done := false
+	for x /= y; !done; {
+		done = true
 	}
 	for done := false; !done; m["k"] *= y {
 		done = true
@@ -253,11 +254,11 @@ func SimpleFloat(x, y float64) (float64, map[string]float64) {
 
 func SimpleString(s, t string) (string, counts2) {
 	m := counts2{"k": s}
-	for s += t; ; {
-		break
+	done := false
+	for s += t; !done; {
+		done = true
 	}
-	for m["k"] += t; ; {
-		break
+	if m["k"] += t; done {
 	}
 	return s, m
 }

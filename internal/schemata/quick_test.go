@@ -32,18 +32,20 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/go-gremlins/gremlins/internal/gomodule"
+	"github.com/go-gremlins/gremlins/internal/mutator"
 	"github.com/go-gremlins/gremlins/internal/schemata"
 )
 
 // TestRewritePackageTypeChecksWithTheTags checks a package whose every file
 // needs a build tag: without the tag the type-check sees only the helper file,
-// and a rewrite that does not type-check would be placed.
+// and a rewrite that does not type-check would be placed. The site after the
+// dropped one keeps its place.
 func TestRewritePackageTypeChecksWithTheTags(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	for name, content := range map[string]string{
 		"go.mod": "module tagged\n\ngo 1.21\n",
-		"add.go": "//go:build schematag\n\npackage tagged\n\nfunc Add(a, b int) int { return a + b }\n",
+		"add.go": "//go:build schematag\n\npackage tagged\n\nfunc Add(a, b int) int { return a + b }\n\nfunc Sub(a, b int) int { return a - b }\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
@@ -59,14 +61,15 @@ func TestRewritePackageTypeChecksWithTheTags(t *testing.T) {
 		t.Fatalf("load: %v %v", err, pkgs)
 	}
 	_, placed, dropped := schemata.RewritePackageWith(context.Background(), pkgs[0], pkgSites(pkgs[0]), "schematag", breakTok(token.ADD))
-	if len(placed) != 0 || len(dropped) != 1 || !strings.Contains(dropped[0].Err.Error(), "undefined: _gremlinsNope") {
-		t.Errorf("placed %v, dropped %v; want the broken + dropped for its type error", placed, dropped)
+	if len(placed) != 1 || placed[0].Tok != token.SUB || len(dropped) != 1 || !strings.Contains(dropped[0].Err.Error(), "undefined: _gremlinsNope") {
+		t.Errorf("placed %v, dropped %v; want the - placed and the broken + dropped for its type error", placed, dropped)
 	}
 }
 
 // TestPrepareWithoutBuilding prepares a module through a build that only
 // writes an empty binary, and a null run that passes: the mutant is placed,
-// and its package's binary is the one the build wrote.
+// and its package's binary is the one the build wrote. A mutant outside the
+// module, listed first, does not stop the others.
 func TestPrepareWithoutBuilding(t *testing.T) {
 	t.Parallel()
 	dir := writeModule(t, map[string][]byte{
@@ -76,6 +79,8 @@ func TestPrepareWithoutBuilding(t *testing.T) {
 	})
 	mod := gomodule.GoModule{Name: "fixture", Root: dir, CallingDir: "."}
 	in := streamMutants(t, mod)
+	outside := movedMutant{Mutator: in[0], pkg: "elsewhere", file: filepath.Join(t.TempDir(), "x.go")}
+	in = slices.Insert(in, 0, mutator.Mutator(outside))
 	build := func(_ context.Context, _, _, overlay, bin, _, _ string, _ int) error {
 		if _, err := os.Stat(overlay); err != nil {
 			return err
@@ -110,6 +115,9 @@ func TestPrepareWithoutBuilding(t *testing.T) {
 		if r != "no test package selected" {
 			t.Errorf("q's mutant netted with %q, want no test package", r)
 		}
+	}
+	if r := g.reasons["elsewhere"]; len(r) != 1 || !strings.Contains(r[0], "is not under the module root") {
+		t.Errorf("mutant outside the module netted with %q, want it refused for that", r)
 	}
 	if len(g.netted["fixture/q"]) == 0 {
 		t.Error("q's mutants are not netted")

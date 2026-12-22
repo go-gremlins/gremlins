@@ -16,9 +16,6 @@
  *    limitations under the License.
  */
 
-// These tests build and run Go programs. The gremlins self-check runs a
-// package's tests once per mutant, so .gremlins.yaml leaves them out.
-
 package schemata_test
 
 import (
@@ -27,31 +24,131 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
-	"go/parser"
 	"go/token"
 	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/go-gremlins/gremlins/internal/engine"
-	"github.com/go-gremlins/gremlins/internal/mutator"
 	"github.com/go-gremlins/gremlins/internal/schemata"
 )
 
-// runFixture runs the fixture test binary bin and returns its output ending
+// TestSchemaMatchesPlain runs each fixture's own test in the original, in the
+// schema with no mutant on, and under each mutant in the schema and in its plain
+// build. The schema must print what the other prints, and exit as it does.
+func TestSchemaMatchesPlain(t *testing.T) {
+	skipBuilds(t)
+	t.Parallel()
+	for _, fx := range fixtures {
+		t.Run(fx.name, func(t *testing.T) {
+			t.Parallel()
+			h := harnessOf(t, fx)
+			checkMutants(t, fx, h)
+			original := runFixture(t, h.Original)
+			if again := runFixture(t, h.Original); !bytes.Equal(again, original) {
+				t.Fatalf("the original printed\n%s\nand then\n%s", original, again)
+			}
+			for _, line := range fx.prints {
+				if !bytes.Contains(original, []byte(line+"\n")) {
+					t.Errorf("the original does not print %q:\n%s", line, original)
+				}
+			}
+			t.Run("id0", func(t *testing.T) {
+				t.Parallel()
+				got, reached := runSchema(t, h.Schema, 0)
+				if !bytes.Equal(got, original) {
+					t.Errorf("the schema without a mutant printed\n%s\nthe original printed\n%s", got, original)
+				}
+				if reached {
+					t.Error("the schema without a mutant reported a site reached")
+				}
+			})
+			silent := make([]bool, len(h.Mutants))
+			// The group ends when its parallel tests have.
+			t.Run("mutants", func(t *testing.T) {
+				for i, m := range h.Mutants {
+					t.Run(m.String(), func(t *testing.T) {
+						t.Parallel()
+						want := runFixture(t, m.Plain)
+						silent[i] = bytes.Equal(want, original)
+						got, reached := runSchema(t, h.Schema, m.ID)
+						if !bytes.Equal(got, want) {
+							t.Errorf("the schema printed\n%s\nthe plain mutant printed\n%s", got, want)
+						}
+						if !reached && !bytes.Equal(got, original) {
+							t.Error("the mutant changed the output without reporting its site reached")
+						}
+					})
+				}
+			})
+			checkSilent(t, fx, h, silent)
+		})
+	}
+}
+
+// checkMutants requires h to hold the mutants fx says it does, and to refuse
+// only the ones fx says it does.
+func checkMutants(t *testing.T, fx fixture, h *harness) {
+	t.Helper()
+	count := map[string]int{}
+	for _, m := range h.Mutants {
+		count[m.Type.String()]++
+		count[m.Function+" "+m.Type.String()]++
+	}
+	for _, mt := range fx.mutators {
+		if count[mt.String()] == 0 {
+			t.Errorf("the schema runs no %s mutant: give it a form, or a reason in perMutantOnly", mt)
+		}
+	}
+	for site, want := range fx.mutants {
+		if count[site] != want {
+			t.Errorf("the schema runs %d mutants of %s, want %d", count[site], site, want)
+		}
+	}
+	if !maps.Equal(h.Refused, fx.refused) {
+		t.Errorf("the schema has no form for %v, want %v", h.Refused, fx.refused)
+	}
+}
+
+// checkSilent requires the mutants of h that print what the original prints,
+// which silent marks, to be the ones fx says do.
+func checkSilent(t *testing.T, fx fixture, h *harness, silent []bool) {
+	t.Helper()
+	found := map[string][]string{}
+	for i, m := range h.Mutants {
+		if silent[i] {
+			site := m.Function + " " + m.Type.String()
+			found[site] = append(found[site], m.String())
+		}
+	}
+	for site, muts := range found {
+		if len(muts) != fx.silent[site] {
+			t.Errorf("%d mutants of %s print what the original prints, want %d: "+
+				"have TestPrint call it with values that tell them apart, or add them to silent: %v",
+				len(muts), site, fx.silent[site], muts)
+		}
+	}
+	for site, want := range fx.silent {
+		if len(found[site]) == 0 {
+			t.Errorf("no mutant of %s prints what the original prints, want %d", site, want)
+		}
+	}
+}
+
+// runFixture runs TestPrint in the fixture test binary bin and returns its output ending
 // in its exit code, which gremlins judges a mutant by: a mutant that panics
 // or exits must do so in the schema as in the plain mutant.
 func runFixture(t *testing.T, bin string, env ...string) []byte {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "-test.run=^TestPrint$", "-test.timeout=50s")
+	cmd := exec.CommandContext(ctx, bin, "-test.run=^TestPrint$", "-test.timeout=20s")
 	cmd.Env = append(withoutMutant(), env...)
 	out, err := cmd.CombinedOutput()
 	var exit *exec.ExitError
@@ -59,12 +156,16 @@ func runFixture(t *testing.T, bin string, env ...string) []byte {
 		t.Fatalf("run %s: %v\n%s", bin, err, out)
 	}
 
-	// A panic's stack differs between two builds; its message does not.
+	if cmd.ProcessState.ExitCode() == memoryExit || bytes.Contains(out, []byte("panic: test timed out")) {
+		t.Fatalf("%s does not end: a fixture's functions must, under every mutant\n%.2000s", bin, out)
+	}
+
+	// A panic's stack differs between two builds.
 	if i := bytes.Index(out, []byte("\ngoroutine ")); i >= 0 {
 		out = out[:i+1]
 	}
 
-	return fmt.Appendf(out, "exit code %d\n", cmd.ProcessState.ExitCode())
+	return fmt.Appendf(anyPanic(out), "exit code %d\n", cmd.ProcessState.ExitCode())
 }
 
 // runSchema runs the schema binary bin with mutant id switched on, and
@@ -78,106 +179,17 @@ func runSchema(t *testing.T, bin string, id int) ([]byte, bool) {
 	return out, err == nil
 }
 
-// checkReach fails the test when a mutant changed the output without its
-// site reporting itself reached, or reported reached with no mutant on.
-func checkReach(t *testing.T, id int, reached bool, got, orig []byte) {
+var panicMessage = regexp.MustCompile(`panic: [^\n|]*`)
+
+// anyPanic returns out without what its panics say. Which of two panics in a
+// statement comes first may differ in the schema: see inOrder.
+func anyPanic(out []byte) []byte { return panicMessage.ReplaceAll(out, []byte("panic ")) }
+
+// skipBuilds skips a test that builds and runs Go programs under -short.
+func skipBuilds(t testing.TB) {
 	t.Helper()
-	switch {
-	case id == 0 && reached:
-		t.Errorf("schema without a mutant reported a site reached")
-	case id != 0 && !reached && !bytes.Equal(got, orig):
-		t.Errorf("mutant %d changed the output without reporting its site reached", id)
-	}
-}
-
-// buildFixture writes files as a module and compiles its test binary.
-func buildFixture(t *testing.T, files map[string][]byte) string {
-	t.Helper()
-	dir := writeModule(t, files)
-	bin := filepath.Join(dir, "fixture.test")
-	if out, err := goCmd(t, dir, nil, "test", "-c", "-o", bin, "."); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
-
-	return bin
-}
-
-// TestFormsBehave renders every default-mutator site of testdata/forms with
-// NewRewriter and requires the one schema binary, run with each mutant id
-// (and with none), to print exactly what the plain token mutant -- the source
-// with that one operator rewritten, as the engine does -- prints.
-func TestFormsBehave(t *testing.T) {
-	skipBuilds(t)
-	t.Parallel()
-	src, err := os.ReadFile("testdata/forms/forms_go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	driver, err := os.ReadFile("testdata/forms/forms_test_go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fset := token.NewFileSet()
-	f, info := typeCheck(t, fset, "forms.go", src)
-	df, err := parser.ParseFile(fset, "forms_test.go", driver, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sites, plain := discover(f, info)
-	covered := map[mutator.Type]bool{}
-	for _, p := range plain {
-		covered[p.mt] = true
-	}
-	if len(covered) != len(formsMutators) {
-		t.Fatalf("fixture covers %v, want every one of %v", covered, formsMutators)
-	}
-
-	prefix := schemata.ChoosePrefix([]*ast.File{f, df})
-	h := &schemata.HelperSet{}
-	out, errs := schemata.Render(fset, fset.File(f.Pos()), src, sites, schemata.NewRewriter(info, []*ast.File{f}, prefix, h))
-	for _, e := range errs {
-		t.Errorf("site at %s not rewritten: %v", fset.Position(e.Site.Node.Pos()), e.Err)
-	}
-	if t.Failed() {
-		t.FailNow()
-	}
-	if got, want := bytes.Count(out, []byte("\n")), bytes.Count(src, []byte("\n")); got != want {
-		t.Fatalf("rewrite has %d lines, original %d", got, want)
-	}
-	schemaBin := buildFixture(t, map[string][]byte{
-		"forms.go": out, "forms_test.go": driver, "gremlins_schemata.go": helperFile(t, h, "forms", prefix),
-	})
-	origBin := buildFixture(t, map[string][]byte{"forms.go": src, "forms_test.go": driver})
-	origOut := runFixture(t, origBin)
-
-	t.Run("id0", func(t *testing.T) {
-		t.Parallel()
-		want := runFixture(t, origBin)
-		// The fixture must exercise what it is there for: recover still
-		// catching, and the side-effecting key evaluated exactly once.
-		for _, line := range []string{"Recovered: true\n", "IncMap: [map[k:1] 1]\n", "Closures: [0 1 2]\n", "Order: [false 6]\n"} {
-			if !bytes.Contains(want, []byte(line)) {
-				t.Errorf("original output lacks %q:\n%s", line, want)
-			}
-		}
-		got, reached := runSchema(t, schemaBin, 0)
-		if !bytes.Equal(got, want) {
-			t.Errorf("schema without a mutant printed\n%s\nthe original printed\n%s", got, want)
-		}
-		checkReach(t, 0, reached, got, want)
-	})
-	for _, p := range plain {
-		name := fmt.Sprintf("id%d_%s_%s_line%d", p.id, p.mt, p.tok, fset.Position(p.pos).Line)
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			mutated := plainSource(t, src, fset, p)
-			want := runFixture(t, buildFixture(t, map[string][]byte{"forms.go": mutated, "forms_test.go": driver}))
-			got, reached := runSchema(t, schemaBin, p.id)
-			if !bytes.Equal(got, want) {
-				t.Errorf("schema with mutant %d printed\n%s\nthe plain mutant printed\n%s", p.id, got, want)
-			}
-			checkReach(t, p.id, reached, got, origOut)
-		})
+	if testing.Short() {
+		t.Skip("builds and runs Go programs")
 	}
 }
 
@@ -237,9 +249,8 @@ var cases = []struct {
 ` + list.String() + "}\n")
 	fset := token.NewFileSet()
 	f, info := typeCheck(t, fset, "p.go", src.Bytes())
-	sites, _ := discover(f, info)
 	h := &schemata.HelperSet{}
-	out, errs := schemata.Render(fset, fset.File(f.Pos()), src.Bytes(), sites, schemata.NewRewriter(info, []*ast.File{f}, testPrefix, h))
+	out, errs := schemata.Render(fset, fset.File(f.Pos()), src.Bytes(), discover(f), schemata.NewRewriter(info, []*ast.File{f}, testPrefix, h))
 	for _, e := range errs {
 		if !errors.Is(e.Err, schemata.ErrUnsupported) {
 			t.Errorf("site at %s: %v", fset.Position(e.Site.Node.Pos()), e.Err)
@@ -258,276 +269,14 @@ var cases = []struct {
 	}
 }
 
-// stmtMutators are the mutators TestStmtFormsBehave discovers: every one
-// with a form, so that expression sites nest inside statement sites.
-var stmtMutators = slices.Concat(formsMutators, assignMutators)
-
-// plainSource is src with p's token rewritten as the engine rewrites it.
-func plainSource(t *testing.T, src []byte, fset *token.FileSet, p plainMutant) []byte {
+// buildFixture writes files as a module and compiles its test binary.
+func buildFixture(t *testing.T, files map[string][]byte) string {
 	t.Helper()
-	to, ok := engine.TokenMutation(p.mt, p.tok)
-	if !ok {
-		t.Fatalf("engine has no %s mutation for %s", p.mt, p.tok)
-	}
-	off := fset.Position(p.pos).Offset
-
-	return slices.Concat(src[:off:off], []byte(to.String()), src[off+len(p.tok.String()):])
-}
-
-// viable drops the mutants the engine's TypeViability rejects, as the
-// engine does before generating them, and returns the dropped ones. The
-// fixture's source is written as name.go in a module of its own for it.
-func viable(t *testing.T, name string, gomod, src []byte, fset *token.FileSet, sites []schemata.Site, plain []plainMutant) ([]schemata.Site, []plainMutant, []plainMutant) {
-	t.Helper()
-	dir := writeModule(t, map[string][]byte{"go.mod": gomod, name + ".go": src})
-	v := engine.NewTypeViability(dir, "")
-	dropped := map[int]bool{}
-	var kept, gone []plainMutant
-	for _, p := range plain {
-		to, ok := engine.TokenMutation(p.mt, p.tok)
-		if !ok {
-			t.Fatalf("engine has no %s mutation for %s", p.mt, p.tok)
-		}
-		pos := fset.Position(p.pos)
-		pos.Filename = name + ".go"
-		if !v.Viable(pos, to) {
-			dropped[p.id] = true
-			gone = append(gone, p)
-
-			continue
-		}
-		kept = append(kept, p)
-	}
-	var out []schemata.Site
-	for _, s := range sites {
-		s.Muts = slices.DeleteFunc(slices.Clone(s.Muts), func(m schemata.Mutant) bool { return dropped[m.ID] })
-		if len(s.Muts) > 0 {
-			out = append(out, s)
-		}
+	dir := writeModule(t, files)
+	bin := filepath.Join(dir, "fixture.test")
+	if out, err := goCmd(t, dir, nil, "test", "-c", "-o", bin, "."); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
 	}
 
-	return out, kept, gone
-}
-
-// stmtFixture is a testdata module rendered into one schema binary, with the
-// original and the sites' plain mutants to compare it against.
-type stmtFixture struct {
-	name      string
-	src       []byte
-	driver    []byte
-	fset      *token.FileSet
-	plain     []plainMutant
-	gone      []plainMutant // mutants dropped as not viable
-	refused   []schemata.SiteError
-	schemaBin string
-	origBin   string
-	gomod     []byte
-}
-
-// renderFixture renders every site of the mutators mts in testdata/<name>
-// -- name.go, driven by name_test.go -- and builds the schema and the
-// original binary. A site may be refused only when allowRefused is set; its
-// mutants are then left out of fx.plain, as the engine runs them alone.
-func renderFixture(t *testing.T, name string, mts []mutator.Type, allowRefused bool) *stmtFixture {
-	t.Helper()
-	dir := filepath.Join("testdata", name)
-	src, err := os.ReadFile(filepath.Join(dir, name+"_go")) //nolint:gosec // G304: the path is a testdata fixture named by this test
-	if err != nil {
-		t.Fatal(err)
-	}
-	driver, err := os.ReadFile(filepath.Join(dir, name+"_test_go")) //nolint:gosec // G304: the path is a testdata fixture named by this test
-	if err != nil {
-		t.Fatal(err)
-	}
-	gomod, err := os.ReadFile(filepath.Join(dir, "go.mod")) //nolint:gosec // G304: the path is a testdata fixture named by this test
-	if err != nil {
-		t.Fatal(err)
-	}
-	fx := &stmtFixture{name: name, src: src, driver: driver, fset: token.NewFileSet(), gomod: gomod}
-	f, info := typeCheck(t, fx.fset, name+".go", src)
-	df, err := parser.ParseFile(fx.fset, name+"_test.go", driver, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sites, plain := discoverFor(f, info, mts)
-	sites, fx.plain, fx.gone = viable(t, name, gomod, src, fx.fset, sites, plain)
-
-	prefix := schemata.ChoosePrefix([]*ast.File{f, df})
-	h := &schemata.HelperSet{}
-	out, errs := schemata.Render(fx.fset, fx.fset.File(f.Pos()), src, sites, schemata.NewRewriter(info, []*ast.File{f}, prefix, h))
-	for _, e := range errs {
-		if !allowRefused || !errors.Is(e.Err, schemata.ErrUnsupported) {
-			t.Errorf("site at %s not rewritten: %v", fx.fset.Position(e.Site.Node.Pos()), e.Err)
-		}
-		fx.refused = append(fx.refused, e)
-		fx.plain = slices.DeleteFunc(fx.plain, func(p plainMutant) bool {
-			return slices.ContainsFunc(e.Site.Muts, func(m schemata.Mutant) bool { return m.ID == p.id })
-		})
-	}
-	if t.Failed() {
-		t.FailNow()
-	}
-	if got, want := bytes.Count(out, []byte("\n")), bytes.Count(src, []byte("\n")); got != want {
-		t.Fatalf("rewrite has %d lines, original %d", got, want)
-	}
-	fx.schemaBin = buildFixture(t, map[string][]byte{
-		"go.mod": gomod, name + ".go": out, name + "_test.go": driver, "gremlins_schemata.go": helperFile(t, h, name, prefix),
-	})
-	fx.origBin = buildFixture(t, map[string][]byte{"go.mod": gomod, name + ".go": src, name + "_test.go": driver})
-
-	return fx
-}
-
-// runBehave is the subtest per run: with no mutant the schema must print
-// what the original does, containing each line of mustPrint; under each
-// mutant id it must print what the plain mutant prints.
-func (fx *stmtFixture) runBehave(t *testing.T, mustPrint []string) {
-	t.Helper()
-	origOut := runFixture(t, fx.origBin)
-	t.Run("id0", func(t *testing.T) {
-		t.Parallel()
-		want := runFixture(t, fx.origBin)
-		for _, line := range mustPrint {
-			if !bytes.Contains(want, []byte(line)) {
-				t.Errorf("original output lacks %q:\n%s", line, want)
-			}
-		}
-		got, reached := runSchema(t, fx.schemaBin, 0)
-		if !bytes.Equal(got, want) {
-			t.Errorf("schema without a mutant printed\n%s\nthe original printed\n%s", got, want)
-		}
-		checkReach(t, 0, reached, got, want)
-	})
-	for _, p := range fx.plain {
-		name := fmt.Sprintf("id%d_%s_%s_line%d", p.id, p.mt, p.tok, fx.fset.Position(p.pos).Line)
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			files := map[string][]byte{
-				"go.mod": fx.gomod, fx.name + ".go": plainSource(t, fx.src, fx.fset, p), fx.name + "_test.go": fx.driver,
-			}
-			want := runFixture(t, buildFixture(t, files))
-			got, reached := runSchema(t, fx.schemaBin, p.id)
-			if !bytes.Equal(got, want) {
-				t.Errorf("schema with mutant %d printed\n%s\nthe plain mutant printed\n%s", p.id, got, want)
-			}
-			checkReach(t, p.id, reached, got, origOut)
-		})
-	}
-}
-
-// TestStmtFormsBehave is TestFormsBehave for the statement forms: every
-// site of testdata/stmt, of every mutator with a form, rendered into one
-// schema binary that must print, under each mutant id, exactly what the plain
-// token mutant prints.
-func TestStmtFormsBehave(t *testing.T) {
-	skipBuilds(t)
-	t.Parallel()
-	fx := renderFixture(t, "stmt", stmtMutators, false)
-	covered := map[mutator.Type]bool{}
-	for _, p := range fx.plain {
-		covered[p.mt] = true
-	}
-	for _, mt := range assignMutators {
-		if !covered[mt] {
-			t.Errorf("fixture has no %s mutant", mt)
-		}
-	}
-	// The fixture must hold the sites a mutant is missing from: s -= t on a
-	// string, and x = n for a count of another type than the value.
-	var goneAssign []string
-	for _, p := range fx.gone {
-		if slices.Contains(assignMutators, p.mt) {
-			goneAssign = append(goneAssign, fmt.Sprintf("%s %s line %d", p.mt, p.tok, fx.fset.Position(p.pos).Line))
-		}
-	}
-	if len(goneAssign) == 0 {
-		t.Error("no assignment mutant was dropped as not viable")
-	}
-	t.Logf("not viable: %v", goneAssign)
-
-	// The fixture must hold the helper form of a shift whose count is a
-	// constant, with its x = count mutant: SimpleShiftConst's nine sites.
-	start := bytes.Index(fx.src, []byte("\nfunc SimpleShiftConst("))
-	if start < 0 {
-		t.Fatal("fixture has no SimpleShiftConst")
-	}
-	// "\n}" and not "\n}\n": a checkout on Windows may end its lines "\r\n".
-	end := start + bytes.Index(fx.src[start:], []byte("\n}"))
-	if end < start {
-		t.Fatal("SimpleShiftConst has no end")
-	}
-	constShifts := 0
-	for _, p := range fx.plain {
-		off := fx.fset.Position(p.pos).Offset
-		if p.mt == mutator.RemoveSelfAssignments && off > start && off < end {
-			constShifts++
-		}
-	}
-	if constShifts != 9 {
-		t.Errorf("SimpleShiftConst has %d viable REMOVE_SELF_ASSIGNMENTS mutants, want 9", constShifts)
-	}
-
-	// The fixture must exercise what it is there for: each side effect
-	// once, the label taken, the closures per iteration.
-	fx.runBehave(t, []string{
-		"AddAssignSideEffectLHS: [[1 4 3] 1]\n", "AddAssignSideEffectRHS: [6 1]\n",
-		"MapAssignNamedMap: [map[a:9 b:9] 2]\n", "LabelledAssign: [4 13]\n", "ForPostAddAssign: [0 3 6 9]\n",
-		"SimpleShiftConst: [[48 6 96 6] map[0:48 1:1 2:24] 128 33]\n",
-	})
-}
-
-// TestLoopCtrlFormsBehave is TestStmtFormsBehave for the break and continue
-// form, over testdata/loopctrl.
-func TestLoopCtrlFormsBehave(t *testing.T) {
-	skipBuilds(t)
-	t.Parallel()
-	fx := renderFixture(t, "loopctrl", []mutator.Type{mutator.InvertLoopControl}, false)
-	var breaks, continues, gone int
-	for _, p := range fx.plain {
-		if p.tok == token.BREAK {
-			breaks++
-		} else {
-			continues++
-		}
-	}
-	gone = len(fx.gone)
-	// Five breaks and three continues compile as their opposite, and the two
-	// breaks outside a loop do not.
-	if breaks != 5 || continues != 3 || gone != 2 {
-		t.Errorf("fixture has %d break, %d continue mutants, %d not viable; want 5, 3 and 2", breaks, continues, gone)
-	}
-	fx.runBehave(t, []string{
-		"BreakInFor: [0 1 2]\n", "ContinueInFor: [0 2 4]\n", "BreakInSwitchInLoop: [0 0 10 2 20 3 30]\n",
-		"BreakInSelectInLoop: [0 0 10 2 20]\n", "LabelledBreak: [0]\n", "LabelledContinueOuter: [0 10 20]\n",
-		"RangeOverFuncBreak: [0 1 2]\n", "RangeOverFuncContinue: [1 3]\n",
-	})
-}
-
-// TestUntypedOperandsBehave renders testdata/untyped, whose sites take an
-// untyped operand's type from their context or sit in a constant expression,
-// with the default mutators. Those sites must be refused, not rewritten into
-// a schema that fails to build or computes in int, and the rest must behave.
-func TestUntypedOperandsBehave(t *testing.T) {
-	skipBuilds(t)
-	t.Parallel()
-	fx := renderFixture(t, "untyped", []mutator.Type{mutator.ArithmeticBase, mutator.InvertNegatives}, true)
-	var refused []string
-	for _, e := range fx.refused {
-		refused = append(refused, fmt.Sprintf("%s line %d", e.Site.Tok, fx.fset.Position(e.Site.Node.Pos()).Line))
-	}
-	want := []string{"- line 6", "/ line 12", "- line 17", "+ line 28"}
-	if !slices.Equal(refused, want) {
-		t.Errorf("refused %v, want %v", refused, want)
-	}
-	fx.runBehave(t, []string{
-		"Mask: [7 18446744073709551615]\n", "Third: [1 0]\n", "Neg: -32\n", "Typed: 13\n", "Len: 5\n",
-	})
-}
-
-// skipBuilds skips a test that builds and runs Go programs under -short.
-func skipBuilds(t *testing.T) {
-	t.Helper()
-	if testing.Short() {
-		t.Skip("builds and runs Go programs")
-	}
+	return bin
 }

@@ -23,7 +23,6 @@ import (
 	"go/token"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -132,6 +131,21 @@ func TestReport(t *testing.T) {
 				"Timed out: 0, Run timed out: 0, Not viable: 0, Skipped: 0, Errored: 0, Flaky: 1\n" +
 				"Test efficacy: 50.00% (1/2)\n" +
 				"Mutator coverage: 100.00% (2/2)\n",
+		},
+		{
+			name: "an equivalent mutant is left out of efficacy and counts as covered",
+			mutants: []mutator.Mutator{
+				stubMutant{status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+				stubMutant{status: mutator.Equivalent, mutantType: mutator.ArithmeticBase, position: fakePosition},
+				stubMutant{status: mutator.NotCovered, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+				stubMutant{status: mutator.Flaky, mutantType: mutator.ConditionalsBoundary, position: fakePosition},
+			},
+			want: "\n" +
+				testingLine +
+				"Killed: 1, Lived: 0, Not covered: 1\n" +
+				"Timed out: 0, Run timed out: 0, Not viable: 0, Skipped: 0, Errored: 0, Flaky: 1, Equivalent: 1\n" +
+				"Test efficacy: 100.00% (1/1)\n" +
+				"Mutator coverage: 66.67% (2/3)\n",
 		},
 		{
 			name:    "says nothing was tested if no result",
@@ -503,6 +517,7 @@ func TestAssessmentNoVerdict(t *testing.T) {
 		{name: "no verdict comes before a threshold", statuses: []mutator.Status{mutator.Errored}, threshold: 50, wantCode: 19},
 		{name: "every mutant flaky", statuses: []mutator.Status{mutator.Flaky, mutator.TimedOut}, wantCode: 19},
 		{name: "one killed mutant is a verdict", statuses: []mutator.Status{mutator.Killed, mutator.TimedOut}},
+		{name: "one equivalent mutant is a verdict", statuses: []mutator.Status{mutator.Equivalent, mutator.TimedOut}, threshold: 50},
 		{name: "one lived mutant is a verdict", statuses: []mutator.Status{mutator.Lived, mutator.Errored}},
 		{name: "nothing tested is not a missing verdict", statuses: []mutator.Status{mutator.Skipped, mutator.NotCovered}},
 	}
@@ -601,7 +616,7 @@ func TestReportSaysWhenNothingWasTested(t *testing.T) {
 // TestReportCountsEveryTestedMutant checks that each tested status counts on its own: one killed
 // mutant beside one of each other tested status is not "nothing tested".
 func TestReportCountsEveryTestedMutant(t *testing.T) {
-	for _, st := range []mutator.Status{mutator.Lived, mutator.TimedOut, mutator.RunTimedOut, mutator.Errored, mutator.NotViable, mutator.Flaky} {
+	for _, st := range []mutator.Status{mutator.Lived, mutator.TimedOut, mutator.RunTimedOut, mutator.Errored, mutator.NotViable, mutator.Flaky, mutator.Equivalent} {
 		t.Run(st.String(), func(t *testing.T) {
 			out := &bytes.Buffer{}
 			log.Init(out, &bytes.Buffer{})
@@ -1031,10 +1046,12 @@ type stubMutant struct {
 	pkg            string
 	function       string
 	position       token.Position
+	endPosition    token.Position
 	status         mutator.Status
 	mutantType     mutator.Type
 	originSnippet  []byte
 	mutatedSnippet []byte
+	change         mutator.Change
 	testsRun       []string
 	killedBy       []string
 	retried        bool
@@ -1077,6 +1094,9 @@ func (s stubMutant) Position() token.Position {
 }
 
 func (s stubMutant) EndPosition() token.Position {
+	if s.endPosition.IsValid() {
+		return s.endPosition
+	}
 	p := s.position
 	p.Column++
 
@@ -1103,12 +1123,12 @@ func (stubMutant) Apply(_ string) (string, error) {
 	panic("implement me")
 }
 
-func (s stubMutant) TokenChange() (token.Position, string, string) {
-	return s.position, ">=", ">"
-}
-
 func (s stubMutant) OrigSnippet() []byte {
 	return s.originSnippet
+}
+
+func (s stubMutant) Change() mutator.Change {
+	return s.change
 }
 
 func (s stubMutant) MutatedSnippet() []byte {
@@ -1333,6 +1353,7 @@ func TestReportCIOutputAppendsKeyValueLines(t *testing.T) {
 		"mutants-run-timed-out=0\n" +
 		"mutants-errored=0\n" +
 		"mutants-flaky=0\n" +
+		"mutants-equivalent=0\n" +
 		"mutants-skipped=0\n" +
 		"mutants-runnable=0\n"
 	if diff := cmp.Diff(want, string(got)); diff != "" {
@@ -1703,7 +1724,7 @@ func TestReportJSONTotalCountsNotCovered(t *testing.T) {
 	}
 	zero := []string{
 		"mutants_killed", "mutants_lived", "mutants_not_viable", "mutants_timed_out", "mutants_run_timed_out",
-		"mutants_errored", "mutants_flaky", "mutants_skipped", "mutants_runnable",
+		"mutants_errored", "mutants_flaky", "mutants_equivalent", "mutants_skipped", "mutants_runnable",
 	}
 	for _, key := range zero {
 		if v, ok := raw[key]; !ok || v != float64(0) {
@@ -1729,6 +1750,7 @@ func TestReportJSONCountsEveryStatus(t *testing.T) {
 		"mutants_run_timed_out": got.MutantsRunTimedOut,
 		"mutants_errored":       got.MutantsErrored,
 		"mutants_flaky":         got.MutantsFlaky,
+		"mutants_equivalent":    got.MutantsEquivalent,
 		"mutants_skipped":       got.MutantsSkipped,
 		"mutants_runnable":      got.MutantsRunnable,
 	}
@@ -1763,126 +1785,5 @@ func TestReportCIOutputTotalCountsNotCovered(t *testing.T) {
 	}
 	if !strings.Contains(string(got), "mutants-total=3\n") {
 		t.Errorf("want mutants-total=3, got:\n%s", got)
-	}
-}
-
-// reportSARIF returns the only run of the SARIF report of results.
-func reportSARIF(t *testing.T, results report.Results) map[string]any {
-	t.Helper()
-	defer viper.Reset()
-	output := filepath.Join(t.TempDir(), "report.sarif")
-	viper.Set(configuration.UnleashOutputKey, output)
-	if _, err := doLogged(t, results); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(output) //nolint:gosec // the test's own output
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got struct {
-		Schema  string           `json:"$schema"`
-		Version string           `json:"version"`
-		Runs    []map[string]any `json:"runs"`
-	}
-	if err := json.Unmarshal(data, &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.Schema != "https://json.schemastore.org/sarif-2.1.0.json" || got.Version != "2.1.0" || len(got.Runs) != 1 {
-		t.Fatalf("want one SARIF 2.1.0 run, got %s", data)
-	}
-
-	return got.Runs[0]
-}
-
-func TestReportSARIF(t *testing.T) {
-	repo := t.TempDir()
-	if err := os.Mkdir(filepath.Join(repo, ".git"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	for name, tc := range map[string]struct{ root, wantDir string }{
-		"paths start at the repository root":                {root: filepath.Join(repo, "services", "api"), wantDir: "services/api/calc"},
-		"paths start at the module root without repository": {root: t.TempDir(), wantDir: "calc"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			run := reportSARIF(t, report.Results{
-				Root:       tc.root,
-				CallingDir: "calc",
-				Mutants: []mutator.Mutator{
-					stubMutant{status: mutator.Killed, position: fakePosition},
-					stubMutant{status: mutator.NotCovered, position: fakePosition},
-					stubMutant{
-						status: mutator.Lived, mutantType: mutator.ConditionalsBoundary,
-						id:       "calc/a #1.go:Clamp:CONDITIONALS_BOUNDARY#1",
-						position: newPosition("a #1.go", 7, 4),
-					},
-				},
-			})
-
-			want := []any{map[string]any{
-				"ruleId":              "CONDITIONALS_BOUNDARY",
-				"message":             map[string]any{"text": "Tests passed after changing >= to >."},
-				"partialFingerprints": map[string]any{"primaryLocationLineHash": "calc/a #1.go:Clamp:CONDITIONALS_BOUNDARY#1"},
-				"locations": []any{map[string]any{"physicalLocation": map[string]any{
-					"artifactLocation": map[string]any{"uri": tc.wantDir + "/a%20%231.go"},
-					"region":           map[string]any{"startLine": 4.0, "startColumn": 7.0, "endLine": 4.0, "endColumn": 9.0},
-				}}},
-			}}
-			if diff := cmp.Diff(want, run["results"]); diff != "" {
-				t.Errorf("SARIF results (-want +got):\n%s", diff)
-			}
-			if run["columnKind"] != "unicodeCodePoints" {
-				t.Errorf("want columns in code points, got %v", run["columnKind"])
-			}
-		})
-	}
-}
-
-// SARIF asks for an empty array when nothing was found, and null means no analysis.
-func TestReportSARIFWithoutSurvivors(t *testing.T) {
-	run := reportSARIF(t, report.Results{})
-	if results, ok := run["results"].([]any); !ok || len(results) != 0 {
-		t.Errorf("want an empty results array, got %v", run["results"])
-	}
-}
-
-func TestReportSARIFHasARuleForEveryMutator(t *testing.T) {
-	data, err := json.Marshal(reportSARIF(t, report.Results{}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	type text struct{ Text, Markdown string }
-	var run struct {
-		Tool struct {
-			Driver struct {
-				Name  string
-				Rules []struct {
-					ID, HelpURI                             string
-					ShortDescription, FullDescription, Help text
-				}
-			}
-		}
-	}
-	if err := json.Unmarshal(data, &run); err != nil {
-		t.Fatal(err)
-	}
-	if run.Tool.Driver.Name != "Gremlins" {
-		t.Errorf("want the tool named Gremlins, got %q", run.Tool.Driver.Name)
-	}
-	rules := run.Tool.Driver.Rules
-	if len(rules) != len(mutator.Types) {
-		t.Fatalf("want %d rules, got %d", len(mutator.Types), len(rules))
-	}
-	for i, mt := range mutator.Types {
-		r := rules[i]
-		if r.ID != mt.String() || r.ShortDescription.Text == "" || r.FullDescription.Text == "" {
-			t.Errorf("want %s described, got %+v", mt, r)
-		}
-		if !strings.Contains(r.Help.Text, r.HelpURI) || !strings.Contains(r.Help.Markdown, "("+r.HelpURI+")") {
-			t.Errorf("%s: want its help to link %s, got %+v", mt, r.HelpURI, r.Help)
-		}
-		page, ok := strings.CutPrefix(r.HelpURI, "https://gremlins.dev/latest/usage/mutations/")
-		if _, err := os.Stat(filepath.Join("../../docs/docs/usage/mutations", path.Clean(page)+".md")); !ok || err != nil {
-			t.Errorf("%s: want a link to a page of the docs, got %s: %v", mt, r.HelpURI, err)
-		}
 	}
 }

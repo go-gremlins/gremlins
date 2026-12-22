@@ -97,20 +97,21 @@ func loadPkgMode(t *testing.T, dir, pattern string, extra packages.LoadMode) *pa
 	return pkgs[0]
 }
 
-// pkgSites discovers the default-mutator sites of every file of pkg and
-// numbers their mutants from 1 across the package.
+// pkgSites discovers the sites of every file of pkg and numbers their mutants
+// from 1 across the package.
 func pkgSites(pkg *packages.Package) []schemata.Site {
 	var all []schemata.Site
 	next := 0
 	for _, f := range pkg.Syntax {
-		sites, plain := discover(f, pkg.TypesInfo)
-		for _, s := range sites {
+		found := 0
+		for _, s := range discover(f) {
+			found += len(s.Muts)
 			for i := range s.Muts {
 				s.Muts[i].ID += next
 			}
 			all = append(all, s)
 		}
-		next += len(plain)
+		next += found
 	}
 
 	return all

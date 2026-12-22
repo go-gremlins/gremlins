@@ -48,6 +48,7 @@ See [What stays stable](../../../stability.md#exit-codes).
 | 19   | Mutants were run, but every one ended `TIMED OUT`, `RUN TIMED OUT`, `ERRORED`, `NOT VIABLE` or `FLAKY`: the tests judged none of them |
 | 20   | `--diff` changed Go files, but none of them is a file the run walked; the files are listed                               |
 | 21   | `--mutant`: a mutant is FLAKY                                                                                            |
+| 22   | `--mutant`: a mutant is EQUIVALENT, so no test can kill it                                                               |
 | 130  | The run was interrupted by SIGINT or SIGTERM before it finished                                                          |
 
 `gremlins unleash --help` lists the same codes, for the version installed.
@@ -60,10 +61,11 @@ Code 19 is returned whatever `--fail-on` says, and before a threshold failure.
 On the first SIGINT or SIGTERM, the mutants still being tested are stopped and logged as SKIPPED, and the run exits
 130. A second signal stops Gremlins at once.
 
-With [`--mutant`](#mutant), the code comes from the selected mutants (0, 13 to 18, or 21) rather than from the
+With [`--mutant`](#mutant), the code comes from the selected mutants (0, 13 to 18, 21, or 22) rather than from the
 thresholds, `--fail-on` or code 19. When they end differently, it is that of the most urgent status: ERRORED (17),
-FLAKY (21), TIMED OUT or RUN TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes before
-one that needs a test.
+FLAKY (21), TIMED OUT or RUN TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13),
+EQUIVALENT (22). A mutant with no verdict comes before one that needs a test, and that one before a mutant no test can
+kill.
 
 ## Mutant IDs
 
@@ -229,6 +231,7 @@ mutants-timed-out=0
 mutants-run-timed-out=0
 mutants-errored=0
 mutants-flaky=0
+mutants-equivalent=0
 mutants-skipped=0
 mutants-runnable=0
 report=/path/to/report.json
@@ -386,6 +389,35 @@ gremlins unleash --cross-package
     [`--coverpkg`](#cover-packages) with your module's packages so the coverage run counts it,
     or keep [`--test-selection`](#test-selection) on (the default), whose map sees those lines.
 [//]: # (@formatter:on)
+
+### Detect equivalent
+
+:material-flag: `--detect-equivalent` · :material-sign-direction: Default: `false`
+
+Some mutants can't change what the code does, so no test can ever kill them: `x * 1` turned into `x / 1` is still `x`.
+They end up `LIVED`, pull test efficacy down and can fail a threshold that no test would fix.
+
+With this flag, Gremlins compiles the package of each `LIVED` mutant once more, with the mutant and without running
+anything, and compares the result with the compiled original. If the compiler made the same code of both, the mutant is
+reported as `EQUIVALENT`. It is left out of test efficacy. It still counts as covered in mutator coverage, so
+the flag never lowers that score.
+
+```shell
+gremlins unleash --detect-equivalent
+```
+
+An `EQUIVALENT` mutant is certain, for the platform and the build tags of the run. A `LIVED` one is not certain to need
+a test: the compiler finds only some equivalent mutants, since two pieces of code can differ and still always do the
+same. In `if a > b { return a }; return b`, turning `>` into `>=` changes nothing, but it does change the comparison the
+compiler writes. Silence such a mutant with a [`//nomutant`](../../nomutant-directive.md) directive.
+
+A few mutants are never checked, and stay `LIVED`, because the compiled package doesn't show all they do: those in a
+generic function or a method of a generic type, which the compiler turns into code only where it is used, and those
+outside a declared function's body, such as in a constant that only other packages read.
+
+It costs one compile of a package per `LIVED` mutant, plus one per package that has any. The tests don't run again. If a
+compile fails, the log says so and the mutant stays `LIVED`. When the original of a package fails to compile three
+times, Gremlins stops trying, and every mutant left in that package stays `LIVED`.
 
 ### Exclude files
 
@@ -563,6 +595,7 @@ Output
 - `r` - RUNNABLE
 - `e` - ERRORED
 - `f` - FLAKY
+- `q` - EQUIVALENT
 
 ### Diff statuses output
 
@@ -731,7 +764,7 @@ derive a timeout from, a mutant times out after `--timeout-min`, or 5 minutes wh
 Without a [coverage profile](#coverage-profile), the summary says `Baseline: not verified` and the JSON report has
 `"baseline_verified": false`. A KILLED mutant alone cannot tell you whether the unmutated tests passed.
 
-The status of each mutant is printed, and [`--output`](#output) writes the report. The exit code is 0 when every
+The status of each mutant is printed, and `--output` writes the usual JSON report. The exit code is 0 when every
 mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, or 21, see [Exit codes](#exit-codes)).
 
 Thresholds and `--fail-on` do not apply. An ID that matches no mutant, or a prefix that matches several, is an error
@@ -746,22 +779,11 @@ gremlins unleash --mutant 'internal/cli/cli.go:parseArgs:CONDITIONALS_BOUNDARY#2
 
 :material-flag: `--output`/`-o` · :material-sign-direction: Default: empty
 
-Gremlins writes JSON by default. Give the file a `.sarif` extension for a SARIF 2.1.0 report of surviving mutants.
+When set, Gremlins will write the give output file with machine readable results.
 
 ```shell
 gremlins unleash --output=output.json
-gremlins unleash --diff origin/main -o mutants.sarif
 ```
-
-The second command reports one result per LIVED mutant on a changed line, for tools such as GitHub code scanning. The
-rule is the mutator, with a link to its page in these docs, and the message names the operator before and after. File
-paths start at the root of the git or jj repository, or at the module root outside one. Columns count Unicode code
-points. The [mutant ID](#mutant-ids) is the `primaryLocationLineHash` in `partialFingerprints`.
-
-The SARIF report leaves out every other mutant, such as those that are NOT COVERED, TIMED OUT, ERRORED or FLAKY, and the
-verdict of the run. A [dry run](#dry-run) writes an empty list of results, the same as a run with no survivors, so rely
-on the [exit code](#exit-codes) to know whether a run passed, and don't upload the report of a dry run. A run whose
-unmutated tests fail writes no SARIF report, since an empty one would look clean.
 
 With `-`, the report goes to standard output and the run's progress to standard error, so a script or an agent
 can pipe it without a temporary file:
@@ -772,9 +794,11 @@ gremlins unleash --output - | jq '.files[].mutations[] | select(.status == "LIVE
 
 To write to a file that is itself named `-`, give it a path: `--output ./-`.
 
-A file whose name ends in `.jsonl` gets the report as [JSON Lines](#output-format), one line per mutant as it finishes.
+A file whose name ends in `.html` gets a [page to open in a browser](#html), one whose name ends in `.sarif` gets a
+[SARIF report](#sarif) of the LIVED mutants, and one whose name ends in `.jsonl` gets [JSON Lines](#json-lines), one line
+per mutant as it finishes. See [Output format](#output-format).
 
-The JSON report has this structure:
+The output file in JSON format and has the following structure:
 
 [//]: # (@formatter:off)
 
@@ -798,6 +822,7 @@ The JSON report has this structure:
   "mutants_run_timed_out": 0,
   "mutants_errored": 0,
   "mutants_flaky": 0,
+  "mutants_equivalent": 0,
   "mutants_skipped": 0,
   "mutants_runnable": 0,
   "elapsed_time": 123.456,
@@ -915,7 +940,8 @@ The JSON report has this structure:
 10. `original` and `mutated` are the lines the mutant rewrites, before and after. They are set only for mutants that
     were run, so not for NOT COVERED, SKIPPED or dry-run ones.
 11. The tests run against the mutant when [`--test-selection`](#test-selection) narrowed them; for a LIVED mutant,
-    the tests that reached it and still passed. Absent when the package's whole suite ran.
+    the tests that reached it and still passed. Absent when the package's whole suite ran, and on an EQUIVALENT
+    mutant, which no test can kill.
 12. On a NOT COVERED mutant whose line the coverage profile can't show as run, why, and whether a test or a code
     change fixes it; see [Why a mutant is NOT COVERED](#why-a-mutant-is-not-covered). Absent otherwise.
 13. On a KILLED mutant, the top-level tests that failed against it, as `<import path>.<test name>`. Tests run with
@@ -976,10 +1002,18 @@ The JSON report has this structure:
 
 :material-flag: `--output-format` · :material-sign-direction: Default: empty - by the extension of `--output`
 
-The format of the [`--output`](#output) report: `json`, the report above, `jsonl`, the same report as
-[JSON Lines](https://jsonlines.org), or `sarif`, the LIVED mutants as [SARIF 2.1.0](#output). Without this flag, a file
-whose name ends in `.jsonl` gets JSON Lines, one in `.sarif` gets SARIF, and anything else, standard output included,
-gets JSON.
+The format of the [`--output`](#output) report. Without this flag the file's extension selects it, and standard output
+gets `json`.
+
+| Format     | Extension       | What it is                                                                   |
+|------------|-----------------|------------------------------------------------------------------------------|
+| `json`     | any other       | The report described in [Output](#output)                                    |
+| `jsonl`    | `.jsonl`        | The same report as [JSON Lines](#json-lines), written while the run goes on  |
+| `sarif`    | `.sarif`        | The LIVED mutants as [SARIF 2.1.0](#sarif), for code scanning                |
+| `html`     | `.html`, `.htm` | A [page](#html) that shows each mutant in the source                         |
+| `elements` | none            | The [JSON format](#mutation-testing-elements) of Stryker and its dashboard   |
+
+#### JSON Lines
 
 With `jsonl`, Gremlins writes one line for each mutant as soon as it has its final status, so a script or an agent can
 act on the first survivors while the run goes on:
@@ -1001,6 +1035,70 @@ Each line is a JSON object whose `event` says what it holds:
 
 The examples above leave out most fields. A file whose last line is not a `run` isn't a finished run: it was
 interrupted or it failed, so don't read the mutants it holds as the whole result.
+
+#### SARIF
+
+```shell
+gremlins unleash --diff origin/main --output mutants.sarif
+```
+
+One result per LIVED mutant, here only those on a changed line, for tools such as GitHub code scanning. The rule is the
+mutator, with a link to its page in these docs, and the message names the operator before and after. File paths start at
+the root of the git or jj repository, or at the module root outside one. Columns count UTF-16 code units. The
+[mutant ID](#mutant-ids) is the `primaryLocationLineHash` in `partialFingerprints`.
+
+The report leaves out every other mutant, such as those that are NOT COVERED, TIMED OUT, ERRORED or FLAKY, and the
+verdict of the run. A [dry run](#dry-run) writes an empty list of results, the same as a run with no survivors, so rely
+on the [exit code](#exit-codes) to know whether a run passed, and don't upload the report of a dry run.
+
+#### HTML
+
+```shell
+gremlins unleash --output report.html
+```
+
+The page lists the files with their scores, and shows each mutant in its source, with the code it put there and the
+tests that ran against it. It is one file that needs no network, so it can be kept as a CI artifact. It holds the
+source of every file with a mutant, and the run's settings, such as the path given to [`--output`](#output): share it
+as you would share the code.
+
+The page is the viewer of [mutation-testing-elements](https://github.com/stryker-mutator/mutation-testing-elements),
+which other mutation testing tools use too, and its scores are that project's, not Gremlins'. Its _mutation score_ counts
+a timed-out mutant as detected and a NOT COVERED one as undetected, while [test efficacy](#threshold-efficacy) leaves
+both out. Its colors change at 60 and 80, whatever the thresholds of the run.
+
+#### mutation-testing-elements
+
+```shell
+gremlins unleash --output mutation.json --output-format elements
+```
+
+The data behind the HTML page, in the
+[JSON format](https://github.com/stryker-mutator/mutation-testing-elements/tree/master/packages/report-schema) that
+Stryker and other tools share, for whatever reads it, such as the Stryker dashboard. The statuses map as follows; the
+reason of a mutant, where it has one, is in `statusReason`:
+
+| Gremlins                     | mutation-testing-elements                                                      |
+|------------------------------|--------------------------------------------------------------------------------|
+| `KILLED`                     | `Killed`                                                                       |
+| `LIVED`                      | `Survived`                                                                     |
+| `NOT COVERED`                | `NoCoverage`                                                                   |
+| `TIMED OUT`, `RUN TIMED OUT` | `Timeout`                                                                      |
+| `NOT VIABLE`                 | `CompileError`                                                                 |
+| `ERRORED`, `FLAKY`           | `RuntimeError`, which the score leaves out; `statusReason` starts with `FLAKY` |
+| `SKIPPED`                    | `Ignored`                                                                      |
+| `EQUIVALENT`                 | `Ignored`, which the score leaves out; `statusReason` starts with `EQUIVALENT` |
+| `RUNNABLE`                   | `Pending`                                                                      |
+
+`coveredBy` holds the tests that [`--test-selection`](#test-selection) ran against the mutant, and `testFiles` groups
+the tests by package, under a name such as `example.com/pkg/*_test.go`, since Gremlins doesn't know the file of each.
+`config` holds the run's settings.
+
+A mutant is shown in the file it changes, even where a `//line` directive makes `json` and `jsonl` name another one. Its
+`replacement` includes the parentheses Gremlins adds to keep the grouping, so `a || b || c` can become `(a || b) && c`.
+
+Unlike `json` and `jsonl`, `sarif`, `html` and `elements` can't say why a run tested nothing. They write no report when
+the unmutated tests fail, or when [`--diff`](#diff) changed Go files and none of them is in the run.
 
 ### Remove self-assignments
 
@@ -1291,7 +1389,7 @@ gremlins unleash --threshold-efficacy 80
 
 :material-flag: `--threshold-min-mutants` · :material-sign-direction: Default: 0
 
-How many mutants (KILLED, LIVED or NOT COVERED) a package listed under `unleash.threshold.packages` needs before its
+How many mutants (KILLED, LIVED, EQUIVALENT or NOT COVERED) a package listed under `unleash.threshold.packages` needs before its
 own thresholds hold. It has no effect on the thresholds of the run as a whole. By default it is zero, which holds every
 listed package. See [Package thresholds](../../configuration.md#package-thresholds).
 
@@ -1309,10 +1407,10 @@ When set, it makes Gremlins exit with an error (code 11) if the
 _mutant coverage_ is below the threshold. The threshold is satisfied when the
 actual coverage is greater than or equal to the configured value. By default
 it is zero, which means no coverage fails the run. A run with no
-killed, lived or not covered mutant does not fail this threshold. The value must be between 0 and 100.
+killed, lived, equivalent or not covered mutant does not fail this threshold. The value must be between 0 and 100.
 
 The _mutant coverage_ is calculated as `(KILLED + LIVED) / (KILLED + LIVED + NOT_COVERED)` and assesses how many mutants
-are covered by tests.
+are covered by tests. With [`--detect-equivalent`](#detect-equivalent), an EQUIVALENT mutant counts as a LIVED one does here.
 
 ```shell
 gremlins unleash --threshold-mutant-coverage 80

@@ -337,6 +337,36 @@ func TestTokenMutatorEndPositionIsPastTheOperator(t *testing.T) {
 	}
 }
 
+// goyacc writes such directives, with no column.
+func TestTokenMutatorChangesTheFileItIsInWhateverALineDirectiveSays(t *testing.T) {
+	srcDir := t.TempDir()
+	src := "package main\n\n//line grammar.y:2\nvar a = 1 < 2\n"
+	set, f, nodes := parseBinaryExprs(t, srcDir, "file.go", src)
+	if err := os.WriteFile(filepath.Join(srcDir, "grammar.y"), []byte("%%\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mut := engine.NewTokenMutant("example.com/test", set, f, nodes[0])
+	mut.SetType(mutator.ConditionalsNegation)
+	mut.SetSource([]byte(src))
+	mut.SetWorkdir(srcDir)
+	if mut.Position().Filename != "grammar.y" {
+		t.Fatalf("want the directive followed, got %s", mut.Position())
+	}
+
+	from := strings.Index(src, "<")
+	want := mutator.Change{File: "file.go", Text: ">=", Source: []byte(src), From: from, To: from + 1, Old: token.LSS, New: token.GEQ}
+	if diff := cmp.Diff(want, mut.Change()); diff != "" {
+		t.Error(diff)
+	}
+	overlay, err := mut.Apply(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replace := readOverlay(t, overlay); len(replace) != 1 || replace[filepath.Join(srcDir, "file.go")] == "" {
+		t.Errorf("want file.go replaced, got %v", replace)
+	}
+}
+
 func TestTokenMutatorApplyReturnsItsErrors(t *testing.T) {
 	testCases := map[string]func(t *testing.T, srcDir string) (dir string){
 		"the source file is missing": func(t *testing.T, srcDir string) string {

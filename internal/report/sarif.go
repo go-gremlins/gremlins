@@ -48,17 +48,18 @@ func sarifText(text string) sarifObject {
 	return sarifObject{"text": text}
 }
 
-func sarifReport(results Results) sarifObject {
+// sarifReport is the run's LIVED mutants in the SARIF format.
+func (r *reportStatus) sarifReport() sarifObject {
 	rules := make([]sarifObject, 0, len(mutator.Types))
 	for _, mt := range mutator.Types {
 		rules = append(rules, sarifRule(mt))
 	}
 	// Code scanning reads paths from the root of the repository. Outside one,
 	// they start at the module root.
-	dir, _ := diff.RepoDir(results.Root)
-	dir = filepath.Join(dir, results.CallingDir)
+	dir, _ := diff.RepoDir(r.results.Root)
+	dir = filepath.Join(dir, r.results.CallingDir)
 	survivors := []sarifObject{}
-	for _, m := range results.Mutants {
+	for _, m := range r.results.Mutants {
 		if m.Status() == mutator.Lived {
 			survivors = append(survivors, sarifResult(dir, m))
 		}
@@ -69,7 +70,7 @@ func sarifReport(results Results) sarifObject {
 		"version": "2.1.0",
 		"runs": []sarifObject{{
 			"tool":       sarifObject{"driver": sarifObject{"name": "Gremlins", "rules": rules}},
-			"columnKind": "unicodeCodePoints",
+			"columnKind": "utf16CodeUnits",
 			"results":    survivors,
 		}},
 	}
@@ -93,18 +94,20 @@ func sarifRule(mt mutator.Type) sarifObject {
 }
 
 func sarifResult(dir string, m mutator.Mutator) sarifObject {
-	pos, before, after := m.TokenChange()
-	uri := url.URL{Path: filepath.ToSlash(filepath.Join(dir, pos.Filename))}
+	change := m.Change()
+	// An offset is the one in the file, whatever a //line directive says.
+	start := elementsPosition(change.Source, m.Position().Offset)
+	uri := url.URL{Path: filepath.ToSlash(filepath.Join(dir, change.File))}
 
 	return sarifObject{
 		"ruleId":              m.Type().String(),
-		"message":             sarifText(fmt.Sprintf("Tests passed after changing %s to %s.", before, after)),
+		"message":             sarifText(fmt.Sprintf("Tests passed after changing %s to %s.", change.Old, change.New)),
 		"partialFingerprints": sarifObject{"primaryLocationLineHash": m.ID()},
 		"locations": []sarifObject{{"physicalLocation": sarifObject{
 			"artifactLocation": sarifObject{"uri": uri.String()},
 			"region": sarifObject{
-				"startLine": pos.Line, "startColumn": pos.Column,
-				"endLine": pos.Line, "endColumn": pos.Column + len(before),
+				"startLine": start.Line, "startColumn": start.Column,
+				"endLine": start.Line, "endColumn": start.Column + len(change.Old.String()),
 			},
 		}}},
 	}

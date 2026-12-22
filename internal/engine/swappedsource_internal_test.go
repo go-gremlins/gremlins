@@ -62,6 +62,12 @@ func TestSwappedSourceIsTheTestedProgram(t *testing.T) {
 				t.Errorf("want %q, got %q", want, shown)
 			}
 			sameProgram(t, shown, m.mutatedFile())
+			// The mutant never ran, as under --schemata.
+			m.SetSource(src)
+			c := m.Change()
+			if got := string(src[:c.From]) + c.Text + string(src[c.To:]); got != string(shown) {
+				t.Errorf("want the change to give %q, got %q", shown, got)
+			}
 		})
 	}
 }
@@ -80,31 +86,4 @@ func mutantAt(t *testing.T, src []byte, mt mutator.Type, offset int) *TokenMutat
 	t.Fatalf("no %s mutant at offset %d", mt, offset)
 
 	return nil
-}
-
-// A mutant run through schemata never applies its change to a file.
-func TestTokenChangeWithoutAnOverlay(t *testing.T) {
-	src := []byte("package p // π\n//line generated.go:99\nfunc positive(π int) bool { return π > 0 }\n")
-	m := mutantAt(t, src, mutator.ConditionalsBoundary, strings.IndexByte(string(src), '>'))
-	pos, before, after := m.TokenChange()
-	if pos.Filename != fuzzSourcePath || pos.Line != 3 || pos.Column != 38 || before != ">" || after != ">=" {
-		t.Errorf("want > to >= at 3:38, got %s to %s at %s", before, after, pos)
-	}
-}
-
-// The outer addition is visited before the inner one.
-func TestTokenChangeOnTheSameLine(t *testing.T) {
-	src := []byte("package p\nfunc f(π int) int { return π + π + (π + π) }\n")
-	mutants, ok := discoverMutants(t, src)
-	if !ok {
-		t.Fatal("could not parse the example")
-	}
-	columns := map[int]bool{30: true, 34: true, 39: true}
-	for _, m := range mutants {
-		pos, _, _ := m.TokenChange()
-		delete(columns, pos.Column)
-	}
-	if len(columns) != 0 {
-		t.Errorf("no mutants at columns %v", columns)
-	}
 }
