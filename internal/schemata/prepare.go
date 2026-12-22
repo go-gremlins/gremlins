@@ -101,8 +101,9 @@ func NullRunFailed(reason string) bool {
 // the rewrite drops its site, when testPkgs names no package for its package,
 // when its package's rewritten files cannot be written, or when the build or
 // the second null run of a package testPkgs names for it fails. A netted
-// mutant has a reason and an error log line carrying the reason's first line,
-// cut to 200 bytes; a reason the line cuts is logged whole once per package.
+// mutant has a reason and an error log line (a warning when the null run
+// failed) carrying the reason's first line, cut to 200 bytes; a reason the
+// line cuts is logged whole once per package.
 // Every mutant of runnable ends in exactly one of Placed and Netted. Prepare
 // writes nothing outside workDir, which the caller removes. A relative
 // mod.Root is taken from the working directory. The error is the context's,
@@ -171,15 +172,18 @@ func prepare(ctx context.Context, mod gomodule.GoModule, workDir, tags string, r
 		if r := p.reasons[i]; r != "" {
 			plan.Netted = append(plan.Netted, NetEntry{Mutator: m, Reason: r, Red: p.red[i]})
 			short := shortReason(r)
+			logf := log.Errorf
 			if NullRunFailed(r) {
-				log.Errorf("schemata: %s at %s goes through the per-mutant path: the tests of %s it selects fail against the schema build with no mutant: %s\n",
+				// An ordinary fallback: the coverage run saw these tests pass.
+				logf = log.Warnf
+				logf("schemata: %s at %s goes through the per-mutant path: the tests of %s it selects fail against the schema build with no mutant: %s\n",
 					m.Type(), m.Position(), p.red[i], strings.TrimPrefix(short, nullFailed))
 			} else {
-				log.Errorf("schemata: %s at %s goes through the per-mutant path: %s\n", m.Type(), m.Position(), short)
+				logf("schemata: %s at %s goes through the per-mutant path: %s\n", m.Type(), m.Position(), short)
 			}
 			if k := (pkgReason{m.Pkg(), r}); short != r && !fullLogged[k] {
 				fullLogged[k] = true
-				log.Errorf("schemata: in full, for %s: %s\n", m.Pkg(), r)
+				logf("schemata: in full, for %s: %s\n", m.Pkg(), r)
 			}
 
 			continue

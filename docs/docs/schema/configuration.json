@@ -100,7 +100,7 @@
         },
         "cache-env-ignore": {
           "title": "Cache env ignore",
-          "description": "A comma-separated list of environment variables, by name or by a prefix ending in '*', left out of every verdict cache key",
+          "description": "A comma-separated list of environment variables, by name or by a prefix ending in '*', left out of every verdict cache key and lookup",
           "type": "string",
           "default": "",
           "examples": [
