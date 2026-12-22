@@ -71,8 +71,8 @@ func TestRepoDir(t *testing.T) {
 			t.Errorf("want %s, got %s and %v", want, got, err)
 		}
 	}
-	if got, err := RepoDir(t.TempDir()); err == nil {
-		t.Errorf("want an error outside a repository, got %s", got)
+	if _, err := RepoDir(t.TempDir()); err == nil || !strings.Contains(err.Error(), "there is none above") {
+		t.Errorf("want the no-repository error, got %v", err)
 	}
 }
 

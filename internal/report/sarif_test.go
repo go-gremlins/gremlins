@@ -148,8 +148,8 @@ func TestSARIFReportHasARuleForEveryMutator(t *testing.T) {
 		if !strings.Contains(r.Help.Text, r.HelpURI) || !strings.Contains(r.Help.Markdown, "("+r.HelpURI+")") {
 			t.Errorf("%s: want its help to link %s, got %+v", mt, r.HelpURI, r.Help)
 		}
-		page, ok := strings.CutPrefix(r.HelpURI, "https://gremlins.dev/latest/usage/mutations/")
-		if _, err := os.Stat(filepath.Join("../../docs/docs/usage/mutations", path.Clean(page)+".md")); !ok || err != nil {
+		page := path.Base(r.HelpURI)
+		if _, err := os.Stat("../../docs/docs/usage/mutations/" + page + ".md"); err != nil || r.HelpURI != "https://gremlins.dev/latest/usage/mutations/"+page+"/" {
 			t.Errorf("%s: want a link to a page of the docs, got %s: %v", mt, r.HelpURI, err)
 		}
 	}

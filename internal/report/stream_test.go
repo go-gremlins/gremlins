@@ -51,7 +51,7 @@ func TestOutputFormat(t *testing.T) {
 		{name: "the extension selects SARIF", output: "report.sarif", want: "sarif"},
 		{name: "the flag selects SARIF", output: report.Stdout, format: "sarif", want: "sarif"},
 		{name: "the flag selects mutation-testing-elements", output: "report.json", format: "elements", want: "elements"},
-		{name: "an unknown format", output: "report.json", format: "xml", wantErr: `--output-format: unknown format "xml"`},
+		{name: "an unknown format", output: "report.json", format: "xml", wantErr: `--output-format: unknown format "xml", want json, jsonl, elements, html or sarif`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
