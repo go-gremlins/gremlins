@@ -1,0 +1,10 @@
+package equivalent
+
+import "testing"
+
+func TestRuns(t *testing.T) {
+	Same(3)
+	Twice(3)
+	half(3)
+	Zero()
+}

@@ -37,3 +37,6 @@ Gremlins will report each mutation as:
 - `FLAKY`: With `--confirm-kills`, the tests killed the mutation,
   but a rerun of them passed. The kill cannot be trusted,
   so it counts toward neither test efficacy nor mutator coverage.
+- `EQUIVALENT`: With [`--detect-equivalent`](usage/commands/unleash/index.md#detect-equivalent),
+  a mutation that lived but compiles to the same code as the original.
+  No test can kill it, so it is left out of test efficacy.

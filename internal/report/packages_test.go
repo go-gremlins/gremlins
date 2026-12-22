@@ -334,6 +334,14 @@ func TestPackageThresholds(t *testing.T) {
 			wantOut:  []string{"example.com/app/internal/billing: efficacy 100.00% (1/1), mutator coverage 100.00% (1/1)\n"},
 		},
 		{
+			name:     "an EQUIVALENT mutant counts as covered, not toward efficacy",
+			packages: map[string]any{modName + "/internal/billing": map[string]any{"efficacy": 100, "mutant-coverage": 60}},
+			mutants: []mutator.Mutator{
+				mutantIn(billing, mutator.Killed), mutantIn(billing, mutator.Equivalent), mutantIn(billing, mutator.NotCovered),
+			},
+			wantOut: []string{"example.com/app/internal/billing: efficacy 100.00% (1/1), mutator coverage 66.67% (2/3)\n"},
+		},
+		{
 			name:     "an exact key does not reach a subpackage",
 			packages: map[string]any{modName + "/internal/billing": map[string]any{"efficacy": 100}},
 			mutants:  append([]mutator.Mutator{mutantIn(billing, mutator.Killed)}, halfKilled(tax)...),

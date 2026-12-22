@@ -34,7 +34,7 @@ follows has the totals.
 - `slowest`: the `go test` run that has used the largest share of its deadline at the moment, its elapsed time against
   that deadline, and the position of the mutant. It is left out when no run is in progress.
 
-`NOT VIABLE`, `FLAKY` and `SKIPPED` mutants count in the first number but have no field of their own, so the four
+`NOT VIABLE`, `FLAKY`, `EQUIVALENT` and `SKIPPED` mutants count in the first number but have no field of their own, so the four
 counts may not add up to it.
 
 A `TIMED OUT` mutant held back for `--retry-timed-out` is not done yet. It counts only when the retry gives its verdict,

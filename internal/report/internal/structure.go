@@ -37,6 +37,7 @@ type OutputResult struct {
 	MutantsRunTimedOut int          `json:"mutants_run_timed_out"`
 	MutantsErrored     int          `json:"mutants_errored"`
 	MutantsFlaky       int          `json:"mutants_flaky"`
+	MutantsEquivalent  int          `json:"mutants_equivalent"`
 	MutantsSkipped     int          `json:"mutants_skipped"`
 	MutantsRunnable    int          `json:"mutants_runnable"`
 	ElapsedTime        float64      `json:"elapsed_time"`

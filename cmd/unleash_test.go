@@ -108,6 +108,11 @@ func unleashFlagCases() []unleashFlagCase {
 			defValue: "false",
 		},
 		{
+			name:     "detect-equivalent",
+			flagType: "bool",
+			defValue: "false",
+		},
+		{
 			name:      "diff",
 			shorthand: "D",
 			flagType:  "string",

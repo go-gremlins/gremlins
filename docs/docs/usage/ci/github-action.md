@@ -89,6 +89,7 @@ run.
 | `mutants-run-timed-out` | Run timed out mutants                       |
 | `mutants-errored`       | Errored mutants                             |
 | `mutants-flaky`         | Flaky mutants                               |
+| `mutants-equivalent`    | Equivalent mutants                          |
 | `mutants-skipped`       | Skipped mutants                             |
 | `mutants-runnable`      | Runnable mutants (dry run)                  |
 | `report`                | Absolute path of the `--output` JSON report |

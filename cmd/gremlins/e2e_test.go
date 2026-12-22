@@ -34,6 +34,18 @@ import (
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
+// equivalentStatuses are the mutants of the equivalent fixture with
+// --detect-equivalent: only the one whose own code says all it does is
+// EQUIVALENT.
+var equivalentStatuses = []string{
+	"scale.go:5:11 ARITHMETIC_BASE EQUIVALENT",
+	"scale.go:10:11 ARITHMETIC_BASE LIVED",
+	"scale.go:15:11 ARITHMETIC_BASE LIVED",
+	"opaque/opaque.go:6:16 ARITHMETIC_BASE LIVED",
+	"opaque/opaque.go:10:11 ARITHMETIC_BASE LIVED",
+	"opaque/opaque.go:18:13 ARITHMETIC_BASE LIVED",
+}
+
 // TestUnleashEndToEnd builds the gremlins binary and runs it on the fixture
 // modules in testdata, checking every mutant's status and the exit code.
 func TestUnleashEndToEnd(t *testing.T) {
@@ -175,6 +187,28 @@ func TestUnleashEndToEnd(t *testing.T) {
 			args:     []string{"--confirm-kills", "2", "--fail-on", "flaky"},
 			want:     []string{"flaky.go:4:35 ARITHMETIC_BASE FLAKY", "flaky.go:7:35 ARITHMETIC_BASE KILLED"},
 			wantExit: 12,
+		},
+		{
+			name:     "detect-equivalent leaves the mutants that change no code out of efficacy",
+			fixture:  "equivalent",
+			args:     []string{"--detect-equivalent"},
+			want:     equivalentStatuses,
+			wantLog:  "Killed: 0, Lived: 5, Not covered: 0",
+			wantExit: 0,
+		},
+		{
+			name:     "detect-equivalent checks the mutants of a schema build",
+			fixture:  "equivalent",
+			args:     []string{"--detect-equivalent", "--schemata"},
+			want:     equivalentStatuses,
+			wantExit: 0,
+		},
+		{
+			name:     "a selected mutant that is equivalent is no kill",
+			fixture:  "equivalent",
+			args:     []string{"--detect-equivalent", "--mutant", "scale.go:Same:ARITHMETIC_BASE#1"},
+			want:     []string{"scale.go:5:11 ARITHMETIC_BASE EQUIVALENT"},
+			wantExit: 22,
 		},
 	}
 

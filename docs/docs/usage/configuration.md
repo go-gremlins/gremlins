@@ -82,6 +82,7 @@ unleash:
   cache-env-ignore: ""
   fail-on: "" #(7)
   confirm-kills: 0 #(12)
+  detect-equivalent: false #(18)
   threshold: #(5)
     efficacy: 0
     mutant-coverage: 0
@@ -152,6 +153,9 @@ mutants:
 17. By default `0s`: with `schemata`, the one build may take
     `compile-allowance` for each package it builds, and at least 10 minutes.
     See the [`unleash` command](commands/unleash/index.md#schemata-build-timeout).
+18. By default `false`. Set to `true` to report the `LIVED` mutants that compile
+    to the same code as the original as `EQUIVALENT`, left out of test efficacy.
+    See the [`unleash` command](commands/unleash/index.md#detect-equivalent).
 
 For further information check the specific command documentation.
 

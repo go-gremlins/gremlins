@@ -41,7 +41,7 @@ func TestRunResultRank(t *testing.T) {
 			t.Errorf("rank of %s = %d, want at least %d", s, got, want)
 		}
 	}
-	for _, s := range []mutator.Status{mutator.NotCovered, mutator.Runnable, mutator.Skipped, mutator.NotViable, mutator.Flaky, mutator.Status(-1)} {
+	for _, s := range []mutator.Status{mutator.NotCovered, mutator.Runnable, mutator.Skipped, mutator.NotViable, mutator.Flaky, mutator.Equivalent, mutator.Status(-1)} {
 		if got := (runResult{status: s}).rank(); got != 0 {
 			t.Errorf("rank of %s = %d, want 0", s, got)
 		}

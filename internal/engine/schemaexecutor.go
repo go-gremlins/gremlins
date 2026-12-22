@@ -84,7 +84,7 @@ func (s *schemaExecutor) Start(w *workerpool.Worker) {
 	if status != mutator.Killed {
 		m.mutant.SetKilledBy(nil)
 	}
-	m.mutant.SetStatus(status)
+	m.mutant.SetStatus(m.settle(status))
 	m.mutant.SetOutcome(outcome)
 	m.outCh <- m.mutant
 }
@@ -172,7 +172,7 @@ func (r runResult) rank() int {
 		return 4
 	case mutator.Lived:
 		return 1
-	case mutator.NotCovered, mutator.Runnable, mutator.Skipped, mutator.NotViable, mutator.Flaky:
+	case mutator.NotCovered, mutator.Runnable, mutator.Skipped, mutator.NotViable, mutator.Flaky, mutator.Equivalent:
 		return 0
 	default:
 		return 0

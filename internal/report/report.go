@@ -115,6 +115,7 @@ type reportStatus struct {
 	runnable    int
 	errored     int
 	flaky       int
+	equivalent  int
 
 	mutatorStatistics internal.MutatorType
 
@@ -165,8 +166,8 @@ func newReport(results Results) *reportStatus {
 		if rep.killed > 0 {
 			rep.tEfficacy = float64(rep.killed) / float64(rep.killed+rep.lived) * 100
 		}
-		if rep.killed+rep.lived > 0 {
-			rep.mCovered = float64(rep.killed+rep.lived) / float64(rep.killed+rep.lived+rep.notCovered) * 100
+		if rep.covered() > 0 {
+			rep.mCovered = float64(rep.covered()) / float64(rep.covered()+rep.notCovered) * 100
 		}
 	} else if rep.runnable > 0 {
 		rep.mCovered = float64(rep.runnable) / float64(rep.runnable+rep.notCovered) * 100
@@ -197,6 +198,8 @@ func reportMutationStatus(m mutator.Mutator, rep *reportStatus) {
 		rep.errored++
 	case mutator.Flaky:
 		rep.flaky++
+	case mutator.Equivalent:
+		rep.equivalent++
 	}
 }
 
@@ -242,10 +245,17 @@ func (r *reportStatus) reportFindings() {
 	}
 }
 
+// covered counts the mutants the tests judged, which are the ones mutator
+// coverage counts as covered. An EQUIVALENT mutant is one of them, so that
+// --detect-equivalent never lowers that score.
+func (r *reportStatus) covered() int {
+	return r.killed + r.lived + r.equivalent
+}
+
 // tested counts every mutant that is neither NOT COVERED nor SKIPPED, a cached
 // verdict and a mutant that could not be written included.
 func (r *reportStatus) tested() int {
-	return r.killed + r.lived + r.timedOut + r.runTimedOut + r.errored + r.flaky + r.notViable
+	return r.covered() + r.timedOut + r.runTimedOut + r.errored + r.flaky + r.notViable
 }
 
 // matchedFiles counts the changed Go files the run walked under --diff, and
@@ -327,6 +337,7 @@ func (r *reportStatus) ciOutputLines() (string, error) {
 	fmt.Fprintf(&b, "mutants-run-timed-out=%d\n", r.runTimedOut)
 	fmt.Fprintf(&b, "mutants-errored=%d\n", r.errored)
 	fmt.Fprintf(&b, "mutants-flaky=%d\n", r.flaky)
+	fmt.Fprintf(&b, "mutants-equivalent=%d\n", r.equivalent)
 	fmt.Fprintf(&b, "mutants-skipped=%d\n", r.skipped)
 	fmt.Fprintf(&b, "mutants-runnable=%d\n", r.runnable)
 	if output := configuration.Get[string](configuration.UnleashOutputKey); output != "" && output != Stdout {
@@ -413,6 +424,7 @@ func (r *reportStatus) fileReport() error {
 			MutantsRunTimedOut: r.runTimedOut,
 			MutantsErrored:     r.errored,
 			MutantsFlaky:       r.flaky,
+			MutantsEquivalent:  r.equivalent,
 			MutantsSkipped:     r.skipped,
 			MutantsRunnable:    r.runnable,
 			ElapsedTime:        r.elapsed.Duration().Seconds(),
@@ -470,14 +482,18 @@ func (r *reportStatus) fullRunReport() {
 	log.Infoln("")
 	log.Infof("Mutation testing completed in %s\n", r.elapsed.String())
 	log.Infof("Killed: %s, Lived: %s, Not covered: %s\n", killed, lived, notCovered)
-	flaky := ""
+	// Statuses only a flag can give are left out when there are none.
+	optional := ""
 	if r.flaky > 0 {
-		flaky = ", Flaky: " + fgRed(r.flaky)
+		optional += ", Flaky: " + fgRed(r.flaky)
+	}
+	if r.equivalent > 0 {
+		optional += ", Equivalent: " + fgHiBlack(r.equivalent)
 	}
 	log.Infof("Timed out: %s, Run timed out: %s, Not viable: %s, Skipped: %s, Errored: %s%s\n",
-		timedOut, fgGreen(r.runTimedOut), notViable, skipped, errored, flaky)
+		timedOut, fgGreen(r.runTimedOut), notViable, skipped, errored, optional)
 	log.Infof("Test efficacy: %s\n", percent(r.tEfficacy, r.killed, r.killed+r.lived))
-	log.Infof("Mutator coverage: %s\n", percent(r.mCovered, r.killed+r.lived, r.killed+r.lived+r.notCovered))
+	log.Infof("Mutator coverage: %s\n", percent(r.mCovered, r.covered(), r.covered()+r.notCovered))
 }
 
 // percent formats a run-wide score, which reads 0% when there is nothing to count.
@@ -489,12 +505,12 @@ func (r *reportStatus) assess(results Results) error {
 	if r.isDryRun() {
 		return nil
 	}
-	if r.killed+r.lived == 0 && r.timedOut+r.runTimedOut+r.errored+r.notViable+r.flaky > 0 {
+	if r.covered() == 0 && r.timedOut+r.runTimedOut+r.errored+r.notViable+r.flaky > 0 {
 		return execution.NewExitErr(execution.NoVerdict)
 	}
 
-	// No killed or lived mutant leaves no efficacy to score; NOT COVERED
-	// mutants still score 0% mutant coverage.
+	// No killed or lived mutant leaves no efficacy to score; NOT COVERED and
+	// EQUIVALENT mutants still score mutant coverage.
 	scored := r.killed+r.lived > 0
 	et, ct, err := runThresholds()
 	if err != nil {
@@ -515,7 +531,7 @@ func (r *reportStatus) assess(results Results) error {
 	if (scored && r.tEfficacy < et) || slices.ContainsFunc(misses, func(m packageMiss) bool { return m.efficacy }) {
 		return execution.NewExitErr(execution.EfficacyThreshold)
 	}
-	if ((scored || r.notCovered > 0) && r.mCovered < ct) || len(misses) > 0 {
+	if (r.covered()+r.notCovered > 0 && r.mCovered < ct) || len(misses) > 0 {
 		return execution.NewExitErr(execution.MutantCoverageThreshold)
 	}
 	failOn, err := FailOnStatuses()
@@ -621,6 +637,7 @@ var mutantVerdicts = []struct {
 	{mutator.Skipped, execution.MutantSkipped},
 	{mutator.NotCovered, execution.MutantNotCovered},
 	{mutator.Lived, execution.MutantLived},
+	{mutator.Equivalent, execution.MutantEquivalent},
 }
 
 // mutantVerdict passes a --mutant run only when every mutant was killed, and
@@ -654,7 +671,7 @@ func Mutant(m mutator.Mutator) {
 		status = fgHiYellow(m.Status())
 	case mutator.TimedOut, mutator.RunTimedOut:
 		status = fgGreen(m.Status())
-	case mutator.NotViable, mutator.Skipped:
+	case mutator.NotViable, mutator.Skipped, mutator.Equivalent:
 		status = fgHiBlack(m.Status())
 	case mutator.Errored, mutator.Flaky:
 		status = fgRed(m.Status())
