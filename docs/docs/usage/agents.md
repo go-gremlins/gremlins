@@ -98,7 +98,7 @@ Each entry of `files[]` has a `file_name` and its `mutations[]`. The fields an a
 | `tests_run` | With `--test-selection` on (the default), the tests that reached the mutant and still passed: the first ones to strengthen. |
 | `coverage_reason` | For a `NOT COVERED` mutant, why no test reaches it, and whether a test or a code change fixes that. |
 | `killed_by` | For a `KILLED` mutant, the tests that failed against it. After `--mutant`, it shows whether the new test is the one that killed it. |
-| `reason`, `reason_detail` | Why the mutant has its status when the status alone doesn't say: `timeout`, `memory_limit`, `build_failed`, `not_in_diff`, `suppressed` and so on, with the specifics. |
+| `reason`, `reason_detail` | Why the mutant has its status when the status alone doesn't say: `timeout`, `memory_limit`, `build_failed`, `not_in_diff`, `suppressed`, `excluded_call` and so on, with the specifics. |
 
 The top level has the run's totals: `test_efficacy`, `mutations_coverage`, `mutants_total`, `mutants_killed`,
 `mutants_lived` and `mutants_not_covered`. An agent should quote those as they are, not compute or remember them.
