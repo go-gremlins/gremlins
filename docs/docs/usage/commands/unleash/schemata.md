@@ -153,3 +153,8 @@ A test can also see a difference:
 - A test that starts a copy of its own binary, or a program built from the
   module, with an environment of its own runs that copy without the mutant, and
   the mutant's code running there isn't recorded.
+- When two operations of a statement would both panic, the build can panic on
+  the other one. In `s[i] + 10/z`, with `i` out of range and `z` zero, the
+  source fails on the index and the build on the division. Only a test that
+  recovers and checks which panic it got can tell. It can pass here for a
+  mutant that the per-mutant runner kills, or the other way round.

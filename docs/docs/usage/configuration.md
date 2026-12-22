@@ -126,8 +126,8 @@ mutants:
 5. Thresholds are set by default to `0`, which means they are not enforced.
    A value must be between 0 and 100.
 6. Excluded files are set by default to empty list, which means no files
-   skipped except tests. To suppress mutations at a finer granularity
-   (single statement, block, or file) without editing the configuration,
+   skipped except those Gremlins [never mutates](commands/unleash/index.md#exclude-files).
+   To suppress mutations at a finer granularity (single statement, block, or file) without editing the configuration,
    see the [`//nomutant` directive](nomutant-directive.md).
 7. By default empty, which means no status fails the run by itself. Allowed
    values are `timed-out`, `errored` and `flaky`, comma-separated.
