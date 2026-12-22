@@ -504,6 +504,8 @@
       
         
       
+        
+      
     
     
     
@@ -710,6 +712,34 @@
           </ul>
         </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../merge/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Merge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2078,6 +2108,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#shard" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Shard
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#tags" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2354,6 +2395,8 @@ See <a href="../../../stability/#exit-codes">What stays stable</a>.</p>
 <p>Gremlins could not run (1): an invalid flag or configuration, no Go module, a coverage run that failed, or a
 <code>--mutant</code> ID that matches no mutant or several.</p>
 <p>Code 19 is returned whatever <code>--fail-on</code> says, and before a threshold failure.</p>
+<p>With <a href="#shard"><code>--shard</code></a>, codes 10, 11, 12 and 19 come from <a href="../merge/"><code>gremlins merge</code></a>, which judges the whole
+run; a shard that tested its share exits 0.</p>
 <p>On the first SIGINT or SIGTERM, the mutants still being tested are stopped and logged as SKIPPED, and the run exits
 130. A second signal stops Gremlins at once.</p>
 <p>With <a href="#mutant"><code>--mutant</code></a>, the code comes from the selected mutants (0, 13 to 18, 21, or 22) rather than from the
@@ -2492,6 +2535,10 @@ report=/path/to/report.json
 absolute path of that file. The lines are written even when a threshold fails
 the run, but not when Gremlins fails before reporting or when no mutant is in
 scope. <code>--output</code> and <code>--silent</code> work as they do without this flag.</p>
+<p>With <a href="#shard"><code>--shard</code></a>, the scores and counts are those of that share alone.
+gremlins-action always passes this flag, so the outputs of a sharded step are
+partial too: for those of the whole run, pass <code>--ci-output</code> to
+<a href="../merge/#ci-output"><code>gremlins merge</code></a>.</p>
 <p>The key names are stable: new keys may be added, but none is renamed or removed.</p>
 <h3 id="conditionals-boundary">Conditionals-boundary<a class="headerlink" href="#conditionals-boundary" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--conditionals-boundary</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>true</code></p>
@@ -2905,6 +2952,10 @@ can pipe it without a temporary file:</p>
 <span class="w">  </span><span class="c1">//(15)</span>
 <span class="w">  </span><span class="nt">"package_timeouts"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"github.com/go-gremlins/gremlins"</span><span class="p">:</span><span class="w"> </span><span class="mf">12.5</span><span class="p">},</span>
 <span class="w">  </span><span class="c1">//(23)</span>
+<span class="w">  </span><span class="nt">"shard"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"index"</span><span class="p">:</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="nt">"count"</span><span class="p">:</span><span class="w"> </span><span class="mi">5</span><span class="p">,</span><span class="w"> </span><span class="nt">"digest"</span><span class="p">:</span><span class="w"> </span><span class="s2">"9f86d081884c7d65..."</span><span class="p">},</span>
+<span class="w">  </span><span class="c1">//(24)</span>
+<span class="w">  </span><span class="nt">"environment"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"os"</span><span class="p">:</span><span class="w"> </span><span class="s2">"linux"</span><span class="p">,</span><span class="w"> </span><span class="nt">"arch"</span><span class="p">:</span><span class="w"> </span><span class="s2">"amd64"</span><span class="p">,</span><span class="w"> </span><span class="nt">"go"</span><span class="p">:</span><span class="w"> </span><span class="s2">"go1.27.5"</span><span class="p">,</span><span class="w"> </span><span class="nt">"gremlins"</span><span class="p">:</span><span class="w"> </span><span class="s2">"v0.11.0"</span><span class="p">,</span><span class="w"> </span><span class="nt">"goflags"</span><span class="p">:</span><span class="w"> </span><span class="s2">""</span><span class="p">,</span><span class="w"> </span><span class="nt">"cgo_enabled"</span><span class="p">:</span><span class="w"> </span><span class="s2">"1"</span><span class="p">},</span>
+<span class="w">  </span><span class="c1">//(25)</span>
 <span class="w">  </span><span class="nt">"diff"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="nt">"base"</span><span class="p">:</span><span class="w"> </span><span class="s2">"origin/main"</span><span class="p">,</span>
 <span class="w">    </span><span class="nt">"files"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
@@ -3053,6 +3104,11 @@ can pipe it without a temporary file:</p>
     <a href="#test-selection"><code>--test-selection</code></a> it follows the tests selected, and <a href="#retry-timed-out"><code>--retry-timed-out</code></a>
     shortens the first run. Absent when one fixed timeout holds for every mutant, which <code>timeout</code> then gives: with
     <code>--mutant</code> and in <a href="#integration-mode">integration mode</a>.</li>
+<li>Only with <a href="#shard"><code>--shard</code></a>: the share of the mutants this report holds. <code>digest</code> covers the module's code and
+    the mutants of every shard, so shards of the same run have the same one. A shard isn't judged, so its report has no
+    <code>verdict</code>, unless the shard itself failed: that of the <a href="../merge/">merged report</a> is the run's.</li>
+<li>What the run tested with: the platform, the Go version, <code>GOFLAGS</code> and <code>CGO_ENABLED</code>, as <code>go env</code> gives them in the
+    module, and the version of Gremlins, <code>(devel)</code> for a build that recorded none.</li>
 </ol>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
@@ -3247,6 +3303,21 @@ built once more, with half as many builds at a time and a fresh bound; if
 that is cut off too, its mutants are tested as without <code>--schemata</code>.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--schemata<span class="w"> </span>--schemata-build-timeout<span class="o">=</span>20m
 </code></pre></div>
+<h3 id="shard">Shard<a class="headerlink" href="#shard" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--shard</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
+<p>Tests only one share of the mutants, written <code>i/n</code>, so that <code>n</code> machines or CI jobs split a run too long for one:</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--shard<span class="w"> </span><span class="m">2</span>/5<span class="w"> </span>--output<span class="w"> </span>shard-2.json
+</code></pre></div>
+<p>The share comes from a hash of each <a href="#mutant-ids">mutant's ID</a>, so every machine splits the run the same way, and an
+edit moves only the mutants whose ID it changes.</p>
+<p>A shard sees too few mutants to be judged, so it exits 0 whatever its scores and the statuses in
+<a href="#fail-on"><code>--fail-on</code></a>. Once every shard is done, <a href="../merge/"><code>gremlins merge</code></a> combines their reports into the
+report of the whole run, checks the thresholds the shards were given and exits with the run's code. A shard therefore
+needs <a href="#output"><code>--output</code></a>, except in a <a href="#dry-run">dry run</a>. It can't be combined with <a href="#mutant"><code>--mutant</code></a>.</p>
+<p><code>--shard</code> is a flag only: the configuration file and the environment can't set it, because a run that is always a shard
+would always pass.</p>
+<p>Each shard gathers coverage and builds the test map for itself. See
+<a href="../merge/#gather-coverage-once">Gather coverage once</a> to spare it that.</p>
 <h3 id="tags">Tags<a class="headerlink" href="#tags" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--tags</code>/<code>-t</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
 <p>Sets the <code>go</code> command build tags.</p>
