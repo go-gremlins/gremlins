@@ -880,7 +880,8 @@ The output file in JSON format and has the following structure:
 10. `original` and `mutated` are the lines the mutant rewrites, before and after. They are set only for mutants that
     were run, so not for NOT COVERED, SKIPPED or dry-run ones.
 11. The tests run against the mutant when [`--test-selection`](#test-selection) narrowed them; for a LIVED mutant,
-    the tests that reached it and still passed. Absent when the package's whole suite ran.
+    the tests that reached it and still passed. Absent when the package's whole suite ran, and on an EQUIVALENT
+    mutant, which no test can kill.
 12. On a NOT COVERED mutant whose line the coverage profile can't show as run, why, and whether a test or a code
     change fixes it; see [Why a mutant is NOT COVERED](#why-a-mutant-is-not-covered). Absent otherwise.
 13. On a KILLED mutant, the top-level tests that failed against it, as `<import path>.<test name>`. Tests run with

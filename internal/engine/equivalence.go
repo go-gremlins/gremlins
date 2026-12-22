@@ -53,9 +53,9 @@ type equivalence struct {
 
 // original is what a package compiles to without a mutant.
 type original struct {
-	err  error
 	got  compiled
-	once sync.Once
+	done bool
+	mu   sync.Mutex
 }
 
 // compiled is a compiled package: its archive in the go command's build cache,
@@ -151,7 +151,8 @@ func (e *equivalence) sameCode(ctx context.Context, pkg string, m inPlace) (bool
 	return got.code == want.code, nil
 }
 
-// original compiles pkg as it is, once per run.
+// original compiles pkg as it is, once per run. Only a success is kept: a
+// compile that failed, on a busy machine say, is tried again for the next mutant.
 func (e *equivalence) original(ctx context.Context, pkg string) (compiled, error) {
 	e.mu.Lock()
 	o, ok := e.originals[pkg]
@@ -160,9 +161,18 @@ func (e *equivalence) original(ctx context.Context, pkg string) (compiled, error
 		e.originals[pkg] = o
 	}
 	e.mu.Unlock()
-	o.once.Do(func() { o.got, o.err = e.compile(ctx, pkg, "") })
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.done {
+		return o.got, nil
+	}
+	got, err := e.compile(ctx, pkg, "")
+	if err != nil {
+		return compiled{}, err
+	}
+	o.got, o.done = got, true
 
-	return o.got, o.err
+	return got, nil
 }
 
 // compile compiles pkg, with overlay when there is one.

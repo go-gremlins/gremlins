@@ -514,9 +514,12 @@ func (m *mutantExecutor) Start(w *workerpool.Worker) {
 }
 
 // settle is the status a verdict ends in: a LIVED mutant is EQUIVALENT when
-// --detect-equivalent finds that no test could have killed it.
+// --detect-equivalent finds that no test could have killed it. It then names
+// no tests, which would read as the ones to strengthen.
 func (m *mutantExecutor) settle(status mutator.Status) mutator.Status {
 	if status == mutator.Lived && m.equivalence.proves(m.runCtx, m.mutant) {
+		m.mutant.SetTestsRun(nil)
+
 		return mutator.Equivalent
 	}
 

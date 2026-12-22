@@ -298,6 +298,21 @@ func TestEquivalenceCompilesTheOriginalOnce(t *testing.T) {
 	}
 }
 
+func TestEquivalenceTriesAFailedOriginalAgain(t *testing.T) {
+	var logged bytes.Buffer
+	log.Init(&logged, &logged)
+	defer log.Reset()
+	fake := &fakeCompiler{code: func(string) string { return "code" }, err: "busy"}
+	e, m := newTestEquivalence(t, fake)
+	if e.proves(t.Context(), m) {
+		t.Error("a check that failed proved the mutant equivalent")
+	}
+	fake.err = ""
+	if !e.proves(t.Context(), m) {
+		t.Errorf("one failed compile turned the check off:\n%s", logged.String())
+	}
+}
+
 // An error of any step proves nothing, and the log says why.
 func TestEquivalenceThatFailsProvesNothing(t *testing.T) {
 	same := func(string) string { return "code" }
@@ -408,8 +423,13 @@ func TestSettle(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			ex := &mutantExecutor{runCtx: t.Context(), mutant: tc.mutant, equivalence: tc.check}
+			tc.mutant.SetTestsRun([]string{"example.com/a.TestF"})
 			if got := ex.settle(tc.status); got != tc.want {
 				t.Errorf("settle(%s) = %s, want %s", tc.status, got, tc.want)
+			}
+			// The tests a mutant names are the ones to strengthen.
+			if named := len(tc.mutant.TestsRun()) > 0; named == (tc.want == mutator.Equivalent) {
+				t.Errorf("a mutant that is %s names %q", tc.want, tc.mutant.TestsRun())
 			}
 		})
 	}
