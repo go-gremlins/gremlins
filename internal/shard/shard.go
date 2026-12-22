@@ -38,9 +38,10 @@ func Parse(s string) (Shard, error) {
 		return Shard{}, nil
 	}
 	index, count, _ := strings.Cut(s, "/")
-	i, errI := strconv.Atoi(index)
-	n, errN := strconv.Atoi(count)
-	if errI != nil || errN != nil || i < 1 || i > n {
+	// An index that is no number reads as 0, which is out of range.
+	i, _ := strconv.Atoi(index)
+	n, err := strconv.Atoi(count)
+	if err != nil || i < 1 || i > n {
 		return Shard{}, fmt.Errorf("%q is not a shard: want i/n with i from 1 to n, such as 2/5", s)
 	}
 

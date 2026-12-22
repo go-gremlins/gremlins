@@ -218,9 +218,8 @@ func mergeShards(shards []shardReport) (Results, error) {
 		for pkg, t := range s.PackageTimeouts {
 			results.PackageTimeouts[pkg] = max(results.PackageTimeouts[pkg], seconds(t))
 		}
-		if s.Baseline.Status == internal.BaselineNotVerified && results.BaselineUnverified == "" {
-			results.BaselineUnverified = s.Baseline.Reason
-		}
+		// The baseline that failed was refused, so a reason is why one was not verified.
+		results.BaselineUnverified = cmp.Or(results.BaselineUnverified, s.Baseline.Reason)
 		for _, f := range s.Files {
 			for _, mutation := range f.Mutations {
 				m, err := newReportedMutant(f.Filename, mutation)

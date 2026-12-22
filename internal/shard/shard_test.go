@@ -41,6 +41,8 @@ func TestParse(t *testing.T) {
 		{in: "a/5", wantErr: true},
 		{in: "2/b", wantErr: true},
 		{in: "1/2/3", wantErr: true},
+		{in: "1/99999999999999999999", wantErr: true},
+		{in: "99999999999999999999/5", wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.in, func(t *testing.T) {

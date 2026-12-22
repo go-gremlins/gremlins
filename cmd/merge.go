@@ -114,9 +114,10 @@ func runMerge(paths []string, out mergeOutput) error {
 // keepInputs refuses an --output that is one of the reports to merge, which
 // would be removed before it is read. A glob can pick up an earlier merge.
 func keepInputs(paths []string, output string) error {
-	target, targetErr := os.Stat(output)
+	// A file that is not there is the same as no other.
+	target, _ := os.Stat(output)
 	for _, p := range paths {
-		if info, err := os.Stat(p); err == nil && targetErr == nil && os.SameFile(info, target) {
+		if info, _ := os.Stat(p); os.SameFile(info, target) {
 			return fmt.Errorf("--%s %s is also one of the reports to merge", paramOutput, output)
 		}
 	}
