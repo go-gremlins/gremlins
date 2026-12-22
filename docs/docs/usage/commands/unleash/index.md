@@ -389,11 +389,12 @@ gremlins unleash --cross-package
 Allows to exclude generated or not important files.
 
 If a file's path matches a regular expression, it is skipped from execution and threshold calculation. The path starts
-at the module root, with `/` between directories, whichever packages the run is given.
+at the module root, with `/` between directories, whichever packages the run is given. The file names in the console and
+in the report start at the directory the run is given instead, so take the path from a mutant's ID, which has all of it.
 
-Whatever this flag says, Gremlins never mutates test files, `testdata` and `vendor` directories, directories whose names
-start with `.` or `_`, nested modules, and files the `go` command does not build here. By default it mutates
-everything else, generated code included.
+Whatever this flag says, Gremlins never mutates test files, `vendor` directories, directories whose names start with `.`
+or `_`, nested modules, and files the `go` command does not build here. It leaves out `testdata` directories too, unless
+the run is given a directory inside one. By default it mutates everything else, generated code included.
 
 ```shell
 gremlins unleash --exclude-files "_(gen|wrap).go"

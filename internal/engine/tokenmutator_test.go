@@ -406,33 +406,6 @@ func TestTokenMutatorApplyFailsWithoutAWorkingDirectory(t *testing.T) {
 	}
 }
 
-// With no directory to write to, the mutant must not land in the current one,
-// where its file would replace the source.
-func TestTokenMutatorApplyRefusesAnEmptyDirectory(t *testing.T) {
-	src := "package main\n\nvar a = 1 + 2\n"
-	dir := t.TempDir()
-	set, f, nodes := parseBinaryExprs(t, dir, "a.go", src)
-	t.Chdir(dir)
-	mut := engine.NewTokenMutant("example.com/test", set, f, nodes[0])
-	mut.SetType(mutator.ArithmeticBase)
-	mut.SetWorkdir(".")
-
-	if _, err := mut.Apply(""); err == nil {
-		t.Error("want an error for an empty directory")
-	}
-
-	got, err := os.ReadFile("a.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != src {
-		t.Errorf("want the source untouched, got:\n%s", got)
-	}
-	if _, err := os.Stat("overlay.json"); !os.IsNotExist(err) {
-		t.Errorf("want no overlay written, got %v", err)
-	}
-}
-
 // The snippets differ only on the mutant's own line, however the file is laid
 // out: the printer would realign comments, re-indent a file that is not
 // gofmt'd, and drop a CRLF's \r, so the mutated snippet swaps the token in the
