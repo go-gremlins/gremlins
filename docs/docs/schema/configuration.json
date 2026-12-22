@@ -258,7 +258,7 @@
         },
         "output-statuses": {
           "title": "Output statuses",
-          "description": "Prints only mutants with these statuses, from the letters 'lctkvsre'",
+          "description": "Prints only mutants with these statuses, from the letters 'lctkvsrefq'",
           "type": "string",
           "default": "",
           "examples": [
@@ -364,6 +364,12 @@
           "type": "integer",
           "default": 0,
           "minimum": 0
+        },
+        "detect-equivalent": {
+          "title": "Detect equivalent",
+          "description": "Compiles each LIVED mutant once more, and reports it as EQUIVALENT, left out of test efficacy, when the compiler makes the same code of it as of the original",
+          "type": "boolean",
+          "default": false
         },
         "cross-package": {
           "title": "Cross package",

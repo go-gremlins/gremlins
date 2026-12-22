@@ -133,6 +133,21 @@ func TestReport(t *testing.T) {
 				"Mutator coverage: 100.00% (2/2)\n",
 		},
 		{
+			name: "an equivalent mutant is left out of efficacy and counts as covered",
+			mutants: []mutator.Mutator{
+				stubMutant{status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+				stubMutant{status: mutator.Equivalent, mutantType: mutator.ArithmeticBase, position: fakePosition},
+				stubMutant{status: mutator.NotCovered, mutantType: mutator.ConditionalsNegation, position: fakePosition},
+				stubMutant{status: mutator.Flaky, mutantType: mutator.ConditionalsBoundary, position: fakePosition},
+			},
+			want: "\n" +
+				testingLine +
+				"Killed: 1, Lived: 0, Not covered: 1\n" +
+				"Timed out: 0, Run timed out: 0, Not viable: 0, Skipped: 0, Errored: 0, Flaky: 1, Equivalent: 1\n" +
+				"Test efficacy: 100.00% (1/1)\n" +
+				"Mutator coverage: 66.67% (2/3)\n",
+		},
+		{
 			name:    "says nothing was tested if no result",
 			mutants: []mutator.Mutator{},
 			want: "\n" +
@@ -502,6 +517,7 @@ func TestAssessmentNoVerdict(t *testing.T) {
 		{name: "no verdict comes before a threshold", statuses: []mutator.Status{mutator.Errored}, threshold: 50, wantCode: 19},
 		{name: "every mutant flaky", statuses: []mutator.Status{mutator.Flaky, mutator.TimedOut}, wantCode: 19},
 		{name: "one killed mutant is a verdict", statuses: []mutator.Status{mutator.Killed, mutator.TimedOut}},
+		{name: "one equivalent mutant is a verdict", statuses: []mutator.Status{mutator.Equivalent, mutator.TimedOut}, threshold: 50},
 		{name: "one lived mutant is a verdict", statuses: []mutator.Status{mutator.Lived, mutator.Errored}},
 		{name: "nothing tested is not a missing verdict", statuses: []mutator.Status{mutator.Skipped, mutator.NotCovered}},
 	}
@@ -600,7 +616,7 @@ func TestReportSaysWhenNothingWasTested(t *testing.T) {
 // TestReportCountsEveryTestedMutant checks that each tested status counts on its own: one killed
 // mutant beside one of each other tested status is not "nothing tested".
 func TestReportCountsEveryTestedMutant(t *testing.T) {
-	for _, st := range []mutator.Status{mutator.Lived, mutator.TimedOut, mutator.RunTimedOut, mutator.Errored, mutator.NotViable, mutator.Flaky} {
+	for _, st := range []mutator.Status{mutator.Lived, mutator.TimedOut, mutator.RunTimedOut, mutator.Errored, mutator.NotViable, mutator.Flaky, mutator.Equivalent} {
 		t.Run(st.String(), func(t *testing.T) {
 			out := &bytes.Buffer{}
 			log.Init(out, &bytes.Buffer{})
@@ -1337,6 +1353,7 @@ func TestReportCIOutputAppendsKeyValueLines(t *testing.T) {
 		"mutants-run-timed-out=0\n" +
 		"mutants-errored=0\n" +
 		"mutants-flaky=0\n" +
+		"mutants-equivalent=0\n" +
 		"mutants-skipped=0\n" +
 		"mutants-runnable=0\n"
 	if diff := cmp.Diff(want, string(got)); diff != "" {
@@ -1707,7 +1724,7 @@ func TestReportJSONTotalCountsNotCovered(t *testing.T) {
 	}
 	zero := []string{
 		"mutants_killed", "mutants_lived", "mutants_not_viable", "mutants_timed_out", "mutants_run_timed_out",
-		"mutants_errored", "mutants_flaky", "mutants_skipped", "mutants_runnable",
+		"mutants_errored", "mutants_flaky", "mutants_equivalent", "mutants_skipped", "mutants_runnable",
 	}
 	for _, key := range zero {
 		if v, ok := raw[key]; !ok || v != float64(0) {
@@ -1733,6 +1750,7 @@ func TestReportJSONCountsEveryStatus(t *testing.T) {
 		"mutants_run_timed_out": got.MutantsRunTimedOut,
 		"mutants_errored":       got.MutantsErrored,
 		"mutants_flaky":         got.MutantsFlaky,
+		"mutants_equivalent":    got.MutantsEquivalent,
 		"mutants_skipped":       got.MutantsSkipped,
 		"mutants_runnable":      got.MutantsRunnable,
 	}
