@@ -54,7 +54,7 @@ type Result struct {
 }
 
 // BaselineError is go test failing on the unmutated code: a test failed, or a
-// package or its tests did not build. go test exits 1 for each of them.
+// package or its tests did not build.
 type BaselineError struct {
 	err    error
 	failed []string
@@ -63,10 +63,7 @@ type BaselineError struct {
 func (e *BaselineError) Error() string {
 	const most = 10
 	why := strings.Join(e.failed[:min(len(e.failed), most)], ", ")
-	switch {
-	case len(e.failed) == 0:
-		why = e.err.Error()
-	case len(e.failed) > most:
+	if len(e.failed) > most {
 		why += fmt.Sprintf(" and %d more", len(e.failed)-most)
 	}
 
@@ -484,11 +481,14 @@ func (c *Coverage) executeCoverage() (time.Duration, []byte, error) {
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		log.Infof("\n%s\n", string(out))
-		// go test exits 1 when the suite fails; any other end, such as a
-		// signal, says nothing about the tests.
+		// go test exits 1 when the suite fails, but also for errors that have
+		// nothing to do with it, such as inconsistent vendoring, and then names
+		// no package. Any other end, such as a signal, says nothing either.
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && exit.ExitCode() == 1 {
-			err = &BaselineError{err: err, failed: failedTests(string(out))}
+			if failed := failedTests(string(out)); len(failed) > 0 {
+				err = &BaselineError{err: err, failed: failed}
+			}
 		}
 
 		return 0, nil, err
