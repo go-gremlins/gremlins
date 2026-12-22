@@ -836,9 +836,9 @@ The output file in JSON format and has the following structure:
 
 [//]: # (@formatter:on)
 
-1. The version of this format. Fields and values may be added within a version; it changes only when a field is
-   removed, renamed or changes meaning, or when an existing value is removed or renamed. See
-   [What stays stable](../../../stability.md#json-report).
+1. The version of this format. It works like a major version number: it goes up only when a field is removed, renamed
+   or changes meaning, or when an existing value is removed or renamed. A minor release of Gremlins can add fields and
+   values without changing it. See [What stays stable](../../../stability.md#json-report).
 2. This is a percentage expressed as floating point number.
 3. This is a percentage expressed as floating point number.
 4. Every mutant in `files`, whatever its status. The `mutants_*` status counts add up to it.
