@@ -93,6 +93,18 @@ func TestUnleashRefusesACacheDirInsideTheModule(t *testing.T) {
 	}
 }
 
+// The module's parent is outside it, though its path relative to the module is
+// a bare "..".
+func TestResolveCacheDirAcceptsTheModulesParent(t *testing.T) {
+	defer viper.Reset()
+	parent := t.TempDir()
+	viper.Set(configuration.UnleashCacheDirKey, parent)
+
+	if err := resolveCacheDir(filepath.Join(parent, "mod")); err != nil {
+		t.Error(err)
+	}
+}
+
 // TestResolveCacheDirWithoutAWorkingDirectory resolves relative paths from a
 // working directory that has been removed.
 func TestResolveCacheDirWithoutAWorkingDirectory(t *testing.T) {
