@@ -1712,7 +1712,8 @@ taken for either: see
 <a href="../#schemata-build-timeout"><code>--schemata-build-timeout</code></a>, separate from
 the per-mutant <a href="../#compile-allowance"><code>--compile-allowance</code></a>.</p>
 <h2 id="sites-the-rewrite-cant-place-yet">Sites the rewrite can't place yet<a class="headerlink" href="#sites-the-rewrite-cant-place-yet" title="Permanent link">&para;</a></h2>
-<p>A site can only become a helper call where Go allows a function call:</p>
+<p>A site can only become a helper call where Go allows a function call, and where
+the call does what the operator did:</p>
 <ul>
 <li>an operator in a constant expression, whose value the compiler needs: a
   <code>const</code> declaration, <code>iota</code> arithmetic, or the length in an array type,
@@ -1724,6 +1725,9 @@ the per-mutant <a href="../#compile-allowance"><code>--compile-allowance</code><
 <li>a floating-point or complex <code>*</code> outside a conversion: the compiler may
   fuse it with a later add into one instruction that rounds once (on arm64,
   ppc64le, s390x and riscv64), which a helper call would round twice;</li>
+<li>an operator in a statement that makes a call after it, when it reads something
+  the call may change or can panic: in <code>p.x*2 + p.next()</code> the compiler calls
+  <code>next</code> before it reads <code>p.x</code>, and a helper call would read it first;</li>
 <li>an operand whose type the helper's constraint can't name.</li>
 </ul>
 <p>The mutants at such sites run on the per-mutant runner, one <code>go test</code> each, and
@@ -1820,6 +1824,11 @@ A run can therefore meet a threshold, or stop on
 <li>A test that starts a copy of its own binary, or a program built from the
   module, with an environment of its own runs that copy without the mutant, and
   the mutant's code running there isn't recorded.</li>
+<li>When two operations of a statement would both panic, the build can panic on
+  the other one. In <code>s[i] + 10/z</code>, with <code>i</code> out of range and <code>z</code> zero, the
+  source fails on the index and the build on the division. Only a test that
+  recovers and checks which panic it got can tell. It can pass here for a
+  mutant that the per-mutant runner kills, or the other way round.</li>
 </ul>
 
 
