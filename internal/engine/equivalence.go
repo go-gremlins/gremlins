@@ -53,10 +53,18 @@ type equivalence struct {
 
 // original is what a package compiles to without a mutant.
 type original struct {
-	got  compiled
-	done bool
-	mu   sync.Mutex
+	// err is why the last compile failed.
+	err      error
+	got      compiled
+	failures int
+	done     bool
+	mu       sync.Mutex
 }
+
+// maxOriginalFailures is how many failed compiles of a package's original turn
+// the check off for it. Each may take the whole compile allowance, and every
+// worker with a mutant of the package waits.
+const maxOriginalFailures = 3
 
 // compiled is a compiled package: its archive in the go command's build cache,
 // a path that is new for any change to the source, and the code in it.
@@ -151,8 +159,9 @@ func (e *equivalence) sameCode(ctx context.Context, pkg string, m inPlace) (bool
 	return got.code == want.code, nil
 }
 
-// original compiles pkg as it is, once per run. Only a success is kept: a
-// compile that failed, on a busy machine say, is tried again for the next mutant.
+// original compiles pkg as it is, once per run. A compile that failed, on a
+// busy machine say, is tried again for the next mutant, up to
+// maxOriginalFailures times.
 func (e *equivalence) original(ctx context.Context, pkg string) (compiled, error) {
 	e.mu.Lock()
 	o, ok := e.originals[pkg]
@@ -166,8 +175,14 @@ func (e *equivalence) original(ctx context.Context, pkg string) (compiled, error
 	if o.done {
 		return o.got, nil
 	}
+	if o.failures == maxOriginalFailures {
+		return compiled{}, fmt.Errorf("gave up after %d failed compiles of the original: %w", o.failures, o.err)
+	}
 	got, err := e.compile(ctx, pkg, "")
 	if err != nil {
+		o.err = err
+		o.failures++
+
 		return compiled{}, err
 	}
 	o.got, o.done = got, true

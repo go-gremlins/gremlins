@@ -211,8 +211,8 @@ unleash:
 - With `--diff`, a package may have a mutant or two in the run, so one LIVED
   mutant reads as 0% or 50%. `min-mutants`, or
   `--threshold-min-mutants`, holds a package to its thresholds
-  only when it has at least that many mutants (KILLED, LIVED or NOT COVERED);
-  by default `0`, every package is held.
+  only when it has at least that many mutants (KILLED, LIVED, EQUIVALENT or
+  NOT COVERED); by default `0`, every package is held.
 
 The keys are matched without regard to case, as the configuration file does
 not keep it.

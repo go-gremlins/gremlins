@@ -304,12 +304,38 @@ func TestEquivalenceTriesAFailedOriginalAgain(t *testing.T) {
 	defer log.Reset()
 	fake := &fakeCompiler{code: func(string) string { return "code" }, err: "busy"}
 	e, m := newTestEquivalence(t, fake)
-	if e.proves(t.Context(), m) {
-		t.Error("a check that failed proved the mutant equivalent")
+	for range maxOriginalFailures - 1 {
+		if e.proves(t.Context(), m) {
+			t.Error("a check that failed proved the mutant equivalent")
+		}
 	}
 	fake.err = ""
 	if !e.proves(t.Context(), m) {
-		t.Errorf("one failed compile turned the check off:\n%s", logged.String())
+		t.Errorf("%d failed compiles turned the check off:\n%s", maxOriginalFailures-1, logged.String())
+	}
+}
+
+func TestEquivalenceGivesUpOnAnOriginalThatKeepsFailing(t *testing.T) {
+	var logged bytes.Buffer
+	log.Init(&logged, &logged)
+	defer log.Reset()
+	fake := &fakeCompiler{code: func(string) string { return "code" }, err: "boom"}
+	e, m := newTestEquivalence(t, fake)
+	for range maxOriginalFailures {
+		e.proves(t.Context(), m)
+	}
+	if strings.Contains(logged.String(), "gave up") {
+		t.Errorf("gave up before %d failed compiles:\n%s", maxOriginalFailures, logged.String())
+	}
+	fake.err = ""
+	if e.proves(t.Context(), m) {
+		t.Error("a package given up on proved a mutant equivalent")
+	}
+	if got := len(fake.cmds); got != maxOriginalFailures {
+		t.Errorf("%d compiles, want %d", got, maxOriginalFailures)
+	}
+	if want := "gave up after 3 failed compiles of the original: compiling example.com/a: exit status 1: boom"; !strings.Contains(logged.String(), want) {
+		t.Errorf("log lacks %q:\n%s", want, logged.String())
 	}
 }
 

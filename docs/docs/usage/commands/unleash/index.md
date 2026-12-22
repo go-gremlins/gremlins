@@ -416,7 +416,8 @@ generic function or a method of a generic type, which the compiler turns into co
 outside a declared function's body, such as in a constant that only other packages read.
 
 It costs one compile of a package per `LIVED` mutant, plus one per package that has any. The tests don't run again. If a
-compile fails, the log says so and the mutant stays `LIVED`.
+compile fails, the log says so and the mutant stays `LIVED`. When the original of a package fails to compile three
+times, Gremlins stops trying, and every mutant left in that package stays `LIVED`.
 
 ### Exclude files
 
