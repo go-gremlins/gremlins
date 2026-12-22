@@ -125,6 +125,7 @@ func TestStatementMutantEditsTheSourceInPlace(t *testing.T) {
 		second = sms[1]
 	}
 	m := newStatementMutant("example.com/a", set, file, second)
+	m.SetSource([]byte(src))
 	m.SetWorkdir(dir)
 	out := t.TempDir()
 
@@ -139,6 +140,9 @@ func TestStatementMutantEditsTheSourceInPlace(t *testing.T) {
 	want := "package a\n\n// F says whether x is positive.\nfunc F(x int) bool {\n\treturn false // positive\n}\n"
 	if string(got) != want {
 		t.Errorf("mutated file:\n%s\nwant:\n%s", got, want)
+	}
+	if c := m.Change(); c.File != "a.go" || src[:c.From]+c.Text+src[c.To:] != want {
+		t.Errorf("change in %s of [%d:%d] to %q does not give the mutated file", c.File, c.From, c.To, c.Text)
 	}
 	if overlay != filepath.Join(out, "overlay.json") {
 		t.Errorf("overlay at %s", overlay)
@@ -158,8 +162,11 @@ func TestTypeViabilityJudgesEdits(t *testing.T) {
 	t.Parallel()
 	const src = "package a\n\nimport \"strings\"\n\nfunc F(x int) bool {\n\ty := x > 0\n\treturn y\n}\n\n" +
 		"func G(s string) bool {\n\treturn strings.HasPrefix(s, \"a\")\n}\n\nfunc H(x int) bool {\n\treturn x > 0\n}\n"
+	const lineSrc = "//line grammar.y:1\npackage line\n\nfunc F() int {\n\ty := 1\n\treturn y\n}\n"
+	yAt := strings.LastIndex(lineSrc, "y\n}")
 	root := writeModule(t, map[string]string{
 		"a/a.go":       src,
+		"line/line.go": lineSrc,
 		"a/ignored.go": "//go:build ignore\n\npackage a\n\nfunc I() bool { return true }\n",
 	})
 	v := NewTypeViability(root, "")
@@ -183,6 +190,7 @@ func TestTypeViabilityJudgesEdits(t *testing.T) {
 		"at the end, unused variable": {edits: []mutator.Edit{{Text: "func X() { y := 1 }\n", From: len(src), To: len(src)}}},
 		"past the end":                {edits: []mutator.Edit{{Text: "true", From: 1, To: len(src) + 1}}, want: true},
 		"missing file":                {file: "missing/m.go", edits: []mutator.Edit{{Text: "true"}}, want: true},
+		"file of a //line directive":  {file: "line/line.go", edits: []mutator.Edit{{Text: "1", From: yAt, To: yAt + 1}}},
 		"file outside the build":      {file: "a/ignored.go", edits: []mutator.Edit{{Text: "false"}}, want: true},
 	} {
 		t.Run(name, func(t *testing.T) {

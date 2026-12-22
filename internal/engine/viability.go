@@ -151,7 +151,7 @@ func (v *TypeViability) ViableEdits(file string, edits []mutator.Edit) bool {
 		return true
 	}
 	i := slices.IndexFunc(pkg.files, func(f *ast.File) bool {
-		return pkg.fset.Position(f.Pos()).Filename == file
+		return pkg.fset.PositionFor(f.Pos(), false).Filename == file
 	})
 	//nolint:gosec // a file of the package the engine is walking
 	src, err := os.ReadFile(file)

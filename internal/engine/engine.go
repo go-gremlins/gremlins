@@ -325,22 +325,16 @@ func (mu *Engine) runOnFile(fileName string) {
 	}) {
 		return
 	}
-	src, err := mu.fs.Open(fileName)
+	src, err := fs.ReadFile(mu.fs, fileName)
 	if err != nil {
-		log.Errorf("could not open %s, skipping: %v\n", fileName, err)
+		log.Errorf("could not read %s, skipping: %v\n", fileName, err)
 
 		return
 	}
 	set := token.NewFileSet()
-	file, err := parser.ParseFile(set, fileName, src, parser.ParseComments)
-	_ = src.Close()
-	if file == nil {
-		// ParseFile returns a partial AST for recoverable syntax errors; a nil
-		// file means the source was too broken to produce anything.
-		log.Errorf("could not parse %s, skipping: %v\n", fileName, err)
-
-		return
-	}
+	// Given the source, ParseFile always returns an AST, a partial one for a
+	// file with syntax errors.
+	file, _ := parser.ParseFile(set, fileName, src, parser.ParseComments)
 
 	evaluated := append(evaluatedCases(set, file, mu.codeData.Cov), funcLitGaps(set, file, mu.codeData.Cov)...)
 	// Package-level declarations run when the package is initialised, before any of its tests.
@@ -367,13 +361,13 @@ func (mu *Engine) runOnFile(fileName string) {
 				skip[b] = true
 			}
 			for _, sm := range statements[node] {
-				mu.findStatementMutation(fileName, set, file, sm, evaluated, reasons, directives, calls, ids)
+				mu.findStatementMutation(fileName, src, set, file, sm, evaluated, reasons, directives, calls, ids)
 			}
 			n, ok := NewTokenNode(node)
 			if !ok {
 				return true
 			}
-			mu.findMutations(fileName, set, file, n, evaluated, reasons, directives, calls, ids)
+			mu.findMutations(fileName, src, set, file, n, evaluated, reasons, directives, calls, ids)
 
 			return true
 		})
@@ -440,7 +434,7 @@ func fieldTypes(fields *ast.FieldList) []ast.Expr {
 	return types
 }
 
-func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, evaluated []span, reasons []reasonSpan, directives *directiveIndex, calls []callArgs, ids *mutantIDs) {
+func (mu *Engine) findMutations(fileName string, src []byte, set *token.FileSet, file *ast.File, node *NodeToken, evaluated []span, reasons []reasonSpan, directives *directiveIndex, calls []callArgs, ids *mutantIDs) {
 	mutantTypes, ok := MutantTypesFor(node)
 	if !ok {
 		return
@@ -455,6 +449,7 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 			continue
 		}
 		tm := NewTokenMutant(pkg, set, file, node)
+		tm.SetSource(src)
 		tm.SetType(mt)
 		mu.emit(tm, evaluated, reasons, directives, calls, ids, func(status mutator.Status) bool {
 			return mu.viable(status, pos, tok, mt)
@@ -464,13 +459,14 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 
 // findStatementMutation sends the mutant sm makes, when its type is enabled and
 // the edits compile.
-func (mu *Engine) findStatementMutation(fileName string, set *token.FileSet, file *ast.File, sm StatementMutation, evaluated []span, reasons []reasonSpan, directives *directiveIndex, calls []callArgs, ids *mutantIDs) {
+func (mu *Engine) findStatementMutation(fileName string, src []byte, set *token.FileSet, file *ast.File, sm StatementMutation, evaluated []span, reasons []reasonSpan, directives *directiveIndex, calls []callArgs, ids *mutantIDs) {
 	if !configuration.Get[bool](configuration.MutantTypeEnabledKey(sm.Type)) {
 		return
 	}
 	tm := newStatementMutant(mu.pkgName(fileName), set, file, sm)
+	tm.SetSource(src)
 	mu.emit(tm, evaluated, reasons, directives, calls, ids, func(status mutator.Status) bool {
-		return !mu.judges(status) || mu.viability.ViableEdits(tm.Position().Filename, sm.Edits)
+		return !mu.judges(status) || mu.viability.ViableEdits(tm.sourceFile(), sm.Edits)
 	})
 }
 

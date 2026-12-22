@@ -421,9 +421,9 @@ func (r *reportStatus) fileReport() error {
 	if r.results.Stream != nil {
 		return r.results.Stream.finish(r.outputResult())
 	}
-	jsonResult, _ := json.Marshal(r.outputResult())
+	data := r.render()
 	if output == Stdout {
-		if _, err := fmt.Fprintln(stdout, string(jsonResult)); err != nil {
+		if _, err := fmt.Fprintln(stdout, string(data)); err != nil {
 			return fmt.Errorf("impossible to write the report to stdout: %w", err)
 		}
 
@@ -431,11 +431,27 @@ func (r *reportStatus) fileReport() error {
 	}
 	// The mode is the one os.Create uses.
 	//nolint:gosec // output path is from configuration, not arbitrary user input
-	if err := os.WriteFile(output, jsonResult, 0o666); err != nil {
+	if err := os.WriteFile(output, data, 0o666); err != nil {
 		return fmt.Errorf("impossible to write the --output file: %w", err)
 	}
 
 	return nil
+}
+
+// render is the whole report in the format of --output, which the run checked
+// before it started.
+func (r *reportStatus) render() []byte {
+	var data []byte
+	switch format, _ := OutputFormat(); format {
+	case formatElements:
+		data, _ = json.Marshal(r.elementsReport())
+	case formatHTML:
+		data = r.htmlReport()
+	default:
+		data, _ = json.Marshal(r.outputResult())
+	}
+
+	return data
 }
 
 func (r *reportStatus) outputResult() internal.OutputResult {
@@ -663,6 +679,9 @@ func Do(results Results) error {
 			return err
 		}
 	}
+	if len(results.DiffUnmatched) > 0 && showsOnlyMutants() {
+		return verdict
+	}
 	// The JSON report is written for every run that reaches a verdict, so a
 	// script can tell an empty or failed one apart from a missing report.
 	if err := rep.fileReport(); err != nil {
@@ -672,12 +691,25 @@ func Do(results Results) error {
 	return verdict
 }
 
+// showsOnlyMutants reports whether the --output format can't say why a run
+// tested nothing: only those of Gremlins can, and in the others a report
+// without mutants reads as a module without any. The run checked the format
+// before it started.
+func showsOnlyMutants() bool {
+	format, _ := OutputFormat()
+
+	return format == formatElements || format == formatHTML
+}
+
 // BaselineFailed writes the report of a run that stopped because the unmutated
 // suite failed, so that a script can tell it apart from a run that broke. It
 // returns cause, with the write error if there is one.
 func BaselineFailed(results Results, cause error) error {
 	results.BaselineFailed = cause.Error()
 	rep := newReport(results)
+	if showsOnlyMutants() {
+		return cause
+	}
 	rep.verdict = internal.Verdict{ExitCode: 1, Reasons: []string{cause.Error()}}
 
 	return errors.Join(cause, rep.fileReport())

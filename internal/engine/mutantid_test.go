@@ -111,6 +111,27 @@ func TestMutantFunctionAndPackage(t *testing.T) {
 	}
 }
 
+func TestEveryMutantKnowsItsSource(t *testing.T) {
+	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
+	defer viperReset()
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	fsys := fstest.MapFS{"calc/calc.go": {Data: []byte(idSource)}}
+	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(fsys))
+	res := mut.Run(context.Background())
+	if len(res.Mutants) == 0 {
+		t.Fatal("want mutants")
+	}
+	for _, m := range res.Mutants {
+		c := m.Change()
+		if string(c.Source) != idSource {
+			t.Fatalf("%s: want the file's content, got %q", m.ID(), c.Source)
+		}
+		if c.Text == idSource[c.From:c.To] {
+			t.Errorf("%s: changes nothing", m.ID())
+		}
+	}
+}
+
 // A mutant a directive suppresses carries the directive's note.
 func TestSuppressedMutantCarriesTheDirectiveNote(t *testing.T) {
 	viperSet(map[string]any{configuration.UnleashDryRunKey: true})

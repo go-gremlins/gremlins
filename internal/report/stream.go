@@ -30,24 +30,29 @@ import (
 
 // The formats of --output.
 const (
-	formatJSON  = "json"
-	formatJSONL = "jsonl"
+	formatJSON     = "json"
+	formatJSONL    = "jsonl"
+	formatElements = "elements"
+	formatHTML     = "html"
 )
 
 // OutputFormat returns the format --output is written in: --output-format, or
 // without it the one the file's extension names, JSON for any other.
 func OutputFormat() (string, error) {
 	switch f := configuration.Get[string](configuration.UnleashOutputFormatKey); f {
-	case formatJSON, formatJSONL:
+	case formatJSON, formatJSONL, formatElements, formatHTML:
 		return f, nil
 	case "":
-		if filepath.Ext(configuration.Get[string](configuration.UnleashOutputKey)) == "."+formatJSONL {
+		switch filepath.Ext(configuration.Get[string](configuration.UnleashOutputKey)) {
+		case ".jsonl":
 			return formatJSONL, nil
+		case ".html", ".htm":
+			return formatHTML, nil
+		default:
+			return formatJSON, nil
 		}
-
-		return formatJSON, nil
 	default:
-		return "", fmt.Errorf("--output-format: unknown format %q, want json or jsonl", f)
+		return "", fmt.Errorf("--output-format: unknown format %q, want json, jsonl, elements or html", f)
 	}
 }
 
