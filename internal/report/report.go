@@ -74,6 +74,14 @@ type Results struct {
 	// BaselineUnverified says why nothing showed the unmutated suite passing
 	// on this tree, empty when something did.
 	BaselineUnverified string
+	// BaselineFailed says how the unmutated suite failed, empty when it did not.
+	BaselineFailed string
+	// PackageTimeouts is how long the tests of each package the coverage run
+	// timed were allowed.
+	PackageTimeouts map[string]time.Duration
+	// Stream has written a line for each mutant and takes the run's; nil unless
+	// the report is JSON Lines.
+	Stream *Stream
 	// MutantRun is set when --mutant picked the mutants: the run's verdict is
 	// then theirs, and a threshold's gives way to it.
 	MutantRun bool
@@ -136,29 +144,8 @@ func newReport(results Results) *reportStatus {
 	}
 	rep.files = make(map[string][]internal.Mutation)
 	for _, m := range results.Mutants {
-		original, mutated := changedLines(m)
-		rep.files[m.Position().Filename] = append(rep.files[m.Position().Filename], internal.Mutation{
-			ID:        m.ID(),
-			Package:   m.Pkg(),
-			Function:  m.Function(),
-			Line:      m.Position().Line,
-			Column:    m.Position().Column,
-			EndLine:   m.EndPosition().Line,
-			EndColumn: m.EndPosition().Column,
-			Type:      m.Type().String(),
-			Status:    m.Status().String(),
-			Original:  original,
-			Mutated:   mutated,
-			TestsRun:  m.TestsRun(),
-			KilledBy:  m.KilledBy(),
-			Retried:   m.Retried(),
-
-			Reason:         string(m.Outcome().Reason),
-			ReasonDetail:   m.Outcome().Detail,
-			Elapsed:        m.Outcome().Elapsed.Seconds(),
-			TimeoutUsed:    m.Outcome().Timeout.Seconds(),
-			CoverageReason: m.CoverageReason(),
-		})
+		name := m.Position().Filename
+		rep.files[name] = append(rep.files[name], outputMutation(m))
 
 		reportMutationStatus(m, rep)
 		reportMutatorType(m, rep)
@@ -175,6 +162,34 @@ func newReport(results Results) *reportStatus {
 	}
 
 	return rep
+}
+
+// outputMutation is m as the JSON reports write it.
+func outputMutation(m mutator.Mutator) internal.Mutation {
+	original, mutated := changedLines(m)
+
+	return internal.Mutation{
+		ID:        m.ID(),
+		Package:   m.Pkg(),
+		Function:  m.Function(),
+		Line:      m.Position().Line,
+		Column:    m.Position().Column,
+		EndLine:   m.EndPosition().Line,
+		EndColumn: m.EndPosition().Column,
+		Type:      m.Type().String(),
+		Status:    m.Status().String(),
+		Original:  original,
+		Mutated:   mutated,
+		TestsRun:  m.TestsRun(),
+		KilledBy:  m.KilledBy(),
+		Retried:   m.Retried(),
+
+		Reason:         string(m.Outcome().Reason),
+		ReasonDetail:   m.Outcome().Detail,
+		Elapsed:        m.Outcome().Elapsed.Seconds(),
+		TimeoutUsed:    m.Outcome().Timeout.Seconds(),
+		CoverageReason: m.CoverageReason(),
+	}
 }
 
 func reportMutationStatus(m mutator.Mutator, rep *reportStatus) {
@@ -388,52 +403,17 @@ const Stdout = "-"
 var stdout io.Writer = os.Stdout
 
 func (r *reportStatus) fileReport() error {
-	if output := configuration.Get[string](configuration.UnleashOutputKey); output != "" {
-		if filepath.Ext(output) == ".sarif" {
-			return writeReport(output, sarifReport(r.results))
-		}
-
-		files := make([]internal.OutputFile, 0, len(r.files))
-		for fName, mutations := range r.files {
-			of := internal.OutputFile{Filename: fName}
-			of.Mutations = append(of.Mutations, mutations...)
-			files = append(files, of)
-		}
-
-		result := internal.OutputResult{
-			SchemaVersion:      internal.SchemaVersion,
-			Verdict:            r.verdict,
-			Diff:               r.outputDiff(),
-			TestMap:            r.outputTestMap(),
-			Config:             r.effectiveConfig(),
-			Timeout:            r.results.Timeout.Seconds(),
-			GoModule:           r.module,
-			TestEfficacy:       r.tEfficacy,
-			MutationsCoverage:  r.mCovered,
-			MutantsTotal:       r.total,
-			MutantsKilled:      r.killed,
-			MutantsLived:       r.lived,
-			MutantsNotViable:   r.notViable,
-			MutantsNotCovered:  r.notCovered,
-			MutantsTimedOut:    r.timedOut,
-			MutantsRunTimedOut: r.runTimedOut,
-			MutantsErrored:     r.errored,
-			MutantsFlaky:       r.flaky,
-			MutantsSkipped:     r.skipped,
-			MutantsRunnable:    r.runnable,
-			ElapsedTime:        r.elapsed.Duration().Seconds(),
-			MutatorStatistics:  r.mutatorStatistics,
-			BaselineVerified:   r.baselineUnverified == "",
-			Files:              files,
-		}
-
-		return writeReport(output, result)
+	output := configuration.Get[string](configuration.UnleashOutputKey)
+	if output == "" {
+		return nil
 	}
-
-	return nil
-}
-
-func writeReport(output string, result any) error {
+	if r.results.Stream != nil {
+		return r.results.Stream.finish(r.outputResult())
+	}
+	var result any = r.outputResult()
+	if filepath.Ext(output) == ".sarif" {
+		result = sarifReport(r.results)
+	}
 	jsonResult, _ := json.Marshal(result)
 	if output == Stdout {
 		if _, err := fmt.Fprintln(stdout, string(jsonResult)); err != nil {
@@ -449,6 +429,67 @@ func writeReport(output string, result any) error {
 	}
 
 	return nil
+}
+
+func (r *reportStatus) outputResult() internal.OutputResult {
+	baseline := r.outputBaseline()
+	files := make([]internal.OutputFile, 0, len(r.files))
+	for fName, mutations := range r.files {
+		of := internal.OutputFile{Filename: fName}
+		of.Mutations = append(of.Mutations, mutations...)
+		files = append(files, of)
+	}
+
+	return internal.OutputResult{
+		SchemaVersion:      internal.SchemaVersion,
+		Verdict:            r.verdict,
+		Diff:               r.outputDiff(),
+		TestMap:            r.outputTestMap(),
+		Config:             r.effectiveConfig(),
+		Timeout:            r.results.Timeout.Seconds(),
+		GoModule:           r.module,
+		TestEfficacy:       r.tEfficacy,
+		MutationsCoverage:  r.mCovered,
+		MutantsTotal:       r.total,
+		MutantsKilled:      r.killed,
+		MutantsLived:       r.lived,
+		MutantsNotViable:   r.notViable,
+		MutantsNotCovered:  r.notCovered,
+		MutantsTimedOut:    r.timedOut,
+		MutantsRunTimedOut: r.runTimedOut,
+		MutantsErrored:     r.errored,
+		MutantsFlaky:       r.flaky,
+		MutantsSkipped:     r.skipped,
+		MutantsRunnable:    r.runnable,
+		ElapsedTime:        r.elapsed.Duration().Seconds(),
+		MutatorStatistics:  r.mutatorStatistics,
+		BaselineVerified:   baseline.Status == internal.BaselinePassed,
+		Baseline:           baseline,
+		PackageTimeouts:    r.outputPackageTimeouts(),
+		Files:              files,
+	}
+}
+
+// outputBaseline is whether the unmutated suite passed, and why not when
+// nothing showed it passing.
+func (r *reportStatus) outputBaseline() internal.Baseline {
+	switch {
+	case r.results.BaselineFailed != "":
+		return internal.Baseline{Status: internal.BaselineFailed, Reason: r.results.BaselineFailed}
+	case r.baselineUnverified != "":
+		return internal.Baseline{Status: internal.BaselineNotVerified, Reason: r.baselineUnverified}
+	default:
+		return internal.Baseline{Status: internal.BaselinePassed}
+	}
+}
+
+func (r *reportStatus) outputPackageTimeouts() map[string]float64 {
+	timeouts := make(map[string]float64, len(r.results.PackageTimeouts))
+	for pkg, d := range r.results.PackageTimeouts {
+		timeouts[pkg] = d.Seconds()
+	}
+
+	return timeouts
 }
 
 // effectiveConfig is every setting the run read, with the number of workers
@@ -617,6 +658,17 @@ func Do(results Results) error {
 	}
 
 	return verdict
+}
+
+// BaselineFailed writes the report of a run that stopped because the unmutated
+// suite failed, so that a script can tell it apart from a run that broke. It
+// returns cause, with the write error if there is one.
+func BaselineFailed(results Results, cause error) error {
+	results.BaselineFailed = cause.Error()
+	rep := newReport(results)
+	rep.verdict = internal.Verdict{ExitCode: 1, Reasons: []string{cause.Error()}}
+
+	return errors.Join(cause, rep.fileReport())
 }
 
 // mutantVerdicts are the exit codes of a --mutant run, most urgent first: a

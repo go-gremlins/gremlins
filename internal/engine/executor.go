@@ -381,6 +381,17 @@ func (m *MutantExecutorDealer) Timeout() time.Duration {
 	return m.testExecutionTime
 }
 
+// PackageTimeouts returns how long the tests of each package with a time of its
+// own are allowed, keyed by import path: none under --mutant or in integration
+// mode, where the whole run's timeout holds for every mutant.
+func (m *MutantExecutorDealer) PackageTimeouts() map[string]time.Duration {
+	timeouts := maps.Clone(m.pkgTimeouts)
+	// A package with no tests runs none, so nothing bounds them.
+	maps.DeleteFunc(timeouts, func(_ string, d time.Duration) bool { return d == 0 })
+
+	return timeouts
+}
+
 // NewExecutor returns a new workerpool.Executor for the given mutator.Mutator.
 // It gets an output channel of mutator.Mutator and a sync.WaitGroup. The channel
 // will stream the results of the executor, and the wait group will be done when the
