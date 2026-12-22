@@ -109,6 +109,8 @@ Gremlins will report each mutation as:
 - `NOT VIABLE`: The mutation makes the build fail.
 - `ERRORED`: The test command was stopped by a signal, so the tests reached no verdict.
 - `FLAKY`: The tests killed the mutation once, but a rerun with `--confirm-kills` passed.
+- `EQUIVALENT`: The mutation lived, but `--detect-equivalent` found that it compiles to the same code, so no test can
+  kill it.
 - `SKIPPED`: The mutation wasn't tested: it's outside `--diff`, suppressed with `//nomutant`, or the run was
   interrupted first.
 

@@ -262,6 +262,7 @@ type packageScore struct {
 	pkg        string
 	killed     int
 	lived      int
+	equivalent int
 	notCovered int
 }
 
@@ -271,6 +272,8 @@ func (s *packageScore) count(st mutator.Status) {
 		s.killed++
 	case mutator.Lived:
 		s.lived++
+	case mutator.Equivalent:
+		s.equivalent++
 	case mutator.NotCovered:
 		s.notCovered++
 	case mutator.Runnable, mutator.Skipped, mutator.NotViable, mutator.TimedOut, mutator.RunTimedOut, mutator.Errored, mutator.Flaky:
@@ -335,8 +338,11 @@ type packageMiss struct {
 func assessPackages(scores []*packageScore, et, ct float64, minimum int) []packageMiss {
 	var misses []packageMiss
 	for _, s := range scores {
-		tested, inScope := s.killed+s.lived, s.killed+s.lived+s.notCovered
-		eff, cov := ratio(s.killed, tested), ratio(tested, inScope)
+		tested := s.killed + s.lived
+		// An EQUIVALENT mutant was covered, though no test could have killed it.
+		covered := tested + s.equivalent
+		inScope := covered + s.notCovered
+		eff, cov := ratio(s.killed, tested), ratio(covered, inScope)
 		line := fmt.Sprintf("%s: efficacy %s, mutator coverage %s", s.pkg, eff, cov)
 		if inScope < minimum {
 			log.Infof("%s, not held: fewer than %d mutants\n", line, minimum)
@@ -354,7 +360,7 @@ func assessPackages(scores []*packageScore, et, ct float64, minimum int) []packa
 		if below(s.killed, tested, pe) {
 			misses = append(misses, packageMiss{efficacy: true, line: fmt.Sprintf("%s: efficacy %s is below %.2f%%", s.pkg, eff, pe)})
 		}
-		if below(tested, inScope, pc) {
+		if below(covered, inScope, pc) {
 			misses = append(misses, packageMiss{line: fmt.Sprintf("%s: mutator coverage %s is below %.2f%%", s.pkg, cov, pc)})
 		}
 	}
