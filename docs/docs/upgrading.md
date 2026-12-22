@@ -4,7 +4,7 @@ What to check when you move to a newer Gremlins, release by release. If you skip
 between the version you have and the one you install, oldest first.
 
 Each section lists changes that can break a script, a CI job or a configuration, and changes that can move your scores
-and so trip a threshold that passed before.
+and so trip a threshold that passed before. [What stays stable](stability.md) says what a release may and may not break.
 
 ## Deprecated names
 
@@ -56,11 +56,21 @@ These names are deprecated and work until 2.0:
   `id`, in the console, and in `--ci-output`. In `mutator_statistics`, `invert_loop_ctrl` is now `invert_loop_control`.
   A script that matches the old names must use the new ones. Their old names still work as input: see
   [Deprecated names](#deprecated-names).
+- **An `--output` file whose name ends in `.jsonl` now holds [JSON Lines](usage/commands/unleash/index.md#output-format)**,
+  one line per mutant and a last one for the run, instead of a single JSON object. To keep the JSON report under that
+  name, pass `--output-format json`.
+- **A run whose unmutated tests fail now writes a report.** It used to leave none. The report has no mutants, its
+  `baseline.status` is `failed` and its `verdict` doesn't pass; the exit code is still 1. A script that took a missing
+  report to mean red tests must read `baseline.status` instead.
 
 ### Your scores may change
 
 - `invert-bitwise` and `invert-loop-control` are on by default, so every mutator now is. Turn either off with
   `mutants.<name>.enabled: false` in the [configuration](usage/configuration.md#reference).
+- With [`--schemata`](usage/commands/unleash/index.md#schemata), some `LIVED` mutants are now `NOT COVERED` and some
+  `KILLED` ones `ERRORED`: those whose code never ran in their tests. Both have the `reason` `not_reached` in the JSON
+  report. Test efficacy and mutator coverage can move, and a run with `--fail-on errored` can fail where it passed: see
+  [A mutant the tests never reach](usage/commands/unleash/schemata.md#a-mutant-the-tests-never-reach).
 
 ## 0.10.0
 

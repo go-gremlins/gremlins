@@ -26,6 +26,7 @@ import (
 	"go/token"
 	"go/types"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -48,6 +49,7 @@ import (
 func writeModule(t *testing.T, files map[string][]byte) string {
 	t.Helper()
 	dir := t.TempDir()
+	files = maps.Clone(files) // parallel tests may share it
 	if _, ok := files["go.mod"]; !ok {
 		files["go.mod"] = []byte("module fixture\n\ngo 1.22\n")
 	}

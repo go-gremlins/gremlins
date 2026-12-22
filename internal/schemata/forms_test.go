@@ -165,7 +165,7 @@ func TestNewRewriter(t *testing.T) {
 		"no_mutants":                  {src: "func f(a, b int) bool { return a < b }", tok: token.LSS},
 		"tok_mismatch":                {src: "func f(a, b int) bool { return a < b }", tok: token.LSS, siteTok: token.GTR, muts: []mutator.Type{cn}},
 		"assign_operand_no_type":      {src: "func f(a, b int) { a += b }", tok: token.ADD_ASSIGN, muts: []mutator.Type{mutator.InvertAssignments}, untype: "b", refusal: "without type information"},
-		"assign_stmt":                 {src: "func f(a int) { a += 1 }", tok: token.ADD_ASSIGN, muts: []mutator.Type{mutator.InvertAssignments}, want: "switch _zzActive { case 1: a -= 1; default: a += 1 }"},
+		"assign_stmt":                 {src: "func f(a int) { a += 1 }", tok: token.ADD_ASSIGN, muts: []mutator.Type{mutator.InvertAssignments}, want: "switch _zzActive { case 1: _zzReached(); a -= 1; default: a += 1 }"},
 		// The checker types 1<<n by its context; as a helper argument it
 		// would be int.
 		"sub_untyped_shift":       {src: "func f(n uint) uint64 { var m uint64 = 1<<n - 1; return m }", tok: token.SUB, muts: []mutator.Type{ab}, refusal: "untyped without their context"},

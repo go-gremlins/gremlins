@@ -33,6 +33,10 @@ import (
 // no mutant ID, so that the run can be told apart from a kill.
 const BadMutantPanic = "gremlins: GREMLINS_MUTANT="
 
+// ReachNotRecorded starts the line a schema binary prints on its standard error
+// when the mutant's code ran but the file that records it can't be created.
+const ReachNotRecorded = "gremlins: GREMLINS_REACHED: "
+
 // ErrUnknownHelper is the panic value of HelperSet.Use for a name that is not
 // one of the fixed helpers.
 var ErrUnknownHelper = errors.New("schemata: unknown helper")
@@ -64,28 +68,66 @@ func def(name string, public bool, needs, imports []string, src string) helperDe
 	}
 }
 
-// Each helper tests its id against 0 first: 0 means the mutant is absent, and
-// GREMLINS_MUTANT unset or empty also gives 0. Mutant IDs start at 1.
+// A helper's id is 0 when that mutant is absent. Mutant IDs start at 1 and
+// Active is never 0, so one comparison tells. The compiler must be able to
+// inline them (but for op= on a map, where the map costs more than the call),
+// and the call that records reach takes most of its budget: keep to one.
 var helperDefs = slices.Concat([]helperDef{
 	def("Active", true, nil, []string{"os", "strconv"}, `
-// {{.}}Active is the mutant this process runs: GREMLINS_MUTANT, or 0 for
-// none. Gremlins sets it, so a value that is no mutant ID is a bug: running
+// {{.}}Active is the mutant this process runs: GREMLINS_MUTANT, or -1
+// for none. Gremlins sets it, so a value that is no mutant ID is a bug: running
 // the original code instead would make every mutant look LIVED.
 var {{.}}Active = func() int {
 	s := {{.}}os.Getenv("GREMLINS_MUTANT")
-	if s == "" {
-		return 0
+	if s == "" || s == "0" {
+		return -1
 	}
 	n, err := {{.}}strconv.Atoi(s)
-	if err != nil || n < 0 {
+	if err != nil || n < 1 {
 		panic("gremlins: GREMLINS_MUTANT=" + {{.}}strconv.Quote(s) + " is not a mutant ID")
 	}
 	return n
 }()
 `),
+	def("Reached", true, nil, []string{"os", "sync"}, `
+// {{.}}ReachedFile and {{.}}ReachedErr are read at start, before a test can
+// change the environment or os.Stderr.
+var {{.}}ReachedFile = {{.}}os.Getenv("GREMLINS_REACHED")
+
+var {{.}}ReachedErr = {{.}}os.Stderr
+
+var {{.}}ReachedOnce {{.}}sync.Once
+
+// {{.}}Reached records that the active mutant's code ran, once per process, by
+// creating {{.}}ReachedFile. A test can make that impossible, with a chroot or by
+// using up the file descriptors: Gremlins then reads it from the output.
+func {{.}}Reached() {
+	{{.}}ReachedOnce.Do(func() {
+		if p := {{.}}ReachedFile; p != "" {
+			f, err := {{.}}os.OpenFile(p, {{.}}os.O_CREATE|{{.}}os.O_WRONLY, 0o600)
+			if err != nil {
+				_, _ = {{.}}ReachedErr.WriteString("\ngremlins: GREMLINS_REACHED: cannot create the file\n")
+				return
+			}
+			_ = f.Close()
+		}
+	})
+}
+`),
+	def("ReachedAs", false, nil, nil, `
+// {{.}}ReachedAs records reach in a helper of two mutants, and reports whether
+// id is the active one. Inlined, it would cost its caller more than a call.
+//
+//go:noinline
+func {{.}}ReachedAs(id int) bool {
+	{{.}}Reached()
+	return {{.}}Active == id
+}
+`),
 	def("Xor", true, nil, nil, `
 func {{.}}Xor[B ~bool](id int, b B) B {
-	if id != 0 && {{.}}Active == id {
+	if {{.}}Active == id {
+		{{.}}Reached()
 		return !b
 	}
 	return b
@@ -110,7 +152,8 @@ type {{.}}Integer interface {
 // {{.}}SUB is binary minus. The engine discovers both ARITHMETIC_BASE (idA)
 // and INVERT_NEGATIVES (idN) at a binary -, and both rewrite l - r to l + r.
 func {{.}}SUB[T {{.}}Number](idA, idN int, l, r T) T {
-	if {{.}}Active != 0 && ({{.}}Active == idA || {{.}}Active == idN) {
+	if {{.}}Active == idA || {{.}}Active == idN {
+		{{.}}Reached()
 		return l + r
 	}
 	return l - r
@@ -124,7 +167,8 @@ func {{.}}SUB[T {{.}}Number](idA, idN int, l, r T) T {
 // both rewrite -x to +x. Every numeric type, unsigned included: -u is legal
 // Go and wraps.
 func {{.}}NEG[T {{.}}Number](idA, idN int, x T) T {
-	if {{.}}Active != 0 && ({{.}}Active == idA || {{.}}Active == idN) {
+	if {{.}}Active == idA || {{.}}Active == idN {
+		{{.}}Reached()
 		return +x
 	}
 	return -x
@@ -133,7 +177,8 @@ func {{.}}NEG[T {{.}}Number](idA, idN int, x T) T {
 	def("POS", true, []string{numberHelper}, nil, `
 // {{.}}POS is unary plus; ARITHMETIC_BASE rewrites +x to -x.
 func {{.}}POS[T {{.}}Number](id int, x T) T {
-	if id != 0 && {{.}}Active == id {
+	if {{.}}Active == id {
+		{{.}}Reached()
 		return -x
 	}
 	return +x
@@ -141,7 +186,8 @@ func {{.}}POS[T {{.}}Number](id int, x T) T {
 `),
 	def("IncDec", true, []string{numberHelper}, nil, `
 func {{.}}IncDec[T {{.}}Number](id int, p *T, inc bool) {
-	if id != 0 && {{.}}Active == id {
+	if {{.}}Active == id {
+		{{.}}Reached()
 		inc = !inc
 	}
 	if inc {
@@ -153,7 +199,8 @@ func {{.}}IncDec[T {{.}}Number](id int, p *T, inc bool) {
 `),
 	def("IncDecMap", true, []string{numberHelper}, nil, `
 func {{.}}IncDecMap[M ~map[K]V, K comparable, V {{.}}Number](id int, m M, k K, inc bool) {
-	if id != 0 && {{.}}Active == id {
+	if {{.}}Active == id {
+		{{.}}Reached()
 		inc = !inc
 	}
 	if inc {
@@ -221,14 +268,21 @@ func (s assignSpec) def(onMap bool) helperDef {
 		target, params = "m[k]", "m M, k K, v "+vt
 	}
 	idNames := make([]string, len(s.mts))
-	var arms strings.Builder
+	mutated := make([]string, len(s.mts))
 	for i, mt := range s.mts {
 		idNames[i] = assignIDNames[mt]
 		to, _ := assignMutation(mt, s.tok)
-		fmt.Fprintf(&arms, "\tcase %[1]s != 0 && {{.}}Active == %[1]s:\n\t\t%[2]s %[3]s v\n", idNames[i], target, to)
+		mutated[i] = fmt.Sprintf("%s %s v", target, to)
 	}
-	src := fmt.Sprintf("\n// {{.}}%[1]s is %[2]s %[3]s v.\nfunc {{.}}%[1]s[%[4]s](%[5]s int, %[6]s) {\n\tswitch {\n%[7]s\tdefault:\n\t\t%[2]s %[3]s v\n\t}\n}\n",
-		name, target, s.tok, tparams, strings.Join(idNames, ", "), params, arms.String())
+	// The record comes first: the mutated statement can panic.
+	arm := "{{.}}Reached()\n" + mutated[0]
+	if len(mutated) == 2 {
+		needs = append(needs, "ReachedAs")
+		arm = fmt.Sprintf("if {{.}}ReachedAs(%s) {\n%s\n} else {\n%s\n}", idNames[0], mutated[0], mutated[1])
+	}
+	ids := strings.Join(idNames, ", ")
+	src := fmt.Sprintf("\n// {{.}}%[1]s is %[2]s %[3]s v.\nfunc {{.}}%[1]s[%[4]s](%[5]s int, %[6]s) {\n\tswitch {{.}}Active {\n\tcase %[5]s:\n%[7]s\n\tdefault:\n\t\t%[2]s %[3]s v\n\t}\n}\n",
+		name, target, s.tok, tparams, ids, params, arm)
 
 	return def(name, true, needs, nil, src)
 }
@@ -236,12 +290,13 @@ func (s assignSpec) def(onMap bool) helperDef {
 // ordered is a comparison helper: idB is CONDITIONALS_BOUNDARY, idN is
 // CONDITIONALS_NEGATION, either 0 when that mutant is absent.
 func ordered(name, op, boundary, negation string) helperDef {
-	return def(name, true, nil, []string{"cmp"}, `
+	return def(name, true, []string{"ReachedAs"}, []string{"cmp"}, `
 func {{.}}`+name+`[T {{.}}cmp.Ordered](idB, idN int, l, r T) bool {
-	switch {
-	case {{.}}Active != 0 && {{.}}Active == idB:
-		return l `+boundary+` r
-	case {{.}}Active != 0 && {{.}}Active == idN:
+	switch {{.}}Active {
+	case idB, idN:
+		if {{.}}ReachedAs(idB) {
+			return l `+boundary+` r
+		}
 		return l `+negation+` r
 	}
 	return l `+op+` r
@@ -254,7 +309,8 @@ func {{.}}`+name+`[T {{.}}cmp.Ordered](idB, idN int, l, r T) bool {
 func arith(name, constraint, op, mutated string) helperDef {
 	return def(name, true, []string{constraint}, nil, `
 func {{.}}`+name+`[T {{.}}`+constraint+`](id int, l, r T) T {
-	if id != 0 && {{.}}Active == id {
+	if {{.}}Active == id {
+		{{.}}Reached()
 		return l `+mutated+` r
 	}
 	return l `+op+` r
@@ -267,7 +323,8 @@ func {{.}}`+name+`[T {{.}}`+constraint+`](id int, l, r T) T {
 func shift(name, op, mutated string) helperDef {
 	return def(name, true, []string{integerHelper}, nil, `
 func {{.}}`+name+`[T {{.}}Integer, U {{.}}Integer](id int, l T, r U) T {
-	if id != 0 && {{.}}Active == id {
+	if {{.}}Active == id {
+		{{.}}Reached()
 		return l `+mutated+` r
 	}
 	return l `+op+` r
@@ -298,13 +355,14 @@ func (h *HelperSet) Use(name string) {
 	}
 }
 
-// File returns the gofmt-formatted file declaring Active and the used helpers
-// for package pkgName, every identifier and import name starting with prefix.
+// File returns the gofmt-formatted file declaring Active, Reached and the used
+// helpers for package pkgName, every identifier and import name starting with
+// prefix.
 func (h *HelperSet) File(pkgName, prefix string) ([]byte, error) {
 	var body bytes.Buffer
 	var imports []string
 	for _, d := range helperDefs {
-		if d.name != "Active" && !h.used[d.name] {
+		if d.name != "Active" && d.name != "Reached" && !h.used[d.name] {
 			continue
 		}
 		if err := d.template.Execute(&body, prefix); err != nil {

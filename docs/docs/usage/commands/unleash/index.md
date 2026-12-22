@@ -30,6 +30,7 @@ only count as not covered. To test such a file, run Gremlins where it is built, 
 ## Exit codes
 
 Every exit code `unleash` uses. Scripts and agents can rely on them: a code keeps its meaning across releases.
+See [What stays stable](../../../stability.md#exit-codes).
 
 | Code | Meaning                                                                                                                  |
 |------|--------------------------------------------------------------------------------------------------------------------------|
@@ -77,7 +78,8 @@ declared name for a package-level `var`, `const` or `type`); the mutant type; an
 type in that function in source order. The ID stays the same across runs, whatever directory Gremlins is run from,
 and across edits outside the function, including ones that move its lines. It changes when the file is renamed or
 moved, when the function or its receiver type is renamed, or when a mutant of the same type is added or removed
-earlier in the same function.
+earlier in the same function. An upgrade of Gremlins can also change it: see
+[What stays stable](../../../stability.md#mutant-ids).
 
 ## Why a mutant is NOT COVERED
 
@@ -100,7 +102,10 @@ mutants, and writes it as `coverage_reason` in the [JSON output](#output):
   clause or the default shows that `b+1` was evaluated. A test that reaches one fixes it, or give the expression a
   case of its own.
 
-A NOT COVERED mutant with no reason needs a test that runs its line.
+A NOT COVERED mutant with no reason needs a test that runs its line. With [`--schemata`](#schemata), one whose `reason`
+is `not_reached` is in a block the coverage run did run, but its own code didn't run: a condition such as the `a` of
+`a && b+1 > 0` stopped before it, or the tests that run it weren't the ones picked for the mutant. See
+[A mutant the tests never reach](schemata.md#a-mutant-the-tests-never-reach).
 
 ## Flags
 
@@ -300,9 +305,9 @@ that has just run that suite itself — a CI pipeline with its own coverage gate
 for instance — is paying for it twice, and on a large suite the coverage run can
 cost more than the mutation testing that follows it.
 
-The coverage run is also the baseline check: if the unmutated tests fail, the
-run stops. Reusing a profile skips that run, so Gremlins checks the profile
-instead:
+The coverage run is also the baseline check: if the unmutated tests fail or
+don't build, the run stops. Reusing a profile skips that run, so Gremlins
+checks the profile instead:
 
 - A profile saved by [`--coverage-profile-out`](#coverage-profile-out) carries a
   fingerprint of the tree and settings of the green run that produced it. It is
@@ -711,6 +716,8 @@ gremlins unleash --output - | jq '.files[].mutations[] | select(.status == "LIVE
 
 To write to a file that is itself named `-`, give it a path: `--output ./-`.
 
+A file whose name ends in `.jsonl` gets the report as [JSON Lines](#output-format), one line per mutant as it finishes.
+
 The output file in JSON format and has the following structure:
 
 [//]: # (@formatter:off)
@@ -739,6 +746,8 @@ The output file in JSON format and has the following structure:
   "mutants_runnable": 0,
   "elapsed_time": 123.456,
   "baseline_verified": true,
+  "baseline": {"status": "passed"},
+  //(22)
   //(6)
   "verdict": {
     "pass": false,
@@ -750,6 +759,8 @@ The output file in JSON format and has the following structure:
   //(14)
   "timeout": 12.5,
   //(15)
+  "package_timeouts": {"github.com/go-gremlins/gremlins": 12.5},
+  //(23)
   "diff": {
     "base": "origin/main",
     "files": [
@@ -834,8 +845,9 @@ The output file in JSON format and has the following structure:
 
 [//]: # (@formatter:on)
 
-1. The version of this format. Fields may be added within a version; it changes only when a field is removed or
-   changes meaning.
+1. The version of this format. It works like a major version number: it goes up only when a field is removed, renamed
+   or changes meaning, or when an existing value is removed or renamed. A minor release of Gremlins can add fields and
+   values without changing it. See [What stays stable](../../../stability.md#json-report).
 2. This is a percentage expressed as floating point number.
 3. This is a percentage expressed as floating point number.
 4. Every mutant in `files`, whatever its status. The `mutants_*` status counts add up to it.
@@ -855,12 +867,13 @@ The output file in JSON format and has the following structure:
     as a test binary that crashed before a test failed, or a kill served from a cache entry written before this field.
 14. Whether the run passes, and if not the exit code it ends with and why. For a [`--mutant`](#mutant) run that is the
     mutants' own verdict, as the process exits. `tested` counts every mutant that is neither NOT COVERED nor SKIPPED,
-    including one whose status came from the [verdict cache](#cache-dir); `matched_files` the changed Go files the
-    run walked under `--diff`, and otherwise the files with a mutant. The report is written for every run that ends
-    with a verdict, including one with no mutants in scope and a `--diff` that matched no file. A run removes the
-    report an earlier run left at the same path before it starts, so a missing report always means a failure. A
-    directory as `--output` stops the run before it starts; a link or a device such as `/dev/stdout` is written
-    through and never removed.
+    including one whose status came from the [verdict cache](#cache-dir); `matched_files` the changed Go files the run
+    walked under `--diff`, and otherwise the files with a mutant. The report is written for every run that ends with a
+    verdict, including one with no mutants in scope and a `--diff` that matched no file, and for one that stopped
+    because the unmutated tests failed. A run removes the report an earlier run left at the same path before it
+    starts, so a missing report always means a failure. So does a [JSON Lines](#output-format) report without its
+    final `run` line: that run didn't finish. A directory as `--output` stops the run before it starts; a link or a
+    device such as `/dev/stdout` is written through and never removed.
 15. The longest any mutant's tests were allowed, in seconds: the whole run's timeout. A mutant whose packages
     all have their own time from the coverage run gets a shorter one, in `timeout_used`. See
     [Timeout coefficient](#timeout-coefficient).
@@ -879,15 +892,56 @@ The output file in JSON format and has the following structure:
     for NOT VIABLE; `suppressed` for one a
     [`//nomutant`](../../nomutant-directive.md) directive SKIPPED, with the directive's note in `reason_detail`;
     `not_in_diff` for one SKIPPED because `--diff` did not change its line; `cached` for one whose status came from
-    the [verdict cache](#cache-dir), with no run to time.
-    `reason_detail` otherwise holds the signal, the memory used, the error or the first line of go's output.
+    the [verdict cache](#cache-dir), with no run to time; `not_reached` for one whose tests ran with
+    [`--schemata`](#schemata) and never reached its code: NOT COVERED when they passed, ERRORED when they failed.
+    `reason_detail` otherwise holds the signal, the memory used, the error, the tests that failed or the first line
+    of go's output.
 21. Present only when the status comes from a second run, after the first
     timed out. See [Retry timed out](#retry-timed-out).
+22. Whether the unmutated tests passed: `passed`, `failed`, or `not_verified` when nothing showed them passing, with
+    the reason in `reason`. `failed` also covers a package or a test that doesn't build. `reason` then names the first
+    ten that failed, tests as `<import path>.<test name>`. Such a run stops there: its report holds no mutants, and its
+    `verdict` doesn't pass. `baseline_verified` is true only for `passed`. See [Coverage profile](#coverage-profile).
+23. How long, in seconds, the tests of each package are allowed, from the package's own time in the coverage run. A
+    mutant whose tests span several packages gets the longest of theirs, and one with a package that has no time of
+    its own gets `timeout`. Packages with no tests are left out: they run none. `timeout_used` can be shorter: under
+    [`--test-selection`](#test-selection) it follows the tests selected, and [`--retry-timed-out`](#retry-timed-out)
+    shortens the first run. Absent when one fixed timeout holds for every mutant, which `timeout` then gives: with
+    `--mutant` and in [integration mode](#integration-mode).
 
 [//]: # (@formatter:off)
 !!! warning
     The JSON output file is not _pretty printed_; it is optimised for machine reading.
 [//]: # (@formatter:on)
+
+### Output format
+
+:material-flag: `--output-format` · :material-sign-direction: Default: empty - by the extension of `--output`
+
+The format of the [`--output`](#output) report: `json`, the report above, or `jsonl`, the same report as
+[JSON Lines](https://jsonlines.org). Without this flag, a file whose name ends in `.jsonl` gets JSON Lines, and
+anything else, standard output included, gets JSON.
+
+With `jsonl`, Gremlins writes one line for each mutant as soon as it has its final status, so a script or an agent can
+act on the first survivors while the run goes on:
+
+```shell
+gremlins unleash --output - --output-format jsonl | jq -c 'select(.status == "LIVED") | {id, original, mutated}'
+```
+
+Each line is a JSON object whose `event` says what it holds:
+
+```json
+{"event":"mutant","file_name":"myFile.go","id":"myFile.go:parseArgs:CONDITIONALS_NEGATION#1","status":"LIVED"}
+{"event":"run","schema_version":1,"mutants_total":1,"mutants_lived":1,"verdict":{"pass":true,"tested":1}}
+```
+
+- `mutant`: the fields of an entry of `mutations`, with the `file_name` of the file that holds it. Mutants come in the
+  order they finish.
+- `run`: the last line, with every other field of the report but `files`.
+
+The examples above leave out most fields. A file whose last line is not a `run` isn't a finished run: it was
+interrupted or it failed, so don't read the mutants it holds as the whole result.
 
 ### Remove self-assignments
 
@@ -941,9 +995,11 @@ place yet and how its results compare with the per-mutant runner.
 The binaries run in the module's own package directories, as `go test` runs
 them, so tests that read their testdata see what they always see. A mutant's
 status comes from its tests, as without the flag: `KILLED` when one fails,
-`LIVED` when they all pass. At the end of the run the log says how many
-mutants ran against the schema build and how many fell back to a build of
-their own.
+`LIVED` when they all pass. If the mutant's code never ran, a pass is
+`NOT COVERED` and a failure `ERRORED`: see
+[A mutant the tests never reach](schemata.md#a-mutant-the-tests-never-reach).
+At the end of the run the log says how many mutants ran against the schema
+build and how many fell back to a build of their own.
 
 Before any mutant runs, each binary runs once with no mutant switched on,
 with every test the run's mutants select in its package, within the bound a
