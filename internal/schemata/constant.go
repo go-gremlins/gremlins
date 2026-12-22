@@ -127,7 +127,7 @@ func (r *rewriter) compileTime(c ast.Node) string {
 				return "an array length"
 			}
 		case *ast.KeyValueExpr:
-			if n.Key == child && r.info.Types[n.Key].Value != nil && !r.mapLiteral(r.parents[n]) {
+			if n.Key == child && !r.mapLiteral(r.parents[n]) {
 				return "an array or slice index"
 			}
 		}
@@ -200,7 +200,7 @@ func oneLine(text string) string {
 	}
 	fset := token.NewFileSet()
 	var sc scanner.Scanner
-	sc.Init(fset.AddFile("", -1, len(text)), []byte(text), nil, 0)
+	sc.Init(fset.AddFile("", fset.Base(), len(text)), []byte(text), nil, 0)
 	var words []string
 	for {
 		_, tok, lit := sc.Scan()
