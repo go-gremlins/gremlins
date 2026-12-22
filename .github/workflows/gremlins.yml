@@ -11,8 +11,8 @@ permissions:
 jobs:
   gremlins:
     runs-on: ubuntu-latest
-    # A normal run takes about 25 minutes since the schemata build and executor
-    # landed; a hung one held the runner for hours and blocked merges.
+    # A normal run takes about 15 minutes; a hung one held the runner for hours
+    # and blocked merges.
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,8 +34,10 @@ jobs:
           path: ${{ runner.temp }}/gremlins-cache
           key: gremlins-testmap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: gremlins-testmap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-
+      # --schemata is passed here and not set in .gremlins.yaml, which would turn
+      # it on for both runs of compare-runners.
       - name: Run Gremlins
-        run: '"$RUNNER_TEMP/gremlins" unleash --silent'
+        run: '"$RUNNER_TEMP/gremlins" unleash --silent --schemata'
         env:
           GREMLINS_UNLEASH_TEST_MAP_DIR: ${{ runner.temp }}/gremlins-cache
       # A run that fails its thresholds still builds a valid map.
@@ -77,7 +79,7 @@ jobs:
           restore-keys: gremlins-testmap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-
       # A run that fails its thresholds still writes its report; the
       # comparison judges both runs' exit codes.
-      - name: Run Gremlins with the default runner
+      - name: Run Gremlins with the per-mutant runner
         run: |
           mkdir -p "$RUNNER_TEMP/default"
           set +e

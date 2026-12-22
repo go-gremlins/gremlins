@@ -98,7 +98,7 @@ Each entry of `files[]` has a `file_name` and its `mutations[]`. The fields an a
 | `tests_run` | With `--test-selection` on (the default), the tests that reached the mutant and still passed: the first ones to strengthen. |
 | `coverage_reason` | For a `NOT COVERED` mutant, why no test reaches it, and whether a test or a code change fixes that. |
 | `killed_by` | For a `KILLED` mutant, the tests that failed against it. After `--mutant`, it shows whether the new test is the one that killed it. |
-| `reason`, `reason_detail` | Why the mutant has its status when the status alone doesn't say: `timeout`, `memory_limit`, `build_failed`, `not_in_diff`, `suppressed` and so on, with the specifics. |
+| `reason`, `reason_detail` | Why the mutant has its status when the status alone doesn't say: `timeout`, `memory_limit`, `build_failed`, `not_in_diff`, `suppressed`, `excluded_call` and so on, with the specifics. |
 
 The top level has the run's totals: `test_efficacy`, `mutations_coverage`, `mutants_total`, `mutants_killed`,
 `mutants_lived` and `mutants_not_covered`. An agent should quote those as they are, not compute or remember them.
@@ -131,10 +131,15 @@ When every mutant is handled, run step 1 again, and report from that last report
 Not every mutant that isn't KILLED needs a test:
 
 - `NOT COVERED` needs a test that reaches the code, unless its `coverage_reason` says a code change is the only fix.
-  Report those instead of making the change.
+  Report those instead of making the change. With the `reason` `not_reached`, the block counts as
+  covered, but the mutant's own code didn't run. Look first for a condition that stops the evaluation before it: in
+  `if a && b+1 > 0`, write a test where `a` is true. If nothing does, a test does reach the code, but it isn't one of
+  those picked for the mutant: see
+  [A mutant the tests never reach](commands/unleash/schemata.md#a-mutant-the-tests-never-reach).
 - `TIMED OUT` and `RUN TIMED OUT`: rerun the mutant alone with `--mutant` before believing it. A slow machine or
   too many workers can cause it.
-- `ERRORED` points to resources (memory, disk, [workers](commands/unleash/workers.md)), not to tests.
+- `ERRORED` points to resources (memory, disk, [workers](commands/unleash/workers.md)), not to tests, unless its
+  `reason` is `not_reached`: then a test failed before it got to the mutant, and that test is worth reporting.
 - `FLAKY` is a kill that didn't repeat: the test is flaky, and that's worth reporting.
 - `NOT VIABLE` mutants don't compile, and `SKIPPED` ones are out of scope. Leave both alone.
 - A mutant that behaves like the original for every input is probably equivalent, and no test can kill it. In
