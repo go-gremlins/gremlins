@@ -1,0 +1,19 @@
+// Package opaque holds mutants that leave no trace in the package's own code,
+// though a test, or another package, can see them.
+package opaque
+
+// Size is only used by importers.
+const Size = 2 * 2
+
+// Twice is only instantiated by the test.
+func Twice[T int | uint](x T) T {
+	return x * 2
+}
+
+// Box is only instantiated by the test.
+type Box[T int | uint] struct{ V T }
+
+// Twice is a method of a generic type.
+func (b *Box[T]) Twice() T {
+	return b.V * 2
+}

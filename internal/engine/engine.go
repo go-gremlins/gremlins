@@ -626,7 +626,7 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 
 			continue
 		}
-		mu.report(m)
+		mu.report(ctx, m)
 		mutants = append(mutants, m)
 	}
 	mu.retryAlone(ctx, timedOut, newExecutor)
@@ -666,15 +666,16 @@ func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator, ne
 				m.SetRetried(true)
 			}
 		}
-		mu.report(m)
+		mu.report(ctx, m)
 	}
 }
 
-// report tells whoever follows the run that m has its final status.
-func (mu *Engine) report(m mutator.Mutator) {
+// report tells whoever follows the run that m has its final status. Once ctx is
+// done that may not be so: a mutant cut short comes back as SKIPPED.
+func (mu *Engine) report(ctx context.Context, m mutator.Mutator) {
 	mu.progress.Judged(m)
 	mu.logger.Mutant(m)
-	if mu.judged != nil {
+	if mu.judged != nil && ctx.Err() == nil {
 		mu.judged(m)
 	}
 }

@@ -444,7 +444,7 @@ func TestNewRewriterAfterKeyword(t *testing.T) {
 	src := []byte("package A\nfunc X2z() {\na :=1\n  if+a !=000{ }} ")
 	fset := token.NewFileSet()
 	f, info := typeCheck(t, fset, "p.go", src)
-	sites, _ := discover(f, info)
+	sites := discover(f)
 	h := &schemata.HelperSet{}
 	out, errs := schemata.Render(fset, fset.File(f.Pos()), src, sites, schemata.NewRewriter(info, []*ast.File{f}, testPrefix, h))
 	if len(errs) != 0 {
