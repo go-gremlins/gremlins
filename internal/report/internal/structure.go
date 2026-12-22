@@ -43,13 +43,54 @@ type OutputResult struct {
 	MutatorStatistics  MutatorType  `json:"mutator_statistics"`
 	BaselineVerified   bool         `json:"baseline_verified"`
 
-	Verdict Verdict `json:"verdict"`
+	Baseline Baseline `json:"baseline"`
+	Verdict  Verdict  `json:"verdict"`
 	// Diff is set under --diff, TestMap under --test-selection.
 	Diff    *Diff          `json:"diff,omitempty"`
 	TestMap *TestMap       `json:"test_map,omitempty"`
 	Config  map[string]any `json:"config"`
 	// Timeout is how long, in seconds, each mutant's tests were allowed.
 	Timeout float64 `json:"timeout,omitempty"`
+	// PackageTimeouts is how long, in seconds, the tests of each package timed
+	// by the coverage run were allowed, keyed by import path.
+	PackageTimeouts map[string]float64 `json:"package_timeouts,omitempty"`
+}
+
+// The Status values of a Baseline.
+const (
+	BaselinePassed      = "passed"
+	BaselineFailed      = "failed"
+	BaselineNotVerified = "not_verified"
+)
+
+// Baseline is whether the unmutated suite passed; Reason says why when it
+// failed or when nothing showed it passing.
+type Baseline struct {
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// The Event values of the lines of a JSON Lines report.
+const (
+	EventMutant = "mutant"
+	EventRun    = "run"
+)
+
+// MutantLine is the line of a JSON Lines report written when a mutant gets its
+// final status: a Mutation, with the file that holds it.
+type MutantLine struct {
+	Event    string `json:"event"`
+	Filename string `json:"file_name"`
+	Mutation
+}
+
+// RunLine is the last line of a JSON Lines report: the OutputResult without
+// its files, whose mutations have lines of their own.
+type RunLine struct {
+	Event string `json:"event"`
+	// Files hides the field of OutputResult; it is never set.
+	Files []OutputFile `json:"files,omitempty"`
+	OutputResult
 }
 
 // Verdict is whether the run passes, the exit code it ends with and why.

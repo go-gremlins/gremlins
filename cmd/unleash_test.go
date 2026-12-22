@@ -148,7 +148,7 @@ func unleashFlagCases() []unleashFlagCase {
 		{
 			name:     "invert-bitwise",
 			flagType: "bool",
-			defValue: "false",
+			defValue: "true",
 		},
 		{
 			name:     "invert-bitwise-assignments",
@@ -164,7 +164,7 @@ func unleashFlagCases() []unleashFlagCase {
 		{
 			name:     "invert-loop-control",
 			flagType: "bool",
-			defValue: "false",
+			defValue: "true",
 		},
 		{
 			name:     "invert-negatives",

@@ -38,6 +38,7 @@ func knownKeys() []string {
 		UnleashDryRunKey,
 		UnleashOutputStatusesKey,
 		UnleashOutputKey,
+		UnleashOutputFormatKey,
 		UnleashCIOutputKey,
 		UnleashTagsKey,
 		UnleashCoverPkgKey,

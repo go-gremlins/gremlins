@@ -31,18 +31,14 @@ var procRoot = "/proc"
 // scanProcessGroups sums the resident memory of each process group from
 // /proc, which needs no ps in the image.
 func scanProcessGroups() (map[int]uint64, error) {
-	dir, err := os.Open(procRoot)
-	if err != nil {
-		return nil, err
-	}
-	names, err := dir.Readdirnames(-1)
-	_ = dir.Close()
+	entries, err := os.ReadDir(procRoot)
 	if err != nil {
 		return nil, err
 	}
 	page := uint64(os.Getpagesize()) // #nosec G115 - a page size is positive
 	table := map[int]uint64{}
-	for _, name := range names {
+	for _, entry := range entries {
+		name := entry.Name()
 		if name[0] < '0' || name[0] > '9' {
 			continue
 		}

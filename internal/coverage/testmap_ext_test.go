@@ -296,6 +296,10 @@ func TestBuildTestMap(t *testing.T) {
 		if got, ok := tm.RunTime("example.com/vm", []string{"TestRangeAscending"}); !ok || got != 0 {
 			t.Errorf("got %s (%t), want 0 (true)", got, ok)
 		}
+		alone, _ := tm.RunTime("example.com", []string{"TestRangeAscending"})
+		if got, ok := tm.RunTime("example.com", []string{"TestAbsent", "TestRangeAscending"}); !ok || got != alone {
+			t.Errorf("got %s (%t), want the other test's %s (true)", got, ok, alone)
+		}
 	})
 
 	t.Run("a package that was not mapped has no time", func(t *testing.T) {
