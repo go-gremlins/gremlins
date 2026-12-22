@@ -62,9 +62,7 @@ the call does what the operator did:
   ppc64le, s390x and riscv64), which a helper call would round twice;
 - an operator in a statement that makes a call after it, when it reads something
   the call may change or can panic: in `p.x*2 + p.next()` the compiler calls
-  `next` before it reads `p.x`, and a helper call would read it first. Likewise
-  an operator that can panic after another operation that can, such as the `/`
-  in `s[i] + a/b`, whose helper call would panic first;
+  `next` before it reads `p.x`, and a helper call would read it first;
 - an operand whose type the helper's constraint can't name.
 
 The mutants at such sites run on the per-mutant runner, one `go test` each, and

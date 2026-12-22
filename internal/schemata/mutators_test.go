@@ -48,8 +48,11 @@ type fixture struct {
 	// prints are lines the original must print, those that show the fixture
 	// still exercises what it is there for.
 	prints []string
-	// noFuzz are the functions not to call with random values, and why.
-	noFuzz map[string]string
+	// silent is how many mutants of a function, by "Function TYPE", TestPrint
+	// prints the same for as for the original, because they change nothing it
+	// could print. Any other such mutant fails the harness, which would not tell
+	// a schemata form that does nothing from a right one.
+	silent map[string]int
 }
 
 // fixtures are the modules the harness runs. A new mutator's goes here.
@@ -62,6 +65,14 @@ var fixtures = []fixture{
 		},
 		// recover still catching, and the side-effecting key evaluated once.
 		prints: []string{"Recovered: true", "IncMap: [map[k:1] 1]", "Closures: [0 1 2]", "Order: [false 6]"},
+		silent: map[string]int{
+			// An increment of a nil map panics either way.
+			"IncNilMap INCREMENT_DECREMENT": 1,
+			// 6 < 3 and 6 <= 3: the call changes x first.
+			"Order CONDITIONALS_BOUNDARY": 1,
+			// The guard is for the mutants of the loop: the original never reaches it.
+			"Closures CONDITIONALS_BOUNDARY": 1,
+		},
 	},
 	{
 		name: "stmt",
@@ -72,6 +83,8 @@ var fixtures = []fixture{
 		// The helper form of a shift whose count is a constant, with its
 		// x = count mutant.
 		mutants: map[string]int{"SimpleShiftConst REMOVE_SELF_ASSIGNMENTS": 9},
+		// x is 1 there: x *= y and x = y are the same.
+		silent: map[string]int{"InCase REMOVE_SELF_ASSIGNMENTS": 1},
 		// Each side effect once, the label taken, the closures per iteration.
 		prints: []string{
 			"AddAssignSideEffectLHS: [[1 4 3] 1]", "AddAssignSideEffectRHS: [6 1]",
@@ -115,22 +128,29 @@ var fixtures = []fixture{
 			"Clauses RETURN_BOOL": 10, "Label RETURN_BOOL": 4, "Lines RETURN_BOOL": 2, "Literal RETURN_BOOL": 2,
 			"Inside RETURN_BOOL": 4, "Named RETURN_BOOL": 2,
 		},
+		// Neither a == 1 nor a > 4 holds for 2.
+		silent: map[string]int{"Label CONDITIONALS_BOUNDARY": 1},
 		// The deferred change of a named result, and one operand not called.
 		prints: []string{"Named: [true false]", "f g f Short: [true false]"},
 	},
 	{
-		// Operands that print their name, in the forms of every mutator.
-		name:     "operands",
-		mutators: mutator.Types,
-		// Those a helper would evaluate before a call or a panic that comes first
-		// in the plain source.
-		refused: map[string]int{
-			"Quotients ARITHMETIC_BASE": 2, "Shifts INVERT_BITWISE": 1, "Mixed ARITHMETIC_BASE": 2,
-			"Reads ARITHMETIC_BASE": 4, "Reads CONDITIONALS_BOUNDARY": 1, "Reads CONDITIONALS_NEGATION": 1,
-			"Swap ARITHMETIC_BASE": 1, "Swap INVERT_BITWISE": 1, "Select ARITHMETIC_BASE": 1,
-			"Panics ARITHMETIC_BASE": 4, "Panics INVERT_BITWISE": 1, "Store ARITHMETIC_BASE": 3,
-			"Compare CONDITIONALS_NEGATION": 1,
+		// Operands that print their name, in the forms of the mutators above.
+		name: "operands",
+		mutators: []mutator.Type{
+			mutator.ArithmeticBase, mutator.ConditionalsBoundary, mutator.ConditionalsNegation,
+			mutator.IncrementDecrement, mutator.InvertAssignments, mutator.InvertBitwise,
+			mutator.InvertBitwiseAssignments, mutator.InvertLogical, mutator.InvertLoopControl,
+			mutator.InvertNegatives, mutator.RemoveSelfAssignments,
 		},
+		// Those a helper would evaluate before a call that comes first in the plain
+		// source.
+		refused: map[string]int{
+			"Quotients ARITHMETIC_BASE": 1, "Shifts INVERT_BITWISE": 1, "Mixed ARITHMETIC_BASE": 1,
+			"Reads ARITHMETIC_BASE": 4, "Swap ARITHMETIC_BASE": 1, "Swap INVERT_BITWISE": 1,
+			"Select ARITHMETIC_BASE": 1, "Compare CONDITIONALS_NEGATION": 1,
+		},
+		// The lengths are above 0 once their statement has assigned.
+		silent: map[string]int{"ShiftEntry CONDITIONALS_BOUNDARY": 2},
 		prints: []string{"GuardNil: false", "Sum: a b c 7"},
 	},
 }

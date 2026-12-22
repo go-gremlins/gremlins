@@ -103,11 +103,14 @@ of [`--schemata`](https://gremlins.dev/latest/usage/commands/unleash/schemata/).
 
 `TestEveryMutatorHasAFixture` fails for a type with neither a fixture nor a reason. There is no other test to write:
 `TestSchemaMatchesPlain` runs the fixture's `TestPrint` under every mutant in both builds and compares the output, and
-`FuzzSchemaMatchesPlain` calls its functions with random values. For those to work:
+`FuzzSchemaMatchesPlain` calls its functions with random values. Without `-fuzz`, only Linux runs that target's seeds,
+because they take minutes on Windows. For those to work:
 
 - Functions take their operands as parameters: numbers, strings, booleans, and slices, arrays, maps, structs, pointers and
   parameterless functions of them. A `func() int` parameter prints its name when it is called, so the output shows the
   order of evaluation. At least one function with a mutant of the new type needs such parameters.
+- `TestPrint` calls each function with values that make every mutant print something else than the original. A mutant that
+  can't, because it changes nothing, goes in the fixture's `silent` list.
 - Functions keep no state between calls, and end under every mutant. A loop that a mutant could run forever needs a second
   condition.
 

@@ -85,7 +85,7 @@ L:
 
 // NestedSiteInLHS has the + site inside every arm.
 func NestedSiteInLHS(i int) []int {
-	a := []int{0, 0, 0, 0}
+	a := []int{1, 2, 3, 4}
 	a[i+1] += 2
 	return a
 }

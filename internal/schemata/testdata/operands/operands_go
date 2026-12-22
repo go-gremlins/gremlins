@@ -1,4 +1,4 @@
-// Package operands has a form of every mutator over operands with side effects.
+// Package operands has the forms of the mutators over operands with side effects.
 // Each func parameter prints its name when it is called, so the output shows
 // which operands ran, in what order, and how often.
 package operands

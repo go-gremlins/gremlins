@@ -167,7 +167,7 @@ func TestJJDiff_ModuleEnteredWithOtherCase(t *testing.T) {
 	if _, err := os.Stat(target); err != nil {
 		t.Skip("case-sensitive file system")
 	}
-	m := &mock{output: []byte(addLine("mod/pkg/a.go"))}
+	m := &mock{output: []byte(addLine("go.mod") + addLine("mod/pkg/a.go"))}
 
 	got, err := jjDiff(m.call, repo{root: root, jj: true}, target, "base")
 	if err != nil {

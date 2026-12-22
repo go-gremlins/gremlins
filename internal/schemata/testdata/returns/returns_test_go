@@ -26,7 +26,8 @@ func TestPrint(t *testing.T) {
 	show("Constant", func() any { return []bool{Constant(1), Constant(0)} })
 	show("Named", func() any { return []bool{Named(3), Named(4)} })
 	show("Bare", func() any { return []bool{Bare(3), Bare(4)} })
-	show("Panics", func() any { return []bool{Panics(4, 2), Panics(4, 0)} })
+	show("Panics", func() any { return []bool{Panics(4, 2), Panics(4, 4)} })
+	show("PanicsZero", func() any { return Panics(4, 0) })
 	show("Nil", func() any { return []bool{Nil(&flags{on: true}), Nil(nil)} })
 	show("Recovers", func() any { return []bool{Recovers([]int{0, 1}, 0), Recovers([]int{0, 1}, 1), Recovers(nil, 1), Recovers([]int{0}, 1)} })
 	show("Clauses", func() any {
@@ -39,12 +40,12 @@ func TestPrint(t *testing.T) {
 		}
 		return out
 	})
-	show("Label", func() any { return []bool{Label(0), Label(1), Label(3), Label(5)} })
-	show("Lines", func() any { return []bool{Lines(1, 3), Lines(2, 3), Lines(2, 2), Lines(3, 1)} })
-	show("Comment", func() any { return []bool{Comment(-1), Comment(1)} })
-	show("Literal", func() any { return []int{Literal(1, 2), Literal(2, 1)} })
+	show("Label", func() any { return []bool{Label(0), Label(1), Label(3), Label(4), Label(5)} })
+	show("Lines", func() any { return []bool{Lines(1, 3), Lines(2, 3), Lines(2, 2), Lines(3, 1), Lines(3, 2)} })
+	show("Comment", func() any { return []bool{Comment(-1), Comment(0), Comment(1)} })
+	show("Literal", func() any { return []int{Literal(1, 2), Literal(2, 2), Literal(2, 1)} })
 	show("Inside", func() any { return []bool{Inside(1), Inside(2), Inside(9)} })
-	show("Generic", func() any { return []bool{Generic(1, 2), Generic("b", "a")} })
+	show("Generic", func() any { return []bool{Generic(1, 2), Generic(2, 2), Generic("b", "a")} })
 	show("Glued", func() any { return []bool{Glued(2), Glued(3)} })
 	show("Method", func() any { return []bool{Method(flags{on: true}), Method(flags{})} })
 }
