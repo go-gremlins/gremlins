@@ -17,16 +17,15 @@
 package report
 
 import (
+	"bytes"
 	"cmp"
 	"maps"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"unicode/utf16"
 
-	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 	"github.com/go-gremlins/gremlins/internal/report/internal"
 )
@@ -51,53 +50,51 @@ func (r *reportStatus) elementsReport() internal.ElementsReport {
 		Files:  map[string]internal.ElementsFile{},
 		Config: r.effectiveConfig(),
 	}
-	byFile := map[string][]mutator.Mutator{}
 	tests := map[string]struct{}{}
 	for _, m := range r.results.Mutants {
-		byFile[m.Position().Filename] = append(byFile[m.Position().Filename], m)
+		change := m.Change()
+		// From the module root, as in the mutants' IDs.
+		name := path.Join(filepath.ToSlash(r.results.CallingDir), filepath.ToSlash(change.File))
+		file, ok := rep.Files[name]
+		if !ok {
+			file = internal.ElementsFile{Language: "go", Source: string(change.Source)}
+		}
+		file.Mutants = append(file.Mutants, elementsMutant(m, change))
+		rep.Files[name] = file
 		for _, id := range slices.Concat(m.TestsRun(), m.KilledBy()) {
 			tests[id] = struct{}{}
 		}
 	}
-	for name, mutants := range byFile {
-		//nolint:gosec // a file the run walked, not user input
-		source, err := os.ReadFile(filepath.Join(r.results.Root, r.results.CallingDir, name))
-		if err != nil {
-			// A //line directive can name a file that is not there.
-			log.Warnf("%d mutant(s) left out of the report, without their source: %s\n", len(mutants), err)
-
-			continue
-		}
-		lines := strings.Split(string(source), "\n")
-		file := internal.ElementsFile{Language: "go", Source: string(source)}
-		slices.SortFunc(mutants, func(a, b mutator.Mutator) int {
-			return cmp.Or(cmp.Compare(a.Position().Offset, b.Position().Offset), cmp.Compare(a.Type(), b.Type()))
+	for _, file := range rep.Files {
+		slices.SortFunc(file.Mutants, func(a, b internal.ElementsMutant) int {
+			return cmp.Or(
+				cmp.Compare(a.Location.Start.Line, b.Location.Start.Line),
+				cmp.Compare(a.Location.Start.Column, b.Location.Start.Column),
+				cmp.Compare(a.ID, b.ID),
+			)
 		})
-		for _, m := range mutants {
-			file.Mutants = append(file.Mutants, elementsMutant(m, lines))
-		}
-		// From the module root, as in the mutants' IDs.
-		rep.Files[path.Join(filepath.ToSlash(r.results.CallingDir), filepath.ToSlash(name))] = file
 	}
 	rep.TestFiles = elementsTests(tests)
 
 	return rep
 }
 
-func elementsMutant(m mutator.Mutator, lines []string) internal.ElementsMutant {
+func elementsMutant(m mutator.Mutator, change mutator.Change) internal.ElementsMutant {
 	status, reason := elementsStatus(m)
-	location, replacement := elementsChange(m, lines)
 
 	return internal.ElementsMutant{
 		ID:           m.ID(),
 		MutatorName:  m.Type().String(),
-		Replacement:  replacement,
+		Replacement:  change.Text,
 		Status:       status,
 		StatusReason: reason,
 		CoveredBy:    m.TestsRun(),
 		KilledBy:     m.KilledBy(),
-		Location:     location,
-		Duration:     m.Outcome().Elapsed.Seconds() * 1000,
+		Location: internal.ElementsLocation{
+			Start: elementsPosition(change.Source, change.From),
+			End:   elementsPosition(change.Source, change.To),
+		},
+		Duration: m.Outcome().Elapsed.Seconds() * 1000,
 	}
 }
 
@@ -138,49 +135,22 @@ func elementsStatus(m mutator.Mutator) (string, string) {
 	return status, strings.Join(why, ": ")
 }
 
-// elementsChange is the source m rewrites and what it puts there. A mutant that
-// ran on one line shows all its change, such as the parentheses that keep the
-// grouping of && and ||; any other shows its token's.
-func elementsChange(m mutator.Mutator, lines []string) (internal.ElementsLocation, string) {
-	start, end, replacement := m.Position(), m.EndPosition(), m.Replacement()
-	at := func(line, column int) internal.ElementsPosition {
-		return internal.ElementsPosition{Line: line, Column: utf16Column(lines, line, column)}
-	}
-	original, mutated := changedLines(m)
-	if start.Line == end.Line && start.Line <= len(lines) && original != "" &&
-		original == strings.TrimSuffix(lines[start.Line-1], "\r") {
-		from, to := changedSpan(original, mutated, start.Column-1, end.Column-1)
+// elementsPosition is where offset falls in src. The viewer counts columns in
+// UTF-16 code units.
+func elementsPosition(src []byte, offset int) internal.ElementsPosition {
+	before := src[:offset]
+	line := before[bytes.LastIndexByte(before, '\n')+1:]
 
-		return internal.ElementsLocation{Start: at(start.Line, from+1), End: at(start.Line, to+1)},
-			mutated[from : len(mutated)-(len(original)-to)]
+	return internal.ElementsPosition{
+		Line:   bytes.Count(before, []byte("\n")) + 1,
+		Column: len(utf16.Encode([]rune(string(line)))) + 1,
 	}
-
-	return internal.ElementsLocation{Start: at(start.Line, start.Column), End: at(end.Line, end.Column)}, replacement
 }
 
-// changedSpan widens the bytes from:to of original until what is left on each
-// side is the same in mutated.
-func changedSpan(original, mutated string, from, to int) (int, int) {
-	for !strings.HasPrefix(mutated, original[:from]) {
-		from--
-	}
-	for !strings.HasSuffix(mutated[from:], original[to:]) {
-		to++
-	}
-
-	return from, to
-}
-
-// utf16Column turns a column in bytes into one in UTF-16 code units, which is
-// how the viewer indexes the source.
-func utf16Column(lines []string, line, column int) int {
-	// An end is one past its token, so it can be one past the line.
-	if line > len(lines) || column > len(lines[line-1])+1 {
-		return column
-	}
-
-	return len(utf16.Encode([]rune(lines[line-1][:column-1]))) + 1
-}
+// testFileName ends the name of each package's tests. The viewer splits names
+// at slashes, so a package that holds others would be a file and a folder at
+// once. No package can have this name: an import path has no *.
+const testFileName = "/*_test.go"
 
 // elementsTests groups the tests, named as "<import path>.<test name>", by
 // package: Gremlins does not know the file of each.
@@ -188,8 +158,8 @@ func elementsTests(ids map[string]struct{}) map[string]internal.ElementsTestFile
 	files := map[string]internal.ElementsTestFile{}
 	for _, id := range slices.Sorted(maps.Keys(ids)) {
 		dot := strings.LastIndex(id, ".")
-		pkg := id[:max(dot, 0)]
-		files[pkg] = internal.ElementsTestFile{Tests: append(files[pkg].Tests, internal.ElementsTest{ID: id, Name: id[dot+1:]})}
+		name := id[:max(dot, 0)] + testFileName
+		files[name] = internal.ElementsTestFile{Tests: append(files[name].Tests, internal.ElementsTest{ID: id, Name: id[dot+1:]})}
 	}
 
 	return files

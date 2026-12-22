@@ -1035,7 +1035,7 @@ type stubMutant struct {
 	mutantType     mutator.Type
 	originSnippet  []byte
 	mutatedSnippet []byte
-	replacement    string
+	change         mutator.Change
 	testsRun       []string
 	killedBy       []string
 	retried        bool
@@ -1111,8 +1111,8 @@ func (s stubMutant) OrigSnippet() []byte {
 	return s.originSnippet
 }
 
-func (s stubMutant) Replacement() string {
-	return s.replacement
+func (s stubMutant) Change() mutator.Change {
+	return s.change
 }
 
 func (s stubMutant) MutatedSnippet() []byte {

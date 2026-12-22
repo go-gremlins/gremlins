@@ -335,10 +335,35 @@ func TestTokenMutatorEndPositionIsPastTheOperator(t *testing.T) {
 	if start.Line != 3 || start.Column != 11 || end.Line != 3 || end.Column != 13 {
 		t.Errorf("want 3:11 to 3:13, got %d:%d to %d:%d", start.Line, start.Column, end.Line, end.Column)
 	}
-	// What the mutant puts there is known before it runs.
+}
+
+// goyacc writes such directives, with no column.
+func TestTokenMutatorChangesTheFileItIsInWhateverALineDirectiveSays(t *testing.T) {
+	srcDir := t.TempDir()
+	src := "package main\n\n//line grammar.y:2\nvar a = 1 < 2\n"
+	set, f, nodes := parseBinaryExprs(t, srcDir, "file.go", src)
+	if err := os.WriteFile(filepath.Join(srcDir, "grammar.y"), []byte("%%\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mut := engine.NewTokenMutant("example.com/test", set, f, nodes[0])
 	mut.SetType(mutator.ConditionalsNegation)
-	if got := mut.Replacement(); got != "<" {
-		t.Errorf("want < in place of >=, got %q", got)
+	mut.SetSource([]byte(src))
+	mut.SetWorkdir(srcDir)
+	if mut.Position().Filename != "grammar.y" {
+		t.Fatalf("want the directive followed, got %s", mut.Position())
+	}
+
+	from := strings.Index(src, "<")
+	want := mutator.Change{File: "file.go", Text: ">=", Source: []byte(src), From: from, To: from + 1}
+	if diff := cmp.Diff(want, mut.Change()); diff != "" {
+		t.Error(diff)
+	}
+	overlay, err := mut.Apply(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replace := readOverlay(t, overlay); len(replace) != 1 || replace[filepath.Join(srcDir, "file.go")] == "" {
+		t.Errorf("want file.go replaced, got %v", replace)
 	}
 }
 

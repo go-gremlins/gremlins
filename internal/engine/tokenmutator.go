@@ -49,6 +49,7 @@ type TokenMutator struct {
 	fs         *token.FileSet
 	file       *ast.File
 	tokenNode  *NodeToken
+	source     []byte
 	workDir    string
 	status     mutator.Status
 	mutantType mutator.Type
@@ -70,6 +71,11 @@ func NewTokenMutant(pkg string, set *token.FileSet, file *ast.File, node *NodeTo
 		file:      file,
 		tokenNode: node,
 	}
+}
+
+// SetSource sets the content of the mutant's file, which Change needs.
+func (m *TokenMutator) SetSource(src []byte) {
+	m.source = src
 }
 
 // ID returns the mutant's stable ID.
@@ -140,11 +146,12 @@ func (m *TokenMutator) Pkg() string {
 // The token is mutated and put back under the file's lock, because the AST is
 // shared by every mutant of the file.
 func (m *TokenMutator) Apply(dir string) (string, error) {
-	fileLock(m.Position().Filename).Lock()
-	defer fileLock(m.Position().Filename).Unlock()
+	name := m.sourceFile()
+	fileLock(name).Lock()
+	defer fileLock(name).Unlock()
 
 	// The go command matches overlay keys against absolute paths.
-	filename, err := filepath.Abs(filepath.Join(m.workDir, m.Position().Filename))
+	filename, err := filepath.Abs(filepath.Join(m.workDir, name))
 	if err != nil {
 		return "", err
 	}
@@ -171,6 +178,12 @@ func (m *TokenMutator) Apply(dir string) (string, error) {
 	}
 
 	return writeOverlay(dir, map[string]string{filename: mutated})
+}
+
+// sourceFile is the file that holds the token, which a //line directive makes
+// Position name another one for.
+func (m *TokenMutator) sourceFile() string {
+	return m.fs.PositionFor(m.tokenNode.TokPos, false).Filename
 }
 
 // edit replaces src[from:to] with text; from == to inserts it.
@@ -382,9 +395,21 @@ func (m *TokenMutator) MutatedSnippet() []byte {
 	return m.mutatedSnippet
 }
 
-// Replacement returns the token the TokenMutator puts in place of its own.
-func (m *TokenMutator) Replacement() string {
-	return tokenMutations[m.Type()][m.tokenNode.Tok()].String()
+// Change returns what the TokenMutator changes in its file, with the
+// parentheses the swap adds. It reads the token, so no mutant of the file may
+// be running.
+func (m *TokenMutator) Change() mutator.Change {
+	edits := m.swapEdits(m.source)
+	from, to := edits[0].from, edits[len(edits)-1].to
+	mutated := applyEdits(m.source, edits)
+
+	return mutator.Change{
+		File:   m.sourceFile(),
+		Source: m.source,
+		From:   from,
+		To:     to,
+		Text:   string(mutated[from : len(mutated)-(len(m.source)-to)]),
+	}
 }
 
 // lineOf returns the 1-based line of src that offset falls on.

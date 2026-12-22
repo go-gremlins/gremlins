@@ -1007,7 +1007,8 @@ gremlins unleash --output report.html
 
 The page lists the files with their scores, and shows each mutant in its source, with the code it put there and the
 tests that ran against it. It is one file that needs no network, so it can be kept as a CI artifact. It holds the
-source of every file with a mutant: share it as you would share the code.
+source of every file with a mutant, and the run's settings, such as the path given to [`--output`](#output): share it
+as you would share the code.
 
 The page is the viewer of [mutation-testing-elements](https://github.com/stryker-mutator/mutation-testing-elements),
 which other mutation testing tools use too, and its scores are that project's, not Gremlins'. Its _mutation score_ counts
@@ -1037,8 +1038,14 @@ reason of a mutant, where it has one, is in `statusReason`:
 | `RUNNABLE`                   | `Pending`                                                                      |
 
 `coveredBy` holds the tests that [`--test-selection`](#test-selection) ran against the mutant, and `testFiles` groups
-the tests by package, since Gremlins doesn't know the file of each. Unlike the formats above, `html` and `elements`
-write no report when the unmutated tests fail.
+the tests by package, under a name such as `example.com/pkg/*_test.go`, since Gremlins doesn't know the file of each.
+`config` holds the run's settings.
+
+A mutant is shown in the file it changes, even where a `//line` directive makes the other formats name another one. Its
+`replacement` includes the parentheses Gremlins adds to keep the grouping, so `a || b || c` can become `(a || b) && c`.
+
+Unlike `json` and `jsonl`, `html` and `elements` can't say why a run tested nothing. They write no report when the
+unmutated tests fail, or when [`--diff`](#diff) changed Go files and none of them is in the run.
 
 ### Remove self-assignments
 

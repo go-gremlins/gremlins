@@ -221,8 +221,8 @@ func (*mutantStub) OrigSnippet() []byte {
 	return nil
 }
 
-func (*mutantStub) Replacement() string {
-	return ""
+func (*mutantStub) Change() mutator.Change {
+	return mutator.Change{}
 }
 
 func (*mutantStub) MutatedSnippet() []byte {

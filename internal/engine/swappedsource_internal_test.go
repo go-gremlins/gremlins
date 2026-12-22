@@ -62,6 +62,12 @@ func TestSwappedSourceIsTheTestedProgram(t *testing.T) {
 				t.Errorf("want %q, got %q", want, shown)
 			}
 			sameProgram(t, shown, m.mutatedFile())
+			// The mutant never ran, as under --schemata.
+			m.SetSource(src)
+			c := m.Change()
+			if got := string(src[:c.From]) + c.Text + string(src[c.To:]); got != string(shown) {
+				t.Errorf("want the change to give %q, got %q", shown, got)
+			}
 		})
 	}
 }

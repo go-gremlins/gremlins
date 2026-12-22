@@ -365,10 +365,8 @@ func selectMutants(mod gomodule.GoModule, prefixes []string) (gomodule.GoModule,
 	if err != nil {
 		return mod, sel, fmt.Errorf("cannot list the module's mutants for --%s: %w", paramMutant, err)
 	}
-	files := map[string]string{}
 	var ids []string
 	for _, m := range found {
-		files[m.ID()] = m.Position().Filename
 		ids = append(ids, m.ID())
 	}
 	for _, prefix := range prefixes {
@@ -377,7 +375,9 @@ func selectMutants(mod gomodule.GoModule, prefixes []string) (gomodule.GoModule,
 			return mod, sel, err
 		}
 		sel.ids = append(sel.ids, id)
-		if dir := path.Dir(files[id]); !slices.Contains(sel.dirs, dir) {
+		// Not from the mutant's Position: a //line directive can move that.
+		file, _, _ := strings.Cut(id, ":")
+		if dir := path.Dir(file); !slices.Contains(sel.dirs, dir) {
 			sel.dirs = append(sel.dirs, dir)
 		}
 	}

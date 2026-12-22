@@ -79,6 +79,9 @@ These names are deprecated and work until 2.0:
   `KILLED` ones `ERRORED`: those whose code never ran in their tests. Both have the `reason` `not_reached` in the JSON
   report. Test efficacy and mutator coverage can move, and a run with `--fail-on errored` can fail where it passed: see
   [A mutant the tests never reach](usage/commands/unleash/schemata.md#a-mutant-the-tests-never-reach).
+- Mutants in code that a `//line` directive attributes to another file, as in goyacc's output, are now really tested.
+  When that file existed, Gremlins put the mutated code in its place instead of the Go file's, so they were `LIVED`
+  whatever the tests did.
 
 ## 0.10.0
 

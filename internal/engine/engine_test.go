@@ -517,10 +517,6 @@ func TestRunReportsTheFolderItStartedIn(t *testing.T) {
 	if res.CallingDir != "internal/billing" {
 		t.Errorf("want the calling dir internal/billing, got %q", res.CallingDir)
 	}
-	// The report reads the source from there.
-	if mod.Root == "" || res.Root != mod.Root {
-		t.Errorf("want the module's root %q, got %q", mod.Root, res.Root)
-	}
 }
 
 func TestMutations(t *testing.T) {
@@ -723,9 +719,8 @@ func TestWalksNormalDirs(t *testing.T) {
 
 func TestDoesNotPanicOnUnparseableFile(t *testing.T) {
 	t.Parallel()
-	// A file that opens but cannot be read makes go/parser return a nil AST.
-	// Run must skip it instead of dereferencing the nil file (regression test
-	// for SIGSEGV in runOnFile).
+	// Run must skip a file that opens but cannot be read (regression test for
+	// SIGSEGV in runOnFile).
 	sys := unreadableFS{
 		MapFS:   fstest.MapFS{"broken.go": {Data: []byte("package main\n")}},
 		failing: "broken.go",
@@ -747,7 +742,7 @@ func TestDoesNotPanicOnUnparseableFile(t *testing.T) {
 }
 
 // unreadableFS wraps a MapFS but returns a file that errors on Read for the
-// named path, simulating a file go/parser cannot turn into an AST.
+// named path.
 type unreadableFS struct {
 	fstest.MapFS
 	failing string

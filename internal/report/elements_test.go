@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"errors"
 	"go/token"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,25 +31,10 @@ import (
 	"github.com/spf13/viper"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
-	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 	"github.com/go-gremlins/gremlins/internal/report"
 	"github.com/go-gremlins/gremlins/internal/report/internal"
 )
-
-// elementsRoot is a module whose pkg/a.go holds src.
-func elementsRoot(t *testing.T, src string) string {
-	t.Helper()
-	root := t.TempDir()
-	if err := os.Mkdir(filepath.Join(root, "pkg"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "pkg", "a.go"), []byte(src), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	return root
-}
 
 func elementsJSON(t *testing.T, results report.Results) internal.ElementsReport {
 	t.Helper()
@@ -69,10 +53,10 @@ func elementsJSON(t *testing.T, results report.Results) internal.ElementsReport 
 	return got
 }
 
-// at is a mutant on the token between two columns of a line of a.go.
-func at(line, column, end int, m stubMutant) stubMutant {
-	m.position = token.Position{Filename: "a.go", Line: line, Column: column, Offset: line*100 + column}
-	m.endPosition = token.Position{Filename: "a.go", Line: line, Column: end, Offset: line*100 + end}
+// changing is m with text in place of the first old in src, the source of a.go.
+func changing(src, old, text string, m stubMutant) stubMutant {
+	from := strings.Index(src, old)
+	m.change = mutator.Change{File: "a.go", Text: text, Source: []byte(src), From: from, To: from + len(old)}
 
 	return m
 }
@@ -81,12 +65,14 @@ func TestElementsReport(t *testing.T) {
 	defer viper.Reset()
 	src := "package pkg\n\nfunc F(a int) bool {\n\treturn a < 1\n}\n"
 	results := report.Results{
-		Module: "example.com", Root: elementsRoot(t, src), CallingDir: "pkg",
+		Module: "example.com", CallingDir: "pkg",
 		Mutants: []mutator.Mutator{
-			at(4, 11, 12, stubMutant{id: "second", status: mutator.Killed, mutantType: mutator.ConditionalsNegation, replacement: ">=",
+			changing(src, "<", ">=", stubMutant{id: "second", status: mutator.Killed, mutantType: mutator.ConditionalsNegation,
 				testsRun: []string{"example.com/pkg.TestF", "example.com/v2.x/other.TestG"}, killedBy: []string{"example.com/pkg.TestF"},
 				outcome: mutator.Outcome{Elapsed: 1500 * time.Millisecond}}),
-			at(1, 1, 2, stubMutant{id: "first", status: mutator.Lived, mutantType: mutator.ConditionalsBoundary, replacement: "<="}),
+			changing(src, "<", "<=", stubMutant{id: "same place", status: mutator.Lived, mutantType: mutator.ConditionalsBoundary}),
+			changing(src, "return", "x", stubMutant{id: "earlier in the line", status: mutator.Lived, mutantType: mutator.ConditionalsBoundary}),
+			changing(src, "a int", "y", stubMutant{id: "zero", status: mutator.Lived, mutantType: mutator.ConditionalsBoundary}),
 		},
 	}
 
@@ -101,13 +87,15 @@ func TestElementsReport(t *testing.T) {
 		Thresholds:    internal.ElementsThresholds{High: 80, Low: 60},
 		Framework:     internal.ElementsFramework{Name: "Gremlins", Branding: internal.ElementsBranding{HomepageURL: "https://gremlins.dev"}},
 		Files: map[string]internal.ElementsFile{"pkg/a.go": {Language: "go", Source: src, Mutants: []internal.ElementsMutant{
-			{ID: "first", MutatorName: "CONDITIONALS_BOUNDARY", Replacement: "<=", Status: "Survived", Location: span(1, 1, 2)},
+			{ID: "zero", MutatorName: "CONDITIONALS_BOUNDARY", Replacement: "y", Status: "Survived", Location: span(3, 8, 13)},
+			{ID: "earlier in the line", MutatorName: "CONDITIONALS_BOUNDARY", Replacement: "x", Status: "Survived", Location: span(4, 2, 8)},
+			{ID: "same place", MutatorName: "CONDITIONALS_BOUNDARY", Replacement: "<=", Status: "Survived", Location: span(4, 11, 12)},
 			{ID: "second", MutatorName: "CONDITIONALS_NEGATION", Replacement: ">=", Status: "Killed", Location: span(4, 11, 12), Duration: 1500,
 				CoveredBy: []string{"example.com/pkg.TestF", "example.com/v2.x/other.TestG"}, KilledBy: []string{"example.com/pkg.TestF"}},
 		}}},
 		TestFiles: map[string]internal.ElementsTestFile{
-			"example.com/pkg":        {Tests: []internal.ElementsTest{{ID: "example.com/pkg.TestF", Name: "TestF"}}},
-			"example.com/v2.x/other": {Tests: []internal.ElementsTest{{ID: "example.com/v2.x/other.TestG", Name: "TestG"}}},
+			"example.com/pkg/*_test.go":        {Tests: []internal.ElementsTest{{ID: "example.com/pkg.TestF", Name: "TestF"}}},
+			"example.com/v2.x/other/*_test.go": {Tests: []internal.ElementsTest{{ID: "example.com/v2.x/other.TestG", Name: "TestG"}}},
 		},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
@@ -140,13 +128,13 @@ func TestElementsReportStatuses(t *testing.T) {
 	if len(tests) != len(mutator.Statuses) {
 		t.Errorf("want each of the %d statuses tested, got %d", len(mutator.Statuses), len(tests))
 	}
-	root := elementsRoot(t, "package pkg\n")
 	for _, tt := range tests {
 		t.Run(tt.mutant.status.String(), func(t *testing.T) {
 			// The lived one gives a run whose others have no verdict one.
-			mutants := []mutator.Mutator{at(1, 1, 2, tt.mutant), at(1, 2, 3, stubMutant{status: mutator.Lived})}
+			src := "package pkg\n"
+			mutants := []mutator.Mutator{changing(src, "package", "", tt.mutant), changing(src, "pkg", "", stubMutant{status: mutator.Lived})}
 
-			got := elementsJSON(t, report.Results{Root: root, CallingDir: "pkg", Mutants: mutants}).Files["pkg/a.go"].Mutants[0]
+			got := elementsJSON(t, report.Results{CallingDir: "pkg", Mutants: mutants}).Files["pkg/a.go"].Mutants[0]
 
 			if got.Status != tt.want || got.StatusReason != tt.reason {
 				t.Errorf("want %s, %q, got %s, %q", tt.want, tt.reason, got.Status, got.StatusReason)
@@ -155,110 +143,43 @@ func TestElementsReportStatuses(t *testing.T) {
 	}
 }
 
-// The viewer puts Replacement in place of Location, so the two together must
-// give the code that was tested.
-func TestElementsReportShowsWhatEachMutantChanged(t *testing.T) {
+// The viewer puts Replacement in place of Location, counting UTF-16 units.
+func TestElementsReportShowsWhereEachMutantIs(t *testing.T) {
 	defer viper.Reset()
 	tests := []struct {
-		name, src, original, mutated, replacement string
-		column, end                               int
-		want                                      internal.ElementsLocation
-		wantReplacement                           string
+		name, src, old string
+		want           internal.ElementsLocation
 	}{
-		{
-			name: "the token", src: "a < b", original: "a < b", mutated: "a >= b", replacement: ">=",
-			column: 3, end: 4, want: span(1, 3, 4), wantReplacement: ">=",
-		},
-		{
-			name: "a token kept in part is replaced whole", src: "a < b", original: "a < b", mutated: "a <= b", replacement: "<=",
-			column: 3, end: 4, want: span(1, 3, 4), wantReplacement: "<=",
-		},
-		{
-			name: "with the parentheses the swap needs", src: "x := a || b || c", original: "x := a || b || c", mutated: "x := (a || b) && c", replacement: "&&",
-			column: 13, end: 15, want: span(1, 6, 15), wantReplacement: "(a || b) &&",
-		},
-		{
-			name: "with a parenthesis after it", src: "a && b || c", original: "a && b || c", mutated: "a && (b && c)", replacement: "&&",
-			column: 8, end: 10, want: span(1, 6, 12), wantReplacement: "(b && c)",
-		},
-		{
-			name: "a mutant that did not run", src: "a < b", replacement: ">=",
-			column: 3, end: 4, want: span(1, 3, 4), wantReplacement: ">=",
-		},
-		{
-			name: "a change over several lines shows its token", src: "a ||\nb", original: "a ||\nb", mutated: "(a &&\nb)", replacement: "&&",
-			column: 3, end: 5, want: span(1, 3, 5), wantReplacement: "&&",
-		},
-		{
-			name: "a CRLF line", src: "a < b\r\n", original: "a < b\r\n", mutated: "a >= b\r\n", replacement: ">=",
-			column: 3, end: 4, want: span(1, 3, 4), wantReplacement: ">=",
-		},
-		{
-			// é is two bytes and one unit, the bird four bytes and two units.
-			name: "columns count UTF-16 units", src: "\"é🐦\" < b", original: "\"é🐦\" < b", mutated: "\"é🐦\" >= b", replacement: ">=",
-			column: 10, end: 11, want: span(1, 7, 8), wantReplacement: ">=",
-		},
-		{
-			name: "a token that ends a line with wide characters", src: "\"é\" ||\nb", replacement: "&&",
-			column: 6, end: 8, want: span(1, 5, 7), wantReplacement: "&&",
-		},
-		{
-			name: "a position past the end of the line", src: "a", replacement: ">=",
-			column: 9, end: 10, want: span(1, 9, 10), wantReplacement: ">=",
-		},
+		{name: "the start of the file", src: "a < b", old: "a", want: span(1, 1, 2)},
+		{name: "the end of the file", src: "a < b", old: "b", want: span(1, 5, 6)},
+		{name: "a CRLF line", src: "x\r\na < b\r\n", old: "<", want: span(2, 3, 4)},
+		// é is two bytes and one unit, the bird four bytes and two units.
+		{name: "after wide characters", src: "\"é🐦\" < b", old: "<", want: span(1, 7, 8)},
+		{name: "over several lines", src: "é = a ||\nb", old: "a ||\nb", want: internal.ElementsLocation{
+			Start: internal.ElementsPosition{Line: 1, Column: 5}, End: internal.ElementsPosition{Line: 2, Column: 2},
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := at(1, tt.column, tt.end, stubMutant{
-				status: mutator.Lived, replacement: tt.replacement,
-				originSnippet: []byte(tt.original), mutatedSnippet: []byte(tt.mutated),
-			})
+			m := changing(tt.src, tt.old, "new", stubMutant{status: mutator.Lived})
+			// A //line directive without a column gives a position like this one.
+			m.position = token.Position{Filename: "a.y", Line: 90}
 
-			got := elementsJSON(t, report.Results{Root: elementsRoot(t, tt.src), CallingDir: "pkg", Mutants: []mutator.Mutator{m}}).Files["pkg/a.go"].Mutants[0]
+			files := elementsJSON(t, report.Results{CallingDir: "pkg", Mutants: []mutator.Mutator{m}}).Files
 
-			if diff := cmp.Diff(tt.want, got.Location); diff != "" {
-				t.Error(diff)
+			if len(files) != 1 || len(files["pkg/a.go"].Mutants) != 1 {
+				t.Fatalf("want the mutant in the file it changes, got %+v", files)
 			}
-			if got.Replacement != tt.wantReplacement {
-				t.Errorf("want %q in its place, got %q", tt.wantReplacement, got.Replacement)
+			if diff := cmp.Diff(tt.want, files["pkg/a.go"].Mutants[0].Location); diff != "" {
+				t.Error(diff)
 			}
 		})
 	}
 }
 
-// A //line directive can move a mutant to a file, or a line, that is not there.
-func TestElementsReportWithoutTheSource(t *testing.T) {
-	defer viper.Reset()
-	viper.Set(configuration.UnleashOutputKey, report.Stdout)
-	viper.Set(configuration.UnleashOutputFormatKey, "elements")
-	out, logged := &bytes.Buffer{}, &bytes.Buffer{}
-	defer report.SetStdout(out)()
-	log.Init(io.Discard, logged)
-	defer log.Reset()
-	gone := at(1, 1, 2, stubMutant{id: "gone", status: mutator.Lived})
-	gone.position.Filename = "a.y"
-	mutants := []mutator.Mutator{gone, at(90, 1, 2, stubMutant{id: "far", status: mutator.Lived, replacement: "<",
-		originSnippet: []byte("a"), mutatedSnippet: []byte("b")})}
-
-	if err := report.Do(report.Results{Root: elementsRoot(t, "package pkg\n"), CallingDir: "pkg", Mutants: mutants}); err != nil {
-		t.Fatal(err)
-	}
-
-	var got internal.ElementsReport
-	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Files) != 1 || got.Files["pkg/a.go"].Mutants[0].Location != span(90, 1, 2) {
-		t.Errorf("want only the file that is there, with its mutant where it says, got %+v", got.Files)
-	}
-	if !strings.Contains(logged.String(), "1 mutant(s) left out of the report") {
-		t.Errorf("want a warning, got %q", logged)
-	}
-}
-
-// In these formats a report with no mutants reads as code with none, so a
-// failed baseline writes none.
-func TestBaselineFailedWritesNoReportItCannotExplain(t *testing.T) {
+// In these formats a report with no mutants reads as code with none, so a run
+// that failed before it had any writes none.
+func TestNoReportThatCannotSayWhyItIsEmpty(t *testing.T) {
 	defer viper.Reset()
 	cause := errors.New("exit status 1")
 	for _, format := range []string{"elements", "html"} {
@@ -271,6 +192,13 @@ func TestBaselineFailedWritesNoReportItCannotExplain(t *testing.T) {
 		if !errors.Is(err, cause) || out.Len() != 0 {
 			t.Errorf("%s: want the cause and no report, got %v and %q", format, err, out)
 		}
+
+		restore = report.SetStdout(out)
+		_, err = doLogged(t, report.Results{DiffUnmatched: []string{"a.go"}})
+		restore()
+		if err == nil || out.Len() != 0 {
+			t.Errorf("%s: want an error for a diff that matched no file and no report, got %v and %q", format, err, out)
+		}
 	}
 }
 
@@ -280,8 +208,8 @@ func TestHTMLReport(t *testing.T) {
 	output := filepath.Join(t.TempDir(), "report.html")
 	viper.Set(configuration.UnleashOutputKey, output)
 	src := "package pkg\n\nconst s = \"</script><script>alert(1)</script>\"\n"
-	m := at(3, 7, 8, stubMutant{id: "one", status: mutator.Lived, replacement: "<"})
-	if _, err := doLogged(t, report.Results{Root: elementsRoot(t, src), CallingDir: "pkg", Mutants: []mutator.Mutator{m}}); err != nil {
+	m := changing(src, "s", "<", stubMutant{id: "one", status: mutator.Lived})
+	if _, err := doLogged(t, report.Results{CallingDir: "pkg", Mutants: []mutator.Mutator{m}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -296,6 +224,17 @@ func TestHTMLReport(t *testing.T) {
 	page := string(data)
 	if !strings.HasPrefix(page, "<!DOCTYPE html>") || !strings.Contains(page, string(viewer)) {
 		t.Error("want an HTML page that holds the viewer")
+	}
+	_, comment, _ := strings.Cut(page, "<!--")
+	comment, _, _ = strings.Cut(comment, "-->")
+	for _, name := range []string{"viewer/THIRD_PARTY_NOTICES", "viewer/LICENSE"} {
+		notice, err := os.ReadFile(name) //nolint:gosec // a file of this package
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(comment, string(notice)) {
+			t.Errorf("want all of %s in a comment of the page", name)
+		}
 	}
 	if strings.Contains(page, "<script src") || strings.Contains(page, "alert(1)</script>") {
 		t.Error("want no script but the page's own")

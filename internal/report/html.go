@@ -27,8 +27,21 @@ import (
 //go:embed viewer/mutation-test-elements.js
 var viewerJS []byte
 
+// The licenses of the viewer and of what it bundles ask every copy to carry
+// them, and each page is a copy.
+var (
+	//go:embed viewer/LICENSE
+	viewerLicense []byte
+	//go:embed viewer/THIRD_PARTY_NOTICES
+	viewerNotices []byte
+)
+
 const (
-	htmlHead = `<!DOCTYPE html>
+	htmlNotices = `<!DOCTYPE html>
+<!--
+`
+	htmlHead = `
+-->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -53,5 +66,5 @@ func (r *reportStatus) htmlReport() []byte {
 	// json.Marshal escapes <, > and &, so no source can end the script.
 	data, _ := json.Marshal(r.elementsReport())
 
-	return slices.Concat([]byte(htmlHead), viewerJS, []byte(htmlBody), data, []byte(htmlTail))
+	return slices.Concat([]byte(htmlNotices), viewerNotices, []byte("\n\n"), viewerLicense, []byte(htmlHead), viewerJS, []byte(htmlBody), data, []byte(htmlTail))
 }

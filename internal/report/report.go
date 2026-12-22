@@ -50,8 +50,6 @@ var (
 // and the time it took to discover and test them.
 type Results struct {
 	Module string
-	// Root is the module's root directory, where the report reads the source.
-	Root string
 	// CallingDir is the folder the run started in, relative to the module
 	// root; a mutant's file name is relative to it.
 	CallingDir string
@@ -663,6 +661,9 @@ func Do(results Results) error {
 			return err
 		}
 	}
+	if len(results.DiffUnmatched) > 0 && showsOnlyMutants() {
+		return verdict
+	}
 	// The JSON report is written for every run that reaches a verdict, so a
 	// script can tell an empty or failed one apart from a missing report.
 	if err := rep.fileReport(); err != nil {
@@ -672,16 +673,24 @@ func Do(results Results) error {
 	return verdict
 }
 
+// showsOnlyMutants reports whether the --output format can't say why a run
+// tested nothing: only those of Gremlins can, and in the others a report
+// without mutants reads as a module without any. The run checked the format
+// before it started.
+func showsOnlyMutants() bool {
+	format, _ := OutputFormat()
+
+	return format == formatElements || format == formatHTML
+}
+
 // BaselineFailed writes the report of a run that stopped because the unmutated
 // suite failed, so that a script can tell it apart from a run that broke. It
 // returns cause, with the write error if there is one.
 func BaselineFailed(results Results, cause error) error {
 	results.BaselineFailed = cause.Error()
 	rep := newReport(results)
-	// Only the formats of Gremlins can say that the baseline failed: in the
-	// others, a report without mutants reads as a module without any.
-	if format, err := OutputFormat(); err != nil || format == formatElements || format == formatHTML {
-		return errors.Join(cause, err)
+	if showsOnlyMutants() {
+		return cause
 	}
 	rep.verdict = internal.Verdict{ExitCode: 1, Reasons: []string{cause.Error()}}
 
