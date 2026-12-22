@@ -49,12 +49,9 @@ Your browser cannot show this report: it needs JavaScript and custom elements.
 
 // htmlReport is a page that shows the mutation-testing-elements report with no
 // other file and no network.
-func (r *reportStatus) htmlReport() ([]byte, error) {
+func (r *reportStatus) htmlReport() []byte {
 	// json.Marshal escapes <, > and &, so no source can end the script.
-	data, err := json.Marshal(r.elementsReport())
-	if err != nil {
-		return nil, err
-	}
+	data, _ := json.Marshal(r.elementsReport())
 
-	return slices.Concat([]byte(htmlHead), viewerJS, []byte(htmlBody), data, []byte(htmlTail)), nil
+	return slices.Concat([]byte(htmlHead), viewerJS, []byte(htmlBody), data, []byte(htmlTail))
 }

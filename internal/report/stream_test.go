@@ -123,6 +123,9 @@ func TestStreamWritesEachMutantAsItFinishesAndThenTheRun(t *testing.T) {
 	if _, err := doLogged(t, results); err != nil {
 		t.Fatal(err)
 	}
+	if err := stream.Close(); err != nil {
+		t.Errorf("want nothing to close on stdout, got %v", err)
+	}
 
 	got := lines(t, out.String())
 	if len(got) != 3 {

@@ -410,10 +410,7 @@ func (r *reportStatus) fileReport() error {
 	if r.results.Stream != nil {
 		return r.results.Stream.finish(r.outputResult())
 	}
-	data, err := r.render()
-	if err != nil {
-		return err
-	}
+	data := r.render()
 	if output == Stdout {
 		if _, err := fmt.Fprintln(stdout, string(data)); err != nil {
 			return fmt.Errorf("impossible to write the report to stdout: %w", err)
@@ -430,20 +427,20 @@ func (r *reportStatus) fileReport() error {
 	return nil
 }
 
-// render is the whole report in the format of --output.
-func (r *reportStatus) render() ([]byte, error) {
-	format, err := OutputFormat()
-	if err != nil {
-		return nil, err
-	}
-	switch format {
+// render is the whole report in the format of --output, which the run checked
+// before it started.
+func (r *reportStatus) render() []byte {
+	var data []byte
+	switch format, _ := OutputFormat(); format {
 	case formatElements:
-		return json.Marshal(r.elementsReport())
+		data, _ = json.Marshal(r.elementsReport())
 	case formatHTML:
-		return r.htmlReport()
+		data = r.htmlReport()
 	default:
-		return json.Marshal(r.outputResult())
+		data, _ = json.Marshal(r.outputResult())
 	}
+
+	return data
 }
 
 func (r *reportStatus) outputResult() internal.OutputResult {
