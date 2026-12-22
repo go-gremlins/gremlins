@@ -57,7 +57,7 @@ These names are deprecated and work until 2.0:
   A script that matches the old names must use the new ones. Their old names still work as input: see
   [Deprecated names](#deprecated-names).
 - **[`--exclude-files`](usage/commands/unleash/index.md#exclude-files) always matches the path from the module root.**
-  It used to match the path from the directory you named, or from the closest one that holds them all, so
+  It used to match the path from the directory you named or ran it in, or from the closest one that holds them all, so
   `gremlins unleash -E "^db/gen/" ./db` excluded nothing. A pattern written for the shorter path, such as `^gen/` there,
   must now spell out the whole one. Runs of the whole module are unaffected.
 
