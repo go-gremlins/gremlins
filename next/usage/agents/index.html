@@ -1825,10 +1825,15 @@ all for the version installed. Before keeping a test, it's worth asking what wro
 <p>Not every mutant that isn't KILLED needs a test:</p>
 <ul>
 <li><code>NOT COVERED</code> needs a test that reaches the code, unless its <code>coverage_reason</code> says a code change is the only fix.
-  Report those instead of making the change.</li>
+  Report those instead of making the change. With the <code>reason</code> <code>not_reached</code>, the block counts as
+  covered, but the mutant's own code didn't run. Look first for a condition that stops the evaluation before it: in
+  <code>if a &amp;&amp; b+1 &gt; 0</code>, write a test where <code>a</code> is true. If nothing does, a test does reach the code, but it isn't one of
+  those picked for the mutant: see
+  <a href="../commands/unleash/schemata/#a-mutant-the-tests-never-reach">A mutant the tests never reach</a>.</li>
 <li><code>TIMED OUT</code> and <code>RUN TIMED OUT</code>: rerun the mutant alone with <code>--mutant</code> before believing it. A slow machine or
   too many workers can cause it.</li>
-<li><code>ERRORED</code> points to resources (memory, disk, <a href="../commands/unleash/workers/">workers</a>), not to tests.</li>
+<li><code>ERRORED</code> points to resources (memory, disk, <a href="../commands/unleash/workers/">workers</a>), not to tests, unless its
+  <code>reason</code> is <code>not_reached</code>: then a test failed before it got to the mutant, and that test is worth reporting.</li>
 <li><code>FLAKY</code> is a kill that didn't repeat: the test is flaky, and that's worth reporting.</li>
 <li><code>NOT VIABLE</code> mutants don't compile, and <code>SKIPPED</code> ones are out of scope. Leave both alone.</li>
 <li>A mutant that behaves like the original for every input is probably equivalent, and no test can kill it. In

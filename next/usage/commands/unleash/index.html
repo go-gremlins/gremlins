@@ -2324,7 +2324,10 @@ mutants, and writes it as <code>coverage_reason</code> in the <a href="#output">
   clause or the default shows that <code>b+1</code> was evaluated. A test that reaches one fixes it, or give the expression a
   case of its own.</li>
 </ul>
-<p>A NOT COVERED mutant with no reason needs a test that runs its line.</p>
+<p>A NOT COVERED mutant with no reason needs a test that runs its line. With <a href="#schemata"><code>--schemata</code></a>, one whose <code>reason</code>
+is <code>not_reached</code> is in a block the coverage run did run, but its own code didn't run: a condition such as the <code>a</code> of
+<code>a &amp;&amp; b+1 &gt; 0</code> stopped before it, or the tests that run it weren't the ones picked for the mutant. See
+<a href="schemata/#a-mutant-the-tests-never-reach">A mutant the tests never reach</a>.</p>
 <h2 id="flags">Flags<a class="headerlink" href="#flags" title="Permanent link">&para;</a></h2>
 <p><code>unleash</code> supports several flags to fine tune its behaviour.</p>
 <h3 id="arithmetic-base">Arithmetic base<a class="headerlink" href="#arithmetic-base" title="Permanent link">&para;</a></h3>
@@ -2885,8 +2888,10 @@ can pipe it without a temporary file:</p>
     for NOT VIABLE; <code>suppressed</code> for one a
     <a href="../../nomutant-directive/"><code>//nomutant</code></a> directive SKIPPED, with the directive's note in <code>reason_detail</code>;
     <code>not_in_diff</code> for one SKIPPED because <code>--diff</code> did not change its line; <code>cached</code> for one whose status came from
-    the <a href="#cache-dir">verdict cache</a>, with no run to time.
-    <code>reason_detail</code> otherwise holds the signal, the memory used, the error or the first line of go's output.</li>
+    the <a href="#cache-dir">verdict cache</a>, with no run to time; <code>not_reached</code> for one whose tests ran with
+    <a href="#schemata"><code>--schemata</code></a> and never reached its code: NOT COVERED when they passed, ERRORED when they failed.
+    <code>reason_detail</code> otherwise holds the signal, the memory used, the error, the tests that failed or the first line
+    of go's output.</li>
 <li>Present only when the status comes from a second run, after the first
     timed out. See <a href="#retry-timed-out">Retry timed out</a>.</li>
 <li>Whether the unmutated tests passed: <code>passed</code>, <code>failed</code>, or <code>not_verified</code> when nothing showed them passing, with
@@ -2961,9 +2966,11 @@ place yet and how its results compare with the per-mutant runner.</p>
 <p>The binaries run in the module's own package directories, as <code>go test</code> runs
 them, so tests that read their testdata see what they always see. A mutant's
 status comes from its tests, as without the flag: <code>KILLED</code> when one fails,
-<code>LIVED</code> when they all pass. At the end of the run the log says how many
-mutants ran against the schema build and how many fell back to a build of
-their own.</p>
+<code>LIVED</code> when they all pass. If the mutant's code never ran, a pass is
+<code>NOT COVERED</code> and a failure <code>ERRORED</code>: see
+<a href="schemata/#a-mutant-the-tests-never-reach">A mutant the tests never reach</a>.
+At the end of the run the log says how many mutants ran against the schema
+build and how many fell back to a build of their own.</p>
 <p>Before any mutant runs, each binary runs once with no mutant switched on,
 with every test the run's mutants select in its package, within the bound a
 mutant's run of them gets. A mutant the rewrite cannot place, whose package

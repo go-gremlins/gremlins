@@ -787,6 +787,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Results compared with the per-mutant runner">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-mutant-the-tests-never-reach" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A mutant the tests never reach
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#other-differences" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Other differences
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1585,6 +1613,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Results compared with the per-mutant runner">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-mutant-the-tests-never-reach" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A mutant the tests never reach
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#other-differences" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Other differences
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1648,10 +1704,13 @@ that same binary with the <code>GREMLINS_MUTANT</code> environment variable set 
 ID. The build that used to happen per mutant now happens once per package per
 run.</p>
 <p>A mutant's status comes from its tests, as with the per-mutant runner: <code>KILLED</code>
-when one of them fails, <code>LIVED</code> when they all pass. The build has a bound of
-its own, <a href="../#schemata-build-timeout"><code>--schemata-build-timeout</code></a>,
-separate from the per-mutant
-<a href="../#compile-allowance"><code>--compile-allowance</code></a>.</p>
+when one of them fails, <code>LIVED</code> when they all pass. The helper also records
+that the switched-on mutant's code ran, so a run that never got there isn't
+taken for either: see
+<a href="#a-mutant-the-tests-never-reach">A mutant the tests never reach</a>.</p>
+<p>The build has a bound of its own,
+<a href="../#schemata-build-timeout"><code>--schemata-build-timeout</code></a>, separate from
+the per-mutant <a href="../#compile-allowance"><code>--compile-allowance</code></a>.</p>
 <h2 id="sites-the-rewrite-cant-place-yet">Sites the rewrite can't place yet<a class="headerlink" href="#sites-the-rewrite-cant-place-yet" title="Permanent link">&para;</a></h2>
 <p>A site can only become a helper call where Go allows a function call:</p>
 <ul>
@@ -1683,11 +1742,64 @@ own and <code>--schemata</code> run first: the per-mutant runner took 25 minutes
 seconds and <code>--schemata</code> 14 minutes 6 seconds. 1,776 mutants ran against the
 build and 31 fell back to one build each, among them 25 operators in a
 constant expression and 5 floating-point <code>*</code>. Every mutant got the same
-status from both runners. The figures depend on the module and the machine;
-the CI job below prints both run times on every change.</p>
+status from both runners, before <code>--schemata</code> recorded reach. The figures
+depend on the module and the machine; the CI job below prints both run times
+on every change.</p>
 <p>Gremlins checks this on every change to its main branch: a CI job runs its
-own mutation tests with each runner and fails if any status differs.</p>
-<p>A test can still see a difference:</p>
+own mutation tests with each runner and fails if any status differs for a
+reason other than the next one.</p>
+<h3 id="a-mutant-the-tests-never-reach">A mutant the tests never reach<a class="headerlink" href="#a-mutant-the-tests-never-reach" title="Permanent link">&para;</a></h3>
+<p>The per-mutant runner only sees whether the tests passed. With <code>--schemata</code>,
+Gremlins also knows whether the mutant's code ran, and two statuses differ
+when it didn't:</p>
+<table>
+<thead>
+<tr>
+<th>The mutant's tests</th>
+<th>Per-mutant runner</th>
+<th><code>--schemata</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>pass without running its code</td>
+<td><code>LIVED</code></td>
+<td><code>NOT COVERED</code></td>
+</tr>
+<tr>
+<td>fail before running its code</td>
+<td><code>KILLED</code></td>
+<td><code>ERRORED</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong><code>NOT COVERED</code></strong>: the coverage run counted the code as run, but the
+  mutant's tests don't run it. There are three causes:<ul>
+<li>Go counts coverage per block, not per expression. In
+  <code>if a &amp;&amp; b+1 &gt; 0</code>, where <code>a</code> is always false, the <code>+</code> counts as covered
+  and no test evaluates it. Write a test that gets past <code>a</code>.</li>
+<li>The tests picked for the mutant are the wrong ones: without
+  <a href="../#cross-package"><code>--cross-package</code></a>, only the mutant's own
+  package is tested, though a test of another package may be what covers
+  it.</li>
+<li>The tests don't run the code every time.</li>
+</ul>
+</li>
+<li><strong><code>ERRORED</code></strong>: the tests failed for some other reason, such as a flaky test,
+  so the failure says nothing about the mutant. The log names the tests that
+  failed.</li>
+</ul>
+<p>Both have <code>not_reached</code> as their <code>reason</code> in the <a href="../#output">JSON report</a>.
+A mutant with tests in several packages is <code>LIVED</code> once one package's tests
+reach it and none fails. A timeout, a crash or a run over the memory limit
+keeps its own status, whether or not the code ran.</p>
+<p>These statuses count as they always do: a <code>NOT COVERED</code> mutant lowers mutator
+coverage instead of test efficacy, and an <code>ERRORED</code> one counts toward neither.
+A run can therefore meet a threshold, or stop on
+<a href="../#fail-on"><code>--fail-on</code></a>, with one runner and not the other.</p>
+<h3 id="other-differences">Other differences<a class="headerlink" href="#other-differences" title="Permanent link">&para;</a></h3>
+<p>A test can also see a difference:</p>
 <ul>
 <li>A test that runs the go command, such as <code>go build</code> or <code>go run</code>, gets the
   schema build's overlay in <code>GOFLAGS</code> and <code>GREMLINS_MUTANT</code> in its
@@ -1706,7 +1818,8 @@ own mutation tests with each runner and fails if any status differs.</p>
 <li>The <a href="../#cache-dir">verdict cache</a> serves only the mutants tested
   without schemata.</li>
 <li>A test that starts a copy of its own binary, or a program built from the
-  module, with an environment of its own runs that copy without the mutant.</li>
+  module, with an environment of its own runs that copy without the mutant, and
+  the mutant's code running there isn't recorded.</li>
 </ul>
 
 

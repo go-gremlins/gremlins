@@ -2028,6 +2028,10 @@ release. A run that uses it prints a warning on the standard error that names th
 <ul>
 <li><code>invert-bitwise</code> and <code>invert-loop-control</code> are on by default, so every mutator now is. Turn either off with
   <code>mutants.&lt;name&gt;.enabled: false</code> in the <a href="../usage/configuration/#reference">configuration</a>.</li>
+<li>With <a href="../usage/commands/unleash/#schemata"><code>--schemata</code></a>, some <code>LIVED</code> mutants are now <code>NOT COVERED</code> and some
+  <code>KILLED</code> ones <code>ERRORED</code>: those whose code never ran in their tests. Both have the <code>reason</code> <code>not_reached</code> in the JSON
+  report. Test efficacy and mutator coverage can move, and a run with <code>--fail-on errored</code> can fail where it passed: see
+  <a href="../usage/commands/unleash/schemata/#a-mutant-the-tests-never-reach">A mutant the tests never reach</a>.</li>
 </ul>
 <h2 id="0100">0.10.0<a class="headerlink" href="#0100" title="Permanent link">&para;</a></h2>
 <h3 id="your-scores-may-change_1">Your scores may change<a class="headerlink" href="#your-scores-may-change_1" title="Permanent link">&para;</a></h3>
