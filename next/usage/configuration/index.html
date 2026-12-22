@@ -1746,6 +1746,7 @@ working for a while, with a warning: see
 <span class="w">    </span><span class="nt">min-mutants</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span>
 <span class="w">    </span><span class="nt">packages</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{}</span><span class="w"> </span><span class="c1">#(11)</span>
 <span class="w">  </span><span class="nt">exclude-files</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[]</span><span class="w"> </span><span class="c1">#(6)</span>
+<span class="w">  </span><span class="nt">exclude-calls</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[]</span><span class="w"> </span><span class="c1">#(18)</span>
 
 <span class="nt">mutants</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">arithmetic-base</span><span class="p">:</span>
@@ -1809,6 +1810,9 @@ working for a while, with a warning: see
 <li>By default <code>0s</code>: with <code>schemata</code>, the one build may take
     <code>compile-allowance</code> for each package it builds, and at least 10 minutes.
     See the <a href="../commands/unleash/#schemata-build-timeout"><code>unleash</code> command</a>.</li>
+<li>By default empty. List functions, such as <code>log.*</code> and <code>log/slog.*</code>, to skip the
+    mutants inside the arguments of calls to them. See the
+    <a href="../commands/unleash/#exclude-calls"><code>unleash</code> command</a>.</li>
 </ol>
 <p>For further information check the specific command documentation.</p>
 <div class="admonition tip">

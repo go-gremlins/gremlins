@@ -1641,6 +1641,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#exclude-calls" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Exclude calls
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#diff" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2532,6 +2543,56 @@ or keep <a href="#test-selection"><code>--test-selection</code></a> on (the defa
 <p>You can provide a few rules. File is skipped if matches any regexp.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>-E<span class="w"> </span><span class="s2">"_(gen|wrap).go</span>$<span class="s2">"</span><span class="w"> </span>-E<span class="w"> </span><span class="s2">"^(generate|wrap)/"</span><span class="w"> </span>-E<span class="w"> </span><span class="s2">"internal/super_old/"</span>
 </code></pre></div>
+<h3 id="exclude-calls">Exclude calls<a class="headerlink" href="#exclude-calls" title="Permanent link">&para;</a></h3>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--exclude-calls</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
+<p>Skips the mutants inside the arguments of calls to the given functions. It is meant for logging and debugging calls,
+whose arguments are rarely worth a test.</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--exclude-calls<span class="w"> </span><span class="s1">'log.*,log/slog.*,fmt.Print*'</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="nx">slog</span><span class="p">.</span><span class="nx">Info</span><span class="p">(</span><span class="s">"done"</span><span class="p">,</span><span class="w"> </span><span class="s">"left"</span><span class="p">,</span><span class="w"> </span><span class="nx">total</span><span class="o">-</span><span class="nx">done</span><span class="p">)</span><span class="w"> </span><span class="c1">// the subtraction is SKIPPED</span>
+<span class="nx">logger</span><span class="p">.</span><span class="nx">Info</span><span class="p">(</span><span class="s">"done"</span><span class="p">,</span><span class="w"> </span><span class="s">"left"</span><span class="p">,</span><span class="w"> </span><span class="nx">total</span><span class="o">-</span><span class="nx">done</span><span class="p">)</span><span class="w"> </span><span class="c1">// SKIPPED too, when logger is a *slog.Logger</span>
+</code></pre></div>
+<p>A pattern is the package's import path, a dot, and the name of a function or of a type and its method. Each <code>*</code> in the
+name stands for any text. Separate several patterns with commas, or repeat the flag; in the configuration file,
+<code>unleash.exclude-calls</code> is a list.</p>
+<table>
+<thead>
+<tr>
+<th>Pattern</th>
+<th>Calls it matches</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>log.*</code></td>
+<td>Every function of <code>log</code>, and every method of its types, such as <code>(*log.Logger).Printf</code></td>
+</tr>
+<tr>
+<td><code>log/slog.Logger.*</code></td>
+<td>The methods of <code>slog.Logger</code>, whatever the variable is called</td>
+</tr>
+<tr>
+<td><code>fmt.Print*</code></td>
+<td><code>fmt.Print</code>, <code>fmt.Printf</code> and <code>fmt.Println</code></td>
+</tr>
+<tr>
+<td><code>example.com/app/internal/debug.Dump</code></td>
+<td>One function of your own</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>The function is found from the types, so an import alias, a dot import or an embedded logger doesn't matter. A
+  method called through an interface is matched under the interface, not under the type behind it. A call through a
+  local variable or a struct field that holds a function is not matched, nor is a method of an interface without a
+  name, such as <code>interface{ Trace(int) }</code>.</li>
+<li>Everything between the call's parentheses is skipped, including nested calls, except the bodies of function literals:
+  a mutant there is skipped only when a matching call inside the body holds it. The code around the call, such as an
+  <code>if</code> that guards it, is not skipped either.</li>
+<li>The mutants are reported as <code>SKIPPED</code>, with the reason <code>excluded_call</code> in the <a href="#output">JSON report</a>, so they count
+  in neither the test efficacy nor the mutator coverage. To skip a single place, use a
+  <a href="../../nomutant-directive/"><code>//nomutant</code> directive</a>.</li>
+</ul>
 <h3 id="diff">Diff<a class="headerlink" href="#diff" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--diff</code>/<code>-D</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
 <p>Run tests only for mutants inside the changes between the current state and a base. The default is each mutant
@@ -2887,6 +2948,7 @@ can pipe it without a temporary file:</p>
     <code>start_failed</code> for a TIMED OUT, RUN TIMED OUT or ERRORED mutant; <code>apply_failed</code> for one that could not be written; <code>build_failed</code>
     for NOT VIABLE; <code>suppressed</code> for one a
     <a href="../../nomutant-directive/"><code>//nomutant</code></a> directive SKIPPED, with the directive's note in <code>reason_detail</code>;
+    <code>excluded_call</code> for one SKIPPED by <a href="#exclude-calls"><code>--exclude-calls</code></a>, with the function in <code>reason_detail</code>;
     <code>not_in_diff</code> for one SKIPPED because <code>--diff</code> did not change its line; <code>cached</code> for one whose status came from
     the <a href="#cache-dir">verdict cache</a>, with no run to time; <code>not_reached</code> for one whose tests ran with
     <a href="#schemata"><code>--schemata</code></a> and never reached its code: NOT COVERED when they passed, ERRORED when they failed.
