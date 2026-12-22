@@ -681,7 +681,7 @@ derive a timeout from, a mutant times out after `--timeout-min`, or 5 minutes wh
 Without a [coverage profile](#coverage-profile), the summary says `Baseline: not verified` and the JSON report has
 `"baseline_verified": false`. A KILLED mutant alone cannot tell you whether the unmutated tests passed.
 
-The status of each mutant is printed, and `--output` writes the usual JSON report. The exit code is 0 when every
+The status of each mutant is printed, and [`--output`](#output) writes the report. The exit code is 0 when every
 mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, see [Exit codes](#exit-codes)).
 
 Thresholds and `--fail-on` do not apply. An ID that matches no mutant, or a prefix that matches several, is an error
@@ -696,11 +696,18 @@ gremlins unleash --mutant 'internal/cli/cli.go:parseArgs:CONDITIONALS_BOUNDARY#2
 
 :material-flag: `--output`/`-o` · :material-sign-direction: Default: empty
 
-When set, Gremlins will write the give output file with machine readable results.
+Gremlins writes JSON by default. Give the file a `.sarif` extension for a SARIF 2.1.0 report of surviving mutants.
 
 ```shell
 gremlins unleash --output=output.json
+gremlins unleash --diff origin/main -o mutants.sarif
 ```
+
+The second command reports one result per LIVED mutant on a changed line. Each result names the mutator as
+the rule and shows the original and mutated code. A mutant run with [schemata](#schemata) shows the operator
+change. File paths start at the module root. Lines and columns start at one, and columns count Unicode code points.
+The [mutant ID](#mutant-ids) is the `primaryLocationLineHash` in `partialFingerprints`. With no survivors the
+results array is empty. The run keeps its usual exit code.
 
 With `-`, the report goes to standard output and the run's progress to standard error, so a script or an agent
 can pipe it without a temporary file:
@@ -711,7 +718,7 @@ gremlins unleash --output - | jq '.files[].mutations[] | select(.status == "LIVE
 
 To write to a file that is itself named `-`, give it a path: `--output ./-`.
 
-The output file in JSON format and has the following structure:
+The JSON report has this structure:
 
 [//]: # (@formatter:off)
 

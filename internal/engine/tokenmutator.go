@@ -117,6 +117,16 @@ func (m *TokenMutator) Position() token.Position {
 	return m.fs.Position(m.tokenNode.TokPos)
 }
 
+// TokenChange gives the physical position in Unicode code points and the
+// operator swap, even for a schema mutant that never went through Apply.
+func (m *TokenMutator) TokenChange() (token.Position, string, string) {
+	pos := m.fs.PositionFor(m.tokenNode.TokPos, false)
+	pos.Column = cmp.Or(m.tokenNode.runeColumn, pos.Column)
+	tok := m.tokenNode.Tok()
+
+	return pos, tok.String(), tokenMutations[m.Type()][tok].String()
+}
+
 // EndPosition returns the token.Position where the token of the TokenMutator ends.
 func (m *TokenMutator) EndPosition() token.Position {
 	return m.fs.Position(m.tokenNode.TokEnd)

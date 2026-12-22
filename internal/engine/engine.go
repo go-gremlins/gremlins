@@ -33,6 +33,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-gremlins/gremlins/internal/coverage"
 	"github.com/go-gremlins/gremlins/internal/diff"
@@ -301,15 +302,19 @@ func (mu *Engine) runOnFile(fileName string) {
 	}) {
 		return
 	}
-	src, err := mu.fs.Open(fileName)
+	source, err := mu.fs.Open(fileName)
 	if err != nil {
 		log.Errorf("could not open %s, skipping: %v\n", fileName, err)
 
 		return
 	}
 	set := token.NewFileSet()
-	file, err := parser.ParseFile(set, fileName, src, parser.ParseComments)
-	_ = src.Close()
+	src, err := io.ReadAll(source)
+	_ = source.Close()
+	var file *ast.File
+	if err == nil {
+		file, err = parser.ParseFile(set, fileName, src, parser.ParseComments)
+	}
 	if file == nil {
 		// ParseFile returns a partial AST for recoverable syntax errors; a nil
 		// file means the source was too broken to produce anything.
@@ -327,6 +332,7 @@ func (mu *Engine) runOnFile(fileName string) {
 	directives := buildDirectiveIndex(set, file)
 	ids := newMutantIDs(idPath)
 
+	var previous token.Position
 	skip := map[ast.Node]bool{}
 	for _, scope := range declScopes(file) {
 		ids.decl = scope.name
@@ -344,11 +350,30 @@ func (mu *Engine) runOnFile(fileName string) {
 			if !ok {
 				return true
 			}
+			pos := set.PositionFor(n.TokPos, false)
+			pos.Column = runeColumn(src, previous, pos)
+			n.runeColumn = pos.Column
+			previous = pos
 			mu.findMutations(fileName, set, file, n, evaluated, reasons, directives, ids)
 
 			return true
 		})
 	}
+}
+
+// Go counts bytes. Count code points from the last operator on the line
+// to avoid rescanning long expressions. The AST can visit operators in
+// either order.
+func runeColumn(src []byte, previous, pos token.Position) int {
+	if pos.Line != previous.Line {
+		return 1 + utf8.RuneCount(src[pos.Offset-pos.Column+1:pos.Offset])
+	}
+
+	end := max(pos.Offset, previous.Offset)
+	forward := utf8.RuneCount(src[previous.Offset:end])
+	backward := utf8.RuneCount(src[pos.Offset:end])
+
+	return previous.Column + forward - backward
 }
 
 // packageTested reports whether the tests of fileName's package ran: the package has a test file

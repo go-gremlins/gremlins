@@ -96,7 +96,8 @@ type TestMapStats struct {
 }
 
 type reportStatus struct {
-	files map[string][]internal.Mutation
+	files        map[string][]internal.Mutation
+	sarifResults []sarifObject
 
 	results Results
 	verdict internal.Verdict
@@ -133,8 +134,14 @@ func newReport(results Results) *reportStatus {
 		total:              len(results.Mutants),
 	}
 	rep.files = make(map[string][]internal.Mutation)
+	if filepath.Ext(configuration.Get[string](configuration.UnleashOutputKey)) == ".sarif" {
+		rep.sarifResults = []sarifObject{}
+	}
 	for _, m := range results.Mutants {
 		original, mutated := changedLines(m)
+		if rep.sarifResults != nil && m.Status() == mutator.Lived {
+			rep.sarifResults = append(rep.sarifResults, sarifResult(results.CallingDir, m, original, mutated))
+		}
 		rep.files[m.Position().Filename] = append(rep.files[m.Position().Filename], internal.Mutation{
 			ID:        m.ID(),
 			Package:   m.Pkg(),
@@ -387,6 +394,10 @@ var stdout io.Writer = os.Stdout
 
 func (r *reportStatus) fileReport() error {
 	if output := configuration.Get[string](configuration.UnleashOutputKey); output != "" {
+		if r.sarifResults != nil {
+			return writeReport(output, sarifReport(r.sarifResults))
+		}
+
 		files := make([]internal.OutputFile, 0, len(r.files))
 		for fName, mutations := range r.files {
 			of := internal.OutputFile{Filename: fName}
@@ -421,19 +432,25 @@ func (r *reportStatus) fileReport() error {
 			Files:              files,
 		}
 
-		jsonResult, _ := json.Marshal(result)
-		if output == Stdout {
-			if _, err := fmt.Fprintln(stdout, string(jsonResult)); err != nil {
-				return fmt.Errorf("impossible to write the report to stdout: %w", err)
-			}
+		return writeReport(output, result)
+	}
 
-			return nil
+	return nil
+}
+
+func writeReport(output string, result any) error {
+	jsonResult, _ := json.Marshal(result)
+	if output == Stdout {
+		if _, err := fmt.Fprintln(stdout, string(jsonResult)); err != nil {
+			return fmt.Errorf("impossible to write the report to stdout: %w", err)
 		}
-		// The mode is the one os.Create uses.
-		//nolint:gosec // output path is from configuration, not arbitrary user input
-		if err := os.WriteFile(output, jsonResult, 0o666); err != nil {
-			return fmt.Errorf("impossible to write the --output file: %w", err)
-		}
+
+		return nil
+	}
+	// The mode is the one os.Create uses.
+	//nolint:gosec // output path is from configuration, not arbitrary user input
+	if err := os.WriteFile(output, jsonResult, 0o666); err != nil {
+		return fmt.Errorf("impossible to write the --output file: %w", err)
 	}
 
 	return nil
@@ -598,7 +615,7 @@ func Do(results Results) error {
 			return err
 		}
 	}
-	// The JSON report is written for every run that reaches a verdict, so a
+	// The report is written for every run that reaches a verdict, so a
 	// script can tell an empty or failed one apart from a missing report.
 	if err := rep.fileReport(); err != nil {
 		return err

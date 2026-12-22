@@ -1760,3 +1760,94 @@ func TestReportCIOutputTotalCountsNotCovered(t *testing.T) {
 		t.Errorf("want mutants-total=3, got:\n%s", got)
 	}
 }
+
+type schemaMutant struct {
+	stubMutant
+}
+
+func (m schemaMutant) TokenChange() (token.Position, string, string) {
+	return m.position, ">", ">="
+}
+
+func TestReportSARIF(t *testing.T) {
+	defer viper.Reset()
+	t.Chdir(t.TempDir())
+	viper.Set(configuration.UnleashOutputKey, "report.sarif")
+	result := report.Results{
+		CallingDir: "calc",
+		Mutants: []mutator.Mutator{
+			stubMutant{status: mutator.Killed, position: fakePosition},
+			stubMutant{status: mutator.NotCovered, position: fakePosition},
+			stubMutant{
+				status: mutator.Lived, mutantType: mutator.ConditionalsBoundary,
+				id:             "calc/a #1.go:Clamp:CONDITIONALS_BOUNDARY#1",
+				position:       newPosition("a #1.go", 7, 4),
+				originSnippet:  []byte("\tif n < 0 {"),
+				mutatedSnippet: []byte("\tif n <= 0 {"),
+			},
+			// A schema mutant has no snippets.
+			schemaMutant{stubMutant{
+				status: mutator.Lived, mutantType: mutator.ConditionalsBoundary,
+				id:       "calc/other.go:Positive:CONDITIONALS_BOUNDARY#1",
+				position: newPosition("other.go", 10, 2),
+			}},
+		},
+	}
+	if _, err := doLogged(t, result); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile("report.sarif")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const expected = `{
+		"version":"2.1.0",
+		"runs":[{
+			"tool":{"driver":{"name":"Gremlins"}},
+			"columnKind":"unicodeCodePoints",
+			"results":[{
+				"ruleId":"CONDITIONALS_BOUNDARY",
+				"message":{"text":"Tests passed after changing {0} to {1}.","arguments":["\tif n < 0 {","\tif n <= 0 {"]},
+				"partialFingerprints":{"primaryLocationLineHash":"calc/a #1.go:Clamp:CONDITIONALS_BOUNDARY#1"},
+				"locations":[{"physicalLocation":{
+					"artifactLocation":{"uri":"calc/a%20%231.go"},
+					"region":{"startLine":4,"startColumn":7}
+				}}]
+			},{
+				"ruleId":"CONDITIONALS_BOUNDARY",
+				"message":{"text":"Tests passed after changing {0} to {1}.","arguments":[">",">="]},
+				"partialFingerprints":{"primaryLocationLineHash":"calc/other.go:Positive:CONDITIONALS_BOUNDARY#1"},
+				"locations":[{"physicalLocation":{
+					"artifactLocation":{"uri":"calc/other.go"},
+					"region":{"startLine":2,"startColumn":10}
+				}}]
+			}]
+		}]
+	}`
+	var got, want any
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(expected), &want); err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("SARIF report (-want +got):\n%s", diff)
+	}
+}
+
+func TestReportSARIFWithoutSurvivors(t *testing.T) {
+	defer viper.Reset()
+	t.Chdir(t.TempDir())
+	viper.Set(configuration.UnleashOutputKey, "empty.sarif")
+	if _, err := doLogged(t, report.Results{}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile("empty.sarif")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(data, []byte(`"results":[]`)) {
+		t.Errorf("want an empty results array, got %s", data)
+	}
+}
