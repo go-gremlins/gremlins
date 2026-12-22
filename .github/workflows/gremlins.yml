@@ -77,7 +77,7 @@ jobs:
           restore-keys: gremlins-testmap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-
       # A run that fails its thresholds still writes its report; the
       # comparison judges both runs' exit codes.
-      - name: Run Gremlins with the default runner
+      - name: Run Gremlins with the per-mutant runner
         run: |
           mkdir -p "$RUNNER_TEMP/default"
           set +e
