@@ -155,11 +155,8 @@ func TestStreamToAFileReplacesWhatItHeld(t *testing.T) {
 	if _, err := doLogged(t, report.Results{Stream: stream}); err != nil {
 		t.Fatal(err)
 	}
-	if err := stream.Close(); err != nil {
-		t.Fatal(err)
-	}
 	if err := stream.Close(); !errors.Is(err, os.ErrClosed) {
-		t.Errorf("want the file closed, got %v", err)
+		t.Errorf("want the report to have closed the file, got %v", err)
 	}
 
 	data, err := os.ReadFile(output) //nolint:gosec // the test's own output
@@ -260,6 +257,23 @@ func TestStreamFailsTheRunWhenALineCannotBeWritten(t *testing.T) {
 	}
 	if out.Len() != 0 {
 		t.Errorf("want nothing after the line that failed, got %s", out)
+	}
+}
+
+type failOnClose struct{ bytes.Buffer }
+
+func (*failOnClose) Close() error { return errors.New("quota exceeded") }
+
+// Some file systems only say on close that a write failed.
+func TestStreamFailsTheRunWhenItsFileCannotBeClosed(t *testing.T) {
+	stream := report.NewStreamTo(&failOnClose{})
+	defer viper.Reset()
+	viper.Set(configuration.UnleashOutputKey, "report.jsonl")
+
+	_, err := doLogged(t, report.Results{Stream: stream})
+
+	if err == nil || !strings.Contains(err.Error(), "--output") || !strings.Contains(err.Error(), "quota exceeded") {
+		t.Errorf("want the close error, got %v", err)
 	}
 }
 
