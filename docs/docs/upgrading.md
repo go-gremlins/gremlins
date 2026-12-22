@@ -57,6 +57,11 @@ These names are deprecated and work until 2.0:
   A script that matches the old names must use the new ones. Their old names still work as input: see
   [Deprecated names](#deprecated-names).
 
+### Your scores may change
+
+- `invert-bitwise` and `invert-loop-control` are on by default, so every mutator now is. Turn either off with
+  `mutants.<name>.enabled: false` in the [configuration](usage/configuration.md#reference).
+
 ## 0.10.0
 
 ### Your scores may change

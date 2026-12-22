@@ -413,12 +413,12 @@ const selectSrc = `package example
 
 func Select(arr []int, i, a, b int, out chan int, chans []chan int) int {
 	select {
+	default:
 	case out <- a + b:
 		return 1
 	case arr[i+1] = <-chans[i-1]:
 		return 2
 	case <-chans[i*2]:
-	default:
 	}
 	return 0
 }
