@@ -32,22 +32,26 @@ import (
 const (
 	formatJSON  = "json"
 	formatJSONL = "jsonl"
+	formatSARIF = "sarif"
 )
 
 // OutputFormat returns the format --output is written in: --output-format, or
 // without it the one the file's extension names, JSON for any other.
 func OutputFormat() (string, error) {
 	switch f := configuration.Get[string](configuration.UnleashOutputFormatKey); f {
-	case formatJSON, formatJSONL:
+	case formatJSON, formatJSONL, formatSARIF:
 		return f, nil
 	case "":
-		if filepath.Ext(configuration.Get[string](configuration.UnleashOutputKey)) == "."+formatJSONL {
+		switch filepath.Ext(configuration.Get[string](configuration.UnleashOutputKey)) {
+		case "." + formatJSONL:
 			return formatJSONL, nil
+		case "." + formatSARIF:
+			return formatSARIF, nil
+		default:
+			return formatJSON, nil
 		}
-
-		return formatJSON, nil
 	default:
-		return "", fmt.Errorf("--output-format: unknown format %q, want json or jsonl", f)
+		return "", fmt.Errorf("--output-format: unknown format %q, want json, jsonl or sarif", f)
 	}
 }
 

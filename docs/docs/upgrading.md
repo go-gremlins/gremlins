@@ -51,8 +51,8 @@ These names are deprecated and work until 2.0:
 
 ### Breaking changes
 
-- **A file ending in `.sarif` now gets a [SARIF report](usage/commands/unleash/index.md#output).** If a script
-  expects the full JSON report, use a name such as `report.json`.
+- **A file ending in `.sarif` now gets a [SARIF report](usage/commands/unleash/index.md#output).** To keep the
+  JSON report under that name, pass `--output-format json`.
 - **Two mutators have new names in the [JSON report](usage/commands/unleash/index.md#output).** `INVERT_BWASSIGN` is
   now `INVERT_BITWISE_ASSIGNMENTS` and `INVERT_LOOPCTRL` is now `INVERT_LOOP_CONTROL`, in each mutant's `type` and
   `id`, in the console, and in `--ci-output`. In `mutator_statistics`, `invert_loop_ctrl` is now `invert_loop_control`.
@@ -63,7 +63,7 @@ These names are deprecated and work until 2.0:
   name, pass `--output-format json`.
 - **A run whose unmutated tests fail now writes a report.** It used to leave none. The report has no mutants, its
   `baseline.status` is `failed` and its `verdict` doesn't pass; the exit code is still 1. A script that took a missing
-  report to mean red tests must read `baseline.status` instead.
+  report to mean red tests must read `baseline.status` instead. A SARIF report is still left out.
 
 ### Your scores may change
 

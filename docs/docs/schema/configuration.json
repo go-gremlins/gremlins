@@ -85,13 +85,14 @@
         },
         "output-format": {
           "title": "Output format",
-          "description": "The format of the output file: json, or jsonl for one line per mutant as it finishes; empty means by the file's extension, json for any but .jsonl",
+          "description": "The format of the output file: json, jsonl for one line per mutant as it finishes, or sarif for the LIVED mutants as SARIF 2.1.0; empty means by the file's extension, json for any but .jsonl and .sarif",
           "type": "string",
           "default": "",
           "enum": [
             "",
             "json",
-            "jsonl"
+            "jsonl",
+            "sarif"
           ]
         },
         "cache-dir": {

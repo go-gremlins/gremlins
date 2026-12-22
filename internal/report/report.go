@@ -410,8 +410,10 @@ func (r *reportStatus) fileReport() error {
 	if r.results.Stream != nil {
 		return r.results.Stream.finish(r.outputResult())
 	}
+	// NewStream has already refused a format it does not know.
+	format, _ := OutputFormat()
 	var result any = r.outputResult()
-	if filepath.Ext(output) == ".sarif" {
+	if format == formatSARIF {
 		result = sarifReport(r.results)
 	}
 	jsonResult, _ := json.Marshal(result)
@@ -662,8 +664,12 @@ func Do(results Results) error {
 
 // BaselineFailed writes the report of a run that stopped because the unmutated
 // suite failed, so that a script can tell it apart from a run that broke. It
-// returns cause, with the write error if there is one.
+// returns cause, with the write error if there is one. SARIF has no place for
+// the failure, and an empty report would look clean, so none is written.
 func BaselineFailed(results Results, cause error) error {
+	if format, _ := OutputFormat(); format == formatSARIF {
+		return cause
+	}
 	results.BaselineFailed = cause.Error()
 	rep := newReport(results)
 	rep.verdict = internal.Verdict{ExitCode: 1, Reasons: []string{cause.Error()}}

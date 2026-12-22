@@ -43,6 +43,8 @@ func TestOutputFormat(t *testing.T) {
 		{name: "any other extension is JSON", output: "report.out", want: "json"},
 		{name: "stdout is JSON", output: report.Stdout, want: "json"},
 		{name: "the extension selects JSON Lines", output: "dir/report.jsonl", want: "jsonl"},
+		{name: "the extension selects SARIF", output: "dir/report.sarif", want: "sarif"},
+		{name: "the flag selects SARIF on stdout", output: report.Stdout, format: "sarif", want: "sarif"},
 		{name: "the flag selects JSON Lines on stdout", output: report.Stdout, format: "jsonl", want: "jsonl"},
 		{name: "the flag wins over the extension", output: "report.jsonl", format: "json", want: "json"},
 		{name: "an unknown format", output: "report.json", format: "xml", wantErr: `--output-format: unknown format "xml"`},
@@ -310,6 +312,38 @@ func TestBaselineFailedWritesAReportThatDoesNotPass(t *testing.T) {
 	err := report.BaselineFailed(report.Results{}, cause)
 	if !errors.Is(err, cause) || !strings.Contains(err.Error(), "closed pipe") {
 		t.Errorf("want the cause and the write error, got %v", err)
+	}
+}
+
+func TestReportSARIFToStdoutByFlag(t *testing.T) {
+	defer viper.Reset()
+	out := &bytes.Buffer{}
+	defer report.SetStdout(out)()
+	viper.Set(configuration.UnleashOutputKey, report.Stdout)
+	viper.Set(configuration.UnleashOutputFormatKey, "sarif")
+
+	if _, err := doLogged(t, report.Results{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(out.String(), `"version":"2.1.0"`) {
+		t.Errorf("want SARIF, got %s", out)
+	}
+}
+
+// An empty SARIF report would look like a run with no survivors.
+func TestBaselineFailedWritesNoSARIF(t *testing.T) {
+	defer viper.Reset()
+	output := filepath.Join(t.TempDir(), "report.sarif")
+	viper.Set(configuration.UnleashOutputKey, output)
+	cause := errors.New("exit status 1")
+
+	if err := report.BaselineFailed(report.Results{}, cause); !errors.Is(err, cause) {
+		t.Errorf("want the cause back, got %v", err)
+	}
+
+	if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("want no report, got %v", err)
 	}
 }
 

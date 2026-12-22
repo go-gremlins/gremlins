@@ -710,7 +710,8 @@ points. The [mutant ID](#mutant-ids) is the `primaryLocationLineHash` in `partia
 
 The SARIF report leaves out every other mutant, such as those that are NOT COVERED, TIMED OUT, ERRORED or FLAKY, and the
 verdict of the run. A [dry run](#dry-run) writes an empty list of results, the same as a run with no survivors, so rely
-on the [exit code](#exit-codes) to know whether a run passed, and don't upload the report of a dry run.
+on the [exit code](#exit-codes) to know whether a run passed, and don't upload the report of a dry run. A run whose
+unmutated tests fail writes no SARIF report, since an empty one would look clean.
 
 With `-`, the report goes to standard output and the run's progress to standard error, so a script or an agent
 can pipe it without a temporary file:
@@ -920,9 +921,10 @@ The JSON report has this structure:
 
 :material-flag: `--output-format` · :material-sign-direction: Default: empty - by the extension of `--output`
 
-The format of the [`--output`](#output) report: `json`, the report above, or `jsonl`, the same report as
-[JSON Lines](https://jsonlines.org). Without this flag, a file whose name ends in `.jsonl` gets JSON Lines, and
-anything else, standard output included, gets JSON.
+The format of the [`--output`](#output) report: `json`, the report above, `jsonl`, the same report as
+[JSON Lines](https://jsonlines.org), or `sarif`, the LIVED mutants as [SARIF 2.1.0](#output). Without this flag, a file
+whose name ends in `.jsonl` gets JSON Lines, one in `.sarif` gets SARIF, and anything else, standard output included,
+gets JSON.
 
 With `jsonl`, Gremlins writes one line for each mutant as soon as it has its final status, so a script or an agent can
 act on the first survivors while the run goes on:
