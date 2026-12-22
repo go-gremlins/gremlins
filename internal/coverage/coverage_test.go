@@ -194,14 +194,16 @@ func TestCoverageRunFails(t *testing.T) {
 		}
 	})
 
-	t.Run("failure of: go test", func(t *testing.T) {
+	// go test also exits 1 for what has nothing to do with the tests, such as
+	// inconsistent vendoring, and then names no package.
+	t.Run("go test that names nothing that failed", func(t *testing.T) {
 		cov := coverage.NewWithCmd(fakeExecCommandFailure(1), "workdir", mod)
 		_, err := cov.Run()
-		if _, ok := errors.AsType[*coverage.BaselineError](err); !ok {
-			t.Errorf("want a failed baseline, got %v", err)
+		if err == nil || !strings.Contains(err.Error(), "exit status 1") {
+			t.Fatalf("want go test to exit 1, got %v", err)
 		}
-		if _, ok := errors.AsType[*exec.ExitError](err); !ok || !strings.Contains(err.Error(), "the unmutated tests do not pass: exit status 1") {
-			t.Errorf("want go test's own error in it, got %v", err)
+		if _, ok := errors.AsType[*coverage.BaselineError](err); ok {
+			t.Errorf("want no word on the baseline, got %v", err)
 		}
 	})
 
@@ -250,17 +252,26 @@ func TestCoverageRunFails(t *testing.T) {
 				if want := "the unmutated tests do not pass: " + tt.want; !ok || red.Error() != want {
 					t.Errorf("want %q, got %v", want, err)
 				}
+				if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+					t.Errorf("want go test's own error in it, got %v", err)
+				}
 			})
 		}
 	})
 
-	// go test exits 2 when it can't run at all, which is not the suite failing.
+	// go test exits 2 when it can't run at all, which is not the suite failing,
+	// whatever it has printed by then.
 	t.Run("go test that cannot run", func(t *testing.T) {
+		log.Init(io.Discard, io.Discard)
+		defer log.Reset()
 		calls := 0
 		cov := coverage.NewWithCmd(func(command string, args ...string) *exec.Cmd {
 			calls++
 			cmd := fakeExecCommandFailure(calls-2)(command, args...)
 			cmd.Env = append(cmd.Env, "GO_TEST_PROCESS_EXIT=2")
+			if args[0] == "test" {
+				cmd.Env = append(cmd.Env, "GO_TEST_PROCESS_OUTPUT=FAIL\texample.com/m\t0.01s\n")
+			}
 
 			return cmd
 		}, "workdir", mod)
@@ -466,10 +477,10 @@ func TestCoverageProcessFailure(_ *testing.T) {
 	if os.Getenv("GO_TEST_PROCESS") != "1" {
 		return
 	}
+	_, _ = os.Stdout.WriteString(os.Getenv("GO_TEST_PROCESS_OUTPUT"))
 	if os.Getenv("GO_TEST_PROCESS_EXIT") == "2" {
 		os.Exit(2) // skipcq: RVV-A0003
 	}
-	_, _ = os.Stdout.WriteString(os.Getenv("GO_TEST_PROCESS_OUTPUT"))
 	os.Exit(1) // skipcq: RVV-A0003
 }
 
