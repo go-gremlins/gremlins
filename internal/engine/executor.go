@@ -1037,6 +1037,7 @@ type outputScanner struct {
 	runTimedOut bool
 	failedTest  bool
 	badMutantID bool
+	reached     bool
 	panicked    bool
 	// failing holds the top-level tests that failed in the binary whose
 	// output is being read, until go's FAIL line names its package.
@@ -1082,6 +1083,8 @@ func (s *outputScanner) endLine() {
 			s.runTimedOut = true
 		case bytes.HasPrefix(l, goBadMutantID):
 			s.badMutantID = true
+		case bytes.HasPrefix(l, goReachNotRecorded):
+			s.reached = true
 		case goFailedTest.Match(l):
 			s.failedTest = true
 			s.noteFailing(l)
@@ -1163,6 +1166,15 @@ func (s *outputScanner) sawBadMutantID() bool {
 	defer s.mu.Unlock()
 
 	return s.badMutantID
+}
+
+// sawReached reports whether a schema binary said that it reached its mutant
+// but could not record it.
+func (s *outputScanner) sawReached() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.reached
 }
 
 // sawFailedTest reports whether a test binary said one of its tests failed.

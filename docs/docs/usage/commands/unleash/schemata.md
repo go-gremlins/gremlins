@@ -99,11 +99,16 @@ when it didn't:
 | pass without running its code | `LIVED` | `NOT COVERED` |
 | fail before running its code | `KILLED` | `ERRORED` |
 
-- **`NOT COVERED`**: the coverage run saw the code run, but the tests picked
-  for the mutant don't run it. They may be the wrong tests: without
-  [`--cross-package`](index.md#cross-package), only the mutant's own package
-  is tested, though a test of another package may be what covers it. Or they
-  don't run the code every time.
+- **`NOT COVERED`**: the coverage run counted the code as run, but the
+  mutant's tests don't run it. There are three causes:
+    - Go counts coverage per block, not per expression. In
+      `if a && b+1 > 0`, where `a` is always false, the `+` counts as covered
+      and no test evaluates it. Write a test that gets past `a`.
+    - The tests picked for the mutant are the wrong ones: without
+      [`--cross-package`](index.md#cross-package), only the mutant's own
+      package is tested, though a test of another package may be what covers
+      it.
+    - The tests don't run the code every time.
 - **`ERRORED`**: the tests failed for some other reason, such as a flaky test,
   so the failure says nothing about the mutant. The log names the tests that
   failed.

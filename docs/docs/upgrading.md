@@ -61,6 +61,10 @@ These names are deprecated and work until 2.0:
 
 - `invert-bitwise` and `invert-loop-control` are on by default, so every mutator now is. Turn either off with
   `mutants.<name>.enabled: false` in the [configuration](usage/configuration.md#reference).
+- With [`--schemata`](usage/commands/unleash/index.md#schemata), some `LIVED` mutants are now `NOT COVERED` and some
+  `KILLED` ones `ERRORED`: those whose code never ran in their tests. Both have the `reason` `not_reached` in the JSON
+  report. Test efficacy and mutator coverage can move, and a run with `--fail-on errored` can fail where it passed: see
+  [A mutant the tests never reach](usage/commands/unleash/schemata.md#a-mutant-the-tests-never-reach).
 
 ## 0.10.0
 

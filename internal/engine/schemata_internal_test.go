@@ -77,7 +77,8 @@ const schemaFakeEnv = "GREMLINS_SCHEMA_FAKE"
 // marker, or kill itself. A mode ending in -if-mutant applies only to mutant 7
 // (and, when asked, with the build's overlay or in package b); otherwise the
 // binary passes. It reports mutant 7 reached, unless the mode has -unreached,
-// or -unreached-in-b and the package is b.
+// or -unreached-in-b and the package is b. With -unrecorded it says that it
+// could not record that.
 func TestSchemaFakeBinary(_ *testing.T) {
 	mode := os.Getenv(schemaFakeEnv)
 	if mode == "" {
@@ -87,6 +88,10 @@ func TestSchemaFakeBinary(_ *testing.T) {
 	wd, _ := os.Getwd()
 	unreached := strings.Contains(mode, "-unreached") && (!strings.Contains(mode, "-unreached-in-b") || filepath.Base(wd) == "b")
 	mode = strings.Replace(strings.Replace(mode, "-unreached-in-b", "", 1), "-unreached", "", 1)
+	if strings.Contains(mode, "-unrecorded") {
+		_, _ = fmt.Fprintln(os.Stderr, schemata.ReachNotRecorded+"open reached: no such file or directory")
+		mode, unreached = strings.Replace(mode, "-unrecorded", "", 1), true
+	}
 	if reach := os.Getenv("GREMLINS_REACHED"); reach != "" && !unreached && os.Getenv("GREMLINS_MUTANT") == "7" {
 		_ = os.WriteFile(reach, nil, 0o600) //nolint:gosec // G703: the reach file the test named
 	}
@@ -243,6 +248,8 @@ func TestSchemaRunVerdicts(t *testing.T) {
 		"a refused mutant ID is no kill":                  {mode: "badid", want: mutator.Errored, reason: mutator.ReasonStartFailed},
 		"a pass that never reached it is NOT COVERED":     {mode: "pass-unreached", want: mutator.NotCovered, reason: mutator.ReasonNotReached},
 		"a failure that never reached it is no kill":      {mode: "fail-unreached", want: mutator.Errored, reason: mutator.ReasonNotReached},
+		"a pass that could not record its reach lived":    {mode: "pass-unrecorded", want: mutator.Lived},
+		"a failure that could not record it is a kill":    {mode: "fail-unrecorded", want: mutator.Killed},
 		"a timeout that never reached it is a timeout":    {mode: "timeout-unreached", want: mutator.RunTimedOut, reason: mutator.ReasonTimeout},
 		"a refused mutant ID is refused without reach":    {mode: "badid-unreached", want: mutator.Errored, reason: mutator.ReasonStartFailed},
 	}

@@ -53,6 +53,10 @@ type schemaExecutor struct {
 // GREMLINS_MUTANT it was given.
 var goBadMutantID = []byte("panic: " + schemata.BadMutantPanic)
 
+// goReachNotRecorded starts what a schema binary prints when its mutant's code
+// ran and it could not create the file that says so.
+var goReachNotRecorded = []byte(schemata.ReachNotRecorded)
+
 // binaryRun is one selected package's test binary and where it runs.
 type binaryRun struct {
 	pkg, bin, dir string
@@ -229,7 +233,7 @@ func (s *schemaExecutor) runOne(overlay string, tests []string, r binaryRun) run
 
 	used, err := run(ctx, cmd, m.testMemoryLimit)
 	_, statErr := os.Stat(reachFile)
-	reached := statErr == nil
+	reached := statErr == nil || out.sawReached()
 
 	switch {
 	case err != nil && m.runCtx.Err() != nil:
