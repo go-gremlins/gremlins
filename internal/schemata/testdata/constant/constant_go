@@ -86,7 +86,7 @@ func Bits() []uint16 {
 
 // Shift shifts by a constant expression, and a constant expression.
 func Shift(x uint32, n uint) (uint32, uint64) {
-	return x << (1 + 2), (base - 1) << n
+	return x << (3 - 1), (base - 1) << n
 }
 
 // Operand is a constant operand of other sites.

@@ -62,3 +62,17 @@ func Slots(v int) (int, bool) {
 
 	return v * n, len(a) > 0
 }
+
+// Sign holds constants whose mutants don't compile: an equal case and key, a
+// division by zero and an index past the end.
+func Sign(x int, a [4]int) (string, string, int, int) {
+	name := "zero"
+	switch x {
+	case -1:
+		name = "neg"
+	case 1:
+		name = "pos"
+	}
+
+	return name, map[int]string{-1: "neg", 1: "pos"}[x], x / (4 | 1), a[unit&1]
+}

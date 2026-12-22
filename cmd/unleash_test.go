@@ -120,6 +120,11 @@ func unleashFlagCases() []unleashFlagCase {
 			defValue:  "false",
 		},
 		{
+			name:     "exclude-calls",
+			flagType: "stringArray",
+			defValue: "[]",
+		},
+		{
 			name:     "mutant",
 			flagType: "string",
 			defValue: "",
@@ -977,6 +982,52 @@ func TestRunTestsTheModulesMutants(t *testing.T) {
 	}
 }
 
+// The flag reaches the engine: the logged sum is SKIPPED, the returned one tested.
+func TestExcludeCallsSkipsMutantsInTheRun(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod":       "module example.com/calc\n\ngo 1.21\n",
+		"calc.go":      "package calc\n\nimport \"log\"\n\nfunc Add(a, b int) int {\n\tlog.Println(a + b)\n\n\treturn a + b\n}\n",
+		"calc_test.go": "package calc\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(1, 2) != 3 {\n\t\tt.Fatal(\"Add\")\n\t}\n}\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(root)
+	c, err := newUnleashCmd(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer viper.Reset()
+	if err := c.cmd.ParseFlags([]string{"--workers", "1", "--exclude-calls", "fmt.*,log.*"}); err != nil {
+		t.Fatal(err)
+	}
+	mod, err := gomodule.Init(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	results, err := run(context.Background(), mod, t.TempDir(), mutantSelection{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := map[int]mutator.Status{}
+	for _, m := range results.Mutants {
+		got[m.Position().Line] = m.Status()
+	}
+	if diff := cmp.Diff(map[int]mutator.Status{6: mutator.Skipped, 8: mutator.Killed}, got); diff != "" {
+		t.Errorf("statuses by line mismatch (-want +got):\n%s", diff)
+	}
+
+	viper.Set(configuration.UnleashExcludeCalls, []string{"log"})
+	if _, err := run(context.Background(), mod, t.TempDir(), mutantSelection{}); err == nil || !strings.Contains(err.Error(), "exclude-calls") {
+		t.Errorf("want an exclude-calls error, got %v", err)
+	}
+}
+
 func TestUnleashTakesSeveralTargets(t *testing.T) {
 	c, err := newUnleashCmd(context.Background())
 	if err != nil {
@@ -1332,6 +1383,39 @@ func TestUnleashRemovesAStaleReportBeforeItRuns(t *testing.T) {
 	// The coverage run changes directory, so the path is made absolute first.
 	if got := configuration.Get[string](configuration.UnleashOutputKey); got != filepath.Join(dir, "report.json") {
 		t.Errorf("want --output resolved to %s, got %s", filepath.Join(dir, "report.json"), got)
+	}
+}
+
+// A setting the run refuses is a failure like any other: the old report goes.
+func TestUnleashRemovesAStaleReportOnAnInvalidSetting(t *testing.T) {
+	settings := map[string]any{
+		configuration.UnleashTimeoutMinKey:           "soon",
+		configuration.UnleashCompileAllowanceKey:     "soon",
+		configuration.UnleashSchemataBuildTimeoutKey: "soon",
+		configuration.UnleashFailOnKey:               "lived",
+		configuration.UnleashConfirmKillsKey:         -1,
+		configuration.UnleashWorkersKey:              -1,
+		configuration.UnleashTestCPUKey:              -1,
+		configuration.UnleashTestMemoryLimitKey:      "lots",
+	}
+	for key, value := range settings {
+		t.Run(key, func(t *testing.T) {
+			defer viper.Reset()
+			output := filepath.Join(t.TempDir(), "report.json")
+			if err := os.WriteFile(output, []byte(`{"verdict":{"pass":true}}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			viper.Set(configuration.UnleashOutputKey, output)
+			viper.Set(key, value)
+
+			if err := runUnleash(context.Background())(nil, []string{t.TempDir()}); err == nil || strings.Contains(err.Error(), "not in a Go module") {
+				t.Fatalf("want the run to refuse %s: %v, got %v", key, value, err)
+			}
+
+			if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("want the stale report removed, got %v", err)
+			}
+		})
 	}
 }
 

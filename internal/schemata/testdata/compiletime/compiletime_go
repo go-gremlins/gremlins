@@ -168,7 +168,7 @@ func OneLine(out *[]int) { const n = 6 % 4; *out = append(*out, n) }
 // variable, which a nested block would declare anew.
 func Reuse(x int) (n int, err error) {
 	const k = 2 + 3
-	defer func() { n, err = n*10, fmt.Errorf("deferred %w", err) }()
+	defer func() { n = n * 10; err = fmt.Errorf("deferred %w", err) }()
 	x, y := k, x
 	n, z := split(x)
 	if y > 0 {

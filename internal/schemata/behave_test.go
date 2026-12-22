@@ -35,6 +35,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -180,6 +181,83 @@ func TestFormsBehave(t *testing.T) {
 	}
 }
 
+// TestSchemaKeepsTheOrder runs every order case with and without the schema, no
+// mutant on, where a call changes all it can reach. With j at 0 a division
+// panics: the calls made before it must be the same.
+func TestSchemaKeepsTheOrder(t *testing.T) {
+	skipBuilds(t)
+	t.Parallel()
+	src := bytes.NewBufferString(orderDecls)
+	var list strings.Builder
+	for i, name := range slices.Sorted(maps.Keys(orderCases)) {
+		src.WriteString(orderSource(fmt.Sprint("f", i), orderCases[name].body))
+		fmt.Fprintf(&list, "\t{%q, f%d},\n", name, i)
+	}
+	driver := []byte(`package p
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestPrint(t *testing.T) {
+	for _, tc := range cases {
+		for _, j := range []int{2, 0} {
+			global = 1
+			p := &node{x: 3, next: &node{x: 5}}
+			xs, bs, rs := make([]int, 20), []byte("x"), []rune("x")
+			m, ma := map[string]int{"a": 1}, map[any]int{2: 1}
+			c := make(chan int, 99)
+			c <- 1
+			change = func() {
+				p.x++
+				p.next.x++
+				p.f[0]++
+				for i := range xs {
+					xs[i]++
+				}
+				bs[0], rs[0] = 'a', 'a'
+				m["a"]++
+				m[fmt.Sprint(len(m))] = 1
+				c <- 1
+			}
+			func() {
+				defer func() { fmt.Println(tc.name, j, recover() != nil, global, p.x) }()
+				r, b := tc.f(p, node{x: 1, next: p}, xs, bs, rs, m, ma, 1, j, 1, 2.5, true, c, 2, 2)
+				fmt.Println(r, b, xs, m)
+			}()
+		}
+	}
+}
+
+var cases = []struct {
+	name string
+	f    func(*node, node, []int, []byte, []rune, map[string]int, map[any]int, int, int, uint, float64, bool, chan int, any, any) (int, bool)
+}{
+` + list.String() + "}\n")
+	fset := token.NewFileSet()
+	f, info := typeCheck(t, fset, "p.go", src.Bytes())
+	sites, _ := discover(f)
+	h := &schemata.HelperSet{}
+	out, errs := schemata.Render(fset, fset.File(f.Pos()), src.Bytes(), sites, schemata.NewRewriter(info, []*ast.File{f}, testPrefix, h))
+	for _, e := range errs {
+		if !errors.Is(e.Err, schemata.ErrUnsupported) {
+			t.Errorf("site at %s: %v", fset.Position(e.Site.Node.Pos()), e.Err)
+		}
+	}
+	want := runFixture(t, buildFixture(t, map[string][]byte{"p.go": src.Bytes(), "p_test.go": driver}))
+	got := runFixture(t, buildFixture(t, map[string][]byte{"p.go": out, "p_test.go": driver, "gremlins_schemata.go": helperFile(t, h, "p", testPrefix)}))
+	wantLines, gotLines := strings.Split(string(want), "\n"), strings.Split(string(got), "\n")
+	if len(wantLines) < 2*len(orderCases) || len(gotLines) != len(wantLines) {
+		t.Fatalf("the schema printed\n%s\nthe original printed\n%s", got, want)
+	}
+	for i, line := range wantLines {
+		if gotLines[i] != line {
+			t.Errorf("the schema printed %q, the original %q, before %q", gotLines[i], line, wantLines[min(i+1, len(wantLines)-1)])
+		}
+	}
+}
+
 // stmtMutators are the mutators TestStmtFormsBehave discovers: every one
 // with a form, so that expression sites nest inside statement sites.
 var stmtMutators = slices.Concat(formsMutators, assignMutators)
@@ -196,8 +274,9 @@ func plainSource(t *testing.T, src []byte, fset *token.FileSet, p plainMutant) [
 	return slices.Concat(src[:off:off], []byte(to.String()), src[off+len(p.tok.String()):])
 }
 
-// viable drops the mutants the engine's TypeViability rejects, as the
-// engine does before generating them, and returns the dropped ones. The
+// viable drops the mutants the engine's TypeViability rejects and returns them.
+// The engine asks it only about some mutants, and with --mutant about none:
+// TestRewritePackageDropsWhatDoesNotCompile hands over the others. The
 // fixture's source is written as name.go in a module of its own for it.
 func viable(t *testing.T, name string, gomod, src []byte, fset *token.FileSet, sites []schemata.Site, plain []plainMutant) ([]schemata.Site, []plainMutant, []plainMutant) {
 	t.Helper()
@@ -447,12 +526,13 @@ func TestLoopCtrlFormsBehave(t *testing.T) {
 
 // TestConstantsBehave renders testdata/constant, whose sites are in constants,
 // with every expression mutator. Only the sites whose value the compiler needs
-// outside any function are refused.
+// outside any function are refused, and a constant shift count, which has no
+// type of its own.
 func TestConstantsBehave(t *testing.T) {
 	skipBuilds(t)
 	t.Parallel()
 	fx := renderFixture(t, "constant", formsMutators, true)
-	checkRefused(t, fx, []string{"* line 21", "- line 23"})
+	checkRefused(t, fx, []string{"* line 21", "- line 23", "ILLEGAL line 89"})
 	fx.runBehave(t, []string{
 		"Group: []interface {}{19}\n", "Rune: []interface {}{98, 3, 0x61}\n", "TypeOnly: []interface {}{3, 0x6}\n",
 		"PanicsShort: panic: runtime error: index out of range [2] with length 1\n",

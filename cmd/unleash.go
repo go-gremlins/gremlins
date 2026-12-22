@@ -71,6 +71,7 @@ const (
 	paramCIOutput           = "ci-output"
 	paramIntegrationMode    = "integration"
 	paramExcludeFiles       = "exclude-files"
+	paramExcludeCalls       = "exclude-calls"
 	paramTestCPU            = "test-cpu"
 	paramWorkers            = "workers"
 	paramTimeoutCoefficient = "timeout-coefficient"
@@ -135,8 +136,8 @@ func longExplainer() string {
 
 		Thresholds are configurable quality gates that make gremlins exit with an error 
 		if those values are not met. Efficacy is the percent of KILLED mutants over
-		the total KILLED and LIVED mutants. Mutant coverage is the percent of total
-		KILLED + LIVED mutants, over the total mutants.
+		the total KILLED and LIVED mutants. Mutant coverage is the percent of KILLED
+		and LIVED mutants over the total KILLED, LIVED and NOT COVERED mutants.
 	`) + exitCodesHelp()
 }
 
@@ -152,6 +153,10 @@ func exitCodesHelp() string {
 
 func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) error {
 	return func(_ *cobra.Command, args []string) error {
+		// Before any check that can fail, so no failure leaves an old report.
+		if err := clearOutput(); err != nil {
+			return err
+		}
 		if err := checkTimeoutBounds(); err != nil {
 			return err
 		}
@@ -179,9 +184,6 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		}
 		if configuration.Get[string](configuration.UnleashOutputKey) == report.Stdout {
 			log.InfoToErr()
-		}
-		if err := clearOutput(); err != nil {
-			return err
 		}
 		if err := resolveCIOutput(); err != nil {
 			return err
@@ -510,6 +512,10 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 	if err != nil {
 		return report.Results{}, err
 	}
+	excludeCalls, err := exclusion.NewCalls()
+	if err != nil {
+		return report.Results{}, err
+	}
 
 	// The workers share the module, so a suite that writes into it could
 	// collide with itself.
@@ -545,9 +551,10 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 	jDealer := engine.NewExecutorDealer(ctx, mod, wdDealer, cProfile.Elapsed, opts...)
 
 	codeData := engine.CodeData{
-		Cov:       covered,
-		Diff:      fDiff,
-		Exclusion: exclude,
+		Cov:           covered,
+		Diff:          fDiff,
+		Exclusion:     exclude,
+		ExcludedCalls: excludeCalls,
 	}
 
 	mut := engine.New(mod, codeData, jDealer, engineOpts...)
@@ -706,7 +713,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramOutputStatuses, CfgKey: configuration.UnleashOutputStatusesKey, DefaultV: "", Usage: "print only statuses from this flag, allowed values - 'lctkvsref'"},
 		{Name: paramOutputDiffStatuses, CfgKey: configuration.UnleashOutputDiffStatusesKey, DefaultV: "", Usage: "print diff for mutants with these statuses, allowed values - 'lk'"},
 		{Name: paramBuildTags, CfgKey: configuration.UnleashTagsKey, Shorthand: "t", DefaultV: "", Usage: "a comma-separated list of build tags"},
-		{Name: paramCoverPackages, CfgKey: configuration.UnleashCoverPkgKey, DefaultV: "", Usage: "a comma-separated list of package patterns"},
+		{Name: paramCoverPackages, CfgKey: configuration.UnleashCoverPkgKey, DefaultV: "", Usage: "a comma-separated list of patterns of the packages whose code the coverage run measures in every test; empty means each test measures its own package"},
 		{Name: paramCoverageProfile, CfgKey: configuration.UnleashCoverageProfileKey, DefaultV: "", Usage: "reuse a pre-computed coverage profile instead of gathering coverage (requires --coverage-elapsed unless Gremlins saved it)"},
 		{Name: paramCoverageElapsed, CfgKey: configuration.UnleashCoverageElapsedKey, DefaultV: "", Usage: "how long the test run that produced --coverage-profile took, e.g. '2m42s'; read from the profile's fingerprint when Gremlins saved it"},
 		{Name: paramCoverageProfileOut, CfgKey: configuration.UnleashCoverageProfileOutKey, DefaultV: "", Usage: "save the coverage profile of a green run here, with a fingerprint of the tree, for a later --coverage-profile"},
@@ -715,9 +722,10 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramOutputFormat, CfgKey: configuration.UnleashOutputFormatKey, DefaultV: "", Usage: "the format of --output, allowed values - 'json', 'jsonl' for one line per mutant as it finishes; empty means by the file's extension, json for any but .jsonl"},
 		{Name: paramCIOutput, CfgKey: configuration.UnleashCIOutputKey, DefaultV: "", Usage: "append the results as key=value lines to this file; meant for gremlins-action, which passes $GITHUB_OUTPUT"},
 		{Name: paramIntegrationMode, CfgKey: configuration.UnleashIntegrationMode, Shorthand: "i", DefaultV: false, Usage: "makes Gremlins run the complete test suite for each mutation"},
-		{Name: paramExcludeFiles, CfgKey: configuration.UnleashExcludeFiles, Shorthand: "E", DefaultV: []string{}, Usage: "exclude files from Gremlins run by filepath regexp"},
-		{Name: paramThresholdEfficacy, CfgKey: configuration.UnleashThresholdEfficacyKey, DefaultV: float64(0), Usage: "threshold for code-efficacy percent"},
-		{Name: paramThresholdMCoverage, CfgKey: configuration.UnleashThresholdMCoverageKey, DefaultV: float64(0), Usage: "threshold for mutant-coverage percent"},
+		{Name: paramExcludeFiles, CfgKey: configuration.UnleashExcludeFiles, Shorthand: "E", DefaultV: []string{}, Usage: "leave out the files whose path from the module root matches this regexp; repeat the flag for several"},
+		{Name: paramExcludeCalls, CfgKey: configuration.UnleashExcludeCalls, DefaultV: []string{}, Usage: "a comma-separated list of functions, by import path and name with '*' as a wildcard, such as 'log.*,log/slog.*'; mutants inside the arguments of calls to them are SKIPPED"},
+		{Name: paramThresholdEfficacy, CfgKey: configuration.UnleashThresholdEfficacyKey, DefaultV: float64(0), Usage: "fail the run when test efficacy is below this percent; 0 is off"},
+		{Name: paramThresholdMCoverage, CfgKey: configuration.UnleashThresholdMCoverageKey, DefaultV: float64(0), Usage: "fail the run when mutant coverage is below this percent; 0 is off"},
 		{Name: paramThresholdMinMutants, CfgKey: configuration.UnleashThresholdMinMutantsKey, DefaultV: 0, Usage: "how many mutants a package in unleash.threshold.packages needs before its thresholds hold; 0 holds every package"},
 		{Name: paramWorkers, CfgKey: configuration.UnleashWorkersKey, DefaultV: 0, Usage: "the number of workers to use in mutation testing"},
 		{Name: paramTestCPU, CfgKey: configuration.UnleashTestCPUKey, DefaultV: 0, Usage: "the number of CPUs to allow each test run to use"},
@@ -729,7 +737,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramTestSelection, CfgKey: configuration.UnleashTestSelectionKey, DefaultV: true, Usage: "run only the tests that execute the mutated line"},
 		{Name: paramTestMapDir, CfgKey: configuration.UnleashTestMapDirKey, DefaultV: "", Usage: "keep the map of which tests execute which lines, which --test-selection uses, under this directory, in gremlins/testmap; empty means the user cache directory"},
 		{Name: paramTestMapWorkers, CfgKey: configuration.UnleashTestMapWorkersKey, DefaultV: 0, Usage: "how many of a package's tests --test-selection's map runs at once, each in its own process; 0 means half the CPUs; above 1, a test that fails or skips beside others is re-run alone"},
-		{Name: paramMutant, CfgKey: configuration.UnleashMutantKey, DefaultV: "", Usage: "test only the mutant with this ID (or unique ID prefix), as printed after each mutant; exits 0 only if it is killed"},
+		{Name: paramMutant, CfgKey: configuration.UnleashMutantKey, DefaultV: "", Usage: "test only the mutants with these comma-separated IDs (or unique ID prefixes), as printed after each mutant; exits 0 only if all are killed"},
 		{Name: paramCacheDir, CfgKey: configuration.UnleashCacheDirKey, DefaultV: "", Usage: "keep each mutant's verdict in this directory, outside the module, and reuse it while nothing it depends on changes; empty means no cache"},
 		{Name: paramCacheSalt, CfgKey: configuration.UnleashCacheSaltKey, DefaultV: "", Usage: "a string entered into every verdict cache key, for anything outside Gremlins' view that can change a verdict"},
 		{Name: paramCacheEnvIgnore, CfgKey: configuration.UnleashCacheEnvIgnoreKey, DefaultV: "", Usage: "a comma-separated list of environment variables, by name or by a prefix ending in '*', left out of every verdict cache key and lookup"},

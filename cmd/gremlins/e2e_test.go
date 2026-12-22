@@ -274,20 +274,25 @@ func TestSchemataMatchesTheDefaultRunner(t *testing.T) {
 			t.Errorf("the fixture has no %s mutant: %q", mt, want)
 		}
 	}
-	for _, status := range []string{" KILLED", " LIVED", " NOT COVERED", " RUN TIMED OUT"} {
+	for _, status := range []string{" KILLED", " LIVED", " NOT COVERED", " NOT VIABLE", " RUN TIMED OUT"} {
 		if !slices.ContainsFunc(want, func(m string) bool { return strings.HasSuffix(m, status) }) {
 			t.Errorf("no mutant is%s: %q", status, want)
 		}
 	}
 	// Package red's null run fails against the schema build, though each of
-	// its two mutants selects only one test: both run on the default runner.
-	tested := len(want)
+	// its two mutants selects only one test: both run on the default runner. So
+	// does each mutant that doesn't compile.
+	tested, fellBack := len(want)-2, 2
 	for _, m := range want {
 		if strings.HasSuffix(m, " NOT COVERED") {
 			tested--
 		}
+		if strings.HasSuffix(m, " NOT VIABLE") {
+			tested--
+			fellBack++
+		}
 	}
-	if line := fmt.Sprintf("Schemata: %d mutant(s) ran against the schema build, 2 fell back", tested-2); !strings.Contains(log, line) {
+	if line := fmt.Sprintf("Schemata: %d mutant(s) ran against the schema build, %d fell back", tested, fellBack); !strings.Contains(log, line) {
 		t.Errorf("log lacks %q:\n%s", line, log)
 	}
 }

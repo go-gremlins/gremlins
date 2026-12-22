@@ -48,7 +48,8 @@ the per-mutant [`--compile-allowance`](index.md#compile-allowance).
 
 ## Sites the rewrite can't place yet
 
-A site can only become a helper call where Go allows a function call:
+A site can only become a helper call where Go allows a function call, and where
+the call does what the operator did:
 
 - an operator in a constant the compiler needs while building, outside any
   function body: a `const` declaration, `iota` arithmetic, the length in an
@@ -57,12 +58,19 @@ A site can only become a helper call where Go allows a function call:
   Gremlins places the mutant in a second copy of the body, which runs instead
   when the mutant is switched on. A file with `//line` directives, or a body
   whose copies would come to more than 1 MiB, gets none;
+- a mutant of a constant that doesn't compile, such as `1` for `-1` beside a
+  `case 1`: the per-mutant runner finds it `NOT VIABLE`;
+- an operator in a constant shift count, such as the `-` in `x << (n - 1)`
+  with `n` a constant, or in a constant converted to a type parameter;
 - an operator in a type constraint, such as the `|` in `~int | ~string`;
 - an operator whose type can't be written at that place, such as an untyped
   constant shift whose type another package keeps unexported;
 - a floating-point or complex `*` outside a conversion: the compiler may
   fuse it with a later add into one instruction that rounds once (on arm64,
   ppc64le, s390x and riscv64), which a helper call would round twice;
+- an operator in a statement that makes a call after it, when it reads something
+  the call may change or can panic: in `p.x*2 + p.next()` the compiler calls
+  `next` before it reads `p.x`, and a helper call would read it first;
 - an operand whose type the helper's constraint can't name.
 
 The mutants at such sites run on the per-mutant runner, one `go test` each, and
@@ -152,3 +160,8 @@ A test can also see a difference:
 - A test that starts a copy of its own binary, or a program built from the
   module, with an environment of its own runs that copy without the mutant, and
   the mutant's code running there isn't recorded.
+- When two operations of a statement would both panic, the build can panic on
+  the other one. In `s[i] + 10/z`, with `i` out of range and `z` zero, the
+  source fails on the index and the build on the division. Only a test that
+  recovers and checks which panic it got can tell. It can pass here for a
+  mutant that the per-mutant runner kills, or the other way round.

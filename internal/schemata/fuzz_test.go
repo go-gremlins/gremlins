@@ -214,37 +214,20 @@ func FuzzSchemaTypeChecks(f *testing.F) {
 	})
 }
 
-// compiling returns the sites of file without the constant mutants that don't
-// compile, such as a division by zero, which the engine never hands over.
+// compiling returns the sites of file without the mutants that RewritePackage
+// drops because they don't compile on their own.
 func compiling(fset *token.FileSet, info *types.Info, file *ast.File) []schemata.Site {
-	sites, _ := discover(file)
 	stdImporterMu.Lock()
 	defer stdImporterMu.Unlock()
-	var out []schemata.Site
-	for _, s := range sites {
-		var op *token.Token
-		switch n := s.Node.(type) {
-		case *ast.BinaryExpr:
-			op = &n.Op
-		case *ast.UnaryExpr:
-			op = &n.Op
-		}
-		// Only a constant is computed, and so refused, while type-checking.
-		if n, ok := s.Node.(ast.Expr); ok && op != nil && info.Types[n].Value != nil {
-			s.Muts = slices.DeleteFunc(s.Muts, func(m schemata.Mutant) bool {
-				*op, _ = engine.TokenMutation(m.Type, s.Tok)
-				defer func() { *op = s.Tok }()
-				_, err := (&types.Config{Importer: stdImporter}).Check("p", fset, []*ast.File{file}, nil)
+	files := []*ast.File{file}
+	sites, _ := discover(file)
+	sites, _ = schemata.DropFailing(info, files, sites, func() error {
+		_, err := (&types.Config{Importer: stdImporter}).Check("p", fset, files, nil)
 
-				return err != nil
-			})
-		}
-		if len(s.Muts) > 0 {
-			out = append(out, s)
-		}
-	}
+		return err
+	})
 
-	return out
+	return sites
 }
 
 // checkPackage parses and type-checks files as one package, returning the
