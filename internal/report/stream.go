@@ -53,16 +53,18 @@ func OutputFormat() (string, error) {
 
 // Stream writes a JSON Lines report: a line for each mutant as it gets its
 // final status, then one for the run. A nil Stream writes nothing.
+//
+// It opens its file for the first line, so that a run that fails before it has
+// one leaves no report.
 type Stream struct {
-	w     io.Writer
-	close func() error
-	err   error
+	open func() (io.WriteCloser, error)
+	w    io.WriteCloser
+	err  error
 }
 
-// OpenStream opens --output for a JSON Lines report, and returns nil when the
-// run writes no such report. It is called before the run, so that a file that
-// cannot be written stops it at once.
-func OpenStream() (*Stream, error) {
+// NewStream returns the Stream that writes --output, nil when the run writes no
+// JSON Lines report.
+func NewStream() (*Stream, error) {
 	format, err := OutputFormat()
 	if err != nil {
 		return nil, err
@@ -72,17 +74,19 @@ func OpenStream() (*Stream, error) {
 		return nil, nil
 	}
 	if output == Stdout {
-		return &Stream{w: stdout, close: func() error { return nil }}, nil
-	}
-	// The mode is the one os.Create uses.
-	//nolint:gosec // output path is from configuration, not arbitrary user input
-	f, err := os.OpenFile(output, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o666)
-	if err != nil {
-		return nil, fmt.Errorf("impossible to write the --output file: %w", err)
+		return &Stream{open: func() (io.WriteCloser, error) { return unclosed{stdout}, nil }}, nil
 	}
 
-	return &Stream{w: f, close: f.Close}, nil
+	return &Stream{open: func() (io.WriteCloser, error) {
+		//nolint:gosec // output path is from configuration, not arbitrary user input
+		return os.Create(output)
+	}}, nil
 }
+
+// unclosed is a writer whose Close leaves it open.
+type unclosed struct{ io.Writer }
+
+func (unclosed) Close() error { return nil }
 
 // Mutant writes m's line. An error ends the stream and is returned by the
 // run's report.
@@ -97,13 +101,13 @@ func (s *Stream) Mutant(m mutator.Mutator) {
 	})
 }
 
-// Close closes the file the Stream writes.
+// Close closes the file the Stream writes, if it has opened it.
 func (s *Stream) Close() error {
-	if s == nil {
+	if s == nil || s.w == nil {
 		return nil
 	}
 
-	return s.close()
+	return s.w.Close()
 }
 
 // finish writes the run's line, and returns the first error of the stream.
@@ -119,6 +123,15 @@ func (s *Stream) finish(result internal.OutputResult) error {
 func (s *Stream) write(line any) {
 	if s.err != nil {
 		return
+	}
+	if s.w == nil {
+		w, err := s.open()
+		if err != nil {
+			s.err = err
+
+			return
+		}
+		s.w = w
 	}
 	data, _ := json.Marshal(line)
 	// One write for the whole line, so that a reader never sees half of one.

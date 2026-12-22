@@ -143,13 +143,14 @@ embed, and `go.mod`, `go.sum`, `vendor/modules.txt` and any `go.work`.
 The test binary also runs with `-test.testlogfile`, the log `go test` keeps for its own result
 cache, and `-test.memprofile`, which the binary writes only once that log is complete. The entry
 records a digest of every file the tests opened or looked at, a missing one included, and of every
-variable they read; a lookup misses when any of them differs. A file outside the module that the
-tests opened by its absolute path ties the entry to the checkout that kept it, and nothing is kept
-when one of the files changed after the tests started. A verdict is kept only from a test binary
-that completed its log. `LIVED` is kept from a `go test` that passed, as `go test`'s own cache
-keeps passing runs. A `KILLED` could come from one flaky failure, and would then be served until
-something in the key changed, so it is kept only under [`--confirm-kills`](#confirm-kills), once
-every rerun killed it too; without that flag a killed mutant is tested again on every run.
+variable they read; a lookup misses when any of them differs, except a variable the key leaves out.
+A file outside the module that the tests opened by its absolute path ties the entry to the checkout
+that kept it, and nothing is kept when one of the files changed after the tests started. A verdict
+is kept only from a test binary that completed its log. `LIVED` is kept from a `go test` that
+passed, as `go test`'s own cache keeps passing runs. A `KILLED` could come from one flaky failure,
+and would then be served until something in the key changed, so it is kept only under
+[`--confirm-kills`](#confirm-kills), once every rerun killed it too; without that flag a killed
+mutant is tested again on every run.
 
 What an initialiser or a `TestMain` reads before the tests start leaves no trace in the log. A file
 it reads outside the package directories of the closure, such as `../testdata/shared.json`, is
@@ -176,10 +177,11 @@ gremlins unleash --cache-dir="$HOME/.cache/gremlins"
 
 :material-flag: `--cache-env-ignore` · :material-sign-direction: Default: `""`
 
-A comma-separated list of environment variables left out of every cache key, each a name or a
-prefix ending in `*`. Because the key holds the whole environment, a variable that changes on
+A comma-separated list of environment variables left out of every cache key and lookup, each a name
+or a prefix ending in `*`. Because the key holds the whole environment, a variable that changes on
 every run, such as a CI job's identifier, makes every lookup miss until it is listed here. List
-only variables nothing reads before a test starts: a test's own reads are still recorded.
+only variables that can't change a verdict: a kept one is served whatever their values, even when a
+test reads them.
 
 ```shell
 gremlins unleash --cache-dir="$HOME/.cache/gremlins" --cache-env-ignore="GITHUB_RUN_*,CI_JOB_ID"
@@ -301,9 +303,9 @@ that has just run that suite itself — a CI pipeline with its own coverage gate
 for instance — is paying for it twice, and on a large suite the coverage run can
 cost more than the mutation testing that follows it.
 
-The coverage run is also the baseline check: if the unmutated tests fail, the
-run stops. Reusing a profile skips that run, so Gremlins checks the profile
-instead:
+The coverage run is also the baseline check: if the unmutated tests fail or
+don't build, the run stops. Reusing a profile skips that run, so Gremlins
+checks the profile instead:
 
 - A profile saved by [`--coverage-profile-out`](#coverage-profile-out) carries a
   fingerprint of the tree and settings of the green run that produced it. It is
@@ -864,13 +866,13 @@ The output file in JSON format and has the following structure:
     as a test binary that crashed before a test failed, or a kill served from a cache entry written before this field.
 14. Whether the run passes, and if not the exit code it ends with and why. For a [`--mutant`](#mutant) run that is the
     mutants' own verdict, as the process exits. `tested` counts every mutant that is neither NOT COVERED nor SKIPPED,
-    including one whose status came from the [verdict cache](#cache-dir); `matched_files` the changed Go files the
-    run walked under `--diff`, and otherwise the files with a mutant. The report is written for every run that ends
-    with a verdict, including one with no mutants in scope and a `--diff` that matched no file, and for one that
-    stopped because the unmutated tests failed. A run removes the report an earlier run left at the same path before
-    it starts, so a missing report always means a failure. A
-    directory as `--output` stops the run before it starts; a link or a device such as `/dev/stdout` is written
-    through and never removed.
+    including one whose status came from the [verdict cache](#cache-dir); `matched_files` the changed Go files the run
+    walked under `--diff`, and otherwise the files with a mutant. The report is written for every run that ends with a
+    verdict, including one with no mutants in scope and a `--diff` that matched no file, and for one that stopped
+    because the unmutated tests failed. A run removes the report an earlier run left at the same path before it
+    starts, so a missing report always means a failure. So does a [JSON Lines](#output-format) report without its
+    final `run` line: that run didn't finish. A directory as `--output` stops the run before it starts; a link or a
+    device such as `/dev/stdout` is written through and never removed.
 15. The longest any mutant's tests were allowed, in seconds: the whole run's timeout. A mutant whose packages
     all have their own time from the coverage run gets a shorter one, in `timeout_used`. See
     [Timeout coefficient](#timeout-coefficient).
@@ -894,13 +896,15 @@ The output file in JSON format and has the following structure:
 21. Present only when the status comes from a second run, after the first
     timed out. See [Retry timed out](#retry-timed-out).
 22. Whether the unmutated tests passed: `passed`, `failed`, or `not_verified` when nothing showed them passing, with
-    the reason in `reason`. A run whose tests `failed` stops there: its report holds no mutants, and its `verdict`
-    doesn't pass. `baseline_verified` is true only for `passed`. See [Coverage profile](#coverage-profile).
+    the reason in `reason`. `failed` also covers a package or a test that doesn't build. `reason` then names the first
+    ten that failed, tests as `<import path>.<test name>`. Such a run stops there: its report holds no mutants, and its
+    `verdict` doesn't pass. `baseline_verified` is true only for `passed`. See [Coverage profile](#coverage-profile).
 23. How long, in seconds, the tests of each package are allowed, from the package's own time in the coverage run. A
-    mutant whose tests span several packages gets the longest of theirs, and one with a package that is not listed
-    gets `timeout`. `timeout_used` can be shorter: under [`--test-selection`](#test-selection) it follows the tests
-    selected, and [`--retry-timed-out`](#retry-timed-out) shortens the first run. Absent with `--mutant` and in
-    [integration mode](#integration-mode), where `timeout` holds for every mutant.
+    mutant whose tests span several packages gets the longest of theirs, and one with a package that has no time of
+    its own gets `timeout`. Packages with no tests are left out: they run none. `timeout_used` can be shorter: under
+    [`--test-selection`](#test-selection) it follows the tests selected, and [`--retry-timed-out`](#retry-timed-out)
+    shortens the first run. Absent when one fixed timeout holds for every mutant, which `timeout` then gives: with
+    `--mutant` and in [integration mode](#integration-mode).
 24. Only with [`--shard`](#shard): the share of the mutants this report holds. `mutants_digest` covers the mutants of
     every shard, so shards of the same run have the same one. The `verdict` of a shard doesn't reflect the thresholds
     or `--fail-on`: that of the [merged report](../merge.md) does.
@@ -936,8 +940,8 @@ Each line is a JSON object whose `event` says what it holds:
   order they finish.
 - `run`: the last line, with every other field of the report but `files`.
 
-The examples above leave out most fields. A report whose last line is not a `run` comes from a run that was
-interrupted or failed.
+The examples above leave out most fields. A file whose last line is not a `run` isn't a finished run: it was
+interrupted or it failed, so don't read the mutants it holds as the whole result.
 
 ### Remove self-assignments
 

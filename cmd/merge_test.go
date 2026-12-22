@@ -205,7 +205,7 @@ func shardFile(t *testing.T, settings string) string {
 }
 
 func TestMergeWritesItsOutputs(t *testing.T) {
-	report := shardFile(t, `"unleash.output": "/nowhere/1.json", "unleash.ci-output": "/nowhere/ci", "silent": true`)
+	report := shardFile(t, `"unleash.output": "/nowhere/1.json", "unleash.output-format": "json", "unleash.ci-output": "/nowhere/ci", "silent": true`)
 	dir := t.TempDir()
 	jsonl, ci := filepath.Join(dir, "merged.jsonl"), filepath.Join(dir, "ci")
 

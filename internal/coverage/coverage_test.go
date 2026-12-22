@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -201,6 +202,55 @@ func TestCoverageRunFails(t *testing.T) {
 		}
 		if _, ok := errors.AsType[*exec.ExitError](err); !ok || !strings.Contains(err.Error(), "the unmutated tests do not pass: exit status 1") {
 			t.Errorf("want go test's own error in it, got %v", err)
+		}
+	})
+
+	t.Run("go test that names what failed", func(t *testing.T) {
+		// The run logs go test's output, and a mutation run of this package would
+		// take these lines for its own.
+		log.Init(io.Discard, io.Discard)
+		defer log.Reset()
+		failing := func(n int) string {
+			var out strings.Builder
+			for i := range n {
+				fmt.Fprintf(&out, "--- FAIL: Test%d (0.00s)\n", i)
+			}
+
+			return out.String() + "FAIL\texample.com/a\t0.01s\n"
+		}
+		const ten = "example.com/a.Test0, example.com/a.Test1, example.com/a.Test2, example.com/a.Test3, example.com/a.Test4, " +
+			"example.com/a.Test5, example.com/a.Test6, example.com/a.Test7, example.com/a.Test8, example.com/a.Test9"
+		for _, tt := range []struct{ name, output, want string }{
+			{"a test", "--- FAIL: TestA (0.00s)\n    --- FAIL: TestA/sub (0.00s)\n        a_test.go:3: no\nFAIL\nFAIL\texample.com/a\t0.01s\nFAIL\n", "example.com/a.TestA"},
+			{
+				"tests of several packages",
+				"ok  \texample.com/z\t0.01s\n--- FAIL: TestA (0.00s)\n--- FAIL: TestB (0.00s)\nFAIL\nFAIL\texample.com/a\t0.01s\n--- FAIL: TestC (0.00s)\nFAIL\texample.com/c\t0.01s\n",
+				"example.com/a.TestA, example.com/a.TestB, example.com/c.TestC",
+			},
+			{"a package that does not build", "# example.com/b\nb.go:3:1: syntax error\nFAIL\texample.com/b [build failed]\nFAIL\n", "example.com/b [build failed]"},
+			{"a package that names no test", "FAIL\texample.com/m\t0.01s\r\nFAIL\r\n", "example.com/m"},
+			{"a passing package that prints a failure", "--- FAIL: TestFake (0.00s)\nok  \texample.com/p\t0.01s\nFAIL\texample.com/m\t0.01s\n", "example.com/m"},
+			{"as many as it can list", failing(10), ten},
+			{"more than it can list", failing(12), ten + " and 2 more"},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				fail := fakeExecCommandFailure(1)
+				cov := coverage.NewWithCmd(func(command string, args ...string) *exec.Cmd {
+					cmd := fail(command, args...)
+					if args[0] == "test" {
+						cmd.Env = append(cmd.Env, "GO_TEST_PROCESS_OUTPUT="+tt.output)
+					}
+
+					return cmd
+				}, "workdir", mod)
+
+				_, err := cov.Run()
+
+				red, ok := errors.AsType[*coverage.BaselineError](err)
+				if want := "the unmutated tests do not pass: " + tt.want; !ok || red.Error() != want {
+					t.Errorf("want %q, got %v", want, err)
+				}
+			})
 		}
 	})
 
@@ -419,6 +469,7 @@ func TestCoverageProcessFailure(_ *testing.T) {
 	if os.Getenv("GO_TEST_PROCESS_EXIT") == "2" {
 		os.Exit(2) // skipcq: RVV-A0003
 	}
+	_, _ = os.Stdout.WriteString(os.Getenv("GO_TEST_PROCESS_OUTPUT"))
 	os.Exit(1) // skipcq: RVV-A0003
 }
 

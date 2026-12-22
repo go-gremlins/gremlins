@@ -96,7 +96,7 @@ func runMerge(paths []string, out mergeOutput) error {
 	settings[configuration.UnleashShardKey] = ""
 	configuration.Replace(settings)
 
-	stream, err := report.OpenStream()
+	stream, err := report.NewStream()
 	if err != nil {
 		return err
 	}

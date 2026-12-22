@@ -150,6 +150,25 @@ func TestSetRenamedSkipsASettingWithoutFlags(t *testing.T) {
 	}
 }
 
+// Every old flag in the table is registered, not only the first.
+func TestSetRenamedRegistersEveryOldName(t *testing.T) {
+	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	table := []configuration.Renamed{
+		{OldFlag: "old-a", NewFlag: "new-a"},
+		{OldFlag: "old-b", NewFlag: "new-b"},
+	}
+
+	if err := SetRenamed(fs, []*Flag{{Name: "new-a", DefaultV: 1}, {Name: "new-b", DefaultV: 1}}, table); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"old-a", "old-b"} {
+		if fs.Lookup(name) == nil {
+			t.Errorf("--%s is not registered", name)
+		}
+	}
+}
+
 // A flag can lose its short form and keep its name.
 func TestRenamedShorthand(t *testing.T) {
 	const warning = "-o is deprecated, use --new-name"

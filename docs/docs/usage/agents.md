@@ -76,8 +76,10 @@ gremlins unleash --silent --diff origin/main -o "$dir/report.json"
 untracked files. [`--silent`](commands/index.md#silent) drops the line Gremlins prints per mutant and the summary,
 which are all in the report, and keeps errors and the progress line. `-o` writes the
 [JSON report](commands/unleash/index.md#output) to a file, here outside the repo so that it doesn't end up in the
-change. `-o -` writes it to stdout instead, but agents' shells often merge stdout and stderr, so a file is safer. On a long run, a file named `report.jsonl` gets
+change. `-o -` writes it to stdout instead, but agents' shells often merge stdout and stderr, so a file is safer. On a
+long run, a file named `report.jsonl` gets
 [one line per mutant as it finishes](commands/unleash/index.md#output-format), to start on the first survivors early.
+Its last line, whose `event` is `run`, holds the totals and the verdict: a file without it isn't a finished run.
 
 To test the whole module, or some packages, pass their paths instead of `--diff`; they must all be in the same
 module. Such a run can take far longer than a change: add [`--dry-run`](commands/unleash/index.md#dry-run) first,
@@ -105,8 +107,9 @@ The top level has the run's totals: `test_efficacy`, `mutations_coverage`, `muta
 
 `verdict` says how the run was judged: `pass`, and `exit_code` and `reasons` when it didn't. Gremlins writes a report for
 every run that reaches a verdict, including one with no mutant in scope, and removes the old one when a run starts, so a
-missing report means Gremlins failed. When the unmutated tests fail, the report has no mutants and `baseline.status` is
-`failed`: fix those tests first. A passing run whose mutants are all `SKIPPED` tested nothing: say so rather than
+missing report means Gremlins failed, and so does a `.jsonl` one without its final `run` line. When the unmutated tests
+fail or don't build, the report has no mutants, `baseline.status` is `failed` and `baseline.reason` names what failed:
+fix that first. A passing run whose mutants are all `SKIPPED` tested nothing: say so rather than
 call it a pass.
 
 ### 3. Write the test, then prove it

@@ -147,11 +147,10 @@ func initViper(cPaths []string) error {
 
 	if isSpecificFile(cPaths) {
 		viper.SetConfigFile(cPaths[0])
-		err := viper.ReadInConfig()
-		if err != nil {
-			return err
-		}
-	} else if arePathsNotSet(cPaths) {
+
+		return viper.ReadInConfig()
+	}
+	if arePathsNotSet(cPaths) {
 		cPaths = defaultConfigPaths()
 	}
 
