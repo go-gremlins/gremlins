@@ -259,13 +259,19 @@ func TestCoverageRunFails(t *testing.T) {
 		}
 	})
 
-	// go test exits 2 when it can't run at all, which is not the suite failing.
+	// go test exits 2 when it can't run at all, which is not the suite failing,
+	// whatever it has printed by then.
 	t.Run("go test that cannot run", func(t *testing.T) {
+		log.Init(io.Discard, io.Discard)
+		defer log.Reset()
 		calls := 0
 		cov := coverage.NewWithCmd(func(command string, args ...string) *exec.Cmd {
 			calls++
 			cmd := fakeExecCommandFailure(calls-2)(command, args...)
 			cmd.Env = append(cmd.Env, "GO_TEST_PROCESS_EXIT=2")
+			if args[0] == "test" {
+				cmd.Env = append(cmd.Env, "GO_TEST_PROCESS_OUTPUT=FAIL\texample.com/m\t0.01s\n")
+			}
 
 			return cmd
 		}, "workdir", mod)
@@ -471,10 +477,10 @@ func TestCoverageProcessFailure(_ *testing.T) {
 	if os.Getenv("GO_TEST_PROCESS") != "1" {
 		return
 	}
+	_, _ = os.Stdout.WriteString(os.Getenv("GO_TEST_PROCESS_OUTPUT"))
 	if os.Getenv("GO_TEST_PROCESS_EXIT") == "2" {
 		os.Exit(2) // skipcq: RVV-A0003
 	}
-	_, _ = os.Stdout.WriteString(os.Getenv("GO_TEST_PROCESS_OUTPUT"))
 	os.Exit(1) // skipcq: RVV-A0003
 }
 
