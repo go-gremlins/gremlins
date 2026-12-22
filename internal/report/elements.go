@@ -123,6 +123,9 @@ func elementsStatus(m mutator.Mutator) (string, string) {
 		status, why = "RuntimeError", []string{m.Status().String()}
 	case mutator.Skipped:
 		status = "Ignored"
+	case mutator.Equivalent:
+		// Outside the score too: no test can kill it.
+		status, why = "Ignored", []string{m.Status().String()}
 	case mutator.Runnable:
 		status = "Pending"
 	}

@@ -123,6 +123,7 @@ func TestElementsReportStatuses(t *testing.T) {
 		{mutant: stubMutant{status: mutator.Errored, outcome: mutator.Outcome{Reason: mutator.ReasonSignal, Detail: "killed"}}, want: "RuntimeError", reason: "signal: killed"},
 		{mutant: stubMutant{status: mutator.Flaky}, want: "RuntimeError", reason: "FLAKY"},
 		{mutant: stubMutant{status: mutator.Skipped}, want: "Ignored"},
+		{mutant: stubMutant{status: mutator.Equivalent}, want: "Ignored", reason: "EQUIVALENT"},
 		{mutant: stubMutant{status: mutator.Runnable}, want: "Pending"},
 	}
 	if len(tests) != len(mutator.Statuses) {

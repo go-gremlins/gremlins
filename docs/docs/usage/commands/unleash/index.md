@@ -1070,6 +1070,7 @@ reason of a mutant, where it has one, is in `statusReason`:
 | `NOT VIABLE`                 | `CompileError`                                                                 |
 | `ERRORED`, `FLAKY`           | `RuntimeError`, which the score leaves out; `statusReason` starts with `FLAKY` |
 | `SKIPPED`                    | `Ignored`                                                                      |
+| `EQUIVALENT`                 | `Ignored`, which the score leaves out; `statusReason` starts with `EQUIVALENT` |
 | `RUNNABLE`                   | `Pending`                                                                      |
 
 `coveredBy` holds the tests that [`--test-selection`](#test-selection) ran against the mutant, and `testFiles` groups

@@ -202,7 +202,7 @@ func (m *TokenMutator) swappedSource(src []byte) []byte {
 // the token swapped in place, so every line keeps its number, which the
 // printed file of Apply does not promise.
 func (m *TokenMutator) swapped() (string, []byte, error) {
-	name := m.Position().Filename
+	name := m.sourceFile()
 	filename, err := filepath.Abs(filepath.Join(m.workDir, name))
 	if err != nil {
 		return "", nil, err
