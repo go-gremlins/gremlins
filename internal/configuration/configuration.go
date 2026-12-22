@@ -85,6 +85,7 @@ const (
 	UnleashThresholdMinMutantsKey = "unleash.threshold.min-mutants"
 	UnleashOutputDiffStatusesKey  = "unleash.output-diff-statuses"
 	UnleashMutantKey              = "unleash.mutant"
+	UnleashShardKey               = "unleash.shard"
 	UnleashCacheDirKey            = "unleash.cache-dir"
 	UnleashCacheSaltKey           = "unleash.cache-salt"
 	UnleashCacheEnvIgnoreKey      = "unleash.cache-env-ignore"
@@ -168,7 +169,9 @@ func initViper(cPaths []string) error {
 // would do it too, but there a variable named after a section, such as
 // GREMLINS_UNLEASH, hides all of the section's settings.
 func bindEnv() error {
-	// --mutant is a flag only, so it is not a key a config file may hold.
+	// --mutant is a flag only, so it is not a key a config file may hold. --shard
+	// is not bound either: a shard exits 0 whatever its scores, so a variable left
+	// set would keep a CI job green.
 	for _, k := range append(knownKeys(), UnleashMutantKey) {
 		if err := viper.BindEnv(k); err != nil {
 			return err
@@ -330,12 +333,23 @@ func Effective() map[string]any {
 	defer mutex.RUnlock()
 
 	settings := map[string]any{}
-	// --mutant is a flag only, so it is not a key a config file may hold.
-	for _, k := range append(knownKeys(), UnleashMutantKey) {
+	// --mutant and --shard are flags only, so no config file may hold them.
+	for _, k := range append(knownKeys(), UnleashMutantKey, UnleashShardKey) {
 		settings[k] = viper.Get(k)
 	}
 
 	return settings
+}
+
+// Replace makes settings, as Effective returned them, the whole configuration:
+// flags, the config file and the environment no longer count.
+func Replace(settings map[string]any) {
+	Reset()
+	for k, v := range settings {
+		if v != nil {
+			Set(k, v)
+		}
+	}
 }
 
 // Reset is used mainly for testing purposes, in order to clean up the Viper

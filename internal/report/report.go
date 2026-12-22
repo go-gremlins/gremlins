@@ -36,6 +36,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 	"github.com/go-gremlins/gremlins/internal/report/internal"
+	"github.com/go-gremlins/gremlins/internal/shard"
 )
 
 var (
@@ -88,7 +89,17 @@ type Results struct {
 	// Workers is how many workers tested the mutants; 0 leaves the configured
 	// number in the report.
 	Workers int
+	// Shard is the share of the mutants the run tested.
+	Shard shard.Shard
+	// Digest covers the module's code and every mutant the run found, whatever
+	// its shard.
+	Digest string
+	// Environment is what the run tested with.
+	Environment *Environment
 }
+
+// Environment is the platform and the versions a run tested with.
+type Environment = internal.Environment
 
 // DiffFile is a Go file --diff changed, with the line ranges it changed.
 type DiffFile struct {
@@ -109,7 +120,7 @@ type reportStatus struct {
 	files map[string][]internal.Mutation
 
 	results Results
-	verdict internal.Verdict
+	verdict *internal.Verdict
 
 	elapsed *durafmt.Durafmt
 	module  string
@@ -167,6 +178,9 @@ func newReport(results Results) *reportStatus {
 
 // outputMutation is m as the JSON reports write it.
 func outputMutation(m mutator.Mutator) internal.Mutation {
+	if r, ok := m.(reportedMutant); ok {
+		return r.mutation
+	}
 	original, mutated := changedLines(m)
 
 	return internal.Mutation{
@@ -311,11 +325,24 @@ func (r *reportStatus) judge() error {
 		log.Infoln("No mutant was tested.")
 	}
 
+	if s := r.results.Shard; s.Split() {
+		if !r.isDryRun() {
+			log.Infof("Shard %s: 'gremlins merge' checks the thresholds and --fail-on over every shard's report\n", s)
+		}
+
+		return nil
+	}
+
 	return r.assess(r.results)
 }
 
+// setVerdict leaves a shard that did its part without a verdict: whoever reads
+// only that would take it for a pass of the run.
 func (r *reportStatus) setVerdict(exitErr *execution.ExitError) {
-	r.verdict = internal.Verdict{Pass: exitErr == nil, Tested: r.tested(), MatchedFiles: r.matchedFiles()}
+	if r.results.Shard.Split() && exitErr == nil {
+		return
+	}
+	r.verdict = &internal.Verdict{Pass: exitErr == nil, Tested: r.tested(), MatchedFiles: r.matchedFiles()}
 	if exitErr != nil {
 		r.verdict.ExitCode = exitErr.ExitCode()
 		r.verdict.Reasons = []string{exitErr.Error()}
@@ -407,6 +434,15 @@ func (r *reportStatus) outputTestMap() *internal.TestMap {
 	return &internal.TestMap{Tests: tm.Tests, Mapped: tm.Mapped, Reused: tm.Reused}
 }
 
+func (r *reportStatus) outputShard() *internal.Shard {
+	s := r.results.Shard
+	if !s.Split() {
+		return nil
+	}
+
+	return &internal.Shard{Index: s.Index, Count: s.Count, Digest: r.results.Digest}
+}
+
 // Stdout is the --output value that writes the JSON report to standard output.
 const Stdout = "-"
 
@@ -471,6 +507,7 @@ func (r *reportStatus) outputResult() internal.OutputResult {
 		Diff:               r.outputDiff(),
 		TestMap:            r.outputTestMap(),
 		Config:             r.effectiveConfig(),
+		Environment:        r.results.Environment,
 		Timeout:            r.results.Timeout.Seconds(),
 		GoModule:           r.module,
 		TestEfficacy:       r.tEfficacy,
@@ -492,6 +529,7 @@ func (r *reportStatus) outputResult() internal.OutputResult {
 		BaselineVerified:   baseline.Status == internal.BaselinePassed,
 		Baseline:           baseline,
 		PackageTimeouts:    r.outputPackageTimeouts(),
+		Shard:              r.outputShard(),
 		Files:              files,
 	}
 }
@@ -591,7 +629,7 @@ func (r *reportStatus) assess(results Results) error {
 	if err != nil {
 		return err
 	}
-	misses := assessPackages(scorePackages(results.Module, results.CallingDir, results.Mutants, floors), et, ct, minimum)
+	misses := assessPackages(scorePackages(results.Mutants, floors), et, ct, minimum)
 	for _, m := range misses {
 		log.Errorln(m.line)
 	}
@@ -712,7 +750,7 @@ func BaselineFailed(results Results, cause error) error {
 	if showsOnlyMutants() {
 		return cause
 	}
-	rep.verdict = internal.Verdict{ExitCode: 1, Reasons: []string{cause.Error()}}
+	rep.verdict = &internal.Verdict{ExitCode: 1, Reasons: []string{cause.Error()}}
 
 	return errors.Join(cause, rep.fileReport())
 }

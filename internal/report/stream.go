@@ -37,6 +37,21 @@ const (
 	formatSARIF    = "sarif"
 )
 
+// CheckSplitFormat fails when --output is in a format the reports of a split run
+// cannot have: a merge reads only Gremlins' own, and has no source code to
+// write the others from.
+func CheckSplitFormat() error {
+	format, err := OutputFormat()
+	if err != nil {
+		return err
+	}
+	if showsOnlyMutants() {
+		return fmt.Errorf("--output is in the format %s: the reports of a split run, and their merge, are json or jsonl", format)
+	}
+
+	return nil
+}
+
 // OutputFormat returns the format --output is written in: --output-format, or
 // without it the one the file's extension names, JSON for any other.
 func OutputFormat() (string, error) {

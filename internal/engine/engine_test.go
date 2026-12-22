@@ -504,9 +504,9 @@ var mutationsTests = []mutationsTest{
 	},
 }
 
-// The report names a mutant's package from its file name, which is relative
-// to the folder the run started in.
-func TestRunReportsTheFolderItStartedIn(t *testing.T) {
+// A mutant's file name is relative to the folder the run started in; its
+// package is not.
+func TestMutantPackageHasTheFolderTheRunStartedIn(t *testing.T) {
 	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
 	defer viperReset()
 	mapFS, mod, c := loadFixture("testdata/fixtures/geq_go", "internal/billing")
@@ -514,8 +514,13 @@ func TestRunReportsTheFolderItStartedIn(t *testing.T) {
 
 	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(mapFS))
 	res := mut.Run(context.Background())
-	if res.CallingDir != "internal/billing" || res.Root != mod.Root {
-		t.Errorf("want the calling dir internal/billing in %s, got %q in %q", mod.Root, res.CallingDir, res.Root)
+	if len(res.Mutants) == 0 {
+		t.Fatal("want mutants")
+	}
+	for _, m := range res.Mutants {
+		if want := mod.Name + "/internal/billing"; m.Pkg() != want {
+			t.Errorf("want %s in package %s, got %s", m.ID(), want, m.Pkg())
+		}
 	}
 }
 
@@ -537,6 +542,9 @@ func TestMutations(t *testing.T) {
 
 			if res.Module != expectedModule {
 				t.Errorf("expected module to be %q, got %q", expectedModule, res.Module)
+			}
+			if res.Root != mod.Root {
+				t.Errorf("expected root to be %q, got %q", mod.Root, res.Root)
 			}
 
 			if tc.token == token.ILLEGAL {
