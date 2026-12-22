@@ -71,6 +71,36 @@ jobs:
           flags: unittests
           env_vars: OS
 
+  # The Go support policy (docs/docs/support.md) lets the modules Gremlins tests
+  # use either of the last two Go releases. The test job covers the newest; here
+  # the end-to-end tests build Gremlins with the newest and test their fixture
+  # modules with the previous one.
+  previous-go:
+    name: Run the end-to-end tests with the previous Go release
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up the previous Go release
+        id: previous
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: oldstable
+          cache: false
+      # Last, so this is the go on the PATH that builds Gremlins.
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: false
+      - name: Run the end-to-end tests
+        run: go test ./cmd/gremlins
+        env:
+          E2E_FIXTURE_GOTOOLCHAIN: go${{ steps.previous.outputs.go-version }}
+
   govulncheck:
     name: Check for reachable vulnerabilities
     runs-on: ubuntu-latest

@@ -91,7 +91,7 @@ run.
 | `mutants-flaky`         | Flaky mutants                               |
 | `mutants-skipped`       | Skipped mutants                             |
 | `mutants-runnable`      | Runnable mutants (dry run)                  |
-| `report`                | Absolute path of the `--output` JSON report |
+| `report`                | Absolute path of the `--output` report      |
 
 [^4]: The per-status outputs add up to `mutants-total`.
 
