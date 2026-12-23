@@ -298,7 +298,8 @@ gremlins unleash --confirm-kills=2 --fail-on=flaky
 :material-flag: `--coverpkg` · :material-sign-direction: Default: empty
 
 Apply coverage analysis in each test to packages matching the patterns.
-The default is for each test to analyze only the package being tested.
+The default is for each test to analyze only the package being tested, or the
+whole module in [integration mode](#integration-mode).
 
 ```shell
 gremlins unleash --coverpkg "./internal/...,./pkg/..."
@@ -684,8 +685,8 @@ example if you are analysing integration or E2E tests. In this scenario, you can
 However, you should be aware that integration mode is generally much slower, and you can also get
 slightly different results depending on your test suite.
 
-A line that only another package's tests run is still `NOT COVERED`, because the coverage run counts each package's own
-tests by default. Add [`--coverpkg`](#cover-packages) with your module's packages, such as `./...`, to test those too.
+The coverage run then counts the whole module too, so a line that only another package's tests run is covered and its
+mutants are tested. Set [`--coverpkg`](#cover-packages) to count fewer packages.
 
 ```shell
 gremlins unleash --integration
