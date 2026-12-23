@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"os"
@@ -371,6 +372,34 @@ func TestRewritePackageWithoutSyntax(t *testing.T) {
 				t.Errorf("RewritePackage = %v, %v, %v; want every site dropped", files, placed, dropped)
 			}
 		})
+	}
+}
+
+// TestOtherFiles checks that a file already in the package's syntax is left
+// out without ending the search, and that one that does not parse is kept.
+func TestOtherFiles(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for name, src := range map[string]string{
+		"a.go":      "package p\n",
+		"b.go":      "package other\n",
+		"c_test.go": "package broken\n\nfunc {\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fset := token.NewFileSet()
+	a, err := parser.ParseFile(fset, filepath.Join(dir, "a.go"), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range otherFiles(&packages.Package{Dir: dir, Fset: fset, Syntax: []*ast.File{a}}) {
+		got = append(got, f.Name.Name)
+	}
+	if want := []string{"other", "broken"}; !slices.Equal(got, want) {
+		t.Errorf("packages of the other files = %v, want %v", got, want)
 	}
 }
 

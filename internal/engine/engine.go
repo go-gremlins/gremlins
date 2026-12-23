@@ -19,11 +19,14 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"go/ast"
 	"go/build"
 	"go/parser"
 	"go/token"
+	"hash"
 	"io"
 	"io/fs"
 	"os"
@@ -40,6 +43,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/exclusion"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 	"github.com/go-gremlins/gremlins/internal/report"
+	"github.com/go-gremlins/gremlins/internal/shard"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
@@ -68,6 +72,12 @@ type Engine struct {
 	progress      Progress
 	// judged, when set, is called with each mutant once it has its final status.
 	judged func(mutator.Mutator)
+	// shard is the share of the mutants the run tests.
+	shard shard.Shard
+	// tree is the hash of the module's code, which the digest covers.
+	tree string
+	// listed hashes tree and every mutant the walk found, whatever its shard.
+	listed hash.Hash
 }
 
 // CodeData is used to check if the mutant should be executed.
@@ -154,6 +164,16 @@ func WithJudged(f func(mutator.Mutator)) Option {
 	}
 }
 
+// WithShard restricts the run to the mutants of s. tree is the hash of the
+// module's code, which the shards of a run share.
+func WithShard(s shard.Shard, tree string) Option {
+	return func(m Engine) Engine {
+		m.shard, m.tree = s, tree
+
+		return m
+	}
+}
+
 // Discover lists the mutants found, without testing them. The error is why
 // the root could not be walked.
 func (mu *Engine) Discover() ([]mutator.Mutator, error) {
@@ -198,6 +218,7 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 	case w := <-walked:
 		res.DiffUnmatched, res.WalkErr = mu.diffUnmatched(w.files), w.err
 		res.DiffFiles = mu.diffFiles(w.files)
+		res.Digest = hex.EncodeToString(mu.listed.Sum(nil))
 	default: // cancelled before the walk finished
 	}
 	res.Elapsed = time.Since(start)
@@ -211,6 +232,8 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 // files it walked. A directory it can't read is logged and passed over; the
 // root failing is returned, since then nothing was looked at.
 func (mu *Engine) walk() (map[string]bool, error) {
+	mu.listed = sha256.New()
+	_, _ = fmt.Fprintln(mu.listed, mu.tree)
 	walked := map[string]bool{}
 	err := fs.WalkDir(mu.fs, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -451,6 +474,10 @@ func (mu *Engine) findMutations(fileName string, src []byte, set *token.FileSet,
 		tm.SetID(ids.next(mutantType))
 		tm.SetFunction(ids.decl)
 		if len(mu.mutantIDs) > 0 && !slices.Contains(mu.mutantIDs, tm.ID()) {
+			continue
+		}
+		_, _ = fmt.Fprintf(mu.listed, "%s %s\n", tm.ID(), pos)
+		if !mu.shard.Holds(tm.ID()) {
 			continue
 		}
 		if note, ok := directives.suppression(pos, mutantType); ok {
