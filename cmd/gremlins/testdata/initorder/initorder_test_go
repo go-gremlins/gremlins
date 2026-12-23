@@ -1,0 +1,12 @@
+package initorder
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestOrder(t *testing.T) {
+	if got := Order(); !slices.Equal(got, []int{2, 5}) {
+		t.Errorf("initialised as %v", got)
+	}
+}

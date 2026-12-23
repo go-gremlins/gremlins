@@ -164,6 +164,15 @@ func TestUnleashEndToEnd(t *testing.T) {
 			wantExit: 19,
 		},
 		{
+			// In another order the unmutated tests fail, and the mutant falls back.
+			name:     "schemata keeps the order in which package variables are initialised",
+			fixture:  "initorder",
+			args:     []string{"--schemata"},
+			want:     []string{"initorder.go:10:20 ARITHMETIC_BASE KILLED"},
+			wantLog:  "Schemata: 1 mutant(s) ran against the schema build, 0 fell back to one build each",
+			wantExit: 0,
+		},
+		{
 			name:     "a kill that does not repeat is booked without confirm-kills",
 			fixture:  "flaky",
 			want:     []string{"flaky.go:4:35 ARITHMETIC_BASE KILLED", "flaky.go:7:35 ARITHMETIC_BASE KILLED"},
