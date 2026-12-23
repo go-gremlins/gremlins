@@ -356,7 +356,7 @@ func TestSchemaRunPassesTheMutantTheOverlayAndTheBounds(t *testing.T) {
 	if !slices.Equal(fake.args[0], wantArgs) {
 		t.Errorf("args %q, want %q", fake.args[0], wantArgs)
 	}
-	if got := binaryEnv("/w", dir, "/ov.json"); !slices.Contains(got, "GOFLAGS=-mod=mod -overlay=/ov.json") ||
+	if got := binaryEnv("/w", dir, "/ov.json"); !slices.Contains(got, "GOFLAGS=-mod=mod -overlay=/ov.json -coverpkg= -coverprofile= -cover=false") ||
 		!slices.Contains(got, "GOTMPDIR=/w") || !slices.Contains(got, "PWD="+dir) || slices.Contains(got, "GREMLINS_MUTANT=99") {
 		t.Errorf("binaryEnv kept the inherited mutant or lacks the overlay, GOTMPDIR or PWD: %q", got)
 	}
@@ -374,7 +374,7 @@ func TestBinaryEnvStripsTheInheritedMutant(t *testing.T) {
 			t.Errorf("binaryEnv kept %s", kv)
 		}
 	}
-	if !slices.Contains(env, "GOFLAGS=-overlay=/o.json") {
+	if !slices.Contains(env, "GOFLAGS=-overlay=/o.json -coverpkg= -coverprofile= -cover=false") {
 		t.Errorf("binaryEnv has no overlay GOFLAGS: %q", env)
 	}
 }

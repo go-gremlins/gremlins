@@ -289,7 +289,7 @@ func TestEquivalenceCompilesTheOriginalOnce(t *testing.T) {
 	if want := []string{equivalenceSrc, mutated, mutated}; !slices.Equal(compiled, want) {
 		t.Errorf("compiled %q, want %q", compiled, want)
 	}
-	want := []string{"list", "-export", "-coverpkg=", "-cover=false", "-f", "{{.Export}}", "-tags", "one,two", "example.com/a"}
+	want := []string{"list", "-export", "-f", "{{.Export}}", "-coverpkg=", "-cover=false", "-tags", "one,two", "example.com/a"}
 	if got := fake.cmds[0]; got.Path != "go" || !slices.Equal(got.Args, want) {
 		t.Errorf("ran %s %q, want go %q", got.Path, got.Args, want)
 	}

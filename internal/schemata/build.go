@@ -370,6 +370,13 @@ func NoCoverage() []string {
 	return []string{"-coverpkg=", "-coverprofile=", "-cover=false"}
 }
 
+// NoListCoverage is NoCoverage for go list, and for go/packages, which runs it:
+// with coverage on, they load the instrumented originals. go list has no
+// -coverprofile.
+func NoListCoverage() []string {
+	return []string{"-coverpkg=", "-cover=false"}
+}
+
 // buildTest compiles the test binary of pkg, in the module dir with the
 // overlay file laid over it, to bin, with goTmp as the go command's GOTMPDIR
 // and -p procs. The go command runs in its own process group, and the deadline kills the

@@ -274,11 +274,15 @@ func TestUnleashWithCoverageInGOFLAGS(t *testing.T) {
 				cmd := exec.Command(gremlinsBin, "unleash", "--workers", "2", "--output", out, runner, "./greet") //nolint:gosec // the binary this test built
 				cmd.Dir = copyFixture(t, "basic")
 				cmd.Env = append(fixtureEnv(), "GOFLAGS="+goflags)
-				if log, err := cmd.CombinedOutput(); err != nil {
+				log, err := cmd.CombinedOutput()
+				if err != nil {
 					t.Fatalf("running gremlins: %v\n%s", err, log)
 				}
-				// With -covermode the run also lists the mutants that don't compile.
-				got := slices.DeleteFunc(mutantStatuses(t, out), func(m string) bool { return strings.HasSuffix(m, "NOT VIABLE") })
+				// A schema build that fails leaves its mutants to the other runner.
+				if runner == "--schemata" && !strings.Contains(string(log), "2 mutants placed, 0 netted") {
+					t.Errorf("the schema build doesn't hold both mutants:\n%s", log)
+				}
+				got := mutantStatuses(t, out)
 				slices.Sort(got)
 				if !slices.Equal(got, want) {
 					t.Errorf("mutants:\n got %q\nwant %q", got, want)
