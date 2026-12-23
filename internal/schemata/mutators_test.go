@@ -143,6 +143,13 @@ var fixtures = []fixture{
 		prints:   []string{"Mask: [7 18446744073709551615]", "Third: [1 0]", "Neg: -32", "Typed: 13", "Len: 5"},
 	},
 	{
+		// Package variables, which must get their values in the order they have
+		// without the helpers.
+		name:     "initorder",
+		mutators: []mutator.Type{mutator.ArithmeticBase},
+		prints:   []string{"Order: [2 5]"},
+	},
+	{
 		// Operands that print their name, in the forms of the mutators above.
 		name: "operands",
 		mutators: []mutator.Type{

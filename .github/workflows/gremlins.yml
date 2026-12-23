@@ -5,13 +5,19 @@ on:
     branches: [ 'main' ]
   pull_request:
 
+# A new push to a PR cancels its older run, which takes four machines.
+concurrency:
+  group: gremlins-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 jobs:
-  # Each shard tests its share of the mutants and passes whatever their scores:
-  # the gremlins job below judges the whole run.
+  # On a pull request, each shard tests its share of the mutants and passes
+  # whatever their scores: the gremlins job below judges the whole run.
   shard:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -65,9 +71,11 @@ jobs:
 
   # The required check. It must run even when a shard failed: GitHub counts a
   # skipped check as passed, while the merge fails on the missing report.
+  # When only this job is red, use "Re-run all jobs" to test the mutants again:
+  # "Re-run failed jobs" merges the same reports.
   gremlins:
     needs: shard
-    if: always()
+    if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -89,6 +97,63 @@ jobs:
       # The thresholds are those of .gremlins.yaml, which the reports carry.
       - name: Merge the reports and check the thresholds
         run: '"$RUNNER_TEMP/gremlins" merge --silent "$RUNNER_TEMP"/shards/shard-*.json'
+
+  # A push to main tests every mutant in one run, for the report the dashboard
+  # shows. Its name isn't gremlins: a pull request would get a second check of
+  # that name, a skipped one, which GitHub counts as passed.
+  full-run:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    # A normal run takes about 15 minutes; a hung one held the runner for hours
+    # and blocked merges.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+      # The build under test, not the last release, so the check uses the
+      # engine the pull request ships.
+      - name: Build Gremlins
+        run: go build -o "$RUNNER_TEMP/gremlins" ./cmd/gremlins
+      # The test map is keyed per run and restored by prefix: Gremlins checks each
+      # entry against its test binary, so an old map only costs a re-map.
+      - name: Restore the test map
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gremlins-cache
+          key: gremlins-testmap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: gremlins-testmap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-
+      # --schemata is passed here and not set in .gremlins.yaml, which would turn
+      # it on for both runs of compare-runners.
+      - name: Run Gremlins
+        run: '"$RUNNER_TEMP/gremlins" unleash --silent --schemata --output "$RUNNER_TEMP/elements.json" --output-format elements'
+        env:
+          GREMLINS_UNLEASH_TEST_MAP_DIR: ${{ runner.temp }}/gremlins-cache
+      # The README badge reads its score from here. A run that fails its
+      # thresholds still has a report, and the dashboard being down must not
+      # fail the self-check.
+      - name: Publish the report to the Stryker dashboard
+        if: ${{ !cancelled() && github.repository == 'go-gremlins/gremlins' }}
+        continue-on-error: true
+        env:
+          STRYKER_DASHBOARD_API_KEY: ${{ secrets.STRYKER_DASHBOARD_API_KEY }}
+        run: |
+          curl -fsS --max-time 60 -X PUT \
+            -H "X-Api-Key: $STRYKER_DASHBOARD_API_KEY" \
+            -H 'Content-Type: application/json' \
+            --data-binary "@$RUNNER_TEMP/elements.json" \
+            https://dashboard.stryker-mutator.io/api/reports/github.com/go-gremlins/gremlins/main
+      # A run that fails its thresholds still builds a valid map.
+      - name: Save the test map
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gremlins-cache
+          key: gremlins-testmap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   # Runs the self-check with both runners and fails if any mutant's status
   # differs, so --schemata is checked against the default runner on every
