@@ -257,6 +257,53 @@ func TestUnleashEndToEnd(t *testing.T) {
 	}
 }
 
+// With coverage on, the go command builds the original of an overlaid file, and
+// every mutant would live. GOFLAGS can turn it on for the runs of the mutants.
+func TestUnleashWithCoverageInGOFLAGS(t *testing.T) {
+	want := []string{"greet.go:8:11 CONDITIONALS_NEGATION KILLED", "greet.go:9:5 REMOVE_SELF_ASSIGNMENTS KILLED"}
+	for name, goflags := range map[string]string{
+		"cover":        "-cover",
+		"covermode":    "-covermode=atomic",
+		"coverpkg":     "-coverpkg=./...",
+		"coverprofile": "-coverprofile=" + filepath.Join(t.TempDir(), "cover.out"),
+	} {
+		for _, runner := range []string{"--schemata=false", "--schemata"} {
+			t.Run(name+runner, func(t *testing.T) {
+				t.Parallel()
+				out := filepath.Join(t.TempDir(), "results.json")
+				cmd := exec.Command(gremlinsBin, "unleash", "--workers", "2", "--output", out, runner, "./greet") //nolint:gosec // the binary this test built
+				cmd.Dir = copyFixture(t, "basic")
+				cmd.Env = append(fixtureEnv(), "GOFLAGS="+goflags)
+				if log, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("running gremlins: %v\n%s", err, log)
+				}
+				// With -covermode the run also lists the mutants that don't compile.
+				got := slices.DeleteFunc(mutantStatuses(t, out), func(m string) bool { return strings.HasSuffix(m, "NOT VIABLE") })
+				slices.Sort(got)
+				if !slices.Equal(got, want) {
+					t.Errorf("mutants:\n got %q\nwant %q", got, want)
+				}
+			})
+		}
+	}
+}
+
+func TestDetectEquivalentWithCoverageInGOFLAGS(t *testing.T) {
+	t.Parallel()
+	out := filepath.Join(t.TempDir(), "results.json")
+	cmd := exec.Command(gremlinsBin, "unleash", "--workers", "2", "--output", out, "--detect-equivalent", ".") //nolint:gosec // the binary this test built
+	cmd.Dir = copyFixture(t, "equivalent")
+	cmd.Env = append(fixtureEnv(), "GOFLAGS=-cover")
+	if log, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("running gremlins: %v\n%s", err, log)
+	}
+	got := mutantStatuses(t, out)
+	slices.Sort(got)
+	if !slices.Equal(got, slices.Sorted(slices.Values(equivalentStatuses))) {
+		t.Errorf("mutants:\n got %q\nwant %q", got, equivalentStatuses)
+	}
+}
+
 // TestSchemataMatchesTheDefaultRunner runs a fixture with a site for every
 // mutator through both runners and wants the same status at every position,
 // but for the mutants a schemata run never reaches.

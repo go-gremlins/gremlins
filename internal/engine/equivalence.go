@@ -200,7 +200,8 @@ func (e *equivalence) compile(ctx context.Context, pkg, overlay string) (compile
 	}
 	// Unlike go build, go list -export leaves a main package's archive
 	// unlinked, and says where it is.
-	args := []string{"list", "-export", "-f", "{{.Export}}"}
+	// Coverage is off as in schemata.NoCoverage, but go list has no -coverprofile.
+	args := []string{"list", "-export", "-coverpkg=", "-cover=false", "-f", "{{.Export}}"}
 	if overlay != "" {
 		args = append(args, "-overlay", overlay)
 	}
