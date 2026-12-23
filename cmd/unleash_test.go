@@ -508,6 +508,25 @@ func TestUnleashRejectsAnUnknownFailOnValue(t *testing.T) {
 	}
 }
 
+// A filter that means nothing stops the run, naming the setting to correct.
+func TestUnleashRejectsUnknownStatusLetters(t *testing.T) {
+	tests := map[string]struct{ key, value, want string }{
+		"output-statuses":      {key: configuration.UnleashOutputStatusesKey, value: "lz", want: "--output-statuses: "},
+		"output-diff-statuses": {key: configuration.UnleashOutputDiffStatusesKey, value: "lc", want: "--output-diff-statuses: "},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			defer viper.Reset()
+			viper.Set(tt.key, tt.value)
+
+			err := runUnleash(context.Background())(nil, []string{t.TempDir()})
+			if err == nil || !strings.HasPrefix(err.Error(), tt.want) {
+				t.Errorf("want an error starting with %q, got %v", tt.want, err)
+			}
+		})
+	}
+}
+
 func TestUnleashRejectsANegativeConfirmKills(t *testing.T) {
 	viper.Set(configuration.UnleashConfirmKillsKey, -1)
 	defer viper.Reset()
@@ -1407,6 +1426,8 @@ func TestUnleashRemovesAStaleReportOnAnInvalidSetting(t *testing.T) {
 		configuration.UnleashWorkersKey:              -1,
 		configuration.UnleashTestCPUKey:              -1,
 		configuration.UnleashTestMemoryLimitKey:      "lots",
+		configuration.UnleashOutputStatusesKey:       "lz",
+		configuration.UnleashOutputDiffStatusesKey:   "lc",
 	}
 	for key, value := range settings {
 		t.Run(key, func(t *testing.T) {
@@ -1492,6 +1513,18 @@ func TestUnleashRefusesADirectoryAsOutput(t *testing.T) {
 	}
 }
 
+// A directory given as --ci-output is refused before the run too.
+func TestUnleashRefusesADirectoryAsCIOutput(t *testing.T) {
+	defer viper.Reset()
+	dir := t.TempDir()
+	viper.Set(configuration.UnleashCIOutputKey, dir)
+
+	err := runUnleash(context.Background())(nil, []string{dir})
+	if err == nil || !strings.Contains(err.Error(), "--ci-output "+dir+" is a directory") {
+		t.Errorf("want an error saying --ci-output is a directory, got %v", err)
+	}
+}
+
 // A link given as --output is written through, as before, so neither the link
 // nor what it points at is removed.
 func TestUnleashKeepsALinkGivenAsOutput(t *testing.T) {
@@ -1533,6 +1566,61 @@ func TestUnleashStopsWhenItCannotReadOutput(t *testing.T) {
 	err := clearOutput()
 	if err == nil || !strings.Contains(err.Error(), "cannot read --output") {
 		t.Errorf("want an error reading --output, got %v", err)
+	}
+}
+
+// A report in a directory that doesn't exist yet would fail only once every
+// mutant has run, so the directory is made first.
+func TestUnleashMakesTheDirectoryOfItsOutputs(t *testing.T) {
+	tests := map[string]struct {
+		resolve func() error
+		key     string
+	}{
+		"output":    {resolve: clearOutput, key: configuration.UnleashOutputKey},
+		"ci-output": {resolve: resolveCIOutput, key: configuration.UnleashCIOutputKey},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			defer viper.Reset()
+			dir := t.TempDir()
+			t.Chdir(dir)
+			viper.Set(tt.key, filepath.Join("new", "deep", "report"))
+
+			if err := tt.resolve(); err != nil {
+				t.Fatal(err)
+			}
+
+			if info, err := os.Stat(filepath.Join(dir, "new", "deep")); err != nil || !info.IsDir() {
+				t.Errorf("want the directory made, got %v", err)
+			}
+		})
+	}
+}
+
+// A directory that cannot be made stops the run before it starts.
+func TestUnleashStopsWhenItCannotMakeAnOutputDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a directory nothing can be written in")
+	}
+	tests := map[string]struct{ key, want string }{
+		"output":    {key: configuration.UnleashOutputKey, want: "cannot make the directory of --output"},
+		"ci-output": {key: configuration.UnleashCIOutputKey, want: "cannot make the directory of --ci-output"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			defer viper.Reset()
+			dir := t.TempDir()
+			t.Chdir(dir)
+			if err := os.Mkdir("locked", 0o500); err != nil {
+				t.Fatal(err)
+			}
+			viper.Set(tt.key, filepath.Join("locked", "new", "report"))
+
+			err := runUnleash(context.Background())(nil, []string{dir})
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("want %q, got %v", tt.want, err)
+			}
+		})
 	}
 }
 

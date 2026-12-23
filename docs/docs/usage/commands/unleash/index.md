@@ -236,8 +236,8 @@ it to expose the results as step outputs:
 gremlins unleash --ci-output "$GITHUB_OUTPUT"
 ```
 
-Relative paths start in the directory where you run Gremlins.
-The file is appended to, never truncated, and gets lines like these:
+Relative paths start in the directory where you run Gremlins, and the file's
+directory is made if it doesn't exist. The file is appended to, never truncated, and gets lines like these:
 
 ```
 test-efficacy=85.71
@@ -562,7 +562,9 @@ gremlins unleash --diff "main@origin"
 
 :material-flag:`--dry-run`/`-d` · :material-sign-direction: Default: false
 
-Just performs the analysis but not the mutation testing.
+Lists the mutants without testing them. The tests still run once, to gather the coverage that tells `RUNNABLE` mutants
+from `NOT COVERED` ones, and again to build the [test map](#test-selection) when it isn't cached. Reuse a
+[`--coverage-profile`](#coverage-profile) to skip the coverage run.
 
 ```shell
 gremlins unleash --dry-run
@@ -574,10 +576,10 @@ gremlins unleash --dry-run
 
 The short form `-S` is [deprecated](../../../upgrading.md#deprecated-names) and works until 2.0.
 
-Filters stdout to print only statuses from flag. Useful to filter important findings in big project output.
-Alternative to `gremlins r | grep LIVED` configured from file.
+Prints only the mutants with these statuses, one [letter](#filter-letters) each. Use it to see the important findings
+of a big project. The [`--output`](#output) report and the summary still count every mutant.
 
-Flag do not change json file and stats report content.
+Any other letter stops the run before it starts, with exit code 1.
 
 ### Examples
 
@@ -594,7 +596,7 @@ Output
    NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
 ```
 
-#### Filter out out `SKIPPED`, `KILLED`.
+#### Filter out `SKIPPED` and `KILLED`
 
 ```shell
 gremlins unleash --output-statuses lctv
@@ -628,7 +630,8 @@ Output
 
 Prints a unified diff of the original vs mutated code snippet for mutants whose status matches
 the filter. Only `l` (LIVED) and `k` (KILLED) are accepted — other statuses are not valid because
-diffs are only meaningful for mutants that were actually executed and had their source changed.
+diffs are only meaningful for mutants that were actually executed and had their source changed. Any other
+letter stops the run before it starts, with exit code 1.
 
 This flag works in combination with `--output-statuses`: a mutant that is hidden by
 `--output-statuses` will produce no output at all — no status line and no diff.
@@ -804,7 +807,7 @@ gremlins unleash --mutant 'internal/cli/cli.go:parseArgs:CONDITIONALS_BOUNDARY#2
 
 :material-flag: `--output`/`-o` · :material-sign-direction: Default: empty
 
-When set, Gremlins will write the give output file with machine readable results.
+Writes the results to this file, in a machine readable format. Its directory is made if it doesn't exist.
 
 ```shell
 gremlins unleash --output=output.json

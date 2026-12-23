@@ -6,7 +6,7 @@
   "properties": {
     "silent": {
       "title": "Silent mode",
-      "description": "All the STDOUT output is suppressed",
+      "description": "Print only errors and a progress line, both on stderr",
       "type": "boolean",
       "default": false
     },
@@ -25,7 +25,7 @@
       "properties": {
         "dry-run": {
           "title": "Dry-run mode",
-          "description": "Searches for mutants but doesn't execute the tests",
+          "description": "List the mutants without testing them; the coverage run still runs the tests, unless a coverage profile is given",
           "type": "boolean",
           "default": false
         },
@@ -258,7 +258,7 @@
         },
         "output-statuses": {
           "title": "Output statuses",
-          "description": "Prints only mutants with these statuses, from the letters 'lctkvsrefq'",
+          "description": "Prints only mutants with these statuses, from the letters 'lctkvsrefq'; any other letter stops the run",
           "type": "string",
           "default": "",
           "examples": [
@@ -267,7 +267,7 @@
         },
         "output-diff-statuses": {
           "title": "Output diff statuses",
-          "description": "Prints a diff for mutants with these statuses, from the letters 'lk'",
+          "description": "Prints a diff for mutants with these statuses, from the letters 'lk'; any other letter stops the run",
           "type": "string",
           "default": "",
           "examples": [

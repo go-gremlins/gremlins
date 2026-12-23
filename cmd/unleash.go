@@ -134,8 +134,8 @@ func longExplainer() string {
 		Unleash only tests covered mutants, since it doesn't make sense to test mutants 
 		that no test case is able to catch.
 
-		In 'dry-run' mode, unleash only performs the analysis of the source code, but it
-		doesn't actually perform the test.
+		In 'dry-run' mode, unleash gathers the coverage and lists the mutants, but it
+		doesn't test them.
 
 		Thresholds are configurable quality gates that make gremlins exit with an error 
 		if those values are not met. Efficacy is the percent of KILLED mutants over
@@ -169,7 +169,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if _, err := configuration.GetDuration(configuration.UnleashSchemataBuildTimeoutKey); err != nil {
 			return err
 		}
-		if _, err := report.FailOnStatuses(); err != nil {
+		if err := checkStatuses(); err != nil {
 			return err
 		}
 		if configuration.Get[int](configuration.UnleashConfirmKillsKey) < 0 {
@@ -267,6 +267,16 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 	}
 }
 
+// checkStatuses refuses a status that means nothing in the settings that list
+// them: --fail-on, --output-statuses and --output-diff-statuses.
+func checkStatuses() error {
+	if _, err := report.FailOnStatuses(); err != nil {
+		return err
+	}
+
+	return report.CheckStatusFilters()
+}
+
 // runShard reads --shard. A shard passes whatever its scores, so one whose
 // report nobody can merge is refused.
 func runShard() (shard.Shard, error) {
@@ -312,7 +322,8 @@ func warnDeprecated(fs *pflag.FlagSet, table []configuration.Renamed) {
 }
 
 // resolveCIOutput makes --ci-output absolute before the coverage run changes
-// directory, the same way clearOutput does for --output.
+// directory, and makes its directory, the same way clearOutput does for
+// --output. The file itself is left alone, since it is only appended to.
 func resolveCIOutput() error {
 	output := configuration.Get[string](configuration.UnleashCIOutputKey)
 	if output == "" {
@@ -323,6 +334,19 @@ func resolveCIOutput() error {
 		return fmt.Errorf("cannot resolve --%s: %w", paramCIOutput, err)
 	}
 	configuration.Set(configuration.UnleashCIOutputKey, abs)
+	if info, err := os.Stat(abs); err == nil && info.IsDir() {
+		return fmt.Errorf("--%s %s is a directory: name the file to append to", paramCIOutput, abs)
+	}
+
+	return makeOutputDir(paramCIOutput, abs)
+}
+
+// makeOutputDir makes the directory that holds the file of the flag param. The
+// file is written once every mutant has run, too late to find that it can't be.
+func makeOutputDir(param, path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return fmt.Errorf("cannot make the directory of --%s: %w", param, err)
+	}
 
 	return nil
 }
@@ -331,7 +355,7 @@ func resolveCIOutput() error {
 // directory, and removes the report an earlier run left there. A run that
 // fails before it reports then leaves no file, rather than a stale one that
 // may say the run passed. A directory is refused before the run, since the
-// report could not be written there.
+// report could not be written there, and a missing parent directory is made.
 func clearOutput() error {
 	output := configuration.Get[string](configuration.UnleashOutputKey)
 	if output == "" || output == report.Stdout {
@@ -344,7 +368,7 @@ func clearOutput() error {
 	configuration.Set(configuration.UnleashOutputKey, abs)
 	info, err := os.Lstat(abs)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return makeOutputDir(paramOutput, abs)
 	}
 	if err != nil {
 		return fmt.Errorf("cannot read --%s: %w", paramOutput, err)
@@ -755,9 +779,9 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 	})
 
 	fls := []*flags.Flag{
-		{Name: paramDryRun, CfgKey: configuration.UnleashDryRunKey, Shorthand: "d", DefaultV: false, Usage: "find mutations but do not executes tests"},
-		{Name: paramOutputStatuses, CfgKey: configuration.UnleashOutputStatusesKey, DefaultV: "", Usage: "print only statuses from this flag, allowed values - 'lctkvsrefq'"},
-		{Name: paramOutputDiffStatuses, CfgKey: configuration.UnleashOutputDiffStatusesKey, DefaultV: "", Usage: "print diff for mutants with these statuses, allowed values - 'lk'"},
+		{Name: paramDryRun, CfgKey: configuration.UnleashDryRunKey, Shorthand: "d", DefaultV: false, Usage: "list the mutants without testing them; the coverage run still runs the tests, unless --coverage-profile is given"},
+		{Name: paramOutputStatuses, CfgKey: configuration.UnleashOutputStatusesKey, DefaultV: "", Usage: "print only the mutants with these statuses, one letter each: l LIVED, c NOT COVERED, t TIMED OUT, k KILLED, v NOT VIABLE, s SKIPPED, r RUNNABLE, e ERRORED, f FLAKY, q EQUIVALENT; empty means all; the report always has every mutant"},
+		{Name: paramOutputDiffStatuses, CfgKey: configuration.UnleashOutputDiffStatusesKey, DefaultV: "", Usage: "print the diff of the mutants with these statuses: l LIVED, k KILLED; empty means none"},
 		{Name: paramBuildTags, CfgKey: configuration.UnleashTagsKey, Shorthand: "t", DefaultV: "", Usage: "a comma-separated list of build tags"},
 		{Name: paramCoverPackages, CfgKey: configuration.UnleashCoverPkgKey, DefaultV: "", Usage: "a comma-separated list of patterns of the packages whose code the coverage run measures in every test; empty means each test measures its own package"},
 		{Name: paramCoverageProfile, CfgKey: configuration.UnleashCoverageProfileKey, DefaultV: "", Usage: "reuse a pre-computed coverage profile instead of gathering coverage (requires --coverage-elapsed unless Gremlins saved it)"},
