@@ -232,6 +232,31 @@ func TestBuildInputsOf(t *testing.T) {
 		t.Error("want an embedded file in the inputs")
 	}
 
+	// A go.work above the module can pick another version of a fetched module.
+	modCache := filepath.Join(root, "a-modcache") // sorts before calc
+	fetched := func(version string) string {
+		withCache := strings.Replace(env, `"GOMODCACHE": ""`, `"GOMODCACHE": `+quote(modCache), 1)
+		c := &Coverage{
+			cmdContext: fakeGo(withCache, listing(filepath.Join(modCache, "dep@"+version)), false),
+			mod:        gomodule.GoModule{Root: root}, mapTargets: []string{pkg.importPath},
+		}
+		sum, ok := c.buildInputsOf(pkg)
+		if !ok {
+			t.Fatal("want a fetched dependency not read, only named")
+		}
+
+		return sum
+	}
+	if fetched("v1.0.0") == fetched("v1.1.0") {
+		t.Error("want a fetched dependency's version in the inputs")
+	}
+	// It is no reason to leave out a dependency listed after it.
+	was := fetched("v1.0.0")
+	writeFile(t, filepath.Join(own, "data", "a.txt"), "3\n")
+	if fetched("v1.0.0") == was {
+		t.Error("want the inputs beside a fetched dependency hashed")
+	}
+
 	for name, c := range map[string]*Coverage{
 		"a dependency cannot be read":        coverageFor(listing(filepath.Join(root, "missing")), false),
 		"a dependency is not in the listing": coverageFor(listing(dep, `"example.com/unlisted"`), false),
