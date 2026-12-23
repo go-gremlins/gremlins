@@ -164,6 +164,13 @@ var fixtures = []fixture{
 		prints: []string{"Named: [true false]", "f g f Short: [true false]"},
 	},
 	{
+		// Package variables, which must get their values in the order they have
+		// without the helpers.
+		name:     "initorder",
+		mutators: []mutator.Type{mutator.ArithmeticBase},
+		prints:   []string{"Order: [2 5]"},
+	},
+	{
 		// Operands that print their name, in the forms of the mutators above.
 		name: "operands",
 		mutators: []mutator.Type{
