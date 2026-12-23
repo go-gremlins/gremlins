@@ -477,7 +477,15 @@ func cleanUp(wd string) {
 // guardWorkers runs one mutant at a time when the unmutated runs of the tests
 // changed the module: every worker tests its mutant in the module itself, so
 // two of them running such tests at once could collide.
+//
+// go.sum and go.work.sum don't count: the go command adds checksums to them
+// itself, under a file lock.
 func guardWorkers(changed []string) {
+	changed = slices.DeleteFunc(slices.Clone(changed), func(p string) bool {
+		base := filepath.Base(p)
+
+		return base == "go.sum" || base == "go.work.sum"
+	})
 	if len(changed) == 0 || configuration.Get[int](configuration.UnleashWorkersKey) == 1 {
 		return
 	}
