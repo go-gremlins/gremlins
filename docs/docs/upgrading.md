@@ -74,9 +74,10 @@ These names are deprecated and work until 2.0:
 - **[`--fail-on`](usage/commands/unleash/index.md#fail-on) is `errored,flaky` by default.** It used to be empty. A run
   with an `ERRORED` mutant that passed before now exits 12, unless a threshold fails first, and so does one where
   [`--confirm-kills`](usage/commands/unleash/index.md#confirm-kills) finds a `FLAKY` one. An `ERRORED` mutant means its
-  run broke, for example over `--test-memory-limit`, so the tests never judged it. Timed-out mutants still don't fail
-  the run. To go back, pass `--fail-on=` or set `unleash.fail-on: ""` in the [configuration](usage/configuration.md).
-  A list you already set is unaffected.
+  run broke, so the tests never judged it. With `--test-memory-limit`, a mutant that loops forever and keeps allocating
+  is `ERRORED` on every run, so a healthy project can exit 12 each time: put `//nomutant` on that line, or give a list
+  without `errored`. Timed-out mutants still don't fail the run. To go back, pass `--fail-on=` or set
+  `unleash.fail-on: ""` in the [configuration](usage/configuration.md). A list you already set is unaffected.
 
 ### Your scores may change
 

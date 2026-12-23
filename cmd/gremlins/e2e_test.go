@@ -264,6 +264,50 @@ func TestUnleashEndToEnd(t *testing.T) {
 	}
 }
 
+// TestFailOnWithoutTheFlag checks the exit code when --fail-on isn't passed: an
+// ERRORED mutant fails the run, and an empty list in the configuration lets a
+// FLAKY one pass.
+func TestFailOnWithoutTheFlag(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds gremlins and runs it on fixture modules")
+	}
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, fixture, config, status string
+		args                          []string
+		wantExit                      int
+	}{
+		{name: "the default", fixture: "every", args: []string{"--schemata"}, status: " ERRORED", wantExit: 12},
+		{
+			name: "an empty list in the configuration", fixture: "flaky", args: []string{"--confirm-kills", "2"},
+			config: "unleash:\n  fail-on: \"\"\n", status: " FLAKY", wantExit: 0,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			config := filepath.Join(dir, "gremlins.yaml")
+			if err := os.WriteFile(config, []byte(tc.config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out := filepath.Join(dir, "results.json")
+			args := append([]string{"unleash", "--workers", "2", "--config", config, "--output", out}, tc.args...)
+			cmd := exec.Command(gremlinsBin, append(args, ".")...) //nolint:gosec // the binary this test built
+			cmd.Dir = copyFixture(t, tc.fixture)
+			cmd.Env = append(fixtureEnv(), "FLAKY_MARKER="+filepath.Join(dir, "failed-once"))
+			log, _ := cmd.CombinedOutput()
+
+			if exit := cmd.ProcessState.ExitCode(); exit != tc.wantExit {
+				t.Errorf("exit code %d, want %d\n%s", exit, tc.wantExit, log)
+			}
+			if got := mutantStatuses(t, out); !slices.ContainsFunc(got, func(m string) bool { return strings.HasSuffix(m, tc.status) }) {
+				t.Errorf("no mutant is%s: %q", tc.status, got)
+			}
+		})
+	}
+}
+
 // TestSchemataMatchesTheDefaultRunner runs a fixture with a site for every
 // mutator through both runners and wants the same status at every position,
 // but for the mutants a schemata run never reaches.

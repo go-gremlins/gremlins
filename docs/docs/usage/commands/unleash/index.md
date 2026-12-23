@@ -656,8 +656,10 @@ reported first.
 
 By default a mutant whose run broke (`ERRORED`) or whose kill did not repeat (`FLAKY`, only with
 [`--confirm-kills`](#confirm-kills)) fails the run, and a timed-out one does not: a mutant that loops forever
-times out in a healthy run too. The list you give replaces the default one, so name every status that should
-fail the run:
+times out in a healthy run too. With [`--test-memory-limit`](#test-memory-limit), a healthy run can have `ERRORED`
+mutants as well: one that loops forever and allocates on every pass goes over the limit each time. Suppress it with a
+[`//nomutant` directive](../../nomutant-directive.md) on its line, or leave `errored` out of the list. The list you give
+replaces the default one, so name every status that should fail the run:
 
 ```shell
 gremlins unleash --fail-on=timed-out,errored,flaky
@@ -1308,7 +1310,9 @@ process group, which is `go test`, the compiler and linker it starts, and the
 test binary, a few times a second. Once that is over the limit, Gremlins ends
 the group, logs the position, the limit and what it measured, and reports the
 mutant as `ERRORED`: the run reached no verdict, so it counts toward neither
-test efficacy nor mutator coverage.
+test efficacy nor mutator coverage. Such a mutant goes over the limit on every
+run, and `ERRORED` fails the run by default: see [`--fail-on`](#fail-on) for
+the way out.
 
 The value is a number of bytes with an optional `M` (MiB) or `G` (GiB)
 suffix, such as `2G` or `2500M`. Empty or `0` means no limit. A malformed
