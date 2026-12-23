@@ -37,9 +37,23 @@ jobs:
       # --schemata is passed here and not set in .gremlins.yaml, which would turn
       # it on for both runs of compare-runners.
       - name: Run Gremlins
-        run: '"$RUNNER_TEMP/gremlins" unleash --silent --schemata'
+        run: '"$RUNNER_TEMP/gremlins" unleash --silent --schemata --output "$RUNNER_TEMP/elements.json" --output-format elements'
         env:
           GREMLINS_UNLEASH_TEST_MAP_DIR: ${{ runner.temp }}/gremlins-cache
+      # The README badge reads its score from here. A run that fails its
+      # thresholds still has a report, and the dashboard being down must not
+      # fail the self-check.
+      - name: Publish the report to the Stryker dashboard
+        if: ${{ !cancelled() && github.event_name == 'push' && github.repository == 'go-gremlins/gremlins' }}
+        continue-on-error: true
+        env:
+          STRYKER_DASHBOARD_API_KEY: ${{ secrets.STRYKER_DASHBOARD_API_KEY }}
+        run: |
+          curl -fsS --max-time 60 -X PUT \
+            -H "X-Api-Key: $STRYKER_DASHBOARD_API_KEY" \
+            -H 'Content-Type: application/json' \
+            --data-binary "@$RUNNER_TEMP/elements.json" \
+            https://dashboard.stryker-mutator.io/api/reports/github.com/go-gremlins/gremlins/main
       # A run that fails its thresholds still builds a valid map.
       - name: Save the test map
         if: ${{ !cancelled() }}
