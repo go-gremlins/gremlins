@@ -176,8 +176,8 @@ func (c *fuzzCall) check(t *testing.T, vals string) {
 		switch {
 		case schema.id == 0 && got.reached:
 			t.Errorf("%s(%s): the schema without a mutant reported a site reached", c.name, vals)
-		case schema.id != 0 && !got.reached && got.text != original.text:
-			t.Errorf("%s(%s) with %s: the mutant changed the result without reporting its site reached", c.name, vals, name)
+		case schema.id != 0 && !got.differs && got.text != original.text:
+			t.Errorf("%s(%s) with %s: the mutant changed the result without reporting a difference at its site", c.name, vals, name)
 		}
 	}
 	compare("no mutant", asks[0], asks[1], original, got[1])
@@ -193,10 +193,12 @@ type workerKey struct {
 	id  int
 }
 
-// answer is what a call did, and whether the process ever reached its mutant.
+// answer is what a call did, and whether the process ever reached its mutant
+// and reported a difference there.
 type answer struct {
 	text    string
 	reached bool
+	differs bool
 }
 
 // hung is the answer of a call that did not end in time, or in memory.
@@ -261,8 +263,8 @@ func (p *workerPool) call(k workerKey, line string, wait time.Duration) (answer,
 	_, _ = io.WriteString(w.in, line)
 	text, err := w.out.ReadString('\n')
 	inTime := timer.Stop()
-	_, statErr := os.Stat(w.reach) //nolint:gosec // G703: under the harness's own directory
-	a := answer{reached: statErr == nil}
+	info, statErr := os.Stat(w.reach) //nolint:gosec // G703: under the harness's own directory
+	a := answer{reached: statErr == nil, differs: statErr == nil && info.Size() > 0}
 	if err == nil && inTime {
 		if a.text, err = strconv.Unquote(strings.TrimSuffix(text, "\n")); err != nil {
 			return a, fmt.Errorf("%s answered %q: %w", k.bin, text, err)

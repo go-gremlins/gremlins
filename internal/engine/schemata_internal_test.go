@@ -78,7 +78,9 @@ const schemaFakeEnv = "GREMLINS_SCHEMA_FAKE"
 // (and, when asked, with the build's overlay or in package b); otherwise the
 // binary passes. It reports mutant 7 reached, unless the mode has -unreached,
 // or -unreached-in-b and the package is b. With -unrecorded it says that it
-// could not record that.
+// could not record that; with -same too, that it could not add a difference to
+// the file it made. The mutant makes a difference there, unless the mode
+// has -same, or -same-in-b and the package is b.
 func TestSchemaFakeBinary(_ *testing.T) {
 	mode := os.Getenv(schemaFakeEnv)
 	if mode == "" {
@@ -86,14 +88,19 @@ func TestSchemaFakeBinary(_ *testing.T) {
 	}
 	overlayOK := os.Getenv("GREMLINS_FAKE_OVERLAY") == "" || strings.HasSuffix(lastOverlay(os.Getenv("GOFLAGS")), "overlay.json")
 	wd, _ := os.Getwd()
+	note := []byte("differs")
+	if strings.Contains(mode, "-same") && (!strings.Contains(mode, "-same-in-b") || filepath.Base(wd) == "b") {
+		note = nil
+	}
+	mode = strings.Replace(strings.Replace(mode, "-same-in-b", "", 1), "-same", "", 1)
 	unreached := strings.Contains(mode, "-unreached") && (!strings.Contains(mode, "-unreached-in-b") || filepath.Base(wd) == "b")
 	mode = strings.Replace(strings.Replace(mode, "-unreached-in-b", "", 1), "-unreached", "", 1)
 	if strings.Contains(mode, "-unrecorded") {
 		_, _ = fmt.Fprintln(os.Stderr, schemata.ReachNotRecorded+"open reached: no such file or directory")
-		mode, unreached = strings.Replace(mode, "-unrecorded", "", 1), true
+		mode, unreached = strings.Replace(mode, "-unrecorded", "", 1), note != nil
 	}
 	if reach := os.Getenv("GREMLINS_REACHED"); reach != "" && !unreached && os.Getenv("GREMLINS_MUTANT") == "7" {
-		_ = os.WriteFile(reach, nil, 0o600) //nolint:gosec // G703: the reach file the test named
+		_ = os.WriteFile(reach, note, 0o600) //nolint:gosec // G703: the reach file the test named
 	}
 	inB := !strings.Contains(mode, "-in-b") || filepath.Base(wd) == "b"
 	mode = strings.Replace(mode, "-in-b", "", 1)
@@ -248,6 +255,9 @@ func TestSchemaRunVerdicts(t *testing.T) {
 		"a refused mutant ID is no kill":                  {mode: "badid", want: mutator.Errored, reason: mutator.ReasonStartFailed},
 		"a pass that never reached it is NOT COVERED":     {mode: "pass-unreached", want: mutator.NotCovered, reason: mutator.ReasonNotReached},
 		"a failure that never reached it is no kill":      {mode: "fail-unreached", want: mutator.Errored, reason: mutator.ReasonNotReached},
+		"a pass where it made no difference lived":        {mode: "pass-same", want: mutator.Lived, reason: mutator.ReasonNoDifference},
+		"a difference it could not record is one":         {mode: "pass-same-unrecorded", want: mutator.Lived},
+		"a failure where it made none is still a kill":    {mode: "fail-same", want: mutator.Killed},
 		"a pass that could not record its reach lived":    {mode: "pass-unrecorded", want: mutator.Lived},
 		"a failure that could not record it is a kill":    {mode: "fail-unrecorded", want: mutator.Killed},
 		"a timeout that never reached it is a timeout":    {mode: "timeout-unreached", want: mutator.RunTimedOut, reason: mutator.ReasonTimeout},
@@ -502,6 +512,41 @@ func TestSchemaExecutorLivesWhenOnePackageReachesTheMutant(t *testing.T) {
 		if got := <-outCh; got.Status() != want {
 			t.Errorf("%s: got %s, want %s", mode, got.Status(), want)
 		}
+	}
+}
+
+// A difference in one package's run is a difference: only a mutant that made
+// none anywhere says so.
+func TestSchemaExecutorSaysAMutantMadeNoDifference(t *testing.T) {
+	for mode, want := range map[string]mutator.Reason{
+		"pass-same-in-b": "", "pass-same": mutator.ReasonNoDifference, "pass-same-unreached-in-b": mutator.ReasonNoDifference,
+	} {
+		setFake(t, mode)
+		s, outCh := twoPackageExecutor(t, &fakeSchemaBinary{})
+		s.Start(workerpool.NewWorker(1, "w"))
+
+		if got := <-outCh; got.Status() != mutator.Lived || got.Outcome().Reason != want {
+			t.Errorf("%s: got %s (reason %q), want LIVED (reason %q)", mode, got.Status(), got.Outcome().Reason, want)
+		}
+	}
+}
+
+func TestSchemaExecutorRerunWithoutADifferenceIsFlakyForNoReason(t *testing.T) {
+	setFake(t, "fail")
+	fake := &fakeSchemaBinary{}
+	s, outCh := newTestSchemaExecutor(t, fake)
+	s.legacy.confirmKills = 1
+	s.legacy.execContext = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		if len(fake.args) == 1 {
+			t.Setenv(schemaFakeEnv, "pass-same")
+		}
+
+		return fake.execContext(ctx, name, args...)
+	}
+	s.Start(workerpool.NewWorker(1, "w"))
+
+	if got := <-outCh; got.Status() != mutator.Flaky || got.Outcome().Reason != "" {
+		t.Errorf("got %s (reason %q), want FLAKY without one", got.Status(), got.Outcome().Reason)
 	}
 }
 

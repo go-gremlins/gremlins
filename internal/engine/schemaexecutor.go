@@ -87,8 +87,9 @@ func (s *schemaExecutor) Start(w *workerpool.Worker) {
 	}
 	rerun := func() (mutator.Status, mutator.Outcome) {
 		status, outcome := all()
-		if status == mutator.NotCovered {
-			// The run it repeats reached the mutant: this is a pass.
+		if status == mutator.NotCovered || status == mutator.Lived {
+			// The run it repeats was a kill: the mutant can make a
+			// difference, and this is a pass.
 			return mutator.Lived, mutator.Outcome{}
 		}
 
@@ -164,7 +165,8 @@ type runResult struct {
 // combineRuns is the verdict over the package runs, read as one go test over
 // the same packages is: a kill first, then a binary's own timeout, then the
 // backstop, then an ERRORED run; otherwise the mutant LIVED if any run
-// reached it, and is NOT COVERED if none did, or if there were no runs.
+// reached it, without a reason if it made a difference in one of them, and is
+// NOT COVERED if none did, or if there were no runs.
 func combineRuns(results []runResult) (mutator.Status, mutator.Outcome) {
 	if len(results) == 0 {
 		return mutator.NotCovered, mutator.Outcome{Reason: mutator.ReasonNotReached}
@@ -186,7 +188,11 @@ func (r runResult) rank() int {
 	case mutator.Errored:
 		return 4
 	case mutator.Lived:
-		return 1
+		if r.outcome.Reason == mutator.ReasonNoDifference {
+			return 1
+		}
+
+		return 2
 	case mutator.NotCovered, mutator.Runnable, mutator.Skipped, mutator.NotViable, mutator.Flaky, mutator.Equivalent:
 		return 0
 	default:
@@ -197,7 +203,8 @@ func (r runResult) rank() int {
 // runOne runs one package's test binary with the mutant switched on and
 // classifies the run as the per-mutant runner does, except that a run whose
 // tests never reached the mutant says nothing about it: a pass is NOT COVERED
-// instead of LIVED, a failure ERRORED instead of KILLED.
+// instead of LIVED, a failure ERRORED instead of KILLED. A LIVED one whose
+// code always gave the original's result says so in its reason.
 func (s *schemaExecutor) runOne(overlay string, tests []string, r binaryRun) runResult {
 	m := s.legacy
 	pos := m.mutant.Position()
@@ -232,8 +239,10 @@ func (s *schemaExecutor) runOne(overlay string, tests []string, r binaryRun) run
 	procgroup.Setup(cmd)
 
 	used, err := run(ctx, cmd, m.testMemoryLimit)
-	_, statErr := os.Stat(reachFile)
+	reachInfo, statErr := os.Stat(reachFile)
 	reached := statErr == nil || out.sawReached()
+	// A file that could not be written says nothing about a difference.
+	noDifference := statErr == nil && reachInfo.Size() == 0 && !out.sawReached()
 
 	switch {
 	case err != nil && m.runCtx.Err() != nil:
@@ -261,6 +270,8 @@ func (s *schemaExecutor) runOne(overlay string, tests []string, r binaryRun) run
 		log.Errorf("test run for %s in %s refused its mutant ID: %s\n", pos, r.pkg, out.outputHead())
 
 		return runResult{status: mutator.Errored, outcome: mutator.Outcome{Reason: mutator.ReasonStartFailed, Detail: out.outputHead()}}
+	case cmd.ProcessState.ExitCode() == 0 && noDifference:
+		return runResult{status: mutator.Lived, outcome: mutator.Outcome{Reason: mutator.ReasonNoDifference}}
 	case cmd.ProcessState.ExitCode() == 0 && reached:
 		return runResult{status: mutator.Lived}
 	case cmd.ProcessState.ExitCode() == 0:

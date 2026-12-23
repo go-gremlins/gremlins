@@ -130,6 +130,26 @@ coverage instead of test efficacy, and an `ERRORED` one counts toward neither.
 A run can therefore meet a threshold, or stop on
 [`--fail-on`](index.md#fail-on), with one runner and not the other.
 
+### A mutant that never made a difference
+
+A `LIVED` mutant can mean two things: no test gave the code a value that shows the mutation, or a test did and
+nothing checked the result. With `--schemata`, Gremlins compares the mutant's result with the original's each time the
+code runs. When they were always the same, the log says so under the mutant, and its `reason` in the
+[JSON report](index.md#output) is `no_difference`:
+
+```text
+LIVED CONDITIONALS_BOUNDARY at age.go:4:9
+  its tests ran this comparison, but never with two equal values
+```
+
+A new assertion in the same tests can't kill this mutant. It needs a test with other values: here, one where both
+sides of the comparison are equal. If no value can make a difference, the mutant is equivalent.
+
+A `LIVED` mutant without this reason either made a difference that no test noticed, or is one Gremlins doesn't
+compare. It compares the results of `+`, `-`, `*`, `/` and `%`, the bitwise operators and shifts, and `<`, `<=`, `>`
+and `>=`, outside constant expressions. It doesn't compare assignments such as `+=`, `++` and `--`, loop control,
+`==` and `!=`, or `&&` and `||`, nor any mutant that ran with the per-mutant runner.
+
 ### Other differences
 
 A test can also see a difference:

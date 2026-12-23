@@ -1161,8 +1161,35 @@ func TestMutantLogNamesTheTestsASurvivingMutantSurvived(t *testing.T) {
 	testCases := map[string]struct {
 		status   mutator.Status
 		testsRun []string
+		reason   mutator.Reason
+		mt       mutator.Type
 		want     string
 	}{
+		"a boundary mutant that made no difference says which value is missing": {
+			status:   mutator.Lived,
+			testsRun: []string{"p.T1"},
+			reason:   mutator.ReasonNoDifference,
+			want: "         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n" +
+				"           not caught by: p.T1\n" +
+				"           its tests ran this comparison, but never with two equal values\n",
+		},
+		"another mutant that made no difference says so": {
+			status: mutator.Lived,
+			reason: mutator.ReasonNoDifference,
+			mt:     mutator.InvertBitwise,
+			want: "         LIVED INVERT_BITWISE at aFolder/aFile.go:12:3\n" +
+				"           its tests ran this code, but only with values that give the same result either way\n",
+		},
+		"a surviving mutant with another reason does not": {
+			status: mutator.Lived,
+			reason: mutator.ReasonCached,
+			want:   "         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n",
+		},
+		"an equivalent mutant needs no test": {
+			status: mutator.Equivalent,
+			reason: mutator.ReasonNoDifference,
+			want:   "    EQUIVALENT CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3\n",
+		},
 		"a surviving mutant says what did not catch it": {
 			status:   mutator.Lived,
 			testsRun: []string{"example.com.TestRange", "example.com/vm.TestSize"},
@@ -1199,11 +1226,16 @@ func TestMutantLogNamesTheTestsASurvivingMutantSurvived(t *testing.T) {
 			log.Init(out, &bytes.Buffer{})
 			defer log.Reset()
 
+			mt := tc.mt
+			if mt == 0 {
+				mt = mutator.ConditionalsBoundary
+			}
 			report.Mutant(stubMutant{
 				status:     tc.status,
-				mutantType: mutator.ConditionalsBoundary,
+				mutantType: mt,
 				position:   fakePosition,
 				testsRun:   tc.testsRun,
+				outcome:    mutator.Outcome{Reason: tc.reason},
 			})
 
 			if got := out.String(); got != tc.want {

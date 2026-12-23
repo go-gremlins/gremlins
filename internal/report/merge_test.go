@@ -56,6 +56,7 @@ func splitMutants() []mutator.Mutator {
 			id: "calc/a.go:F:ARITHMETIC_BASE#1", pkg: "example.com/calc", function: "F",
 			status: mutator.Lived, mutantType: mutator.ArithmeticBase, position: newPosition("a.go", 4, 12),
 			originSnippet: []byte("x + y\n"), mutatedSnippet: []byte("x - y\n"), testsRun: []string{"example.com/calc.TestF"},
+			outcome: mutator.Outcome{Reason: mutator.ReasonNoDifference},
 		},
 		stubMutant{
 			id: "calc/b.go:G:ARITHMETIC_BASE#1", pkg: "example.com/calc", function: "G",
@@ -243,6 +244,7 @@ func TestMergedMutantsAreLogged(t *testing.T) {
 	}
 
 	for _, want := range []string{
+		"its tests ran this code, but only with values that give the same result either way\n",
 		"KILLED CONDITIONALS_NEGATION at a.go:10:3 [calc/a.go:F:CONDITIONALS_NEGATION#1]\n",
 		"LIVED ARITHMETIC_BASE at a.go:12:4 [calc/a.go:F:ARITHMETIC_BASE#1]\n",
 		"not caught by: example.com/calc.TestF\n",

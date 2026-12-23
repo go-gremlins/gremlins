@@ -61,7 +61,7 @@ func TestSchemaMatchesPlain(t *testing.T) {
 			}
 			t.Run("id0", func(t *testing.T) {
 				t.Parallel()
-				got, reached := runSchema(t, h.Schema, 0)
+				got, reached, _ := runSchema(t, h.Schema, 0)
 				if !bytes.Equal(got, original) {
 					t.Errorf("the schema without a mutant printed\n%s\nthe original printed\n%s", got, original)
 				}
@@ -77,12 +77,12 @@ func TestSchemaMatchesPlain(t *testing.T) {
 						t.Parallel()
 						want := runFixture(t, m.Plain)
 						silent[i] = bytes.Equal(want, original)
-						got, reached := runSchema(t, h.Schema, m.ID)
+						got, _, differs := runSchema(t, h.Schema, m.ID)
 						if !bytes.Equal(got, want) {
 							t.Errorf("the schema printed\n%s\nthe plain mutant printed\n%s", got, want)
 						}
-						if !reached && !bytes.Equal(got, original) {
-							t.Error("the mutant changed the output without reporting its site reached")
+						if !differs && !bytes.Equal(got, original) {
+							t.Error("the mutant changed the output without reporting a difference at its site")
 						}
 					})
 				}
@@ -169,14 +169,15 @@ func runFixture(t *testing.T, bin string, env ...string) []byte {
 }
 
 // runSchema runs the schema binary bin with mutant id switched on, and
-// returns its output and whether it reported the mutant's site reached.
-func runSchema(t *testing.T, bin string, id int) ([]byte, bool) {
+// returns its output, whether it reported the mutant's site reached, and
+// whether it reported a difference there.
+func runSchema(t *testing.T, bin string, id int) ([]byte, bool, bool) {
 	t.Helper()
 	reach := filepath.Join(t.TempDir(), "reached")
 	out := runFixture(t, bin, "GREMLINS_MUTANT="+strconv.Itoa(id), "GREMLINS_REACHED="+reach)
-	_, err := os.Stat(reach)
+	info, err := os.Stat(reach)
 
-	return out, err == nil
+	return out, err == nil, err == nil && info.Size() > 0
 }
 
 var panicMessage = regexp.MustCompile(`panic: [^\n|]*`)
