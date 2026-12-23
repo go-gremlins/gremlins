@@ -2480,6 +2480,18 @@ time, or to prune by age: a missing entry is a miss. A run that crashed can leav
 temporary files, which can go too.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--cache-dir<span class="o">=</span><span class="s2">"</span><span class="nv">$HOME</span><span class="s2">/.cache/gremlins"</span>
 </code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">Tip</p>
+<p>When you run Gremlins again and again on your machine, for example while you write tests for <code>LIVED</code> mutants, add
+<a href="#confirm-kills"><code>--confirm-kills</code></a> so that kills are kept too:</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--cache-dir<span class="o">=</span><span class="s2">"</span><span class="nv">$HOME</span><span class="s2">/.cache/gremlins"</span><span class="w"> </span>--confirm-kills<span class="o">=</span><span class="m">1</span>
+</code></pre></div>
+<p>The first run is slower, because it tests every kill twice. A later one tests again only the mutants of the packages
+you changed and of those that depend on them, and the mutants whose verdict is never kept, such as timed-out ones.
+Without <code>--confirm-kills</code> only <code>LIVED</code> verdicts are kept, which saves little when your tests kill most mutants.</p>
+<p>A variable that differs from one terminal to the next, such as <code>TERM_SESSION_ID</code>, makes every lookup miss: name it
+in <a href="#cache-env-ignore"><code>--cache-env-ignore</code></a>.</p>
+</div>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>The timeout is not part of the key, so a kept verdict is the one reached under the run that
