@@ -17,6 +17,7 @@
 package coverage_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -170,4 +171,92 @@ func TestAMapThatCannotBeKeptIsStillServed(t *testing.T) {
 	if want := "cannot write the test map cache for example.com/calc"; !strings.Contains(there.out.String(), want) {
 		t.Errorf("want %q in the log, got:\n%s", want, there.out)
 	}
+}
+
+// The maps of checkouts in a new directory each time don't pile up, and equal
+// ones take the space of one.
+func TestOldCheckoutsMapsAreForgotten(t *testing.T) {
+	first := newCacheHarness(t)
+	first.buildCalc("TestTestMapHelperProcess", calcBuiltHere)
+	file := first.cacheFile("example.com/calc")
+	checkouts := filepath.Dir(filepath.Dir(file))
+	for i := range 12 {
+		mapped := time.Now().Add(-time.Duration(i+1) * time.Hour)
+		old := filepath.Join(checkouts, fmt.Sprintf("old%02d", i), filepath.Base(file))
+		if err := os.MkdirAll(filepath.Dir(old), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(old, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(old, mapped, mapped); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A directory that also holds another package's map stays.
+	other := filepath.Join(checkouts, "old11", "other.json")
+	if err := os.WriteFile(other, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	left := func() []string {
+		t.Helper()
+		files, err := filepath.Glob(filepath.Join(checkouts, "old*", filepath.Base(file)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, f := range files {
+			files[i] = filepath.Base(filepath.Dir(f))
+		}
+
+		return files
+	}
+
+	// Beside the second checkout, the first one's map is the latest.
+	second := first.elsewhere()
+	second.buildCalc("TestTestMapHelperProcess", calcBuiltThere)
+	second.wantRun()
+	want := []string{"old00", "old01", "old02", "old03", "old04", "old05", "old06", "old07", "old08"}
+	if got := left(); !slices.Equal(got, want) {
+		t.Errorf("after a shared map, kept %v, want %v", got, want)
+	}
+	if _, err := os.Stat(filepath.Join(checkouts, "old10")); !os.IsNotExist(err) {
+		t.Errorf("want the empty directory gone, got %v", err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Errorf("want the other package's map kept, got %v", err)
+	}
+	files, err := filepath.Glob(filepath.Join(checkouts, "*", filepath.Base(file)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sameAsFirst int
+	for _, f := range files {
+		if sameFile(t, file, f) {
+			sameAsFirst++
+		}
+	}
+	if sameAsFirst != 2 {
+		t.Errorf("want one file for the two checkouts, got it %d times", sameAsFirst)
+	}
+
+	third := first.elsewhere()
+	third.edit("calc/testdata/in.txt", "new\n")
+	third.buildCalc("TestTestMapHelperProcess", calcBuiltThere)
+	if got := left(); !slices.Equal(got, want[:8]) {
+		t.Errorf("after a new map, kept %v, want %v", got, want[:8])
+	}
+}
+
+func sameFile(t *testing.T, a, b string) bool {
+	t.Helper()
+	infoA, err := os.Stat(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	infoB, err := os.Stat(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return os.SameFile(infoA, infoB)
 }

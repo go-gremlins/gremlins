@@ -1340,7 +1340,8 @@ The map keeps one file per package of each module checkout, so a run scoped to o
 the rest of the map. A checkout with no current map of a package starts from the one another
 checkout of the module made last, if they keep their maps in the same directory, so a new clone,
 worktree or CI runner doesn't map unchanged code again. With `--cross-package` or `--coverpkg`,
-only builds with `-trimpath` in `GOFLAGS` can share one. A package is re-mapped only when what its test binary is built from or a file
+only builds with `-trimpath` in `GOFLAGS` can share one. Of each package, the directory keeps
+this checkout's map and the latest ten of the others. A package is re-mapped only when what its test binary is built from or a file
 under its `testdata` directory
 changes. On an unchanged tree the map costs one `go env` and two `go list` for the run, then a
 parse of each package's files and a hash of its in-module dependencies, embedded files and
