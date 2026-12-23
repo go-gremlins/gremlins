@@ -206,7 +206,8 @@ func (r runResult) rank() int {
 //
 // -test.failfast starts no test after a failure, but lets the parallel ones
 // already running finish. With stopAtFirstFailure the binary is killed instead,
-// once the mutant was reached: nothing they could do changes the verdict.
+// once the mutant was reached: nothing they could do changes the verdict. Only
+// a TestMain that exits 0 after a failure could, which the docs warn of.
 func (s *schemaExecutor) runOne(overlay string, tests []string, r binaryRun) runResult {
 	m := s.legacy
 	pos := m.mutant.Position()

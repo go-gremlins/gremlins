@@ -1201,8 +1201,14 @@ after one. The parallel tests already running still finish, though, so a
 package with slow parallel tests takes as long as the slowest of them for
 every mutant killed. With this flag and [`--schemata`](#schemata), Gremlins
 kills the test binary as soon as a test fails and the mutant's code has run.
-The statuses don't change, and `killed_by` in the [JSON report](#output) names
-only the test that failed first.
+The statuses don't change, bar the exception below, and `killed_by` in the
+[JSON report](#output) names only the test that failed first.
+
+The exception is a package whose `TestMain` can exit 0 after a test failed,
+because it ends with `os.Exit(0)` or runs the tests again. Without the flag such
+a mutant is `LIVED`; with it the first failure makes it `KILLED`. Leave the flag
+off for such a package. A `TestMain` that passes on what `m.Run()` returns, or
+just calls it, is not affected.
 
 The tests that were still running get no chance to clean up: their `Cleanup`
 functions and deferred calls don't run. Leave the flag off if that would leave
