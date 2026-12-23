@@ -254,16 +254,12 @@ func (t schemaTargets) testPkgs(pkg string) []string {
 	return t.pkgs[pkg]
 }
 
-// runTimeout is the -test.timeout of a schema binary running tests of pkg, the
-// one the per-mutant runner gives them: the package's timeout, narrowed to the
-// selected tests' time, or the whole run's when the package has none. That one
-// is never narrowed: under --mutant there is no rule to narrow it with.
+// runTimeout is the -test.timeout of a schema binary running tests of pkg: the
+// one the per-mutant runner gives a run of them.
 func (m *mutantExecutor) runTimeout(pkg string, tests []string) time.Duration {
-	if d := m.pkgTimeouts[pkg]; d > 0 {
-		return m.selectedTimeout(pkg, tests, d)
-	}
+	timeout, _ := m.timeout(testRun{pkgs: []string{pkg}, tests: tests})
 
-	return m.testExecutionTime
+	return timeout
 }
 
 // schemaNullRun is Prepare's null run: each binary runs, with no mutant
