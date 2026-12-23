@@ -567,19 +567,18 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 	// The workers share the module, so a suite that writes into it could
 	// collide with itself.
 	before := moduleSnapshot(mod.Root, workDir, cacheDir)
-	cProfile, err := c.Run()
+	cProfile, testMap, deferred, err := gather(c, sel)
 	if err != nil {
-		return report.Results{}, fmt.Errorf("failed to gather coverage: %w", err)
+		return report.Results{}, err
 	}
 
 	if graph != nil {
 		opts = append(opts, engine.WithDependents(graph))
 	}
-	testMap, covered, err := testSelection(c, cProfile.Profile)
-	if err != nil {
-		return report.Results{}, err
-	}
+	covered := cProfile.Profile
 	if testMap != nil {
+		// Widen the profile rather than replace it, so unmapped packages stay runnable.
+		covered = coverage.Merge(covered, testMap.Union())
 		opts = append(opts, engine.WithTestSelection(testMap))
 	}
 	if sel.ids != nil && !mapsAll(testMap, mod, sel.dirs) {
@@ -587,7 +586,16 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		// mutants' tests reach, so each is tested.
 		covered = nil
 	}
-	guardWorkers(before.Changed(moduleSnapshot(mod.Root, workDir, cacheDir)))
+	guard := func() { guardWorkers(before.Changed(moduleSnapshot(mod.Root, workDir, cacheDir))) }
+	if deferred {
+		cProfile.BaselineUnverified = "the test map stood in for the coverage run, and no mutant was tested"
+		opts = append(opts, engine.WithBaseline(c.CheckTests, func() {
+			cProfile.BaselineUnverified = ""
+			guard()
+		}))
+	} else {
+		guard()
+	}
 
 	wdDealer := workdir.NewCachedDealer(workDir)
 	defer wdDealer.Clean()
@@ -612,6 +620,9 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 	// clears the status lines.
 	defer stop()
 	results := mut.Run(ctx)
+	if results.BaselineErr != nil {
+		return report.Results{}, fmt.Errorf("failed to check the tests before the mutants: %w", results.BaselineErr)
+	}
 	if hits, stores, ok := jDealer.CacheStats(); ok {
 		log.Infof("verdict cache: %d verdict(s) reused, %d stored\n", hits, stores)
 	}
@@ -720,11 +731,28 @@ func mapsAll(testMap *coverage.TestMap, mod gomodule.GoModule, dirs []string) bo
 	return true
 }
 
-// testSelection builds the test map when --test-selection is on and returns it
-// with the profile widened by what the map saw.
-func testSelection(c *coverage.Coverage, profile coverage.Profile) (*coverage.TestMap, coverage.Profile, error) {
+// gather runs the coverage of the unmutated tests and, when --test-selection is
+// on, builds the test map. When the map can stand in for coverage, the last
+// result says that nothing has shown yet that its tests pass.
+func gather(c *coverage.Coverage, sel mutantSelection) (coverage.Result, *coverage.TestMap, bool, error) {
+	if mapStandsIn(sel) {
+		testMap, err := buildTestMap(c)
+		if err != nil {
+			return coverage.Result{}, nil, false, err
+		}
+		res, deferred, err := c.RunBeside(testMap)
+		if err != nil {
+			return coverage.Result{}, nil, false, fmt.Errorf("failed to gather coverage: %w", err)
+		}
+
+		return res, testMap, deferred, nil
+	}
+	res, err := c.Run()
+	if err != nil {
+		return coverage.Result{}, nil, false, fmt.Errorf("failed to gather coverage: %w", err)
+	}
 	if !configuration.Get[bool](configuration.UnleashTestSelectionKey) {
-		return nil, profile, nil
+		return res, nil, false, nil
 	}
 	if configuration.Get[bool](configuration.UnleashIntegrationMode) {
 		// Integration mode runs the whole module for every mutant. Say so only
@@ -733,14 +761,45 @@ func testSelection(c *coverage.Coverage, profile coverage.Profile) (*coverage.Te
 			log.Infoln("test-selection has no effect in integration mode: every mutant runs the whole module")
 		}
 
-		return nil, profile, nil
+		return res, nil, false, nil
 	}
+	testMap, err := buildTestMap(c)
+
+	return res, testMap, false, err
+}
+
+func buildTestMap(c *coverage.Coverage) (*coverage.TestMap, error) {
 	testMap, err := c.BuildTestMap()
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to map tests to the code they execute: %w", err)
+		return nil, fmt.Errorf("failed to map tests to the code they execute: %w", err)
 	}
-	// Widen the profile rather than replace it, so unmapped packages stay runnable.
-	return testMap, coverage.Merge(profile, testMap.Union()), nil
+
+	return testMap, nil
+}
+
+// mapStandsIn reports whether the test map can stand in for the coverage run:
+// --schemata runs the tests once with no mutant, which is the other thing a
+// coverage run is for. With --cross-package, --coverpkg and integration mode a
+// package is covered by other packages' tests too, and a profile that is given
+// or to be saved is about the coverage run itself. --mutant has none.
+func mapStandsIn(sel mutantSelection) bool {
+	for _, key := range []string{configuration.UnleashSchemataKey, configuration.UnleashTestSelectionKey} {
+		if !configuration.Get[bool](key) {
+			return false
+		}
+	}
+	for _, key := range []string{configuration.UnleashIntegrationMode, configuration.UnleashCrossPackageKey} {
+		if configuration.Get[bool](key) {
+			return false
+		}
+	}
+	for _, key := range []string{configuration.UnleashCoverPkgKey, configuration.UnleashCoverageProfileKey, configuration.UnleashCoverageProfileOutKey} {
+		if configuration.Get[string](key) != "" {
+			return false
+		}
+	}
+
+	return len(sel.ids) == 0
 }
 
 func setFlagsOnCmd(cmd *cobra.Command) error {

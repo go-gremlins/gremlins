@@ -776,12 +776,12 @@ func TestTestSelection(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(wd) })
 	mod := gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."}
 	clamp := token.Position{Filename: "vm/vm.go", Line: 5, Column: 3}
-	given := coverage.Profile{"other.go": {{StartLine: 1, EndLine: 2}}}
 
 	testCases := map[string]struct {
-		settings    map[string]any
-		wantOption  bool
-		wantCovered bool
+		settings     map[string]any
+		wantMap      bool
+		wantCovered  bool
+		wantDeferred bool
 	}{
 		"turned off": {
 			settings: map[string]any{configuration.UnleashTestSelectionKey: false},
@@ -792,15 +792,22 @@ func TestTestSelection(t *testing.T) {
 				configuration.UnleashIntegrationMode:  true,
 			},
 		},
-		// Only the root package's test executes Clamp, so the plain profile
-		// misses it and the map adds it.
-		"widens the profile with what other packages' tests execute": {
+		// Only the root package's test executes Clamp.
+		"maps what other packages' tests execute": {
 			settings: map[string]any{
 				configuration.UnleashTestSelectionKey: true,
 				configuration.UnleashCrossPackageKey:  true,
 			},
-			wantOption:  true,
+			wantMap:     true,
 			wantCovered: true,
+		},
+		"with --schemata the map stands in for the coverage run": {
+			settings: map[string]any{
+				configuration.UnleashTestSelectionKey: true,
+				configuration.UnleashSchemataKey:      true,
+			},
+			wantMap:      true,
+			wantDeferred: true,
 		},
 	}
 	for name, tc := range testCases {
@@ -811,18 +818,18 @@ func TestTestSelection(t *testing.T) {
 			defer viper.Reset()
 
 			c := coverage.New(t.TempDir(), mod, coverage.WithTestMapCacheDir(t.TempDir()))
-			opt, covered, err := testSelection(c, given)
+			res, testMap, deferred, err := gather(c, mutantSelection{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := opt != nil; got != tc.wantOption {
-				t.Errorf("want an executor option %v, got %v", tc.wantOption, got)
+			if got := testMap != nil; got != tc.wantMap {
+				t.Fatalf("want a test map %v, got %v", tc.wantMap, got)
 			}
-			if got := covered.IsCovered(clamp); got != tc.wantCovered {
+			if got := testMap != nil && testMap.Union().IsCovered(clamp); got != tc.wantCovered {
 				t.Errorf("want Clamp covered %v, got %v", tc.wantCovered, got)
 			}
-			if !covered.IsCovered(token.Position{Filename: "other.go", Line: 1}) {
-				t.Error("the given profile must be kept")
+			if deferred != tc.wantDeferred || res.Elapsed == 0 {
+				t.Errorf("deferred = %v with %s elapsed, want %v and some time", deferred, res.Elapsed, tc.wantDeferred)
 			}
 		})
 	}
@@ -856,8 +863,15 @@ func TestTestSelectionInIntegrationModeSpeaksOnlyWhenAsked(t *testing.T) {
 			}
 			viper.Set(configuration.UnleashIntegrationMode, true)
 
-			c := coverage.New(t.TempDir(), gomodule.GoModule{Root: t.TempDir()})
-			if _, _, err := testSelection(c, coverage.Profile{}); err != nil {
+			root := t.TempDir()
+			for name, content := range map[string]string{"go.mod": "module example.com\n\ngo 1.21\n", "a.go": "package a\n"} {
+				if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Chdir(root)
+			c := coverage.New(t.TempDir(), gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."})
+			if _, _, _, err := gather(c, mutantSelection{}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -870,6 +884,7 @@ func TestTestSelectionInIntegrationModeSpeaksOnlyWhenAsked(t *testing.T) {
 
 func TestTestSelectionFailsOutsideAModule(t *testing.T) {
 	viper.Set(configuration.UnleashTestSelectionKey, true)
+	viper.Set(configuration.UnleashSchemataKey, true)
 	defer viper.Reset()
 	wd, err := os.Getwd()
 	if err != nil {
@@ -879,9 +894,107 @@ func TestTestSelectionFailsOutsideAModule(t *testing.T) {
 	// Registered after the temp dirs, so it runs first: Windows cannot remove
 	// the directory a test is still in.
 	t.Cleanup(func() { _ = os.Chdir(wd) })
-	_, _, err = testSelection(c, coverage.Profile{})
-	if err == nil || !strings.Contains(err.Error(), "map tests") {
+	_, testMap, _, err := gather(c, mutantSelection{})
+	if testMap != nil || err == nil || !strings.Contains(err.Error(), "map tests") {
 		t.Errorf("want an error about mapping tests, got %v", err)
+	}
+}
+
+func TestMapStandsIn(t *testing.T) {
+	testCases := map[string]struct {
+		set  map[string]any
+		sel  mutantSelection
+		want bool
+	}{
+		"with --schemata and --test-selection": {want: true},
+		"not without --schemata":               {set: map[string]any{configuration.UnleashSchemataKey: false}},
+		"not without --test-selection":         {set: map[string]any{configuration.UnleashTestSelectionKey: false}},
+		"not in integration mode":              {set: map[string]any{configuration.UnleashIntegrationMode: true}},
+		"not with --cross-package":             {set: map[string]any{configuration.UnleashCrossPackageKey: true}},
+		"not with --coverpkg":                  {set: map[string]any{configuration.UnleashCoverPkgKey: "./..."}},
+		"not with a profile given":             {set: map[string]any{configuration.UnleashCoverageProfileKey: "c.out"}},
+		"not with a profile to save":           {set: map[string]any{configuration.UnleashCoverageProfileOutKey: "c.out"}},
+		"not with --mutant":                    {sel: mutantSelection{ids: []string{"a.go:A:ARITHMETIC_BASE#1"}}},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			viper.Set(configuration.UnleashSchemataKey, true)
+			viper.Set(configuration.UnleashTestSelectionKey, true)
+			defer viper.Reset()
+			for k, v := range tc.set {
+				viper.Set(k, v)
+			}
+			if got := mapStandsIn(tc.sel); got != tc.want {
+				t.Errorf("mapStandsIn = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// With the map saved by an earlier run, the tests are still checked before the
+// mutants: ones that now fail end the run, and ones that write into the module
+// leave it one worker.
+func TestRunChecksTheTestsTheMapStoodInFor(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod":       "module example.com/calc\n\ngo 1.21\n",
+		"calc.go":      "package calc\n\nfunc Add(a, b int) int { return a + b }\n",
+		"calc_test.go": "package calc\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestAdd(t *testing.T) {\n\tif os.Getenv(\"CALC_WRITES\") != \"\" {\n\t\t_ = os.WriteFile(\"golden.txt\", nil, 0o600)\n\t}\n\tif os.Getenv(\"CALC_RED\") != \"\" || Add(1, 2) != 3 {\n\t\tt.Fatal(\"Add\")\n\t}\n}\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(root)
+	maps := t.TempDir()
+	testCases := []struct {
+		name           string
+		env            string
+		dryRun         bool
+		wantErr        bool
+		wantWorkers    int
+		wantUnverified bool
+	}{
+		{name: "no saved map", wantWorkers: 2},
+		{name: "a saved map", wantWorkers: 2},
+		{name: "nothing is checked in a dry run", env: "CALC_RED", dryRun: true, wantWorkers: 2, wantUnverified: true},
+		{name: "tests that fail now", env: "CALC_RED", wantErr: true, wantWorkers: 2},
+		{name: "tests that write into the module", env: "CALC_WRITES", wantWorkers: 1},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.env != "" {
+				t.Setenv(tc.env, "1")
+			}
+			for k, v := range map[string]any{
+				configuration.UnleashWorkersKey: 2, configuration.UnleashSchemataKey: true, configuration.UnleashTestSelectionKey: true,
+				configuration.UnleashTestMapDirKey: maps, configuration.UnleashDryRunKey: tc.dryRun,
+				configuration.MutantTypeEnabledKey(mutator.ArithmeticBase): true,
+			} {
+				viper.Set(k, v)
+			}
+			defer viper.Reset()
+			mod, err := gomodule.Init(".")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			results, err := run(context.Background(), mod, t.TempDir(), mutantSelection{})
+
+			if _, ok := errors.AsType[*coverage.BaselineError](err); ok != tc.wantErr || (err != nil) != tc.wantErr {
+				t.Fatalf("want a baseline error %v, got %v", tc.wantErr, err)
+			}
+			if got := configuration.Get[int](configuration.UnleashWorkersKey); got != tc.wantWorkers {
+				t.Errorf("workers = %d, want %d", got, tc.wantWorkers)
+			}
+			if got := results.BaselineUnverified != ""; got != tc.wantUnverified {
+				t.Errorf("baseline unverified = %q, want one %v", results.BaselineUnverified, tc.wantUnverified)
+			}
+			if !tc.wantErr && !tc.dryRun && (len(results.Mutants) != 1 || results.Mutants[0].Status() != mutator.Killed) {
+				t.Errorf("want the one mutant KILLED, got %v", results.Mutants)
+			}
+		})
 	}
 }
 

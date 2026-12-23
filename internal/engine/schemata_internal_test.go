@@ -742,7 +742,7 @@ func TestSchemaExecutorsRouteEachMutant(t *testing.T) {
 		mod: gomodule.GoModule{Name: "example.com", Root: "."}, wdDealer: workdir.NewCachedDealer(t.TempDir()),
 		prepare: prepare, schemata: true, schemataBuildTimeout: 3 * time.Minute,
 	}
-	newExecutor := d.schemaExecutors(t.Context(), []mutator.Mutator{placed, notCovered, red, netted, redElsewhere})
+	newExecutor, _ := d.schemaExecutors(t.Context(), []mutator.Mutator{placed, notCovered, red, netted, redElsewhere})
 	if gotBuildTimeout != 3*time.Minute {
 		t.Errorf("Prepare got build timeout %s, want --schemata-build-timeout's 3m", gotBuildTimeout)
 	}
@@ -792,7 +792,7 @@ func TestSchemaExecutorsPrepareNothingWhenNothingIsBuilt(t *testing.T) {
 			log.Reset()
 			log.Init(&out, &out)
 			defer log.Reset()
-			newExecutor := d.schemaExecutors(t.Context(), []mutator.Mutator{m})
+			newExecutor, _ := d.schemaExecutors(t.Context(), []mutator.Mutator{m})
 			if _, ok := newExecutor(m, nil, &sync.WaitGroup{}).(*mutantExecutor); !ok {
 				t.Error("the mutant does not go through go test")
 			}
@@ -825,7 +825,8 @@ func TestSchemaExecutorsWithoutAWorkDirectoryGoThroughGoTest(t *testing.T) {
 		},
 	}
 	m := schemaTestMutant(t)
-	if _, ok := d.schemaExecutors(t.Context(), []mutator.Mutator{m})(m, nil, &sync.WaitGroup{}).(*mutantExecutor); !ok {
+	newExecutor, _ := d.schemaExecutors(t.Context(), []mutator.Mutator{m})
+	if _, ok := newExecutor(m, nil, &sync.WaitGroup{}).(*mutantExecutor); !ok {
 		t.Error("the mutant does not go through go test")
 	}
 }
@@ -835,6 +836,7 @@ func TestSchemaExecutorsWithoutAWorkDirectoryGoThroughGoTest(t *testing.T) {
 type schemaDealerStub struct {
 	summary string
 	built   []mutator.Mutator
+	err     error
 	on      bool
 }
 
@@ -846,12 +848,12 @@ func (d *schemaDealerStub) NewExecutor(mut mutator.Mutator, outCh chan<- mutator
 
 func (d *schemaDealerStub) schemataOn() bool { return d.on }
 
-func (d *schemaDealerStub) schemaExecutors(_ context.Context, all []mutator.Mutator) newExecutorFunc {
+func (d *schemaDealerStub) schemaExecutors(_ context.Context, all []mutator.Mutator) (newExecutorFunc, error) {
 	d.built = all
 
 	return func(mut mutator.Mutator, outCh chan<- mutator.Mutator, wg *sync.WaitGroup) workerpool.Executor {
 		return statusExecutor{mut: mut, outCh: outCh, wg: wg, status: mutator.Lived}
-	}
+	}, d.err
 }
 
 type statusExecutor struct {
@@ -906,6 +908,124 @@ func TestExecuteTestsUnderSchemataStopsWaitingWhenTheRunEnds(t *testing.T) {
 	cancel()
 	if res := mu.executeTests(ctx); len(res.Mutants) != 0 || d.built != nil {
 		t.Errorf("judged %d and built %d mutants of an interrupted run", len(res.Mutants), len(d.built))
+	}
+}
+
+func TestExecuteTestsStopsWhenTheUnmutatedTestsFail(t *testing.T) {
+	stream := make(chan mutator.Mutator, 1)
+	stream <- schemaTestMutant(t)
+	close(stream)
+	want := errors.New("red")
+	mu := Engine{mutantStream: stream, jDealer: &schemaDealerStub{on: true, err: want}, progress: noProgress{}, logger: report.NewLogger()}
+	if res := mu.executeTests(t.Context()); !errors.Is(res.BaselineErr, want) || len(res.Mutants) != 0 {
+		t.Errorf("got %v and %d judged mutants, want %v and none", res.BaselineErr, len(res.Mutants), want)
+	}
+}
+
+// The tests of a mutant that is not in the schema build are checked through go
+// test, unless a null run has passed them.
+func TestSchemaExecutorsCheckTheBaseline(t *testing.T) {
+	red := errors.New("red")
+	testCases := map[string]struct {
+		set      func(d *MutantExecutorDealer)
+		nullRun  string
+		checkErr error
+		want     []string
+		wantDone bool
+	}{
+		"a null run that failed":         {nullRun: "fail", want: []string{"example.com/a"}, wantDone: true},
+		"a null run that passed":         {nullRun: "pass", wantDone: true},
+		"no null run":                    {want: []string{"example.com/a"}, wantDone: true},
+		"tests that fail":                {want: []string{"example.com/a"}, checkErr: red},
+		"nothing is tested in a dry run": {set: func(d *MutantExecutorDealer) { d.dryRun = true }},
+		"nowhere to build": {
+			set: func(d *MutantExecutorDealer) {
+				d.wdDealer = workdir.NewCachedDealer(filepath.Join(t.TempDir(), "missing"))
+			},
+			want: []string{"example.com/a"}, wantDone: true,
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			setFake(t, tc.nullRun)
+			root := t.TempDir()
+			var checked []string
+			done := false
+			d := &MutantExecutorDealer{
+				mod: gomodule.GoModule{Name: "example.com", Root: root}, wdDealer: workdir.NewCachedDealer(t.TempDir()),
+				execContext: (&fakeSchemaBinary{}).execContext, testExecutionTime: time.Minute,
+				baselineCheck: func(pkg string, tests []string) error {
+					if len(tests) != 0 {
+						t.Errorf("want the whole suite checked without a test map, got %v", tests)
+					}
+					checked = append(checked, pkg)
+
+					return tc.checkErr
+				},
+				baselineDone: func() { done = true },
+				prepare: func(_ context.Context, _ gomodule.GoModule, _, _ string, runnable []mutator.Mutator, _ func(string) []string,
+					_, _ time.Duration, nullRun schemata.NullRunFunc,
+				) (schemata.Plan, error) {
+					if tc.nullRun != "" {
+						_ = nullRun(&schemata.Build{Overlay: "overlay.json"}, "a.test", filepath.Join(root, "a"))
+					}
+
+					return schemata.Plan{Netted: []schemata.NetEntry{{Mutator: runnable[0], Reason: "r"}}}, nil
+				},
+			}
+			if err := os.Mkdir(filepath.Join(root, "a"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if tc.set != nil {
+				tc.set(d)
+			}
+			_, err := d.schemaExecutors(t.Context(), []mutator.Mutator{schemaTestMutant(t)})
+			if !errors.Is(err, tc.checkErr) || !slices.Equal(checked, tc.want) || done != tc.wantDone {
+				t.Errorf("got error %v, checked %v, done %v; want %v, %v, %v", err, checked, done, tc.checkErr, tc.want, tc.wantDone)
+			}
+		})
+	}
+}
+
+func TestCheckBaselineSkipsOnlyThePackagesThatPassed(t *testing.T) {
+	a, b := schemaTestMutant(t), schemaTestMutant(t)
+	b.pkg = "example.com/b"
+	var checked []string
+	d := &MutantExecutorDealer{
+		mod: gomodule.GoModule{Name: "example.com", Root: "."}, wdDealer: workdir.NewCachedDealer(t.TempDir()),
+		baselineCheck: func(pkg string, _ []string) error {
+			checked = append(checked, pkg)
+
+			return nil
+		},
+		baselineDone: func() {},
+	}
+	if err := d.checkBaseline(d.mod, []mutator.Mutator{a, b}, map[string]bool{"example.com/a": true}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"example.com/b"}; !slices.Equal(checked, want) {
+		t.Errorf("checked %v, want %v", checked, want)
+	}
+}
+
+func TestSchemaExecutorsDoNotCheckAPlacedMutantsTestsAgain(t *testing.T) {
+	m, done := schemaTestMutant(t), false
+	d := &MutantExecutorDealer{
+		mod: gomodule.GoModule{Name: "example.com", Root: "."}, wdDealer: workdir.NewCachedDealer(t.TempDir()),
+		baselineCheck: func(pkg string, _ []string) error {
+			t.Errorf("checked %s", pkg)
+
+			return nil
+		},
+		baselineDone: func() { done = true },
+		prepare: func(context.Context, gomodule.GoModule, string, string, []mutator.Mutator, func(string) []string,
+			time.Duration, time.Duration, schemata.NullRunFunc,
+		) (schemata.Plan, error) {
+			return schemata.Plan{Placed: []schemata.Placed{{Mutator: m, ID: 1}}}, nil
+		},
+	}
+	if _, err := d.schemaExecutors(t.Context(), []mutator.Mutator{m}); err != nil || !done {
+		t.Errorf("got error %v and done %v, want none and true", err, done)
 	}
 }
 

@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -310,6 +311,52 @@ func (c *Coverage) Run() (Result, error) {
 	return Result{Profile: profile, PackageElapsed: pkgElapsed, Elapsed: elapsed}, nil
 }
 
+// buildTime is what RunBeside adds, for the build, to the times the test map
+// recorded: they are the tests' alone, and the time of a coverage run is not.
+const buildTime = 5 * time.Second
+
+// RunBeside is Run for a run that has a test map: the tests of a package it
+// maps, whose times it knows, are not run. The map says what they cover and how
+// long they take, but one from the cache does not show that they pass now, so
+// the caller runs, with CheckTests or otherwise, the ones it needs. The second
+// result reports whether there are any such packages.
+func (c *Coverage) RunBeside(tm *TestMap) (Result, bool, error) {
+	elapsed, rest := tm.suiteTimes()
+	if len(elapsed) == 0 {
+		res, err := c.Run()
+
+		return res, false, err
+	}
+	res := Result{}
+	if len(rest) > 0 {
+		var err error
+		if res, err = WithCoverageOf(rest...)(c).Run(); err != nil {
+			return Result{}, false, err
+		}
+	}
+	log.Infof("The test map stands in for the coverage run of %d of %d packages\n", len(elapsed), len(elapsed)+len(rest))
+	res.Elapsed += buildTime
+	for _, d := range elapsed {
+		res.Elapsed += d
+	}
+	maps.Copy(elapsed, res.PackageElapsed)
+	res.PackageElapsed = elapsed
+
+	return res, true, nil
+}
+
+// CheckTests runs tests of pkg, or all of them when it names none, on the
+// unmutated code. Its error is a *BaselineError when they do not pass.
+func (c *Coverage) CheckTests(pkg string, tests []string) error {
+	args := []string{"-vet=off"}
+	if len(tests) > 0 {
+		args = append(args, "-run", "^("+strings.Join(tests, "|")+")$")
+	}
+	_, err := c.goTest(append(args, pkg))
+
+	return err
+}
+
 // coverageTargets is what the coverage run tests: the scanned path, or the
 // packages in it that WithCoverageOf names.
 func (c *Coverage) coverageTargets() ([]string, error) {
@@ -510,23 +557,34 @@ func (c *Coverage) executeCoverage(targets []string) (time.Duration, []byte, err
 	// from. Go's test cache is a result cache: it keeps the pass/fail answer and
 	// discards the duration, so without -count=1 every run after the first measures a
 	// cache replay instead of the suite. -count=1 is the same single pass as the
-	// default; naming it makes the run ineligible for the cache. -json=false and
-	// -v=false keep, over a GOFLAGS that sets them, the text output in which
-	// go test drops a passing test's own lines.
-	args := []string{"test", "-count=1", "-json=false", "-v=false"}
-	if c.buildTags != "" {
-		args = append(args, "-tags", c.buildTags)
-	}
+	// default; naming it, as goTest does, makes the run ineligible for the cache.
+	var args []string
 	if c.coverPkg != "" {
 		args = append(args, "-coverpkg", c.coverPkg)
 	}
 
 	args = append(args, "-cover", "-coverprofile", c.filePath())
 	args = append(args, targets...)
-	cmd := c.cmdContext("go", args...)
 
 	start := time.Now()
-	out, err := cmd.CombinedOutput()
+	out, err := c.goTest(args)
+	if err != nil {
+		return 0, nil, err
+	}
+
+	return time.Since(start), out, nil
+}
+
+// goTest runs the unmutated tests. The error of tests that fail, or that do not
+// build, is a *BaselineError.
+func (c *Coverage) goTest(rest []string) ([]byte, error) {
+	// -json=false and -v=false keep, over a GOFLAGS that sets them, the text
+	// output in which go test drops a passing test's own lines.
+	args := []string{"test", "-count=1", "-json=false", "-v=false"}
+	if c.buildTags != "" {
+		args = append(args, "-tags", c.buildTags)
+	}
+	out, err := c.cmdContext("go", append(args, rest...)...).CombinedOutput()
 	if err != nil {
 		log.Infof("\n%s\n", string(out))
 		// go test exits 1 when the suite fails, but also for errors that have
@@ -539,10 +597,10 @@ func (c *Coverage) executeCoverage(targets []string) (time.Duration, []byte, err
 			}
 		}
 
-		return 0, nil, err
+		return nil, err
 	}
 
-	return time.Since(start), out, nil
+	return out, nil
 }
 
 // failedTests returns what failed in go test's output: each top-level test as

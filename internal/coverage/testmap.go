@@ -53,6 +53,8 @@ type TestMap struct {
 	// times is how long each test's mapping run took, where known.
 	times  map[TestID]time.Duration
 	mapped map[string]struct{}
+	// packages are the import paths of the packages mapping tried.
+	packages []string
 	// tests is how many tests mapping tried, reused how many came from the cache.
 	tests, reused int
 }
@@ -112,6 +114,32 @@ func (t *TestMap) RunTime(pkg string, names []string) (time.Duration, bool) {
 	}
 
 	return total, true
+}
+
+// suiteTimes adds up, for each package mapped, how long its tests took, and
+// lists the packages with no such time: one not mapped, or with a test whose
+// time is not known.
+func (t *TestMap) suiteTimes() (map[string]time.Duration, []string) {
+	total := map[string]time.Duration{}
+	untimed := map[string]bool{}
+	for id := range t.profiles {
+		d, ok := t.times[id]
+		untimed[id.Pkg] = untimed[id.Pkg] || !ok
+		// As in packageElapsed, zero is for a package with no tests.
+		total[id.Pkg] += max(d, time.Millisecond)
+	}
+	elapsed := map[string]time.Duration{}
+	var rest []string
+	for _, pkg := range t.packages {
+		if !t.Mapped(pkg) || untimed[pkg] {
+			rest = append(rest, pkg)
+
+			continue
+		}
+		elapsed[pkg] = total[pkg]
+	}
+
+	return elapsed, rest
 }
 
 // Union returns a Profile holding every block any test executed, including
@@ -176,6 +204,7 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 
 	done, reused := 0, 0
 	for _, pkg := range pkgs {
+		tm.packages = append(tm.packages, pkg.importPath)
 		// No tests is a complete answer: other packages' tests may still cover it.
 		if !pkg.hasTests {
 			tm.mapped[pkg.importPath] = struct{}{}

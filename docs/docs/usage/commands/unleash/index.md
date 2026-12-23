@@ -334,6 +334,9 @@ that has just run that suite itself — a CI pipeline with its own coverage gate
 for instance — is paying for it twice, and on a large suite the coverage run can
 cost more than the mutation testing that follows it.
 
+With [`--schemata`](#schemata) and [`--test-selection`](#test-selection), the test map can
+[stand in for that run](schemata.md#no-coverage-run) without a profile.
+
 The coverage run is also the baseline check: if the unmutated tests fail or
 don't build, the run stops. Reusing a profile skips that run, so Gremlins
 checks the profile instead:
@@ -1501,6 +1504,10 @@ minutes, whose timeout is 50 minutes:
 
 - The package's tests take 2s → timeout = max(2s × 5, 60s) = 60 seconds
 - The package's tests take 30s → timeout = 30s × 5 = 2.5 minutes
+
+When the test map [stands in for the coverage run](schemata.md#no-coverage-run),
+a package's time is that of its tests in the map, added up, and the whole
+suite's is that of all of them plus 5 seconds for the build.
 
 Under [`--test-selection`](#test-selection), the default, a mutant runs only
 the tests that execute its line, and its timeout comes from those tests' times

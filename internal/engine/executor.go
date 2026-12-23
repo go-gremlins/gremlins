@@ -90,6 +90,8 @@ type MutantExecutorDealer struct {
 	pkgFloor             time.Duration
 	firstFloor           time.Duration
 	buildTags            string
+	baselineCheck        func(pkg string, tests []string) error
+	baselineDone         func()
 	testExecutionTime    time.Duration
 	compileAllowance     time.Duration
 	testMemoryLimit      uint64
@@ -125,6 +127,19 @@ func WithTimeout(d time.Duration) ExecutorDealerOption {
 	return func(m MutantExecutorDealer) MutantExecutorDealer {
 		m.testExecutionTime = d
 		m.fixedTimeout = true
+
+		return m
+	}
+}
+
+// WithBaseline has a --schemata run show that the unmutated tests pass, when no
+// coverage run did. Each test a mutant will run runs once first: in a null run
+// of the schema build, or through check, which gets a package and its tests, or
+// none for all of them. An error of check ends the run. Then done is called,
+// before any mutant runs.
+func WithBaseline(check func(pkg string, tests []string) error, done func()) ExecutorDealerOption {
+	return func(m MutantExecutorDealer) MutantExecutorDealer {
+		m.baselineCheck, m.baselineDone = check, done
 
 		return m
 	}

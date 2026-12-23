@@ -88,6 +88,10 @@ These names are deprecated and work until 2.0:
 - **The coverage run of a [`--diff`](usage/commands/unleash/index.md#diff) run takes only the changed packages' tests**,
   instead of every test in the module, so a failing test elsewhere no longer stops it with exit code 1. If you relied
   on that, run `go test ./...` as a step of its own.
+- **With [`--schemata`](usage/commands/unleash/schemata.md#no-coverage-run) the test map replaces the coverage run**,
+  so a run whose map is saved starts sooner. The tests the mutants need are still checked before any mutant, and a
+  failing one still exits with 1, but a failing test that no mutant needs may no longer stop the run, and a dry run
+  checks none.
 
 ## 0.10.0
 

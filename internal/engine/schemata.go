@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -57,7 +58,7 @@ type newExecutorFunc = func(mut mutator.Mutator, outCh chan<- mutator.Mutator, w
 // build, which needs every mutant of the run before any of them runs.
 type schemaDealer interface {
 	schemataOn() bool
-	schemaExecutors(ctx context.Context, all []mutator.Mutator) newExecutorFunc
+	schemaExecutors(ctx context.Context, all []mutator.Mutator) (newExecutorFunc, error)
 	// schemaSummary is the line that ends the run's log: how its mutants
 	// were tested. Empty when nothing was built.
 	schemaSummary() string
@@ -70,8 +71,8 @@ func (m *MutantExecutorDealer) schemataOn() bool {
 // schemaExecutors builds the run's RUNNABLE mutants into one schema build and
 // returns the executors that judge them: a mutant placed in the build runs
 // against its test binaries, and every other mutant goes through go test, as
-// without --schemata.
-func (m *MutantExecutorDealer) schemaExecutors(ctx context.Context, all []mutator.Mutator) newExecutorFunc {
+// without --schemata. The error is the baseline's: see WithBaseline.
+func (m *MutantExecutorDealer) schemaExecutors(ctx context.Context, all []mutator.Mutator) (newExecutorFunc, error) {
 	var runnable []mutator.Mutator
 	for _, mut := range all {
 		if mut.Status() == mutator.Runnable {
@@ -80,15 +81,15 @@ func (m *MutantExecutorDealer) schemaExecutors(ctx context.Context, all []mutato
 	}
 	switch {
 	case len(runnable) == 0:
-		return m.NewExecutor
+		return m.NewExecutor, nil
 	case m.dryRun:
 		log.Infoln("schemata has no effect in a dry run: nothing is built")
 
-		return m.NewExecutor
+		return m.NewExecutor, nil
 	case m.integrationMode:
 		log.Infoln("schemata has no effect in integration mode: every mutant runs the whole module")
 
-		return m.NewExecutor
+		return m.NewExecutor, nil
 	}
 	tally := &schemaTally{paths: map[mutator.Mutator]schemaPath{}}
 	m.tally = tally
@@ -114,23 +115,35 @@ func (m *MutantExecutorDealer) schemaExecutors(ctx context.Context, all []mutato
 	if err != nil {
 		log.Errorf("schemata: %v; every mutant runs through go test\n", err)
 
-		return goTest
+		return goTest, m.checkBaseline(m.mod, runnable, nil)
 	}
 	// The binaries run in package directories, where a relative root
 	// (`gremlins unleash ./pkg`) would mean something else.
 	mod := m.mod
 	mod.Root = root
 	targets := m.schemaTargets(mod, runnable)
+	nullRun, passed := m.schemaNullRun(ctx, targets), map[string]bool{}
 	plan, err := m.prepare(ctx, mod, workDir, m.buildTags, runnable, targets.testPkgs, m.compileAllowance, m.schemataBuildTimeout,
-		m.schemaNullRun(ctx, targets))
+		func(b *schemata.Build, bin, pkgDir string) error {
+			err := nullRun(b, bin, pkgDir)
+			if err == nil {
+				passed[targets.dirs[filepath.Clean(pkgDir)]] = true
+			}
+
+			return err
+		})
 	if err != nil {
 		// Only the run ending stops Prepare early; the executors see it too.
-		return goTest
+		return goTest, nil //nolint:nilerr // see above
 	}
 
 	ids := make(map[mutator.Mutator]int, len(plan.Placed))
 	for _, p := range plan.Placed {
 		ids[p.Mutator] = p.ID
+	}
+	netted := slices.DeleteFunc(slices.Clone(runnable), func(mut mutator.Mutator) bool { return ids[mut] != 0 })
+	if err := m.checkBaseline(mod, netted, passed); err != nil {
+		return nil, err
 	}
 	build := &plan.Build
 
@@ -140,12 +153,33 @@ func (m *MutantExecutorDealer) schemaExecutors(ctx context.Context, all []mutato
 			return &schemaExecutor{legacy: legacy, build: build, root: root, id: id, tally: tally}
 		}
 		// Netted, for whatever reason -- a red null run included: the
-		// coverage run saw the tests pass, so the schema build is what
-		// differs -- the mutant runs once on the default runner.
+		// coverage run or checkBaseline saw the tests pass, so the schema
+		// build is what differs -- the mutant runs once on the default runner.
 		tally.record(mut, pathGoTest)
 
 		return legacy
+	}, nil
+}
+
+// checkBaseline runs, on the unmutated code, the tests that muts will run
+// through go test, except those of a package whose null run passed: it ran the
+// tests of every mutant.
+func (m *MutantExecutorDealer) checkBaseline(mod gomodule.GoModule, muts []mutator.Mutator, passed map[string]bool) error {
+	if m.baselineCheck == nil {
+		return nil
 	}
+	tests := m.schemaTargets(mod, muts).tests
+	for _, pkg := range slices.Sorted(maps.Keys(tests)) {
+		if passed[pkg] {
+			continue
+		}
+		if err := m.baselineCheck(pkg, tests[pkg]); err != nil {
+			return err
+		}
+	}
+	m.baselineDone()
+
+	return nil
 }
 
 func (m *MutantExecutorDealer) schemaSummary() string {
