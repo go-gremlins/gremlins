@@ -219,6 +219,11 @@ func unleashFlagCases() []unleashFlagCase {
 			defValue: "0",
 		},
 		{
+			name:     "test-map-groups",
+			flagType: "int",
+			defValue: "0",
+		},
+		{
 			name:     "threshold-efficacy",
 			flagType: "float64",
 			defValue: "0",

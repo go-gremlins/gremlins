@@ -52,6 +52,10 @@ type cachedPackage struct {
 	Times map[string]time.Duration `json:"times,omitempty"`
 }
 
+// groupedScope marks the mappings of --test-map-groups, which say less than a
+// map of each test alone: a run without groups must not be served them.
+const groupedScope = "\x00grouped"
+
 // cacheKey covers what changes every entry at once: what the mappings were
 // measured against and the build tags.
 func cacheKey(scope, buildTags string) string {
@@ -67,7 +71,12 @@ const perPackageScope = "\x00per-package"
 // cacheScope is the -coverpkg the mappings were built with. The scanned path is
 // left out: it decides which packages get mapped, not what a mapping says.
 func (c *Coverage) cacheScope() string {
-	return c.testMapCoverPkg(perPackageScope)
+	scope := c.testMapCoverPkg(perPackageScope)
+	if c.mapGroups > 0 {
+		scope += groupedScope
+	}
+
+	return scope
 }
 
 // toCache renames a profile's files from the calling directory to the module

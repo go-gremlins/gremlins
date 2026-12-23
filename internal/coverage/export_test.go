@@ -18,3 +18,6 @@ package coverage
 
 // MapWorkersOf is how many tests c's test map runs at once.
 func MapWorkersOf(c *Coverage) int { return c.mapWorkers }
+
+// MapGroupsOf is the most groups c maps a package's tests in.
+func MapGroupsOf(c *Coverage) int { return c.mapGroups }

@@ -78,6 +78,7 @@ unleash:
   test-memory-limit: ""
   test-map-dir: "" #(15)
   test-map-workers: 0 #(8)
+  test-map-groups: 0 #(20)
   cache-dir: "" #(13)
   cache-salt: ""
   cache-env-ignore: ""
@@ -161,6 +162,8 @@ mutants:
 19. By default `false`. Set to `true` to report the `LIVED` mutants that compile
     to the same code as the original as `EQUIVALENT`, left out of test efficacy.
     See the [`unleash` command](commands/unleash/index.md#detect-equivalent).
+20. By default `0`, which means the test map runs each test in its own process.
+    See [Test map groups](commands/unleash/index.md#test-map-groups).
 
 For further information check the specific command documentation.
 
