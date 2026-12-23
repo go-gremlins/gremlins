@@ -205,7 +205,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 			log.Infof("--%s is not enforced on %s: test runs have no memory limit\n", paramTestMemoryLimit, runtime.GOOS)
 		}
 		if configuration.Get[string](configuration.UnleashDiffRef) != "" && configuration.Get[string](configuration.UnleashFailOnKey) == "" {
-			log.Infoln("Warning: --diff without --fail-on: the run can pass while changed mutants time out or error")
+			log.Infoln("Warning: --diff with an empty --fail-on: the run can pass while changed mutants time out or error")
 		}
 		if len(args) == 0 {
 			path, _ := os.Getwd()
@@ -777,7 +777,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramTestCPU, CfgKey: configuration.UnleashTestCPUKey, DefaultV: 0, Usage: "the number of CPUs to allow each test run to use"},
 		{Name: paramTimeoutCoefficient, CfgKey: configuration.UnleashTimeoutCoefficientKey, DefaultV: 0, Usage: "the coefficient by which the timeout is increased"},
 		{Name: paramTestMemoryLimit, CfgKey: configuration.UnleashTestMemoryLimitKey, DefaultV: "", Usage: "cap on the resident memory of each mutant's go test and test binary, in bytes with an optional M or G suffix (e.g. 2G); a run over it is ended and the mutant is ERRORED. Not enforced on Windows; empty or 0 means no limit"},
-		{Name: paramFailOn, CfgKey: configuration.UnleashFailOnKey, DefaultV: "", Usage: "a comma-separated list of statuses that fail the run when any mutant ends in one, allowed values - 'timed-out', 'errored', 'flaky'"},
+		{Name: paramFailOn, CfgKey: configuration.UnleashFailOnKey, DefaultV: "errored,flaky", Usage: "a comma-separated list of statuses that fail the run when any mutant ends in one, allowed values - 'timed-out', 'errored', 'flaky'; empty means none"},
 		{Name: paramConfirmKills, CfgKey: configuration.UnleashConfirmKillsKey, DefaultV: 0, Usage: "run a KILLED mutant's tests this many more times; a mutant a rerun passes is FLAKY instead, and one a rerun reaches no verdict on keeps that status. 0 is off"},
 		{Name: paramDetectEquivalent, CfgKey: configuration.UnleashDetectEquivalentKey, DefaultV: false, Usage: "compile each LIVED mutant once more, and report it as EQUIVALENT, left out of test efficacy, when the compiler makes the same code of it as of the original"},
 		{Name: paramCrossPackage, CfgKey: configuration.UnleashCrossPackageKey, DefaultV: false, Usage: "also run the tests of the packages that depend on the mutated one"},

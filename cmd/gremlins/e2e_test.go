@@ -184,9 +184,16 @@ func TestUnleashEndToEnd(t *testing.T) {
 		{
 			name:     "confirm-kills reports a kill that does not repeat as flaky",
 			fixture:  "flaky",
-			args:     []string{"--confirm-kills", "2", "--fail-on", "flaky"},
+			args:     []string{"--confirm-kills", "2"},
 			want:     []string{"flaky.go:4:35 ARITHMETIC_BASE FLAKY", "flaky.go:7:35 ARITHMETIC_BASE KILLED"},
 			wantExit: 12,
+		},
+		{
+			name:     "an empty fail-on lets a flaky mutant pass",
+			fixture:  "flaky",
+			args:     []string{"--confirm-kills", "2", "--fail-on="},
+			want:     []string{"flaky.go:4:35 ARITHMETIC_BASE FLAKY", "flaky.go:7:35 ARITHMETIC_BASE KILLED"},
+			wantExit: 0,
 		},
 		{
 			name:     "detect-equivalent leaves the mutants that change no code out of efficacy",
@@ -268,7 +275,9 @@ func TestSchemataMatchesTheDefaultRunner(t *testing.T) {
 	run := func(extra ...string) ([]string, string) {
 		mod := copyFixture(t, "every")
 		out := filepath.Join(t.TempDir(), "results.json")
-		args := append([]string{"unleash", "--workers", "2", "--test-selection", "--output", out, "--invert-bitwise", "--invert-loop-control"}, extra...)
+		args := append([]string{"unleash", "--workers", "2", "--test-selection", "--output", out, "--invert-bitwise", "--invert-loop-control",
+			// The fixture has a mutant that --schemata reports as ERRORED.
+			"--fail-on="}, extra...)
 		cmd := exec.Command(gremlinsBin, append(args, ".")...) //nolint:gosec // the binary this test built
 		cmd.Dir = mod
 		cmd.Env = fixtureEnv()
