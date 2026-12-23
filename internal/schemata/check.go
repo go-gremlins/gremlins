@@ -67,7 +67,8 @@ type rewriterFactory func(info *types.Info, files []*ast.File, prefix string, h 
 // whose identifier prefix is prefix. The compiler must get that file first, and
 // the go command sorts them by name: a package variable whose value needs a
 // helper would otherwise wait for the helper's own variables, and get its value
-// after others that the source puts behind it.
+// after others that the source puts behind it. Only a file such as 0-a.go or
+// 0,a.go would still sort before it.
 func HelperFileName(prefix string) string {
 	return "0-" + prefix + "_schema.go"
 }
