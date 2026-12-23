@@ -814,7 +814,8 @@ func markRunning(run string) {
 	if dir == "" {
 		return
 	}
-	mine := filepath.Join(dir, run+".running")
+	// A group's names are joined by "|", which Windows allows in no file name.
+	mine := filepath.Join(dir, strings.ReplaceAll(run, "|", "+")+".running")
 	writeOrDie(mine, "")
 	// Sampled for a second, so runs that start a little apart still meet.
 	seen := 0
