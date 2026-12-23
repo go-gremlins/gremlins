@@ -109,20 +109,22 @@ var {{.}}RanOnce, {{.}}ReachedOnce {{.}}sync.Once
 // {{.}}Reached records, once per process, that the active mutant's code ran and
 // may have done something the original does not: {{.}}ReachedFile is not empty.
 func {{.}}Reached() {
-	{{.}}ReachedOnce.Do(func() { {{.}}Record("differs") })
+	{{.}}ReachedOnce.Do(func() { {{.}}Record(true) })
 }
 
-// {{.}}Record adds note to {{.}}ReachedFile. A test can make that impossible,
+// {{.}}Record creates {{.}}ReachedFile, and writes to it if differs. A test can make that impossible,
 // with a chroot or by using up the file descriptors: Gremlins then reads from
 // the output that the code ran.
-func {{.}}Record(note string) {
+func {{.}}Record(differs bool) {
 	p := {{.}}ReachedFile
 	if p == "" {
 		return
 	}
 	f, err := {{.}}os.OpenFile(p, {{.}}os.O_CREATE|{{.}}os.O_WRONLY|{{.}}os.O_APPEND, 0o600)
 	if err == nil {
-		_, err = f.WriteString(note)
+		if differs {
+			_, err = f.WriteString("differs")
+		}
 		_ = f.Close()
 	}
 	if err != nil {
@@ -135,7 +137,7 @@ func {{.}}Record(note string) {
 // {{.}}ReachedFile, and calls {{.}}Reached if its result is not the original's.
 // differs evaluates both: a panic in either counts as a difference.
 func {{.}}Compare(differs func() bool) {
-	{{.}}RanOnce.Do(func() { {{.}}Record("") })
+	{{.}}RanOnce.Do(func() { {{.}}Record(false) })
 	defer func() {
 		if recover() != nil {
 			{{.}}Reached()
