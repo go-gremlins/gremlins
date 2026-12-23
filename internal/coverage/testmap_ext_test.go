@@ -25,6 +25,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -662,7 +663,7 @@ func respondAsGo(t *testing.T, f fault) {
 	if hasFlag(os.Args, "-test.v") {
 		recordInvocation("verbose " + run)
 	}
-	markRunning(run)
+	markRunning()
 	skipped := failOrSkipOnce(root, members)
 	if run == f.noProfileTest {
 		os.Exit(0) // skipcq: RVV-A0003
@@ -807,15 +808,15 @@ func failOrSkipOnce(root string, members []string) []string {
 	return skipped
 }
 
-// markRunning holds a marker for this run in the concurrency directory long
+// markRunning holds a marker for this process in the concurrency directory long
 // enough for runs beside it to see it, and records how many it saw.
-func markRunning(run string) {
+func markRunning() {
 	dir := os.Getenv(concurrencyDirEnv)
 	if dir == "" {
 		return
 	}
-	// A group's names are joined by "|", which Windows allows in no file name.
-	mine := filepath.Join(dir, strings.ReplaceAll(run, "|", "+")+".running")
+	// Not named for the run: a group's pattern makes no file name on Windows.
+	mine := filepath.Join(dir, strconv.Itoa(os.Getpid())+".running")
 	writeOrDie(mine, "")
 	// Sampled for a second, so runs that start a little apart still meet.
 	seen := 0
