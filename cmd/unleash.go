@@ -90,6 +90,7 @@ const (
 	paramRetryTimedOut      = "retry-timed-out"
 	paramSchemata           = "schemata"
 	paramSchemataBuild      = "schemata-build-timeout"
+	paramStopAtFirstFailure = "stop-at-first-failure"
 	paramMutant             = "mutant"
 	paramShard              = "shard"
 	paramCacheDir           = "cache-dir"
@@ -795,6 +796,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramRetryTimedOut, CfgKey: configuration.UnleashRetryTimedOutKey, DefaultV: false, Usage: "run each TIMED OUT or RUN TIMED OUT mutant once more, alone, once the others are done, and report that run's verdict, unless nothing ran beside it"},
 		{Name: paramSchemata, CfgKey: configuration.UnleashSchemataKey, DefaultV: false, Usage: "build every mutant into one set of test binaries, switched on one at a time at run time, instead of building the tests once per mutant"},
 		{Name: paramSchemataBuild, CfgKey: configuration.UnleashSchemataBuildTimeoutKey, DefaultV: time.Duration(0), Usage: "with --schemata, the bound on building every test binary once; 0 means --compile-allowance for each package built, at least 10 minutes"},
+		{Name: paramStopAtFirstFailure, CfgKey: configuration.UnleashStopAtFirstFailureKey, DefaultV: false, Usage: "with --schemata, kill a mutant's test binary as soon as one test fails, instead of letting the parallel tests already running finish; they get no chance to clean up"},
 	}
 
 	fls = append(fls, mutantTypeFlags()...)

@@ -75,6 +75,7 @@ unleash:
   retry-timed-out: false #(14)
   schemata: false #(16)
   schemata-build-timeout: 0s #(17)
+  stop-at-first-failure: false #(20)
   test-memory-limit: ""
   test-map-dir: "" #(15)
   test-map-workers: 0 #(8)
@@ -161,6 +162,9 @@ mutants:
 19. By default `false`. Set to `true` to report the `LIVED` mutants that compile
     to the same code as the original as `EQUIVALENT`, left out of test efficacy.
     See the [`unleash` command](commands/unleash/index.md#detect-equivalent).
+20. By default `false`. Set to `true`, with `schemata`, to end a mutant's run
+    as soon as one test fails. See the
+    [`unleash` command](commands/unleash/index.md#stop-at-first-failure).
 
 For further information check the specific command documentation.
 

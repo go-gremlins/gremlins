@@ -105,6 +105,7 @@ type MutantExecutorDealer struct {
 	tally                *schemaTally
 	schemataBuildTimeout time.Duration
 	schemata             bool
+	stopAtFirstFailure   bool
 }
 
 // ExecutorDealerOption is the defining option for the initialisation of a ExecutorDealer.
@@ -230,6 +231,7 @@ func NewExecutorDealer(ctx context.Context, mod gomodule.GoModule, wdd workdir.D
 		progress:             noProgress{},
 		schemata:             configuration.Get[bool](configuration.UnleashSchemataKey),
 		schemataBuildTimeout: schemataBuildTimeout,
+		stopAtFirstFailure:   configuration.Get[bool](configuration.UnleashStopAtFirstFailureKey),
 		prepare:              schemata.Prepare,
 	}
 	if !dryRun {
@@ -1025,6 +1027,14 @@ var goFailedTest = regexp.MustCompile(`^\s*--- FAIL: `)
 // indented. The test name follows it, up to " (".
 var goFailedTopTest = []byte("--- FAIL: ")
 
+// framing is the byte a test binary run with -test.v=test2json starts each line
+// of its own with. The testing package escapes it in what a test logs.
+var framing = []byte{0x16}
+
+// goTestState starts the line a verbose test binary prints when a test starts,
+// pauses or goes on.
+var goTestState = []byte("=== ")
+
 // maxKilledBy caps how many failed tests outputScanner names for one run.
 const maxKilledBy = 100
 
@@ -1073,6 +1083,9 @@ type outputScanner struct {
 	// output is being read, until go's FAIL line names its package.
 	failing  []string
 	killedBy []string
+	// onFailure, when set, is called at each framed report of a failed test,
+	// a subtest's included, with whether the output said the mutant was reached.
+	onFailure func(reached bool)
 }
 
 func (s *outputScanner) Write(p []byte) (int, error) {
@@ -1098,7 +1111,7 @@ func (s *outputScanner) Write(p []byte) (int, error) {
 
 // endLine judges the line just completed.
 func (s *outputScanner) endLine() {
-	l := bytes.TrimSuffix(s.line, []byte("\r"))
+	l, framed := bytes.CutPrefix(bytes.TrimSuffix(s.line, []byte("\r")), framing)
 	if !s.overflow {
 		switch {
 		case goFailedTestRun.Match(l) && s.afterSignal:
@@ -1118,6 +1131,9 @@ func (s *outputScanner) endLine() {
 		case goFailedTest.Match(l):
 			s.failedTest = true
 			s.noteFailing(l)
+			if framed && s.onFailure != nil {
+				s.onFailure(s.reached)
+			}
 		case bytes.HasPrefix(l, goPanic):
 			s.panicked = true
 		case goToolSignalled.Match(l):
@@ -1125,21 +1141,26 @@ func (s *outputScanner) endLine() {
 		}
 	}
 	s.afterSignal = !s.overflow && bytes.HasPrefix(l, goSignalPrefix)
-	if len(s.head) < headLines && len(bytes.TrimSpace(l)) > 0 {
+	progress := framed && bytes.HasPrefix(l, goTestState)
+	if len(s.head) < headLines && len(bytes.TrimSpace(l)) > 0 && !progress {
 		s.head = append(s.head, append([]byte(nil), l...))
 	}
 	s.line = s.line[:0]
 	s.overflow = false
 }
 
-// noteFailing keeps the name of the top-level test that l says failed.
+// noteFailing keeps the name of the top-level test that l says failed. Only a
+// verbose binary reports a subtest unindented, before its parent.
 func (s *outputScanner) noteFailing(l []byte) {
 	name, ok := bytes.CutPrefix(l, goFailedTopTest)
 	if !ok || len(s.failing)+len(s.killedBy) >= maxKilledBy {
 		return
 	}
 	name, _, _ = bytes.Cut(name, []byte(" ("))
-	s.failing = append(s.failing, string(name))
+	name, _, _ = bytes.Cut(name, []byte("/"))
+	if !slices.Contains(s.failing, string(name)) {
+		s.failing = append(s.failing, string(name))
+	}
 }
 
 // nameFailing qualifies the failed tests kept so far with the package that
