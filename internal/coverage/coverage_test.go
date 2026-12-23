@@ -25,6 +25,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -157,6 +158,92 @@ func TestCoverageWithPackagesScansOnlyThosePackages(t *testing.T) {
 				t.Errorf("want %q, got %q", tc.want, got)
 			}
 		})
+	}
+}
+
+// goListOf is what go list answers of two packages with tests.
+const goListOf = "example.com/a\t/src/a\t1\t0\nexample.com/b\t/src/b\t0\t1\n"
+
+func TestCoverageOfTheChangedPackages(t *testing.T) {
+	// gone was deleted by the changes, so go list doesn't name it.
+	changed := []string{"example.com/b", "example.com/gone"}
+	testCases := map[string]struct {
+		settings map[string]any
+		want     []string
+	}{
+		"only their tests run":                          {want: []string{"example.com/b"}},
+		"all tests run with cover packages":             {settings: map[string]any{configuration.UnleashCoverPkgKey: "./..."}, want: []string{"./..."}},
+		"all tests run in integration mode":             {settings: map[string]any{configuration.UnleashIntegrationMode: true}, want: []string{"./..."}},
+		"all tests run for a profile that is saved":     {settings: map[string]any{configuration.UnleashCoverageProfileOutKey: "out"}, want: []string{"./..."}},
+		"a dependent outside the scanned path is found": {settings: map[string]any{configuration.UnleashCrossPackageKey: true}, want: []string{"example.com/b"}},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			defer viper.Reset()
+			for k, v := range tc.settings {
+				viper.Set(k, v)
+			}
+			holder := &commandHolder{}
+			mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+			cov := coverage.NewWithCmd(listing(holder, goListOf), "workdir", mod, coverage.WithCoverageOf(changed...))
+
+			_, _ = cov.Run()
+
+			args := holder.events[len(holder.events)-1].args
+			i := slices.Index(args, "workdir/coverage")
+			if args[0] != "test" || !slices.Equal(args[i+1:], tc.want) {
+				t.Errorf("want go test on %v, got %v", tc.want, args)
+			}
+		})
+	}
+}
+
+func TestCoverageOfChangesInNoPackageRunsNoTests(t *testing.T) {
+	for name, changed := range map[string][]string{"none": nil, "one that is gone": {"example.com/gone"}} {
+		t.Run(name, func(t *testing.T) {
+			holder := &commandHolder{}
+			mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+			cov := coverage.NewWithCmd(listing(holder, goListOf), "workdir", mod, coverage.WithCoverageOf(changed...))
+
+			got, err := cov.Run()
+
+			if err != nil || got.BaselineUnverified == "" || len(got.Profile) != 0 {
+				t.Errorf("want an empty result with an unverified baseline, got %+v, %v", got, err)
+			}
+			for _, e := range holder.events {
+				if e.args[0] == "test" {
+					t.Errorf("want no test run, got go %v", e.args)
+				}
+			}
+		})
+	}
+}
+
+func TestCoverageOfTheChangedPackagesNeedsGoList(t *testing.T) {
+	fail := fakeExecCommandFailure(0)
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	cov := coverage.NewWithCmd(func(command string, args ...string) *exec.Cmd {
+		if args[0] == "list" {
+			return fail(command, args...)
+		}
+
+		return fakeExecCommandSuccess(nil)(command, args...)
+	}, "workdir", mod, coverage.WithCoverageOf("example.com/a"))
+
+	if _, err := cov.Run(); err == nil || !strings.Contains(err.Error(), "impossible to list the packages") {
+		t.Errorf("want go list's failure, got %v", err)
+	}
+}
+
+// listing is a go whose go list prints out.
+func listing(holder *commandHolder, out string) execContext {
+	return func(command string, args ...string) *exec.Cmd {
+		cmd := fakeExecCommandSuccess(holder)(command, args...)
+		if args[0] == "list" {
+			cmd.Env = append(cmd.Env, "GO_TEST_PROCESS_OUTPUT="+out)
+		}
+
+		return cmd
 	}
 }
 

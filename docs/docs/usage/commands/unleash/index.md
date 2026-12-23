@@ -310,7 +310,8 @@ gremlins unleash --coverpkg "./internal/...,./pkg/..."
 
 Reuses a pre-computed Go coverage profile instead of gathering coverage.
 
-Gremlins normally starts by running the whole test suite to find out which code
+Gremlins normally starts by running the whole test suite (with [`--diff`](#diff), that of the
+changed packages) to find out which code
 is covered, since there is no point mutating code no test exercises. A caller
 that has just run that suite itself — a CI pipeline with its own coverage gate,
 for instance — is paying for it twice, and on a large suite the coverage run can
@@ -506,8 +507,14 @@ How the base is read depends on the repository:
   If `jj` isn't on the `PATH`, a colocated repository falls back to git.
 - Outside any git or jj repository, the run stops with an error.
 
+The coverage run takes only the tests of the packages with changed code, and with [`--cross-package`](#cross-package)
+those of the packages that depend on them. A failing test anywhere else doesn't stop the run. All the tests run with
+[`--coverpkg`](#cover-packages), in [integration mode](#integration-mode) and with
+[`--coverage-profile-out`](#coverage-profile-out).
+
 If the changes touch no mutant, for example a change to docs or tests only, no mutant is tested: the run says so
-and exits with code 0, whatever the thresholds. Mutants of the changes that are not covered still fail
+and exits with code 0, whatever the thresholds. With no changed code at all, no test runs either, so the summary says
+`Baseline: not verified`. Mutants of the changes that are not covered still fail
 `--threshold-mutant-coverage`.
 
 If the diff changes Go files but none of them is a file the run walks, for example because the paths do not meet,

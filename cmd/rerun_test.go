@@ -432,8 +432,8 @@ func TestUnleashReportCarriesTheDiff(t *testing.T) {
 	log.Init(io.Discard, io.Discard)
 	defer log.Reset()
 
-	// The nested calc package's test fails by design, so the run takes other alone.
-	if err := runUnleash(context.Background())(nil, []string{filepath.Join(root, "other")}); err != nil {
+	// The nested calc package's test fails by design, but the diff doesn't touch it.
+	if err := runUnleash(context.Background())(nil, []string{root}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -455,8 +455,8 @@ func TestUnleashReportCarriesTheDiff(t *testing.T) {
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Diff.Base != "HEAD" || len(got.Diff.Files) != 1 || got.Diff.Files[0].Name != "other.go" || got.Verdict.MatchedFiles != 1 {
-		t.Errorf("want the diff against HEAD changing other.go, got %s", data)
+	if got.Diff.Base != "HEAD" || len(got.Diff.Files) != 1 || got.Diff.Files[0].Name != "other/other.go" || got.Verdict.MatchedFiles != 1 {
+		t.Errorf("want the diff against HEAD changing other/other.go, got %s", data)
 	}
 }
 

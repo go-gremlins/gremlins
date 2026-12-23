@@ -550,7 +550,8 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		return report.Results{}, err
 	}
 	if fDiff != nil {
-		covOpts = append(covOpts, coverage.WithMapPackages(diffPackages(mod, fDiff, graph)...))
+		pkgs := diffPackages(mod, fDiff, graph)
+		covOpts = append(covOpts, coverage.WithMapPackages(pkgs...), coverage.WithCoverageOf(pkgs...))
 	}
 	c := coverage.New(workDir, mod, covOpts...)
 

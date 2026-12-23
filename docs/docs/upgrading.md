@@ -83,6 +83,12 @@ These names are deprecated and work until 2.0:
   `KILLED`. When such a mutant was run and that file existed, its code went in the wrong file, so it was always
   `LIVED`. With Go 1.27 most of them don't run: they are `NOT COVERED`, as before.
 
+### Other changes
+
+- **The coverage run of a [`--diff`](usage/commands/unleash/index.md#diff) run takes only the changed packages' tests**,
+  instead of every test in the module, so a failing test elsewhere no longer stops it with exit code 1. If you relied
+  on that, run `go test ./...` as a step of its own.
+
 ## 0.10.0
 
 ### Your scores may change

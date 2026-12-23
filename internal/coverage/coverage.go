@@ -92,6 +92,10 @@ type Coverage struct {
 	// mapOnly, when mapScoped, is the import paths the test map is limited to.
 	mapOnly   map[string]bool
 	mapScoped bool
+	// diffOnly, when diffScoped, is the import paths whose tests the coverage
+	// run is limited to.
+	diffOnly   []string
+	diffScoped bool
 	// mapWorkers is how many of a package's tests the test map runs at once.
 	mapWorkers int
 
@@ -140,6 +144,20 @@ func WithMapPackages(importPaths ...string) Option {
 		for _, p := range importPaths {
 			c.mapOnly[p] = true
 		}
+
+		return c
+	}
+}
+
+// WithCoverageOf limits the coverage run to these import paths, for a run that
+// can test no other package's mutants. None means that no test runs. It has no
+// effect where a package's coverage also comes from other packages' tests, with
+// --coverpkg or in integration mode, or where the profile is saved for other
+// runs to use.
+func WithCoverageOf(importPaths ...string) Option {
+	return func(c *Coverage) *Coverage {
+		c.diffScoped = true
+		c.diffOnly = importPaths
 
 		return c
 	}
@@ -259,8 +277,17 @@ func (c *Coverage) Run() (Result, error) {
 	if c.withoutProfile {
 		return Result{BaselineUnverified: "--mutant skips the coverage run"}, nil
 	}
+	targets, err := c.coverageTargets()
+	if err != nil {
+		return Result{}, err
+	}
+	if len(targets) == 0 {
+		log.Infoln("No package to gather the coverage of: no test runs before the mutants")
+
+		return Result{BaselineUnverified: "the changes are in no package, so no test ran"}, nil
+	}
 	log.Infof("Gathering coverage... ")
-	elapsed, out, err := c.executeCoverage()
+	elapsed, out, err := c.executeCoverage(targets)
 	if err != nil {
 		return Result{}, fmt.Errorf("impossible to executeCoverage coverage: %w", err)
 	}
@@ -281,6 +308,27 @@ func (c *Coverage) Run() (Result, error) {
 	}
 
 	return Result{Profile: profile, PackageElapsed: pkgElapsed, Elapsed: elapsed}, nil
+}
+
+// coverageTargets is what the coverage run tests: the scanned path, or the
+// packages in it that WithCoverageOf names.
+func (c *Coverage) coverageTargets() ([]string, error) {
+	if !c.diffScoped || c.coverPkg != "" || c.integrationMode || c.profileOut != "" {
+		return c.scanPath(), nil
+	}
+	// go test fails on a package that is gone, or that go list skips.
+	pkgs, err := c.listPackages()
+	if err != nil {
+		return nil, err
+	}
+	var targets []string
+	for _, pkg := range pkgs {
+		if slices.Contains(c.diffOnly, pkg.importPath) {
+			targets = append(targets, pkg.importPath)
+		}
+	}
+
+	return targets, nil
 }
 
 // okLine is go test's line for a package whose tests passed, and its run
@@ -457,7 +505,7 @@ func (c *Coverage) downloadModules() error {
 	return cmd.Run()
 }
 
-func (c *Coverage) executeCoverage() (time.Duration, []byte, error) {
+func (c *Coverage) executeCoverage(targets []string) (time.Duration, []byte, error) {
 	// This run is timed, and its duration is what every mutant's timeout is derived
 	// from. Go's test cache is a result cache: it keeps the pass/fail answer and
 	// discards the duration, so without -count=1 every run after the first measures a
@@ -474,7 +522,7 @@ func (c *Coverage) executeCoverage() (time.Duration, []byte, error) {
 	}
 
 	args = append(args, "-cover", "-coverprofile", c.filePath())
-	args = append(args, c.scanPath()...)
+	args = append(args, targets...)
 	cmd := c.cmdContext("go", args...)
 
 	start := time.Now()
