@@ -507,7 +507,7 @@ func loadPackages(ctx context.Context, modRoot, tags string, patterns []string) 
 			packages.NeedTypesInfo | packages.NeedTypesSizes | packages.NeedModule | packages.NeedDeps | packages.NeedImports,
 		Context:    ctx,
 		Dir:        modRoot,
-		BuildFlags: []string{"-tags=" + tags},
+		BuildFlags: append(NoListCoverage(), "-tags="+tags),
 	}
 	pkgs, err := packages.Load(cfg, patterns...)
 	if err != nil {
