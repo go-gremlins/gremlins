@@ -377,6 +377,16 @@ func NoListCoverage() []string {
 	return []string{"-coverpkg=", "-cover=false"}
 }
 
+// tagsFlag returns the go command's flag for tags, none when they are empty: an
+// empty -tags would replace the one in GOFLAGS.
+func tagsFlag(tags string) []string {
+	if tags == "" {
+		return nil
+	}
+
+	return []string{"-tags=" + tags}
+}
+
 // buildTest compiles the test binary of pkg, in the module dir with the
 // overlay file laid over it, to bin, with goTmp as the go command's GOTMPDIR
 // and -p procs. The go command runs in its own process group, and the deadline kills the
@@ -386,8 +396,8 @@ func buildTest(ctx context.Context, dir, goTmp, overlay, bin, tags, pkg string, 
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("schemata: build %s: %w", pkg, err)
 	}
-	args := []string{"test", "-c", "-vet=off", "-p=" + strconv.Itoa(procs), "-tags=" + tags, "-overlay=" + overlay, "-o", bin}
-	args = append(append(args, NoCoverage()...), pkg)
+	args := []string{"test", "-c", "-vet=off", "-p=" + strconv.Itoa(procs), "-overlay=" + overlay, "-o", bin}
+	args = slices.Concat(args, tagsFlag(tags), NoCoverage(), []string{pkg})
 	cmd := exec.CommandContext(ctx, "go", args...) //nolint:gosec // G204: a fixed tool, the package list is the caller's
 	cmd.Dir = dir
 	// PWD, because the go command takes its working directory from it when it
