@@ -58,6 +58,14 @@ func (c *Coverage) buildInputsOf(pkg *testPackage) (string, bool) {
 	}
 	own := filepath.Clean(pkg.dir)
 	for _, dir := range sortedKeys(deps) {
+		// A fetched dependency is its version, which the go command can pick from a
+		// file that isn't hashed here: a sibling's go.mod in a workspace, or a -modfile.
+		if under(dir, env.ModCache) {
+			version, _ := filepath.Rel(env.ModCache, dir)
+			parts = append(parts, filepath.ToSlash(version))
+
+			continue
+		}
 		// Named from the package, so the hash does not depend on the checkout. Rel
 		// fails only across volumes, where the content still tells dirs apart.
 		name, _ := filepath.Rel(own, dir)
@@ -115,8 +123,8 @@ func (c *Coverage) listDependencies() map[string]listedDeps {
 }
 
 // dependencies maps every directory the test binary links a package from,
-// besides GOROOT's and the module cache's, to the files embedded from it. The
-// test variants of the package list what its tests embed.
+// besides GOROOT's, to the files embedded from it. The test variants of the
+// package list what its tests embed.
 func (c *Coverage) dependencies(pkg *testPackage, env goEnvironment) (map[string][]string, bool) {
 	c.depsOnce.Do(func() { c.depsIndex = c.listDependencies() })
 	testMain, ok := c.depsIndex[pkg.importPath+".test"]
@@ -131,7 +139,7 @@ func (c *Coverage) dependencies(pkg *testPackage, env goEnvironment) (map[string
 			return nil, false
 		}
 		// A synthesised package has no directory.
-		if !filepath.IsAbs(p.Dir) || under(p.Dir, env.Root) || under(p.Dir, env.ModCache) {
+		if !filepath.IsAbs(p.Dir) || under(p.Dir, env.Root) {
 			continue
 		}
 		dir := filepath.Clean(p.Dir)

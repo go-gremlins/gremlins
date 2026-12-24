@@ -309,6 +309,37 @@ func TestMergeKeepsStdoutForTheReport(t *testing.T) {
 	}
 }
 
+// Both outputs may go in directories that don't exist yet.
+func TestMergeMakesTheDirectoriesOfItsOutputs(t *testing.T) {
+	dir := t.TempDir()
+	output, ci := filepath.Join(dir, "out", "r.json"), filepath.Join(dir, "ci", "out.txt")
+
+	if _, err := gremlins(t, "merge", shardFile(t, ""), "-o", output, "--ci-output", ci); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{output, ci} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("want %s written, got %v", path, err)
+		}
+	}
+}
+
+// A link to a file that cannot be made only fails once the report is written.
+func TestMergeFailsWhenItCannotWriteTheReport(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "r.jsonl")
+	if err := os.Symlink(filepath.Join(dir, "no", "r.jsonl"), link); err != nil {
+		t.Skipf("cannot make a link here: %v", err)
+	}
+
+	_, err := gremlins(t, "merge", shardFile(t, ""), "-o", link)
+
+	if err == nil || !strings.Contains(err.Error(), "impossible to write the --output report") {
+		t.Errorf("want an error writing the report, got %v", err)
+	}
+}
+
 func TestMergeFails(t *testing.T) {
 	report := shardFile(t, `"unleash.fail-on": "nonsense"`)
 	dir := t.TempDir()
@@ -325,7 +356,6 @@ func TestMergeFails(t *testing.T) {
 		"a page":                       {args: []string{report, "-o", filepath.Join(dir, "r.html")}, want: "--output is in the format html"},
 		"an output it would read":      {args: []string{report, "-o", report}, want: "is also one of the reports to merge"},
 		"a directory as its output":    {args: []string{report, "-o", dir}, want: "is a directory"},
-		"an output it cannot write":    {args: []string{shardFile(t, ""), "-o", filepath.Join(dir, "no", "r.jsonl")}, want: "impossible to write the --output report"},
 		"a report it cannot read":      {args: []string{filepath.Join(dir, "missing.json"), "-o", stale}, want: "missing.json"},
 		"a setting that means nothing": {args: []string{report}, want: "--fail-on: unknown status"},
 	}
