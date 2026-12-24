@@ -1823,9 +1823,11 @@ when it didn't:</p>
 <li>The tests don't run the code every time.</li>
 </ul>
 </li>
-<li><strong><code>ERRORED</code></strong>: the tests failed for some other reason, such as a flaky test,
-  so the failure says nothing about the mutant. The log names the tests that
-  failed.</li>
+<li><strong><code>ERRORED</code></strong>: the tests failed for some other reason, so the failure says
+  nothing about the mutant. The log names the tests that failed. A flaky test
+  can do this, and so can tests that share a port, a file or a database: two
+  workers run them at the same time, and they clash. If <code>--workers 1</code> makes the
+  <code>ERRORED</code> mutants go away, that is the cause.</li>
 </ul>
 <p>Both have <code>not_reached</code> as their <code>reason</code> in the <a href="../#output">JSON report</a>.
 A mutant with tests in several packages is <code>LIVED</code> once one package's tests

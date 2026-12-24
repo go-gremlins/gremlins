@@ -2582,9 +2582,9 @@ having caught the mutant. With this flag a mutant stays KILLED only if every
 rerun kills it too. If a rerun passes, the mutant is <code>FLAKY</code>, which counts
 toward neither test efficacy nor mutator coverage; if a rerun reaches no
 verdict, the mutant takes that rerun's status (<code>TIMED OUT</code> or <code>ERRORED</code>). The
-log names the rerun either way. Pair it with <code>--fail-on flaky</code> so a flaky kill
-fails the run. It costs up to this many more test runs per killed mutant.</p>
-<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--confirm-kills<span class="o">=</span><span class="m">2</span><span class="w"> </span>--fail-on<span class="o">=</span>flaky
+log names the rerun either way. A flaky kill fails the run by default: see
+<a href="#fail-on"><code>--fail-on</code></a>. It costs up to this many more test runs per killed mutant.</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--confirm-kills<span class="o">=</span><span class="m">2</span>
 </code></pre></div>
 <h3 id="cover-packages">Cover packages<a class="headerlink" href="#cover-packages" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--coverpkg</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
@@ -2764,8 +2764,8 @@ covered by tests.</p>
 and exits with code 0, whatever the thresholds. Mutants of the changes that are not covered still fail
 <code>--threshold-mutant-coverage</code>.</p>
 <p>If the diff changes Go files but none of them is a file the run walks, for example because the paths do not meet,
-the run lists them and exits with code 20. Without <code>--fail-on</code>, a <code>--diff</code> run can pass while its changed mutants
-time out or error, so Gremlins warns about it.</p>
+the run lists them and exits with code 20. With an empty <code>--fail-on</code>, a <code>--diff</code> run can pass while its changed
+mutants time out or error, so Gremlins warns about it.</p>
 <h4 id="branch-merge-base">Branch merge base<a class="headerlink" href="#branch-merge-base" title="Permanent link">&para;</a></h4>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--diff<span class="w"> </span><span class="s2">"origin/main"</span>
 </code></pre></div>
@@ -2846,15 +2846,23 @@ diffs are only meaningful for mutants that were actually executed and had their 
 <li><code>k</code> - KILLED</li>
 </ul>
 <h3 id="fail-on">Fail on<a class="headerlink" href="#fail-on" title="Permanent link">&para;</a></h3>
-<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--fail-on</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
+<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--fail-on</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>errored,flaky</code></p>
 <p>A comma-separated list of statuses that fail the run with exit code 12 when
 any mutant ends in one of them, even if the thresholds are met. The allowed
 values are <code>timed-out</code> (TIMED OUT or RUN TIMED OUT), <code>errored</code> and <code>flaky</code>. None of them counts toward test
-efficacy or mutator coverage, so without this flag a run can pass with
+efficacy or mutator coverage, so a run whose list leaves one out can pass with
 mutants the tests never judged. A threshold failure (exit code 10 or 11) is
 reported first.</p>
-<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--fail-on<span class="o">=</span>timed-out,errored
+<p>By default a mutant whose run broke (<code>ERRORED</code>) or whose kill did not repeat (<code>FLAKY</code>, only with
+<a href="#confirm-kills"><code>--confirm-kills</code></a>) fails the run, and a timed-out one does not: a mutant that loops forever
+times out in a healthy run too. With <a href="#test-memory-limit"><code>--test-memory-limit</code></a>, a healthy run can have <code>ERRORED</code>
+mutants as well: one that loops forever and allocates on every pass goes over the limit each time. Suppress it with a
+<a href="../../nomutant-directive/"><code>//nomutant</code> directive</a> on its line, or leave <code>errored</code> out of the list. The list you give
+replaces the default one, so name every status that should fail the run:</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--fail-on<span class="o">=</span>timed-out,errored,flaky
 </code></pre></div>
+<p>To let no status fail the run, pass an empty list with <code>--fail-on=</code> or set <code>unleash.fail-on: ""</code> in the
+<a href="../../configuration/">configuration</a>. An empty <code>GREMLINS_UNLEASH_FAIL_ON</code> counts as not set.</p>
 <h3 id="increment-decrement">Increment decrement<a class="headerlink" href="#increment-decrement" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--increment-decrement</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>true</code></p>
 <p>Enables/disables the <a href="../../mutations/increment_decrement/">INCREMENT DECREMENT</a> mutant type.</p>
@@ -3416,7 +3424,9 @@ process group, which is <code>go test</code>, the compiler and linker it starts,
 test binary, a few times a second. Once that is over the limit, Gremlins ends
 the group, logs the position, the limit and what it measured, and reports the
 mutant as <code>ERRORED</code>: the run reached no verdict, so it counts toward neither
-test efficacy nor mutator coverage.</p>
+test efficacy nor mutator coverage. Such a mutant goes over the limit on every
+run, and <code>ERRORED</code> fails the run by default: see <a href="#fail-on"><code>--fail-on</code></a> for
+the way out.</p>
 <p>The value is a number of bytes with an optional <code>M</code> (MiB) or <code>G</code> (GiB)
 suffix, such as <code>2G</code> or <code>2500M</code>. Empty or <code>0</code> means no limit. A malformed
 value stops the run before it starts. Gremlins itself and the coverage run

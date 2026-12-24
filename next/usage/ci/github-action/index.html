@@ -1932,7 +1932,7 @@ with <a href="../../commands/unleash/#test-memory-limit"><code>--test-memory-lim
 </code></pre></div>
 <p>Gremlins ends a test run that goes over the limit and reports its mutant as <code>ERRORED</code>, then goes on with the rest.
 Choose a limit that, multiplied by the number of <a href="../../commands/unleash/workers/">workers</a>, fits in the runner's
-memory. To fail the step on such mutants, add <code>--fail-on errored</code> (see <a href="#failing-the-build">Failing the build</a>).</p>
+memory. Such a mutant fails the step (see <a href="#failing-the-build">Failing the build</a>).</p>
 <h2 id="failing-the-build">Failing the build<a class="headerlink" href="#failing-the-build" title="Permanent link">&para;</a></h2>
 <p>The step fails whenever Gremlins exits with a non-zero code. To fail the job when mutation testing results are
 too low, pass Gremlins' thresholds in <code>args</code>:</p>
@@ -1941,11 +1941,12 @@ too low, pass Gremlins' thresholds in <code>args</code>:</p>
 <span class="w">          </span><span class="nt">args</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">--threshold-efficacy 80 --threshold-mutant-coverage 70</span>
 </code></pre></div>
 <p>Gremlins exits with an error when test efficacy or mutant coverage (in percent) is below the given value.</p>
-<p>Timed out and errored mutants count toward neither, so a run can pass with mutants the tests never judged. To fail on
-them too, use <a href="../../commands/unleash/#fail-on"><code>--fail-on</code></a>:</p>
+<p>Errored, flaky and timed out mutants count toward neither. Errored and flaky ones fail the step by default. Timed out
+ones do not, so a run can pass with mutants the tests never judged. To fail on them too, use
+<a href="../../commands/unleash/#fail-on"><code>--fail-on</code></a>:</p>
 <div class="highlight"><pre><span></span><code><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">go-gremlins/gremlins-action@v2</span>
 <span class="w">        </span><span class="nt">with</span><span class="p">:</span>
-<span class="w">          </span><span class="nt">args</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">--fail-on timed-out,errored</span>
+<span class="w">          </span><span class="nt">args</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">--fail-on timed-out,errored,flaky</span>
 </code></pre></div>
 <p>The <a href="../../commands/unleash/#exit-codes">exit code reference</a> says what each code means.</p>
 <div class="admonition note">
