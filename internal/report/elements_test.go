@@ -183,7 +183,7 @@ func TestElementsReportShowsWhereEachMutantIs(t *testing.T) {
 func TestNoReportThatCannotSayWhyItIsEmpty(t *testing.T) {
 	defer viper.Reset()
 	cause := errors.New("exit status 1")
-	for _, format := range []string{"elements", "html"} {
+	for _, format := range []string{"elements", "html", "sarif"} {
 		viper.Set(configuration.UnleashOutputKey, report.Stdout)
 		viper.Set(configuration.UnleashOutputFormatKey, format)
 		out := &bytes.Buffer{}
