@@ -111,14 +111,14 @@ var escapeSets = map[string][]string{
 // escapeLine is a -gcflags=-m=1 diagnostic: "file.go:12:34: message".
 var escapeLine = regexp.MustCompile(`^(?:\./)?([^:\s]+\.go):(\d+):\d+: (.*)$`)
 
-// allocations returns the -m=1 lines that show a helper allocating. In the
-// helper file: "escapes to heap", "moved to heap", and any "leaking param"
+// allocations returns the -m=1 lines that show a helper allocating. In
+// helpers.go: "escapes to heap", "moved to heap", and any "leaking param"
 // that does not flow to a result -- a parameter leaking to the heap makes the
 // caller's argument allocate, and the compiler reports that only at the
-// caller. In the caller's file: "escapes to heap" and "moved to heap", where
+// caller. In main.go, the caller: "escapes to heap" and "moved to heap", where
 // that allocation shows. "leaking param: p to result ~r0 level=0" is a value
 // passed through, which allocates nothing.
-func allocations(out, helperFile, callerFile string) []string {
+func allocations(out string) []string {
 	var found []string
 	for _, line := range strings.Split(out, "\n") {
 		m := escapeLine.FindStringSubmatch(strings.TrimSpace(line))
@@ -128,11 +128,11 @@ func allocations(out, helperFile, callerFile string) []string {
 		file, msg := filepath.Base(m[1]), m[3]
 		alloc := strings.Contains(msg, "escapes to heap") || strings.Contains(msg, "moved to heap")
 		switch file {
-		case helperFile:
+		case "helpers.go":
 			if alloc || strings.HasPrefix(msg, "leaking param") && !strings.Contains(msg, " to result ") {
 				found = append(found, line)
 			}
-		case callerFile:
+		case "main.go":
 			if alloc {
 				found = append(found, line)
 			}
@@ -160,7 +160,7 @@ func TestAllocationsParsing(t *testing.T) {
 		"./helpers.go:17:6: leaking param: p",
 	}, "\n")
 	want := []string{"leaking param content: m", "moved to heap: x", "func literal escapes", "main.go:5:2: n escapes", "leaking param: p"}
-	got := allocations(out, "helpers.go", "main.go")
+	got := allocations(out)
 	if len(got) != len(want) {
 		t.Fatalf("allocations = %q, want %d lines", got, len(want))
 	}
