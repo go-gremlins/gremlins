@@ -3,6 +3,7 @@ package report
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/log"
@@ -22,6 +23,19 @@ var ErrInvalidDiffFilter = errors.New("invalid statuses diff, only 'lk' letters 
 type MutantLogger struct {
 	Filter
 	DiffFilter Filter
+}
+
+// CheckStatusFilters returns an error if --output-statuses or
+// --output-diff-statuses has a letter that means no status.
+func CheckStatusFilters() error {
+	if _, err := ParseFilter(configuration.Get[string](configuration.UnleashOutputStatusesKey)); err != nil {
+		return fmt.Errorf("--output-statuses: %w", err)
+	}
+	if _, err := ParseDiffFilter(configuration.Get[string](configuration.UnleashOutputDiffStatusesKey)); err != nil {
+		return fmt.Errorf("--output-diff-statuses: %w", err)
+	}
+
+	return nil
 }
 
 // NewLogger creates a new MutantLogger with filters from configuration.

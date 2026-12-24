@@ -6,7 +6,7 @@
   "properties": {
     "silent": {
       "title": "Silent mode",
-      "description": "All the STDOUT output is suppressed",
+      "description": "Print only errors and a progress line, both on stderr",
       "type": "boolean",
       "default": false
     },
@@ -25,7 +25,7 @@
       "properties": {
         "dry-run": {
           "title": "Dry-run mode",
-          "description": "Searches for mutants but doesn't execute the tests",
+          "description": "List the mutants without testing them; the tests still run to gather the coverage, unless a coverage profile is given, and to build the test map, unless it is cached",
           "type": "boolean",
           "default": false
         },
@@ -259,7 +259,7 @@
         },
         "output-statuses": {
           "title": "Output statuses",
-          "description": "Prints only mutants with these statuses, from the letters 'lctkvsrefq'",
+          "description": "Prints only mutants with these statuses, from the letters 'lctkvsrefq'; any other letter stops the run",
           "type": "string",
           "default": "",
           "examples": [
@@ -268,7 +268,7 @@
         },
         "output-diff-statuses": {
           "title": "Output diff statuses",
-          "description": "Prints a diff for mutants with these statuses, from the letters 'lk'",
+          "description": "Prints a diff for mutants with these statuses, from the letters 'lk'; any other letter stops the run",
           "type": "string",
           "default": "",
           "examples": [
@@ -352,11 +352,11 @@
         },
         "fail-on": {
           "title": "Fail on",
-          "description": "A comma-separated list of statuses that fail the run, from 'timed-out', 'errored' and 'flaky'",
+          "description": "A comma-separated list of statuses that fail the run, from 'timed-out', 'errored' and 'flaky'; empty means none",
           "type": "string",
-          "default": "",
+          "default": "errored,flaky",
           "examples": [
-            "timed-out,errored"
+            "timed-out,errored,flaky"
           ]
         },
         "confirm-kills": {

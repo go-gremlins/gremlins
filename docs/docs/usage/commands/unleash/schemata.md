@@ -116,9 +116,11 @@ when it didn't:
       package is tested, though a test of another package may be what covers
       it.
     - The tests don't run the code every time.
-- **`ERRORED`**: the tests failed for some other reason, such as a flaky test,
-  so the failure says nothing about the mutant. The log names the tests that
-  failed.
+- **`ERRORED`**: the tests failed for some other reason, so the failure says
+  nothing about the mutant. The log names the tests that failed. A flaky test
+  can do this, and so can tests that share a port, a file or a database: two
+  workers run them at the same time, and they clash. If `--workers 1` makes the
+  `ERRORED` mutants go away, that is the cause.
 
 Both have `not_reached` as their `reason` in the [JSON report](index.md#output).
 A mutant with tests in several packages is `LIVED` once one package's tests

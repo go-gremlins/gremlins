@@ -45,6 +45,8 @@ var toolNames = []string{
 	".DS_Store", "Thumbs.db", "desktop.ini",
 	// Dependency trees, skipped only to save walk time.
 	"vendor", "node_modules",
+	// Checksums the go command adds itself, under a file lock.
+	"go.sum", "go.work.sum",
 }
 
 // TakeSnapshot records the tree under root, leaving out the entries named in

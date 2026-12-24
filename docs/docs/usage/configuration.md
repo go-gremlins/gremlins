@@ -81,7 +81,7 @@ unleash:
   cache-dir: "" #(13)
   cache-salt: ""
   cache-env-ignore: ""
-  fail-on: "" #(7)
+  fail-on: "errored,flaky" #(7)
   confirm-kills: 0 #(12)
   detect-equivalent: false #(19)
   threshold: #(5)
@@ -128,8 +128,9 @@ mutants:
    skipped except those Gremlins [never mutates](commands/unleash/index.md#exclude-files).
    To suppress mutations at a finer granularity (single statement, block, or file) without editing the configuration,
    see the [`//nomutant` directive](nomutant-directive.md).
-7. By default empty, which means no status fails the run by itself. Allowed
-   values are `timed-out`, `errored` and `flaky`, comma-separated.
+7. By default `errored,flaky`: a mutant that ends in either status fails the
+   run. Allowed values are `timed-out`, `errored` and `flaky`, comma-separated.
+   `""` means no status fails the run by itself.
 8. By default `0`: the test map of `test-selection` runs half as many of a
    package's tests at once as there are CPUs, at least one. `1` runs them one
    at a time. See [Test map workers](commands/unleash/index.md#test-map-workers).
