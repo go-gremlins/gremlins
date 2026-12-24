@@ -77,7 +77,7 @@ var ErrNoNullRun = errors.New("no null run")
 
 // NullRunFailed reports whether reason nets a mutant because a package it
 // selects has tests that fail against the schema build with no mutant switched
-// on. The coverage run saw them pass, so it is the schema build that differs:
+// on. They pass without the schema build, so it is the schema build that differs:
 // the mutant goes through the per-mutant path like any other netted one.
 // NetEntry.Red names the package.
 func NullRunFailed(reason string) bool {
@@ -202,7 +202,7 @@ func fallbackLog(reason string) func(string, ...any) {
 	case strings.HasPrefix(reason, ErrUnsupported.Error()), strings.HasPrefix(reason, errNotViable.Error()):
 		return log.Infof
 	case NullRunFailed(reason):
-		// The coverage run saw these tests pass.
+		// These tests pass without the schema build.
 		return log.Warnf
 	}
 

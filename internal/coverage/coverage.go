@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,6 +49,8 @@ type Result struct {
 	// bounds and leaves out the build.
 	PackageElapsed map[string]time.Duration
 	Elapsed        time.Duration
+	// Partial is set when only the packages WithCoverageOf names were tested.
+	Partial bool
 	// BaselineUnverified says why nothing shows the suite passed on this
 	// tree, empty when the coverage run or the profile's fingerprint does.
 	BaselineUnverified string
@@ -92,6 +95,10 @@ type Coverage struct {
 	// mapOnly, when mapScoped, is the import paths the test map is limited to.
 	mapOnly   map[string]bool
 	mapScoped bool
+	// diffOnly, when diffScoped, is the import paths whose tests the coverage
+	// run is limited to.
+	diffOnly   []string
+	diffScoped bool
 	// mapWorkers is how many of a package's tests the test map runs at once.
 	mapWorkers int
 
@@ -140,6 +147,20 @@ func WithMapPackages(importPaths ...string) Option {
 		for _, p := range importPaths {
 			c.mapOnly[p] = true
 		}
+
+		return c
+	}
+}
+
+// WithCoverageOf limits the coverage run to these import paths, for a run that
+// can test no other package's mutants. None means that no test runs. It has no
+// effect where a package's coverage also comes from other packages' tests, with
+// --coverpkg or in integration mode, or where the profile is saved for other
+// runs to use.
+func WithCoverageOf(importPaths ...string) Option {
+	return func(c *Coverage) *Coverage {
+		c.diffScoped = true
+		c.diffOnly = importPaths
 
 		return c
 	}
@@ -264,8 +285,14 @@ func (c *Coverage) Run() (Result, error) {
 	if c.withoutProfile {
 		return Result{BaselineUnverified: "--mutant skips the coverage run"}, nil
 	}
+	targets, partial, why := c.coverageTargets()
+	if why != "" {
+		log.Infof("No coverage to gather: %s\n", why)
+
+		return Result{BaselineUnverified: why}, nil
+	}
 	log.Infof("Gathering coverage... ")
-	elapsed, out, err := c.executeCoverage()
+	elapsed, out, err := c.executeCoverage(targets)
 	if err != nil {
 		return Result{}, fmt.Errorf("impossible to executeCoverage coverage: %w", err)
 	}
@@ -285,7 +312,103 @@ func (c *Coverage) Run() (Result, error) {
 		}
 	}
 
-	return Result{Profile: profile, PackageElapsed: pkgElapsed, Elapsed: elapsed}, nil
+	return Result{Profile: profile, PackageElapsed: pkgElapsed, Elapsed: elapsed, Partial: partial}, nil
+}
+
+// buildTime is what RunBeside adds, for the build, to the times the test map
+// recorded: they are the tests' alone, and the time of a coverage run is not.
+const buildTime = 5 * time.Second
+
+// RunBeside is Run for a run that has a test map: the tests of a package it
+// maps, whose times it knows, are not run. The map says what they cover and how
+// long they take, but one from the cache does not show that they pass now, so
+// the caller runs, with CheckTests or otherwise, the ones it needs. The second
+// result reports whether there are any such packages. A -coverpkg in GOFLAGS
+// needs every test run, since other packages' tests then cover a package too.
+func (c *Coverage) RunBeside(tm *TestMap) (Result, bool, error) {
+	elapsed, rest := tm.suiteTimes()
+	if len(elapsed) == 0 || c.goFlagsCoverPkg() {
+		res, err := c.Run()
+
+		return res, false, err
+	}
+	partial := c.diffScoped // WithCoverageOf, below, sets it too
+	// Of the packages WithCoverageOf names, those not mapped hold no mutant, but
+	// their tests can still fail.
+	for _, pkg := range c.diffOnly {
+		if _, ok := elapsed[pkg]; !ok && !slices.Contains(rest, pkg) {
+			rest = append(rest, pkg)
+		}
+	}
+	res := Result{}
+	if len(rest) > 0 {
+		var err error
+		if res, err = WithCoverageOf(rest...)(c).Run(); err != nil {
+			return Result{}, false, err
+		}
+	}
+	log.Infof("The test map stands in for the coverage run of %d of %d packages\n", len(elapsed), len(elapsed)+len(rest))
+	res.Elapsed += buildTime
+	for _, d := range elapsed {
+		res.Elapsed += d
+	}
+	maps.Copy(elapsed, res.PackageElapsed)
+	res.PackageElapsed = elapsed
+	// Such a map holds only the changed packages, and so does the time.
+	res.Partial = partial
+
+	return res, true, nil
+}
+
+// CheckTests runs tests of pkg, or all of them when it names none, on the
+// unmutated code. Its error is a *BaselineError when they do not pass.
+func (c *Coverage) CheckTests(pkg string, tests []string) error {
+	args := []string{"-vet=off"}
+	if len(tests) > 0 {
+		args = append(args, "-run", "^("+strings.Join(tests, "|")+")$")
+	}
+	_, err := c.goTest(append(args, pkg))
+
+	return err
+}
+
+// coverageTargets is what the coverage run tests: the scanned path, or the
+// packages in it that WithCoverageOf names, and then it reports true. The last
+// result, when set, says why there is no test to run.
+func (c *Coverage) coverageTargets() ([]string, bool, string) {
+	if !c.diffScoped || c.coverPkg != "" || c.integrationMode || c.profileOut != "" || c.goFlagsCoverPkg() {
+		return c.scanPath(), false, ""
+	}
+	// go test fails on a package that is gone, or that go list skips.
+	pkgs, err := c.listPackages()
+	if err != nil {
+		// go test names the package that go list fails on.
+		return c.scanPath(), false, ""
+	}
+	var targets []string
+	hasTests := false
+	for _, pkg := range pkgs {
+		if slices.Contains(c.diffOnly, pkg.importPath) {
+			targets = append(targets, pkg.importPath)
+			hasTests = hasTests || pkg.hasTests
+		}
+	}
+	switch {
+	case len(targets) == 0:
+		return nil, true, "the changes are in no package, so no test ran"
+	case !hasTests:
+		return nil, true, "the changed packages have no tests, so no test ran"
+	}
+
+	return targets, true, ""
+}
+
+// goFlagsCoverPkg reports whether GOFLAGS, which go env -w can set too, passes
+// go test a -coverpkg.
+func (c *Coverage) goFlagsCoverPkg() bool {
+	out, err := c.cmdContext("go", "env", "GOFLAGS").Output()
+
+	return err == nil && strings.Contains(string(out), "-coverpkg")
 }
 
 // okLine is go test's line for a package whose tests passed, and its run
@@ -462,28 +585,39 @@ func (c *Coverage) downloadModules() error {
 	return cmd.Run()
 }
 
-func (c *Coverage) executeCoverage() (time.Duration, []byte, error) {
+func (c *Coverage) executeCoverage(targets []string) (time.Duration, []byte, error) {
 	// This run is timed, and its duration is what every mutant's timeout is derived
 	// from. Go's test cache is a result cache: it keeps the pass/fail answer and
 	// discards the duration, so without -count=1 every run after the first measures a
 	// cache replay instead of the suite. -count=1 is the same single pass as the
-	// default; naming it makes the run ineligible for the cache. -json=false and
-	// -v=false keep, over a GOFLAGS that sets them, the text output in which
-	// go test drops a passing test's own lines.
-	args := []string{"test", "-count=1", "-json=false", "-v=false"}
-	if c.buildTags != "" {
-		args = append(args, "-tags", c.buildTags)
-	}
+	// default; naming it, as goTest does, makes the run ineligible for the cache.
+	var args []string
 	if c.coverPkg != "" {
 		args = append(args, "-coverpkg", c.coverPkg)
 	}
 
 	args = append(args, "-cover", "-coverprofile", c.filePath())
-	args = append(args, c.scanPath()...)
-	cmd := c.cmdContext("go", args...)
+	args = append(args, targets...)
 
 	start := time.Now()
-	out, err := cmd.CombinedOutput()
+	out, err := c.goTest(args)
+	if err != nil {
+		return 0, nil, err
+	}
+
+	return time.Since(start), out, nil
+}
+
+// goTest runs the unmutated tests. The error of tests that fail, or that do not
+// build, is a *BaselineError.
+func (c *Coverage) goTest(rest []string) ([]byte, error) {
+	// -json=false and -v=false keep, over a GOFLAGS that sets them, the text
+	// output in which go test drops a passing test's own lines.
+	args := []string{"test", "-count=1", "-json=false", "-v=false"}
+	if c.buildTags != "" {
+		args = append(args, "-tags", c.buildTags)
+	}
+	out, err := c.cmdContext("go", append(args, rest...)...).CombinedOutput()
 	if err != nil {
 		log.Infof("\n%s\n", string(out))
 		// go test exits 1 when the suite fails, but also for errors that have
@@ -496,10 +630,10 @@ func (c *Coverage) executeCoverage() (time.Duration, []byte, error) {
 			}
 		}
 
-		return 0, nil, err
+		return nil, err
 	}
 
-	return time.Since(start), out, nil
+	return out, nil
 }
 
 // failedTests returns what failed in go test's output: each top-level test as

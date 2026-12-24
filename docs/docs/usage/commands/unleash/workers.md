@@ -36,7 +36,8 @@ creates one of them, its directory changes too, so that run still tests one muta
 The check watches only the tests Gremlins runs before the mutants: the coverage run and, unless `--test-selection=false`,
 the tests it maps. With [`--coverage-profile`](index.md#coverage-profile) the coverage run is skipped, so unless tests are
 mapped the check sees no change and the workers stay parallel. If your tests write into the module, pass
-`--workers 1` alongside `--coverage-profile`.
+`--workers 1` alongside `--coverage-profile`. With [`--schemata`](schemata.md#no-coverage-run) the test map can replace
+the coverage run, and the check then watches the tests that run with no mutant instead.
 
 ## Tests that read their own source
 

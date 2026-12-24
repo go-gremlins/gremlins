@@ -90,6 +90,8 @@ type MutantExecutorDealer struct {
 	pkgFloor             time.Duration
 	firstFloor           time.Duration
 	buildTags            string
+	baselineCheck        func(pkg string, tests []string) error
+	baselineDone         func()
 	testExecutionTime    time.Duration
 	compileAllowance     time.Duration
 	testMemoryLimit      uint64
@@ -97,6 +99,7 @@ type MutantExecutorDealer struct {
 	integrationMode      bool
 	fixedTimeout         bool
 	shortFirstRuns       bool
+	partialCoverage      bool
 	testCPU              int
 	confirmKills         int
 	equivalence          *equivalence
@@ -125,6 +128,30 @@ func WithTimeout(d time.Duration) ExecutorDealerOption {
 	return func(m MutantExecutorDealer) MutantExecutorDealer {
 		m.testExecutionTime = d
 		m.fixedTimeout = true
+
+		return m
+	}
+}
+
+// WithBaseline has a --schemata run show that the unmutated tests pass, when no
+// coverage run did. Each test a mutant will run runs once first: in a null run
+// of the schema build, or through check, which gets a package and its tests, or
+// none for all of them. An error of check ends the run. Then done is called,
+// before any mutant runs.
+func WithBaseline(check func(pkg string, tests []string) error, done func()) ExecutorDealerOption {
+	return func(m MutantExecutorDealer) MutantExecutorDealer {
+		m.baselineCheck, m.baselineDone = check, done
+
+		return m
+	}
+}
+
+// WithPartialCoverage says that the coverage run took only some packages'
+// tests. Its time is then no measure of the whole suite's, so the whole run's
+// timeout doesn't go below the floor of a package's.
+func WithPartialCoverage() ExecutorDealerOption {
+	return func(m MutantExecutorDealer) MutantExecutorDealer {
+		m.partialCoverage = true
 
 		return m
 	}
@@ -249,6 +276,12 @@ func NewExecutorDealer(ctx context.Context, mod gomodule.GoModule, wdd workdir.D
 		jd.rule, jd.pkgFloor, jd.firstFloor = rule, MinPackageTimeout, FirstRunPackageTimeout
 		if floor > 0 {
 			jd.pkgFloor, jd.firstFloor = floor, floor
+		}
+		if jd.partialCoverage {
+			jd.testExecutionTime = max(jd.testExecutionTime, jd.pkgFloor)
+			if ceiling > 0 {
+				jd.testExecutionTime = min(jd.testExecutionTime, ceiling)
+			}
 		}
 		jd.pkgTimeouts = packageTimeouts(jd.pkgElapsed, rule, jd.pkgFloor, jd.testExecutionTime)
 		jd.firstTimeouts = packageTimeouts(jd.pkgElapsed, rule, jd.firstFloor, jd.testExecutionTime)

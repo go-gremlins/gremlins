@@ -601,7 +601,10 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 		if !done {
 			return results(nil)
 		}
-		newExecutor = s.schemaExecutors(ctx, all)
+		var err error
+		if newExecutor, err = s.schemaExecutors(ctx, all); err != nil {
+			return report.Results{BaselineErr: err}
+		}
 		queue = closedQueue(all)
 	}
 	pool := workerpool.Initialize(poolName)

@@ -63,7 +63,10 @@ type Results struct {
 	// WalkErr is why the module's root could not be walked, so that nothing
 	// was looked at.
 	WalkErr error
-	Elapsed time.Duration
+	// BaselineErr is why the unmutated tests that ran just before the mutants
+	// failed, so that no mutant was tested.
+	BaselineErr error
+	Elapsed     time.Duration
 	// DiffBase is what --diff compared against, empty when the run had no diff.
 	DiffBase string
 	// DiffFiles are the Go files --diff changed, and whether the run walked each.

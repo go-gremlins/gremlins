@@ -88,7 +88,8 @@ func TestSchemaExecutorsWithNothingRunnable(t *testing.T) {
 	d := &MutantExecutorDealer{mod: gomodule.GoModule{Name: "example.com", Root: "."}, wdDealer: workdir.NewCachedDealer(t.TempDir())}
 	m := schemaTestMutant(t)
 	m.SetStatus(mutator.NotCovered)
-	if _, ok := d.schemaExecutors(t.Context(), []mutator.Mutator{m})(m, nil, &sync.WaitGroup{}).(*mutantExecutor); !ok {
+	newExecutor, _ := d.schemaExecutors(t.Context(), []mutator.Mutator{m})
+	if _, ok := newExecutor(m, nil, &sync.WaitGroup{}).(*mutantExecutor); !ok {
 		t.Error("the mutant does not go through go test")
 	}
 	if got := d.schemaSummary(); got != "" {

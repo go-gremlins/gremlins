@@ -91,6 +91,44 @@ func Test_newDiff(t *testing.T) {
 	}
 }
 
+// A file that is gone keeps its old name, with no lines, for its package's tests.
+func Test_newDiff_FilesThatAreGone(t *testing.T) {
+	added := []*gitdiff.TextFragment{fragment(21, 1)}
+	line := []Change{{StartLine: 25, EndLine: 25}}
+
+	got := newDiff([]*gitdiff.File{
+		{OldName: "a/deleted.go", IsDelete: true},
+		{OldName: "a/moved.go", NewName: "b/moved.go", IsRename: true, TextFragments: added},
+		{NewName: "a/taken.go", TextFragments: added},
+		{OldName: "a/taken.go", NewName: "b/taken.go", IsRename: true},
+		{OldName: "a/copied.go", NewName: "b/copied.go", IsCopy: true},
+	})
+
+	want := Diff{
+		"a/deleted.go": nil, "a/moved.go": nil, "b/moved.go": line,
+		"a/taken.go": line, "b/taken.go": nil, "b/copied.go": nil,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("newDiff() = %v, want %v", got, want)
+	}
+}
+
+func Test_underPrefix(t *testing.T) {
+	got := newDiff(underPrefix([]*gitdiff.File{
+		{OldName: "mod/deleted.go", IsDelete: true},
+		{OldName: "mod/out.go", NewName: "other/out.go", IsRename: true},
+		{OldName: "other/in.go", NewName: "mod/in.go", IsRename: true},
+		{OldName: "mod/old.go", NewName: "mod/new.go", IsRename: true},
+		{OldName: "mod/copied.go", NewName: "other/copied.go", IsCopy: true},
+		{OldName: "other/x.go", NewName: "other/x.go"},
+	}, "mod/"))
+
+	want := Diff{"deleted.go": nil, "out.go": nil, "in.go": nil, "old.go": nil, "new.go": nil}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("underPrefix() = %v, want %v", got, want)
+	}
+}
+
 func Test_newChanges(t *testing.T) {
 	fragments := []*gitdiff.TextFragment{
 		fragment(0, 1),
@@ -284,6 +322,9 @@ func TestDiff_ChangedGoFiles(t *testing.T) {
 
 	if want := []string{"a.go", "b.go", "pkg/main.go"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("ChangedGoFiles() = %q, want %q", got, want)
+	}
+	if got, want := d.TouchedGoFiles(), []string{"a.go", "a_test.go", "b.go", "pkg/main.go", "removed.go"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("TouchedGoFiles() = %q, want %q", got, want)
 	}
 }
 

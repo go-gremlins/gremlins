@@ -73,11 +73,38 @@ The mutants at such sites run on the per-mutant runner, one `go test` each, and
 the log names each one and why. So do the mutants of a package whose
 rewritten files don't build, and those that take tests from a package whose
 binary, on its first run with no mutant switched on, has a failing test or
-panics, crashes, or is too slow or uses too much memory. The coverage run
-already saw those tests pass, so it is the schema build that differs, and the
-per-mutant runner gives the verdict it would give without the flag. The run ends
+panics, crashes, or is too slow or uses too much memory. Those tests pass
+without the schema build (the coverage run or
+[the check that replaces it](#no-coverage-run) shows it), so it is the build
+that differs, and the per-mutant runner gives the verdict it would give without
+the flag. The run ends
 with a count of both, such as `Schemata: 1776 mutant(s) ran against the
 schema build, 31 fell back to one build each`.
+
+## No coverage run
+
+A run normally starts by running all the tests, to see which code they cover,
+how long they take, and that they pass. With `--schemata` and
+[`--test-selection`](index.md#test-selection) (on by default) that run is
+skipped: the test map already has the first two, and the tests' first run with
+no mutant switched on shows the third. The log says for how many packages the
+map stood in. A package it has no full answer for, such as one with a test that
+fails while it is mapped, still gets a coverage run.
+
+- Mutants that fall back to one build each have their tests run once with
+  `go test` first, unless that first run already passed them.
+- If a test fails, the run stops before any mutant, with exit code 1, as it does
+  when the coverage run fails.
+- Only the tests that some mutant needs are checked. A failing test that no
+  mutant needs, or that is in a package without mutants, may not stop the run,
+  so run `go test ./...` as a step of its own.
+- When no mutant is tested, as in a [dry run](index.md#dry-run), nothing is
+  checked and the summary says `Baseline: not verified`.
+
+The coverage run stays with [`--cross-package`](index.md#cross-package),
+[`--coverpkg`](index.md#cover-packages) or a `-coverpkg` in `GOFLAGS`,
+[`--integration`](index.md#integration-mode) and
+[`--coverage-profile-out`](index.md#coverage-profile-out), which need it.
 
 ## Results compared with the per-mutant runner
 
@@ -106,7 +133,7 @@ when it didn't:
 | pass without running its code | `LIVED` | `NOT COVERED` |
 | fail before running its code | `KILLED` | `ERRORED` |
 
-- **`NOT COVERED`**: the coverage run counted the code as run, but the
+- **`NOT COVERED`**: coverage counted the code as run, but the
   mutant's tests don't run it. There are three causes:
     - Go counts coverage per block, not per expression. In
       `if a && b+1 > 0`, where `a` is always false, the `+` counts as covered
