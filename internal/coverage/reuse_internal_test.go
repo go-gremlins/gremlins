@@ -298,7 +298,7 @@ func TestBuildInputsHoldTheVersionsTheGoCommandPicks(t *testing.T) {
 				writeFile(t, filepath.Join(proxy, version+".mod"), "module example.com/dep\n")
 				writeModuleZip(t, filepath.Join(proxy, version+".zip"), "example.com/dep@"+version)
 			}
-			t.Setenv("GOPROXY", "file://"+filepath.ToSlash(filepath.Join(root, "proxy")))
+			t.Setenv("GOPROXY", "file:///"+strings.TrimPrefix(filepath.ToSlash(filepath.Join(root, "proxy")), "/"))
 			t.Setenv("GONOSUMDB", "example.com")
 			t.Setenv("GOMODCACHE", filepath.Join(root, "modcache"))
 			t.Setenv("GOFLAGS", tc.goflags)
