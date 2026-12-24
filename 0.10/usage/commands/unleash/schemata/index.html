@@ -1684,6 +1684,12 @@ own mutation tests with each runner and fails if any status differs.</p>
   without schemata.</li>
 <li>A test that starts a copy of its own binary, or a program built from the
   module, with an environment of its own runs that copy without the mutant.</li>
+<li>Code that depends on the order in which a program initialises its package
+  variables can see another order in the schema build, in two cases: between
+  packages, when one of them doesn't already depend on the <code>os</code> package, and
+  for a variable such as <code>var limit = 2 * 3</code>, which the compiler otherwise sets
+  before the program starts. A mutant can then get another status than with the
+  per-mutant runner.</li>
 <li>When two operations of a statement would both panic, the build can panic on
   the other one. In <code>s[i] + 10/z</code>, with <code>i</code> out of range and <code>z</code> zero, the
   source fails on the index and the build on the division. Only a test that

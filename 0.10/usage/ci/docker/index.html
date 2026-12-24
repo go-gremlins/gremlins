@@ -1527,13 +1527,13 @@
 <p>Gremlins can be used in CI pipelines using the prebuilt Docker images.</p>
 <h2 id="as-a-pipeline-step">As a pipeline step<a class="headerlink" href="#as-a-pipeline-step" title="Permanent link">&para;</a></h2>
 <p>In the <em>continuous integration</em> tool of your choice, you can execute a step using the following syntax:</p>
-<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-v<span class="w"> </span><span class="k">$(</span><span class="nb">pwd</span><span class="k">)</span>:/app<span class="w"> </span>-w<span class="w"> </span>/app<span class="w"> </span>gogremlins/gremlins:0.10.1<span class="w"> </span>gremlins<span class="w"> </span>unleash<span class="w"> </span>.
+<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-v<span class="w"> </span><span class="k">$(</span><span class="nb">pwd</span><span class="k">)</span>:/app<span class="w"> </span>-w<span class="w"> </span>/app<span class="w"> </span>gogremlins/gremlins:0.10.2<span class="w"> </span>gremlins<span class="w"> </span>unleash<span class="w"> </span>.
 </code></pre></div>
 <p>The exact way to specify a runner step in the pipeline script depends on the tool of choice.</p>
 <p>Long runs print a <a href="../../commands/unleash/progress/">progress line</a> every 30 seconds, so you can see how far a job has got.</p>
 <h2 id="as-a-stage-in-the-dockerfile">As a stage in the Dockerfile<a class="headerlink" href="#as-a-stage-in-the-dockerfile" title="Permanent link">&para;</a></h2>
 <p>Gremlins can be also run as a stage in the <code>Dockerfile</code>.</p>
-<div class="highlight"><pre><span></span><code><span class="k">FROM</span><span class="w"> </span><span class="s">gogremlins/gremlins:0.10.1</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="s">mutation-testing</span>
+<div class="highlight"><pre><span></span><code><span class="k">FROM</span><span class="w"> </span><span class="s">gogremlins/gremlins:0.10.2</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="s">mutation-testing</span>
 <span class="k">WORKDIR</span><span class="w"> </span><span class="s">/my/project/source</span>
 <span class="k">RUN</span><span class="w"> </span>gremlins<span class="w"> </span>unleash
 </code></pre></div>
