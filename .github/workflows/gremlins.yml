@@ -5,11 +5,104 @@ on:
     branches: [ 'main' ]
   pull_request:
 
+# A new push to a PR cancels its older run, which takes four machines.
+concurrency:
+  group: gremlins-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 jobs:
+  # On a pull request, each shard tests its share of the mutants and passes
+  # whatever their scores: the gremlins job below judges the whole run.
+  shard:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    # A normal shard takes under 10 minutes; a hung run once held the runner for
+    # hours and blocked merges.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+      # The build under test, not the last release, so the check uses the
+      # engine the pull request ships.
+      - name: Build Gremlins
+        run: go build -o "$RUNNER_TEMP/gremlins" ./cmd/gremlins
+      # The test map is keyed per run and restored by prefix: Gremlins checks each
+      # entry against its test binary, so an old map only costs a re-map.
+      - name: Restore the test map
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gremlins-cache
+          key: gremlins-testmap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: gremlins-testmap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-
+      # --schemata is passed here and not set in .gremlins.yaml, which would turn
+      # it on for both runs of compare-runners.
+      - name: Run Gremlins
+        run: '"$RUNNER_TEMP/gremlins" unleash --silent --schemata --shard "$SHARD/$SHARDS" --output "$RUNNER_TEMP/shard-$SHARD.json"'
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+          GREMLINS_UNLEASH_TEST_MAP_DIR: ${{ runner.temp }}/gremlins-cache
+      - name: Keep the report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-${{ matrix.shard }}.json
+          if-no-files-found: error
+      # Every shard maps all the tests, so one of them saves the map for all. A
+      # run that fails may still have built a valid one.
+      - name: Save the test map
+        if: ${{ !cancelled() && matrix.shard == 1 }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gremlins-cache
+          key: gremlins-testmap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # The required check. It must run even when a shard failed: GitHub counts a
+  # skipped check as passed, while the merge fails on the missing report.
+  # When only this job is red, use "Re-run all jobs" to test the mutants again:
+  # "Re-run failed jobs" merges the same reports.
   gremlins:
+    needs: shard
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+      - name: Build Gremlins
+        run: go build -o "$RUNNER_TEMP/gremlins" ./cmd/gremlins
+      - name: Get the shards' reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: shard-*
+          path: ${{ runner.temp }}/shards
+          merge-multiple: true
+      # The thresholds are those of .gremlins.yaml, which the reports carry.
+      - name: Merge the reports and check the thresholds
+        run: '"$RUNNER_TEMP/gremlins" merge --silent "$RUNNER_TEMP"/shards/shard-*.json'
+
+  # A push to main tests every mutant in one run, for the report the dashboard
+  # shows. Its name isn't gremlins: a pull request would get a second check of
+  # that name, a skipped one, which GitHub counts as passed.
+  full-run:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     # A normal run takes about 15 minutes; a hung one held the runner for hours
     # and blocked merges.
@@ -44,7 +137,7 @@ jobs:
       # thresholds still has a report, and the dashboard being down must not
       # fail the self-check.
       - name: Publish the report to the Stryker dashboard
-        if: ${{ !cancelled() && github.event_name == 'push' && github.repository == 'go-gremlins/gremlins' }}
+        if: ${{ !cancelled() && github.repository == 'go-gremlins/gremlins' }}
         continue-on-error: true
         env:
           STRYKER_DASHBOARD_API_KEY: ${{ secrets.STRYKER_DASHBOARD_API_KEY }}
