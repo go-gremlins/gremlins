@@ -1753,6 +1753,8 @@ the call does what the operator did:</p>
   <code>+</code> in <code>[n + 1]int</code>, or an index in an array or slice literal;</li>
 <li>a mutant of a constant that doesn't compile, such as <code>1</code> for <code>-1</code> beside a
   <code>case 1</code>: the per-mutant runner finds it <code>NOT VIABLE</code>;</li>
+<li>an <code>op=</code> mutant that doesn't compile because of its constant operand, such as
+  <code>a /= 0</code> for <code>a *= 0</code>: <code>NOT VIABLE</code> too;</li>
 <li>an operator in a constant shift count, such as the <code>-</code> in <code>x &lt;&lt; (n - 1)</code>
   with <code>n</code> a constant, or in a constant converted to a type parameter;</li>
 <li>an operator in a type constraint, such as the <code>|</code> in <code>~int | ~string</code>;</li>
