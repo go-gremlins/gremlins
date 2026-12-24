@@ -2037,6 +2037,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#sarif" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        SARIF
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#html" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2928,8 +2939,9 @@ can pipe it without a temporary file:</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output<span class="w"> </span>-<span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span><span class="s1">'.files[].mutations[] | select(.status == "LIVED")'</span>
 </code></pre></div>
 <p>To write to a file that is itself named <code>-</code>, give it a path: <code>--output ./-</code>.</p>
-<p>A file whose name ends in <code>.html</code> gets a <a href="#html">page to open in a browser</a>, and one whose name ends in <code>.jsonl</code> gets
-<a href="#json-lines">JSON Lines</a>, one line per mutant as it finishes. See <a href="#output-format">Output format</a>.</p>
+<p>A file whose name ends in <code>.html</code> gets a <a href="#html">page to open in a browser</a>, one whose name ends in <code>.sarif</code> gets a
+<a href="#sarif">SARIF report</a>, and one whose name ends in <code>.jsonl</code> gets <a href="#json-lines">JSON Lines</a>, one line per mutant as it
+finishes. See <a href="#output-format">Output format</a>.</p>
 <p>The output file in JSON format and has the following structure:</p>
 <div class="highlight"><pre><span></span><code><span class="p">{</span>
 <span class="w">  </span><span class="nt">"schema_version"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
@@ -3156,6 +3168,11 @@ gets <code>json</code>.</p>
 <td>The same report as <a href="#json-lines">JSON Lines</a>, written while the run goes on</td>
 </tr>
 <tr>
+<td><code>sarif</code></td>
+<td><code>.sarif</code></td>
+<td>The LIVED mutants as <a href="#sarif">SARIF 2.1.0</a>, for code scanning</td>
+</tr>
+<tr>
 <td><code>html</code></td>
 <td><code>.html</code>, <code>.htm</code></td>
 <td>A <a href="#html">page</a> that shows each mutant in the source</td>
@@ -3183,6 +3200,16 @@ act on the first survivors while the run goes on:</p>
 </ul>
 <p>The examples above leave out most fields. A file whose last line is not a <code>run</code> isn't a finished run: it was
 interrupted or it failed, so don't read the mutants it holds as the whole result.</p>
+<h4 id="sarif">SARIF<a class="headerlink" href="#sarif" title="Permanent link">&para;</a></h4>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--diff<span class="w"> </span>origin/main<span class="w"> </span>--output<span class="w"> </span>mutants.sarif
+</code></pre></div>
+<p>One result per LIVED mutant, here only those on a changed line, for tools such as GitHub code scanning. The rule is the
+mutator, with a link to its page in these docs, and the message names the operator before and after. File paths start at
+the root of the git or jj repository, or at the module root outside one. Columns count UTF-16 code units. The
+<a href="#mutant-ids">mutant ID</a> is the <code>primaryLocationLineHash</code> in <code>partialFingerprints</code>.</p>
+<p>The report leaves out every other mutant, such as those that are NOT COVERED, TIMED OUT, ERRORED or FLAKY, and the
+verdict of the run. A <a href="#dry-run">dry run</a> writes an empty list of results, the same as a run with no survivors, so rely
+on the <a href="#exit-codes">exit code</a> to know whether a run passed, and don't upload the report of a dry run.</p>
 <h4 id="html">HTML<a class="headerlink" href="#html" title="Permanent link">&para;</a></h4>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output<span class="w"> </span>report.html
 </code></pre></div>
@@ -3250,10 +3277,10 @@ reason of a mutant, where it has one, is in <code>statusReason</code>:</p>
 <p><code>coveredBy</code> holds the tests that <a href="#test-selection"><code>--test-selection</code></a> ran against the mutant, and <code>testFiles</code> groups
 the tests by package, under a name such as <code>example.com/pkg/*_test.go</code>, since Gremlins doesn't know the file of each.
 <code>config</code> holds the run's settings.</p>
-<p>A mutant is shown in the file it changes, even where a <code>//line</code> directive makes the other formats name another one. Its
+<p>A mutant is shown in the file it changes, even where a <code>//line</code> directive makes <code>json</code> and <code>jsonl</code> name another one. Its
 <code>replacement</code> includes the parentheses Gremlins adds to keep the grouping, so <code>a || b || c</code> can become <code>(a || b) &amp;&amp; c</code>.</p>
-<p>Unlike <code>json</code> and <code>jsonl</code>, <code>html</code> and <code>elements</code> can't say why a run tested nothing. They write no report when the
-unmutated tests fail, or when <a href="#diff"><code>--diff</code></a> changed Go files and none of them is in the run.</p>
+<p>Unlike <code>json</code> and <code>jsonl</code>, <code>sarif</code>, <code>html</code> and <code>elements</code> can't say why a run tested nothing. They write no report when
+the unmutated tests fail, or when <a href="#diff"><code>--diff</code></a> changed Go files and none of them is in the run.</p>
 <h3 id="remove-self-assignments">Remove self-assignments<a class="headerlink" href="#remove-self-assignments" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--remove-self-assignments</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>true</code></p>
 <p>Enables/disables the <a href="../../mutations/remove_self_assignments/">REMOVE_SELF ASSIGNMENTS</a> mutant type.</p>

@@ -1716,8 +1716,8 @@ shard allowed, and <code>config</code>, <code>environment</code> and <code>test_
 <h3 id="output-format">Output format<a class="headerlink" href="#output-format" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--output-format</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty - by the extension of <code>--output</code></p>
 <p>The format of <code>--output</code>, <code>json</code> or <code>jsonl</code>, as for <a href="../unleash/#output-format"><code>unleash</code></a>. The shards' reports
-can be in either. The <code>html</code> and <code>elements</code> formats show the source code, which the reports don't hold, so neither a
-shard nor <code>merge</code> can write them.</p>
+can be in either. The <code>sarif</code>, <code>html</code> and <code>elements</code> formats need the source code, which the reports don't hold, so
+neither a shard nor <code>merge</code> can write them.</p>
 <h3 id="ci-output">CI output<a class="headerlink" href="#ci-output" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--ci-output</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
 <p>Appends the results of the whole run as <code>key=value</code> lines to this file, as for <a href="../unleash/#ci-output"><code>unleash</code></a>.</p>

@@ -2056,11 +2056,12 @@ release. A run that uses it prints a warning on the standard error that names th
   module root. Runs of the whole module are unaffected.</li>
 <li><strong>An <code>--output</code> file whose name ends in <code>.jsonl</code> now holds <a href="../usage/commands/unleash/#output-format">JSON Lines</a></strong>,
   one line per mutant and a last one for the run, instead of a single JSON object. One whose name ends in <code>.html</code> or
-  <code>.htm</code> now holds a <a href="../usage/commands/unleash/#html">page</a>. To keep the JSON report under such a name, pass
+  <code>.htm</code> now holds a <a href="../usage/commands/unleash/#html">page</a>, and one in <code>.sarif</code> a
+  <a href="../usage/commands/unleash/#sarif">SARIF report</a>. To keep the JSON report under such a name, pass
   <code>--output-format json</code>.</li>
 <li><strong>A run whose unmutated tests fail now writes a report.</strong> It used to leave none. The report has no mutants, its
   <code>baseline.status</code> is <code>failed</code> and its <code>verdict</code> doesn't pass; the exit code is still 1. A script that took a missing
-  report to mean red tests must read <code>baseline.status</code> instead.</li>
+  report to mean red tests must read <code>baseline.status</code> instead. The <code>sarif</code>, <code>html</code> and <code>elements</code> formats write none.</li>
 </ul>
 <h3 id="your-scores-may-change">Your scores may change<a class="headerlink" href="#your-scores-may-change" title="Permanent link">&para;</a></h3>
 <ul>
