@@ -315,7 +315,8 @@ gremlins unleash --confirm-kills=2 --fail-on=flaky
 :material-flag: `--coverpkg` · :material-sign-direction: Default: empty
 
 Apply coverage analysis in each test to packages matching the patterns.
-The default is for each test to analyze only the package being tested.
+The default is for each test to analyze only the package being tested, or the
+whole module in [integration mode](#integration-mode).
 
 ```shell
 gremlins unleash --coverpkg "./internal/...,./pkg/..."
@@ -354,6 +355,9 @@ Requires `--coverage-elapsed`, unless Gremlins saved the profile.
 go test ./... -coverprofile coverage.out -count=1
 gremlins unleash --coverage-profile coverage.out --coverage-elapsed 2m42s
 ```
+
+For [integration mode](#integration-mode), add `-coverpkg ./...` to that `go test`. Without it the profile counts each
+package's own tests alone, and Gremlins doesn't warn that code only other packages' tests run is `NOT COVERED`.
 
 ### Coverage profile out
 
@@ -708,8 +712,11 @@ example if you are analysing integration or E2E tests. In this scenario, you can
 However, you should be aware that integration mode is generally much slower, and you can also get
 slightly different results depending on your test suite.
 
-A line that only another package's tests run is still `NOT COVERED`, because the coverage run counts each package's own
-tests by default. Add [`--coverpkg`](#cover-packages) with your module's packages, such as `./...`, to test those too.
+The coverage run then counts the whole module too, so code in a function that only another package's tests run is
+covered and its mutants are tested. A mutant in a package-level `const` or `var` can still be `NOT COVERED` when its
+package has no tests, even if another package's test would kill it: Go's coverage profile has no blocks there. See
+[Why a mutant is NOT COVERED](#why-a-mutant-is-not-covered). Set [`--coverpkg`](#cover-packages) to count fewer
+packages.
 
 ```shell
 gremlins unleash --integration
@@ -826,8 +833,9 @@ gremlins unleash --output - | jq '.files[].mutations[] | select(.status == "LIVE
 
 To write to a file that is itself named `-`, give it a path: `--output ./-`.
 
-A file whose name ends in `.html` gets a [page to open in a browser](#html), and one whose name ends in `.jsonl` gets
-[JSON Lines](#json-lines), one line per mutant as it finishes. See [Output format](#output-format).
+A file whose name ends in `.html` gets a [page to open in a browser](#html), one whose name ends in `.sarif` gets a
+[SARIF report](#sarif), and one whose name ends in `.jsonl` gets [JSON Lines](#json-lines), one line per mutant as it
+finishes. See [Output format](#output-format).
 
 The output file in JSON format and has the following structure:
 
@@ -1050,6 +1058,7 @@ gets `json`.
 |------------|-----------------|------------------------------------------------------------------------------|
 | `json`     | any other       | The report described in [Output](#output)                                    |
 | `jsonl`    | `.jsonl`        | The same report as [JSON Lines](#json-lines), written while the run goes on  |
+| `sarif`    | `.sarif`        | The LIVED mutants as [SARIF 2.1.0](#sarif), for code scanning                |
 | `html`     | `.html`, `.htm` | A [page](#html) that shows each mutant in the source                         |
 | `elements` | none            | The [JSON format](#mutation-testing-elements) of Stryker and its dashboard   |
 
@@ -1075,6 +1084,21 @@ Each line is a JSON object whose `event` says what it holds:
 
 The examples above leave out most fields. A file whose last line is not a `run` isn't a finished run: it was
 interrupted or it failed, so don't read the mutants it holds as the whole result.
+
+#### SARIF
+
+```shell
+gremlins unleash --diff origin/main --output mutants.sarif
+```
+
+One result per LIVED mutant, here only those on a changed line, for tools such as GitHub code scanning. The rule is the
+mutator, with a link to its page in these docs, and the message names the operator before and after. File paths start at
+the root of the git or jj repository, or at the module root outside one. Columns count UTF-16 code units. The
+[mutant ID](#mutant-ids) is the `primaryLocationLineHash` in `partialFingerprints`.
+
+The report leaves out every other mutant, such as those that are NOT COVERED, TIMED OUT, ERRORED or FLAKY, and the
+verdict of the run. A [dry run](#dry-run) writes an empty list of results, the same as a run with no survivors, so rely
+on the [exit code](#exit-codes) to know whether a run passed, and don't upload the report of a dry run.
 
 #### HTML
 
@@ -1119,11 +1143,11 @@ reason of a mutant, where it has one, is in `statusReason`:
 the tests by package, under a name such as `example.com/pkg/*_test.go`, since Gremlins doesn't know the file of each.
 `config` holds the run's settings.
 
-A mutant is shown in the file it changes, even where a `//line` directive makes the other formats name another one. Its
+A mutant is shown in the file it changes, even where a `//line` directive makes `json` and `jsonl` name another one. Its
 `replacement` includes the parentheses Gremlins adds to keep the grouping, so `a || b || c` can become `(a || b) && c`.
 
-Unlike `json` and `jsonl`, `html` and `elements` can't say why a run tested nothing. They write no report when the
-unmutated tests fail, or when [`--diff`](#diff) changed Go files and none of them is in the run.
+Unlike `json` and `jsonl`, `sarif`, `html` and `elements` can't say why a run tested nothing. They write no report when
+the unmutated tests fail, or when [`--diff`](#diff) changed Go files and none of them is in the run.
 
 ### Remove self-assignments
 

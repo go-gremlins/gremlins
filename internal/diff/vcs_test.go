@@ -63,6 +63,19 @@ func TestFindRepo_NoRepository(t *testing.T) {
 	}
 }
 
+func TestRepoDir(t *testing.T) {
+	root := t.TempDir()
+	mkdirs(t, root, ".git", "services/api")
+	for _, want := range []string{".", filepath.Join("services", "api")} {
+		if got, err := RepoDir(filepath.Join(root, want)); err != nil || got != want {
+			t.Errorf("want %s, got %s and %v", want, got, err)
+		}
+	}
+	if _, err := RepoDir(t.TempDir()); err == nil || !strings.Contains(err.Error(), "there is none above") {
+		t.Errorf("want the no-repository error, got %v", err)
+	}
+}
+
 func mkdirs(t *testing.T, root string, dirs ...string) {
 	t.Helper()
 	for _, d := range dirs {
