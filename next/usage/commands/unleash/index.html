@@ -1799,10 +1799,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#filter-out-out-skipped-killed" class="md-nav__link">
+  <a href="#filter-out-skipped-and-killed" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Filter out out SKIPPED, KILLED.
+        Filter out SKIPPED and KILLED
       
     </span>
   </a>
@@ -2534,8 +2534,8 @@ the format of GitHub's <code>$GITHUB_OUTPUT</code> file, and the flag is meant f
 it to expose the results as step outputs:</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--ci-output<span class="w"> </span><span class="s2">"</span><span class="nv">$GITHUB_OUTPUT</span><span class="s2">"</span>
 </code></pre></div>
-<p>Relative paths start in the directory where you run Gremlins.
-The file is appended to, never truncated, and gets lines like these:</p>
+<p>Relative paths start in the directory where you run Gremlins, and the file's
+directory is made if it doesn't exist. The file is appended to, never truncated, and gets lines like these:</p>
 <div class="highlight"><pre><span></span><code>test-efficacy=85.71
 mutations-coverage=92.30
 mutants-total=40
@@ -2782,15 +2782,17 @@ gremlins<span class="w"> </span>unleash<span class="w"> </span>--diff<span class
 </code></pre></div>
 <h3 id="dry-run">Dry run<a class="headerlink" href="#dry-run" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span><code>--dry-run</code>/<code>-d</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: false</p>
-<p>Just performs the analysis but not the mutation testing.</p>
+<p>Lists the mutants without testing them. The tests still run once, to gather the coverage that tells <code>RUNNABLE</code> mutants
+from <code>NOT COVERED</code> ones, and again to build the <a href="#test-selection">test map</a> when it isn't cached. Reuse a
+<a href="#coverage-profile"><code>--coverage-profile</code></a> to skip the coverage run.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--dry-run
 </code></pre></div>
 <h3 id="statuses-output">Statuses output<a class="headerlink" href="#statuses-output" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--output-statuses</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty - show all</p>
 <p>The short form <code>-S</code> is <a href="../../../upgrading/#deprecated-names">deprecated</a> and works until 2.0.</p>
-<p>Filters stdout to print only statuses from flag. Useful to filter important findings in big project output.
-Alternative to <code>gremlins r | grep LIVED</code> configured from file.</p>
-<p>Flag do not change json file and stats report content.</p>
+<p>Prints only the mutants with these statuses, one <a href="#filter-letters">letter</a> each. Use it to see the important findings
+of a big project. The <a href="#output"><code>--output</code></a> report and the summary still count every mutant.</p>
+<p>Any other letter stops the run before it starts, with exit code 1.</p>
 <h3 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">&para;</a></h3>
 <h4 id="show-only-lived-and-not-covered">Show only <code>LIVED</code> and <code>NOT COVERED</code><a class="headerlink" href="#show-only-lived-and-not-covered" title="Permanent link">&para;</a></h4>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output-statuses<span class="w"> </span><span class="s2">"lc"</span>
@@ -2799,7 +2801,7 @@ Alternative to <code>gremlins r | grep LIVED</code> configured from file.</p>
 <div class="highlight"><pre><span></span><code>         LIVED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
    NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
 </code></pre></div>
-<h4 id="filter-out-out-skipped-killed">Filter out out <code>SKIPPED</code>, <code>KILLED</code>.<a class="headerlink" href="#filter-out-out-skipped-killed" title="Permanent link">&para;</a></h4>
+<h4 id="filter-out-skipped-and-killed">Filter out <code>SKIPPED</code> and <code>KILLED</code><a class="headerlink" href="#filter-out-skipped-and-killed" title="Permanent link">&para;</a></h4>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output-statuses<span class="w"> </span>lctv
 </code></pre></div>
 <p>Output</p>
@@ -2825,7 +2827,8 @@ Alternative to <code>gremlins r | grep LIVED</code> configured from file.</p>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--output-diff-statuses</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty - no diffs shown</p>
 <p>Prints a unified diff of the original vs mutated code snippet for mutants whose status matches
 the filter. Only <code>l</code> (LIVED) and <code>k</code> (KILLED) are accepted — other statuses are not valid because
-diffs are only meaningful for mutants that were actually executed and had their source changed.</p>
+diffs are only meaningful for mutants that were actually executed and had their source changed. Any other
+letter stops the run before it starts, with exit code 1.</p>
 <p>This flag works in combination with <code>--output-statuses</code>: a mutant that is hidden by
 <code>--output-statuses</code> will produce no output at all — no status line and no diff.</p>
 <h4 id="examples_1">Examples<a class="headerlink" href="#examples_1" title="Permanent link">&para;</a></h4>
@@ -2939,7 +2942,7 @@ that names the candidates, so a stale ID never passes by testing nothing. IDs ch
 </code></pre></div>
 <h3 id="output">Output<a class="headerlink" href="#output" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--output</code>/<code>-o</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
-<p>When set, Gremlins will write the give output file with machine readable results.</p>
+<p>Writes the results to this file, in a machine readable format. Its directory is made if it doesn't exist.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output<span class="o">=</span>output.json
 </code></pre></div>
 <p>With <code>-</code>, the report goes to standard output and the run's progress to standard error, so a script or an agent

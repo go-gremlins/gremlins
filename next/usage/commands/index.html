@@ -1548,15 +1548,10 @@
 </code></pre></div>
 <h3 id="silent">Silent<a class="headerlink" href="#silent" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span><code>--silent</code>/<code>-s</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: false</p>
-<p>Makes Gremlins work in <em>silent mode</em>, which means only errors will be reported on STDOUT. This is useful in CI runs
-when you don't want to clutter the log, but just read the results from a file or check the exit error code in
-combination with a threshold configuration.</p>
-<p>With <code>--silent</code> Gremlins still prints a <a href="unleash/progress/">progress line</a> every 30 seconds.</p>
-<div class="admonition warning">
-<p class="admonition-title">Warning</p>
-<p>Apart from errors, Gremlins prints only the 30-second progress line on STDERR, so a quiet log doesn't mean it is
-unresponsive.</p>
-</div>
+<p>Prints only errors and the <a href="unleash/progress/">progress line</a>, every 30 seconds, both on standard error. This is
+useful in CI runs when you don't want to clutter the log, but just read the results from a file or check the exit code
+in combination with a threshold configuration. A report sent to standard output with
+<a href="unleash/#output"><code>--output -</code></a> is still written.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>&lt;command&gt;<span class="w"> </span>--silent
 </code></pre></div>
 
