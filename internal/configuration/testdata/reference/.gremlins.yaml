@@ -27,7 +27,7 @@ unleash:
   cache-dir: "" #(13)
   cache-salt: ""
   cache-env-ignore: ""
-  fail-on: "" #(7)
+  fail-on: "errored,flaky" #(7)
   threshold: #(5)
     efficacy: 0
     mutant-coverage: 0

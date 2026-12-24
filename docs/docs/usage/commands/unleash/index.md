@@ -303,11 +303,11 @@ having caught the mutant. With this flag a mutant stays KILLED only if every
 rerun kills it too. If a rerun passes, the mutant is `FLAKY`, which counts
 toward neither test efficacy nor mutator coverage; if a rerun reaches no
 verdict, the mutant takes that rerun's status (`TIMED OUT` or `ERRORED`). The
-log names the rerun either way. Pair it with `--fail-on flaky` so a flaky kill
-fails the run. It costs up to this many more test runs per killed mutant.
+log names the rerun either way. A flaky kill fails the run by default: see
+[`--fail-on`](#fail-on). It costs up to this many more test runs per killed mutant.
 
 ```shell
-gremlins unleash --confirm-kills=2 --fail-on=flaky
+gremlins unleash --confirm-kills=2
 ```
 
 ### Cover packages
@@ -315,7 +315,8 @@ gremlins unleash --confirm-kills=2 --fail-on=flaky
 :material-flag: `--coverpkg` · :material-sign-direction: Default: empty
 
 Apply coverage analysis in each test to packages matching the patterns.
-The default is for each test to analyze only the package being tested.
+The default is for each test to analyze only the package being tested, or the
+whole module in [integration mode](#integration-mode).
 
 ```shell
 gremlins unleash --coverpkg "./internal/...,./pkg/..."
@@ -353,6 +354,9 @@ Requires `--coverage-elapsed`, unless Gremlins saved the profile.
 go test ./... -coverprofile coverage.out -count=1
 gremlins unleash --coverage-profile coverage.out --coverage-elapsed 2m42s
 ```
+
+For [integration mode](#integration-mode), add `-coverpkg ./...` to that `go test`. Without it the profile counts each
+package's own tests alone, and Gremlins doesn't warn that code only other packages' tests run is `NOT COVERED`.
 
 ### Coverage profile out
 
@@ -528,8 +532,8 @@ and exits with code 0, whatever the thresholds. Mutants of the changes that are 
 `--threshold-mutant-coverage`.
 
 If the diff changes Go files but none of them is a file the run walks, for example because the paths do not meet,
-the run lists them and exits with code 20. Without `--fail-on`, a `--diff` run can pass while its changed mutants
-time out or error, so Gremlins warns about it.
+the run lists them and exits with code 20. With an empty `--fail-on`, a `--diff` run can pass while its changed
+mutants time out or error, so Gremlins warns about it.
 
 #### Branch merge base
 
@@ -662,18 +666,28 @@ gremlins unleash --output-diff-statuses lk
 
 ### Fail on
 
-:material-flag: `--fail-on` · :material-sign-direction: Default: empty
+:material-flag: `--fail-on` · :material-sign-direction: Default: `errored,flaky`
 
 A comma-separated list of statuses that fail the run with exit code 12 when
 any mutant ends in one of them, even if the thresholds are met. The allowed
 values are `timed-out` (TIMED OUT or RUN TIMED OUT), `errored` and `flaky`. None of them counts toward test
-efficacy or mutator coverage, so without this flag a run can pass with
+efficacy or mutator coverage, so a run whose list leaves one out can pass with
 mutants the tests never judged. A threshold failure (exit code 10 or 11) is
 reported first.
 
+By default a mutant whose run broke (`ERRORED`) or whose kill did not repeat (`FLAKY`, only with
+[`--confirm-kills`](#confirm-kills)) fails the run, and a timed-out one does not: a mutant that loops forever
+times out in a healthy run too. With [`--test-memory-limit`](#test-memory-limit), a healthy run can have `ERRORED`
+mutants as well: one that loops forever and allocates on every pass goes over the limit each time. Suppress it with a
+[`//nomutant` directive](../../nomutant-directive.md) on its line, or leave `errored` out of the list. The list you give
+replaces the default one, so name every status that should fail the run:
+
 ```shell
-gremlins unleash --fail-on=timed-out,errored
+gremlins unleash --fail-on=timed-out,errored,flaky
 ```
+
+To let no status fail the run, pass an empty list with `--fail-on=` or set `unleash.fail-on: ""` in the
+[configuration](../../configuration.md). An empty `GREMLINS_UNLEASH_FAIL_ON` counts as not set.
 
 ### Increment decrement
 
@@ -701,8 +715,11 @@ example if you are analysing integration or E2E tests. In this scenario, you can
 However, you should be aware that integration mode is generally much slower, and you can also get
 slightly different results depending on your test suite.
 
-A line that only another package's tests run is still `NOT COVERED`, because the coverage run counts each package's own
-tests by default. Add [`--coverpkg`](#cover-packages) with your module's packages, such as `./...`, to test those too.
+The coverage run then counts the whole module too, so code in a function that only another package's tests run is
+covered and its mutants are tested. A mutant in a package-level `const` or `var` can still be `NOT COVERED` when its
+package has no tests, even if another package's test would kill it: Go's coverage profile has no blocks there. See
+[Why a mutant is NOT COVERED](#why-a-mutant-is-not-covered). Set [`--coverpkg`](#cover-packages) to count fewer
+packages.
 
 ```shell
 gremlins unleash --integration
@@ -819,8 +836,9 @@ gremlins unleash --output - | jq '.files[].mutations[] | select(.status == "LIVE
 
 To write to a file that is itself named `-`, give it a path: `--output ./-`.
 
-A file whose name ends in `.html` gets a [page to open in a browser](#html), and one whose name ends in `.jsonl` gets
-[JSON Lines](#json-lines), one line per mutant as it finishes. See [Output format](#output-format).
+A file whose name ends in `.html` gets a [page to open in a browser](#html), one whose name ends in `.sarif` gets a
+[SARIF report](#sarif), and one whose name ends in `.jsonl` gets [JSON Lines](#json-lines), one line per mutant as it
+finishes. See [Output format](#output-format).
 
 The output file in JSON format and has the following structure:
 
@@ -1042,6 +1060,7 @@ gets `json`.
 |------------|-----------------|------------------------------------------------------------------------------|
 | `json`     | any other       | The report described in [Output](#output)                                    |
 | `jsonl`    | `.jsonl`        | The same report as [JSON Lines](#json-lines), written while the run goes on  |
+| `sarif`    | `.sarif`        | The LIVED mutants as [SARIF 2.1.0](#sarif), for code scanning                |
 | `html`     | `.html`, `.htm` | A [page](#html) that shows each mutant in the source                         |
 | `elements` | none            | The [JSON format](#mutation-testing-elements) of Stryker and its dashboard   |
 
@@ -1067,6 +1086,21 @@ Each line is a JSON object whose `event` says what it holds:
 
 The examples above leave out most fields. A file whose last line is not a `run` isn't a finished run: it was
 interrupted or it failed, so don't read the mutants it holds as the whole result.
+
+#### SARIF
+
+```shell
+gremlins unleash --diff origin/main --output mutants.sarif
+```
+
+One result per LIVED mutant, here only those on a changed line, for tools such as GitHub code scanning. The rule is the
+mutator, with a link to its page in these docs, and the message names the operator before and after. File paths start at
+the root of the git or jj repository, or at the module root outside one. Columns count UTF-16 code units. The
+[mutant ID](#mutant-ids) is the `primaryLocationLineHash` in `partialFingerprints`.
+
+The report leaves out every other mutant, such as those that are NOT COVERED, TIMED OUT, ERRORED or FLAKY, and the
+verdict of the run. A [dry run](#dry-run) writes an empty list of results, the same as a run with no survivors, so rely
+on the [exit code](#exit-codes) to know whether a run passed, and don't upload the report of a dry run.
 
 #### HTML
 
@@ -1111,11 +1145,11 @@ reason of a mutant, where it has one, is in `statusReason`:
 the tests by package, under a name such as `example.com/pkg/*_test.go`, since Gremlins doesn't know the file of each.
 `config` holds the run's settings.
 
-A mutant is shown in the file it changes, even where a `//line` directive makes the other formats name another one. Its
+A mutant is shown in the file it changes, even where a `//line` directive makes `json` and `jsonl` name another one. Its
 `replacement` includes the parentheses Gremlins adds to keep the grouping, so `a || b || c` can become `(a || b) && c`.
 
-Unlike `json` and `jsonl`, `html` and `elements` can't say why a run tested nothing. They write no report when the
-unmutated tests fail, or when [`--diff`](#diff) changed Go files and none of them is in the run.
+Unlike `json` and `jsonl`, `sarif`, `html` and `elements` can't say why a run tested nothing. They write no report when
+the unmutated tests fail, or when [`--diff`](#diff) changed Go files and none of them is in the run.
 
 ### Remove self-assignments
 
@@ -1317,7 +1351,9 @@ process group, which is `go test`, the compiler and linker it starts, and the
 test binary, a few times a second. Once that is over the limit, Gremlins ends
 the group, logs the position, the limit and what it measured, and reports the
 mutant as `ERRORED`: the run reached no verdict, so it counts toward neither
-test efficacy nor mutator coverage.
+test efficacy nor mutator coverage. Such a mutant goes over the limit on every
+run, and `ERRORED` fails the run by default: see [`--fail-on`](#fail-on) for
+the way out.
 
 The value is a number of bytes with an optional `M` (MiB) or `G` (GiB)
 suffix, such as `2G` or `2500M`. Empty or `0` means no limit. A malformed

@@ -354,7 +354,7 @@ func TestTokenMutatorChangesTheFileItIsInWhateverALineDirectiveSays(t *testing.T
 	}
 
 	from := strings.Index(src, "<")
-	want := mutator.Change{File: "file.go", Text: ">=", Source: []byte(src), From: from, To: from + 1}
+	want := mutator.Change{File: "file.go", Text: ">=", Source: []byte(src), From: from, To: from + 1, Old: token.LSS, New: token.GEQ}
 	if diff := cmp.Diff(want, mut.Change()); diff != "" {
 		t.Error(diff)
 	}
