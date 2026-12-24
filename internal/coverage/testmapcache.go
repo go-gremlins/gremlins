@@ -24,8 +24,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/go-gremlins/gremlins/internal/log"
 )
 
 // cacheVersion is the shape of a cache file; another version is discarded.
@@ -101,8 +104,9 @@ func renameFiles(tests map[string]Profile, rename func(string) string) map[strin
 	return out
 }
 
-// cacheDirPath is the directory of the map's files: one per module checkout and
-// cache key, so maps built with different -coverpkg values never meet.
+// cacheDirPath is the directory of the map's files: one per module, cache key
+// and checkout. Maps built with different -coverpkg values never meet, and the
+// other checkouts' maps are the directories beside it.
 func (c *Coverage) cacheDirPath(key string) (string, error) {
 	base := c.cacheDir
 	if base == "" {
@@ -117,9 +121,10 @@ func (c *Coverage) cacheDirPath(key string) (string, error) {
 	if err != nil {
 		root = modRoot
 	}
-	sum := sha256.Sum256([]byte(modName + "\x00" + root))
+	module, checkout := sha256.Sum256([]byte(modName)), sha256.Sum256([]byte(root))
 
-	return filepath.Join(base, "gremlins", "testmap", hex.EncodeToString(sum[:]), key), nil
+	return filepath.Join(base, "gremlins", "testmap",
+		hex.EncodeToString(module[:]), key, hex.EncodeToString(checkout[:])), nil
 }
 
 // cacheFilePath is one package's file. The import path is hashed, since it has
@@ -148,6 +153,90 @@ func loadCachedPackage(dir, importPath string) (cachedPackage, bool) {
 	return p, true
 }
 
+// cachedFor returns the package's mapping to start from: this checkout's own,
+// unless it is missing or out of date and another checkout's is not. Neither
+// the source print nor the build inputs names a path, so equal ones mean the
+// same tests wherever they were mapped. A map taken from another checkout is
+// saved as this one's, which that checkout may replace with other code's.
+func cachedFor(dir, importPath string, source sourcePrint, testData string) (cachedPackage, bool) {
+	own, hit := loadCachedPackage(dir, importPath)
+	hit = hit && own.TestData == testData
+	if hit && unchanged(own, source) {
+		return own, true
+	}
+	from := latestOtherCheckout(dir, importPath)
+	other, ok := loadCachedPackage(from, importPath)
+	if !ok || other.TestData != testData || (hit && !unchanged(other, source)) {
+		return own, hit
+	}
+	if err := other.adopt(from, dir); err != nil {
+		log.Errorf("cannot write the test map cache for %s: %v\n", importPath, err)
+	}
+
+	return other, true
+}
+
+// latestOtherCheckout is the directory beside dir that mapped the package last,
+// or "" when none did.
+func latestOtherCheckout(dir, importPath string) string {
+	others := otherCheckouts(dir, importPath)
+	if len(others) == 0 {
+		return ""
+	}
+
+	return others[0]
+}
+
+// otherCheckouts lists the directories beside dir that hold a mapping of the
+// package, the latest first.
+func otherCheckouts(dir, importPath string) []string {
+	parent := filepath.Dir(dir)
+	entries, _ := os.ReadDir(parent)
+	var others []string
+	mapped := map[string]time.Time{}
+	for _, e := range entries {
+		other := filepath.Join(parent, e.Name())
+		if info, err := os.Stat(cacheFilePath(other, importPath)); err == nil && other != dir {
+			others = append(others, other)
+			mapped[other] = info.ModTime()
+		}
+	}
+	slices.SortStableFunc(others, func(a, b string) int { return mapped[b].Compare(mapped[a]) })
+
+	return others
+}
+
+// keptCheckouts is how many other checkouts' mappings of a package are kept.
+// CI can check out into a new directory each time, and nothing says when one is
+// gone for good.
+const keptCheckouts = 10
+
+// forgetOldCheckouts removes the package's mappings past the latest
+// keptCheckouts, and the directories that leaves empty. A checkout still in use
+// that loses one starts from the latest.
+func forgetOldCheckouts(dir, importPath string) {
+	others := otherCheckouts(dir, importPath)
+	for _, old := range others[min(keptCheckouts, len(others)):] {
+		_ = os.Remove(cacheFilePath(old, importPath))
+		_ = os.Remove(old) // fails while it holds another package
+	}
+}
+
+// adopt makes the mapping, read from another checkout's directory, dir's own
+// too. The two share one file where they can: save replaces a file and never
+// writes into it.
+func (p cachedPackage) adopt(from, dir string) error {
+	path := cacheFilePath(dir, p.ImportPath)
+	_ = os.MkdirAll(dir, 0o750) // save reports what is wrong with it
+	_ = os.Remove(path)
+	if os.Link(cacheFilePath(from, p.ImportPath), path) != nil {
+		return p.save(dir)
+	}
+	forgetOldCheckouts(dir, p.ImportPath)
+
+	return nil
+}
+
 // save writes through a temporary file, so an interrupted run keeps the old one.
 // A run writes only the packages it mapped and leaves every other file alone.
 func (p cachedPackage) save(dir string) error {
@@ -162,7 +251,12 @@ func (p cachedPackage) save(dir string) error {
 		return err
 	}
 
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	forgetOldCheckouts(dir, p.ImportPath)
+
+	return nil
 }
 
 // buildID returns the build ID Go records in a compiled binary.

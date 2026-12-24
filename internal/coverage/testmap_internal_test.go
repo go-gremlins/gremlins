@@ -299,15 +299,22 @@ func TestCachePathIsOutsideTheModule(t *testing.T) {
 		t.Errorf("want the cache under %s, got %s", dir, path)
 	}
 
-	// Two checkouts of the same module must not share a map: the same code at
-	// two paths can still map differently, and the second would inherit it.
+	// Each checkout keeps a map of its own, so that two on different branches
+	// do not take turns replacing one, beside the others', to be found by them.
 	other := &Coverage{cacheDir: dir, mod: gomodule.GoModule{Name: "example.com", Root: t.TempDir()}}
 	otherPath, err := other.cacheDirPath("k")
 	if err != nil {
 		t.Fatalf("cacheDirPath() error: %v", err)
 	}
 	if path == otherPath {
-		t.Error("two checkouts of the same module must not share a cache")
+		t.Error("two checkouts of the same module must not write the same map")
+	}
+	if filepath.Dir(path) != filepath.Dir(otherPath) {
+		t.Errorf("want the maps of one module's checkouts side by side, got %s and %s", path, otherPath)
+	}
+	unrelated := &Coverage{cacheDir: dir, mod: gomodule.GoModule{Name: "example.org", Root: "."}}
+	if unrelatedPath, _ := unrelated.cacheDirPath("k"); filepath.Dir(path) == filepath.Dir(unrelatedPath) {
+		t.Error("two modules must not find each other's maps")
 	}
 	if keyed, _ := c.cacheDirPath("other"); keyed == path {
 		t.Error("two cache keys must not share a directory")

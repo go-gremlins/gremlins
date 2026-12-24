@@ -124,5 +124,4 @@ gremlins unleash --shard 1/4 --output shard-1.json --coverage-profile cover/prof
 
 Copy the whole directory: the [profile](unleash/index.md#coverage-profile-out)'s fingerprint is in a file next to it,
 and Gremlins refuses the profile if the code has changed since. The [test map](unleash/index.md#test-map-dir) is reused
-only where the module is checked out at the same path, as it is on the runners of a CI system; anywhere else the shard
-builds its own. Leave the `cover` directory out of version control.
+wherever the module is checked out, except that with `--cross-package` or `--coverpkg` it must be the same path. Leave the `cover` directory out of version control.

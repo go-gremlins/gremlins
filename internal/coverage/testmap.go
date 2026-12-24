@@ -215,11 +215,10 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 	}
 	var cached cachedPackage
 	hit := false
-	if cacheDir != "" {
-		cached, hit = loadCachedPackage(cacheDir, pkg.importPath)
-	}
 	// A test can read its testdata as it runs, so a change there can reach any test.
-	hit = hit && testDataOK && cached.TestData == testData
+	if cacheDir != "" && testDataOK {
+		cached, hit = cachedFor(cacheDir, pkg.importPath, source, testData)
+	}
 	if hit && unchanged(cached, source) {
 		return c.serveCached(tm, pkg.importPath, cached)
 	}

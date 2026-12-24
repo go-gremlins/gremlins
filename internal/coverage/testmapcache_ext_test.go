@@ -43,6 +43,8 @@ type cacheHarness struct {
 	cacheDir string
 	pkgRoot  string
 	logPath  string
+	// workDir is where the builds run, the module's root; empty stays put.
+	workDir string
 	// out holds what every build logged.
 	out *bytes.Buffer
 	// only scopes the next build to one package; empty maps the whole module.
@@ -87,6 +89,17 @@ func (h *cacheHarness) buildWith(helper, buildIDs string, opts ...coverage.Optio
 func (h *cacheHarness) buildIn(callingDir, helper, buildIDs string, opts ...coverage.Option) *coverage.TestMap {
 	h.t.Helper()
 
+	if h.workDir != "" {
+		// Not t.Chdir: checkouts take turns within a test.
+		was, err := os.Getwd()
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		if err := os.Chdir(h.workDir); err != nil {
+			h.t.Fatal(err)
+		}
+		defer func() { _ = os.Chdir(was) }()
+	}
 	_ = os.Remove(h.logPath)
 	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: callingDir}
 	cov := coverage.NewWithCmd(
