@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,6 +74,12 @@ func TestRepoDir(t *testing.T) {
 	}
 	if _, err := RepoDir(t.TempDir()); err == nil || !strings.Contains(err.Error(), "there is none above") {
 		t.Errorf("want the no-repository error, got %v", err)
+	}
+}
+
+func TestRepoDirOfAMissingDirectory(t *testing.T) {
+	if _, err := RepoDir(filepath.Join(t.TempDir(), "missing")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("want the error of a missing directory, got %v", err)
 	}
 }
 
