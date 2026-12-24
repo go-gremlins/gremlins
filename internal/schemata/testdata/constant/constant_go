@@ -1,0 +1,132 @@
+package constant
+
+import (
+	"math"
+	"time"
+	"unsafe"
+)
+
+type level uint8
+
+type flag bool
+
+const (
+	base       = 6
+	low  level = 3
+	name       = "gremlins"
+	on   flag  = true
+)
+
+// Compile-time sites: the compiler needs these constants.
+const doubled = base * 2
+
+var table = [...]int{base - 5: 7, 9}
+
+// Neg holds negative literals as values of several types.
+func Neg() (int, int8, float32, any) {
+	return -1, -2, -0.1, -3
+}
+
+// Group has several operators in one constant.
+func Group() int {
+	return base*4 - 3 - base/2 + 1
+}
+
+// Precedence mutates an operator into one that binds differently: 1 + 6&3 is
+// 1 + (6 | 3), not (1 + 6) | 3.
+func Precedence() int {
+	return 1 + (base & 3) + (base ^ 5)
+}
+
+// Wait multiplies an untyped constant with a typed one.
+func Wait() time.Duration {
+	d := 90 * time.Second
+	return d + time.Minute/4
+}
+
+// Named takes an unexported type from its context.
+func Named() level {
+	var l level = 1 + 2
+	return l + low*2
+}
+
+// Round is a float32 whose constant must round once.
+func Round() (float32, float64) {
+	var f float32 = 16777217.0 / 3
+	return f + (1.0 / 3), math.Pi * 2
+}
+
+// Whole divides untyped integers in a float context.
+func Whole() float64 {
+	return 7 / 2
+}
+
+// Rune keeps the type of an untyped rune, which an interface shows.
+func Rune() (any, any, byte) {
+	return 'a' + 1, 2 * 1.5, 'b' - 1
+}
+
+// Compare has constant conditions, one in a named bool type.
+func Compare() (int, flag, bool) {
+	n := 0
+	if base < 6 {
+		n++
+	}
+	if name == "gremlins" && base > 6 {
+		n += 2
+	}
+	var f flag = base > 6 || low != 3
+	return n, f, bool(on && f)
+}
+
+// Bits has every bitwise operator.
+func Bits() []uint16 {
+	return []uint16{base & 3, base | 9, base ^ 3, base &^ 2, 1 << 4, 256 >> 3, 7 % 4}
+}
+
+// Shift shifts by a constant expression, and a constant expression.
+func Shift(x uint32, n uint) (uint32, uint64) {
+	return x << (3 - 1), (base - 1) << n
+}
+
+// Operand is a constant operand of other sites.
+func Operand(x int, y float64) (int, float64, bool) {
+	return x*(2+3) - 1, y + 2.0*3.0, x < base-2
+}
+
+// Generic has a type parameter's constant.
+func Generic[T ~int | ~float64](x T) T {
+	return x + (2 + 1)
+}
+
+// TypeOnly holds an operator in the unevaluated operand of len.
+func TypeOnly(x int) (int, uintptr) {
+	return len([2]int{x + 1, 0}) + 1, unsafe.Sizeof([2 * 3]byte{})
+}
+
+// Text has a constant length and a map with a constant key.
+func Text() (int, map[int]string) {
+	return len(name) - 1, map[int]string{base + 1: "seven"}
+}
+
+// Lines spreads a constant over lines with comments and a raw string.
+func Lines() (int, bool) {
+	n := base + // six
+		/* and */ len(`a
+b`) -
+		2
+	return n, "x" ==
+		"y"
+}
+
+// Table reads the package-level sites.
+func Table() (int, int, int) {
+	const local = base + 1
+	var buf [base / 2]byte
+	return doubled + local, len(buf), len(table)
+}
+
+// Panics indexes with a constant.
+func Panics(s []int) int {
+	return s[1+1]
+}

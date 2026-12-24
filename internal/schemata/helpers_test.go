@@ -39,7 +39,7 @@ import (
 const testPrefix = "_zz"
 
 var allHelpers = []string{
-	"Active", "Reached", "Xor", "LSS", "LEQ", "GTR", "GEQ",
+	"Active", "Reached", "Const", "Xor", "LSS", "LEQ", "GTR", "GEQ",
 	"ADD", "SUB", "MUL", "QUO", "REM", "NEG", "POS", "IncDec", "IncDecMap",
 	"AND", "OR", "XOR", "ANDNOT", "SHL", "SHR",
 	"ADDAssign", "ADDAssignMap", "ADDAssignStr", "ADDAssignStrMap", "SUBAssign", "SUBAssignMap",
@@ -95,7 +95,7 @@ func TestUseRejectsUnknownHelper(t *testing.T) {
 // bitwise ones, and the op= statement ones.
 var escapeSets = map[string][]string{
 	"default": {
-		"Xor", "LSS", "LEQ", "GTR", "GEQ", "ADD", "SUB", "MUL", "QUO", "REM", "NEG", "POS",
+		"Const", "Xor", "LSS", "LEQ", "GTR", "GEQ", "ADD", "SUB", "MUL", "QUO", "REM", "NEG", "POS",
 		"IncDec", "IncDecMap",
 	},
 	"bitwise": {"AND", "OR", "XOR", "ANDNOT", "SHL", "SHR"},

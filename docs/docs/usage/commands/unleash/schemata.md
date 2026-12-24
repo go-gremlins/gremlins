@@ -51,13 +51,16 @@ the per-mutant [`--compile-allowance`](index.md#compile-allowance).
 A site can only become a helper call where Go allows a function call, and where
 the call does what the operator did:
 
-- an operator in a constant expression, whose value the compiler needs: a
-  `const` declaration, `iota` arithmetic, or the length in an array type,
-  such as the `+` in `[n + 1]int`;
+- an operator in a constant the compiler needs while building: a `const`
+  declaration, `iota` arithmetic, the length in an array type, such as the
+  `+` in `[n + 1]int`, or an index in an array or slice literal;
+- a mutant of a constant that doesn't compile, such as `1` for `-1` beside a
+  `case 1`: the per-mutant runner finds it `NOT VIABLE`;
+- an operator in a constant shift count, such as the `-` in `x << (n - 1)`
+  with `n` a constant, or in a constant converted to a type parameter;
 - an operator in a type constraint, such as the `|` in `~int | ~string`;
-- an operator whose operands are both untyped without their context, such
-  as `1<<n - 1` assigned to a `uint64`: as helper arguments they would be
-  `int`;
+- an operator whose type can't be written at that place, such as an untyped
+  constant shift whose type another package keeps unexported;
 - a floating-point or complex `*` outside a conversion: the compiler may
   fuse it with a later add into one instruction that rounds once (on arm64,
   ppc64le, s390x and riscv64), which a helper call would round twice;
@@ -84,9 +87,9 @@ own and `--schemata` run first: the per-mutant runner took 25 minutes 38
 seconds and `--schemata` 14 minutes 6 seconds. 1,776 mutants ran against the
 build and 31 fell back to one build each, among them 25 operators in a
 constant expression and 5 floating-point `*`. Every mutant got the same
-status from both runners, before `--schemata` recorded reach. The figures
-depend on the module and the machine; the CI job below prints both run times
-on every change.
+status from both runners, before `--schemata` recorded reach and placed
+mutants in constants. The figures depend on the module and the machine; the
+CI job below prints both run times on every change.
 
 Gremlins checks this on every change to its main branch: a CI job runs its
 own mutation tests with each runner and fails if any status differs for a
@@ -150,6 +153,12 @@ A test can also see a difference:
 - A test that starts a copy of its own binary, or a program built from the
   module, with an environment of its own runs that copy without the mutant, and
   the mutant's code running there isn't recorded.
+- Code that depends on the order in which a program initialises its package
+  variables can see another order in the schema build, in two cases: between
+  packages, when one of them doesn't already depend on the `os` package, and
+  for a variable such as `var limit = 2 * 3`, which the compiler otherwise sets
+  before the program starts. A mutant can then get another status than with the
+  per-mutant runner.
 - When two operations of a statement would both panic, the build can panic on
   the other one. In `s[i] + 10/z`, with `i` out of range and `z` zero, the
   source fails on the index and the build on the division. Only a test that

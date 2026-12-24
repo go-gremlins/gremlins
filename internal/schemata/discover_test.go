@@ -19,6 +19,7 @@ package schemata_test
 import (
 	"go/ast"
 	"go/token"
+	"go/types"
 	"slices"
 
 	"github.com/go-gremlins/gremlins/internal/engine"
@@ -84,4 +85,10 @@ func discover(f *ast.File) []schemata.Site {
 	}
 
 	return sites
+}
+
+// discoverGrouped is discover's sites, those in one constant gathered as the
+// rewrite of a package gathers them.
+func discoverGrouped(f *ast.File, info *types.Info) []schemata.Site {
+	return schemata.GroupConstantSites(info, []*ast.File{f}, discover(f))
 }

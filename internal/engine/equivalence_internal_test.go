@@ -289,7 +289,7 @@ func TestEquivalenceCompilesTheOriginalOnce(t *testing.T) {
 	if want := []string{equivalenceSrc, mutated, mutated}; !slices.Equal(compiled, want) {
 		t.Errorf("compiled %q, want %q", compiled, want)
 	}
-	want := []string{"list", "-export", "-f", "{{.Export}}", "-tags", "one,two", "example.com/a"}
+	want := []string{"list", "-export", "-f", "{{.Export}}", "-coverpkg=", "-cover=false", "-tags", "one,two", "example.com/a"}
 	if got := fake.cmds[0]; got.Path != "go" || !slices.Equal(got.Args, want) {
 		t.Errorf("ran %s %q, want go %q", got.Path, got.Args, want)
 	}
@@ -476,11 +476,20 @@ func TestDetectEquivalentTurnsTheCheckOn(t *testing.T) {
 
 // The mutated source keeps every line where the original has it.
 func TestSwappedKeepsTheLines(t *testing.T) {
-	src := "package p\n\nfunc F(a, b int) bool {\n\n\n\n\treturn a > b }\n"
+	for name, src := range map[string]string{
+		"plain":            "package p\n\nfunc F(a, b int) bool {\n\n\n\n\treturn a > b }\n",
+		"a line directive": "package p\n\n//line grammar.y:2\nfunc F(a, b int) bool {\n\n\n\n\treturn a > b }\n",
+	} {
+		t.Run(name, func(t *testing.T) { swappedKeepsTheLines(t, src) })
+	}
+}
+
+func swappedKeepsTheLines(t *testing.T, src string) {
+	t.Helper()
 	m := mutantAt(t, []byte(src), mutator.ConditionalsBoundary, strings.IndexByte(src, '>'))
 	root := t.TempDir()
 	m.SetWorkdir(root)
-	want := filepath.Join(root, filepath.FromSlash(m.Position().Filename))
+	want := filepath.Join(root, filepath.FromSlash(fuzzSourcePath))
 	if err := os.MkdirAll(filepath.Dir(want), 0o700); err != nil {
 		t.Fatal(err)
 	}

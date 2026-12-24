@@ -30,24 +30,44 @@ import (
 
 // The formats of --output.
 const (
-	formatJSON  = "json"
-	formatJSONL = "jsonl"
+	formatJSON     = "json"
+	formatJSONL    = "jsonl"
+	formatElements = "elements"
+	formatHTML     = "html"
 )
+
+// CheckSplitFormat fails when --output is in a format the reports of a split run
+// cannot have: a merge reads only Gremlins' own, and has no source code to
+// write the others from.
+func CheckSplitFormat() error {
+	format, err := OutputFormat()
+	if err != nil {
+		return err
+	}
+	if showsOnlyMutants() {
+		return fmt.Errorf("--output is in the format %s: the reports of a split run, and their merge, are json or jsonl", format)
+	}
+
+	return nil
+}
 
 // OutputFormat returns the format --output is written in: --output-format, or
 // without it the one the file's extension names, JSON for any other.
 func OutputFormat() (string, error) {
 	switch f := configuration.Get[string](configuration.UnleashOutputFormatKey); f {
-	case formatJSON, formatJSONL:
+	case formatJSON, formatJSONL, formatElements, formatHTML:
 		return f, nil
 	case "":
-		if filepath.Ext(configuration.Get[string](configuration.UnleashOutputKey)) == "."+formatJSONL {
+		switch filepath.Ext(configuration.Get[string](configuration.UnleashOutputKey)) {
+		case ".jsonl":
 			return formatJSONL, nil
+		case ".html", ".htm":
+			return formatHTML, nil
+		default:
+			return formatJSON, nil
 		}
-
-		return formatJSON, nil
 	default:
-		return "", fmt.Errorf("--output-format: unknown format %q, want json or jsonl", f)
+		return "", fmt.Errorf("--output-format: unknown format %q, want json, jsonl, elements or html", f)
 	}
 }
 

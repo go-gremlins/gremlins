@@ -58,6 +58,9 @@ Gremlins could not run (1): an invalid flag or configuration, no Go module, a co
 
 Code 19 is returned whatever `--fail-on` says, and before a threshold failure.
 
+With [`--shard`](#shard), codes 10, 11, 12 and 19 come from [`gremlins merge`](../merge.md), which judges the whole
+run; a shard that tested its share exits 0.
+
 On the first SIGINT or SIGTERM, the mutants still being tested are stopped and logged as SKIPPED, and the run exits
 130. A second signal stops Gremlins at once.
 
@@ -170,6 +173,23 @@ gremlins unleash --cache-dir="$HOME/.cache/gremlins"
 ```
 
 [//]: # (@formatter:off)
+!!! tip
+    When you run Gremlins again and again on your machine, for example while you write tests for `LIVED` mutants, add
+    [`--confirm-kills`](#confirm-kills) so that kills are kept too:
+
+    ```shell
+    gremlins unleash --cache-dir="$HOME/.cache/gremlins" --confirm-kills=1
+    ```
+
+    The first run is slower, because it tests every kill twice. A later one tests again only the mutants of the packages
+    you changed and of those that depend on them, and the mutants whose verdict is never kept, such as timed-out ones.
+    Without `--confirm-kills` only `LIVED` verdicts are kept, which saves little when your tests kill most mutants.
+
+    A variable that differs from one terminal to the next, such as `TERM_SESSION_ID`, makes every lookup miss: name it
+    in [`--cache-env-ignore`](#cache-env-ignore).
+[//]: # (@formatter:on)
+
+[//]: # (@formatter:off)
 !!! note
     The timeout is not part of the key, so a kept verdict is the one reached under the run that
     kept it. The cache is not used in [integration mode](#integration-mode), nor for a mutant
@@ -244,6 +264,11 @@ report=/path/to/report.json
 absolute path of that file. The lines are written even when a threshold fails
 the run, but not when Gremlins fails before reporting or when no mutant is in
 scope. `--output` and `--silent` work as they do without this flag.
+
+With [`--shard`](#shard), the scores and counts are those of that share alone.
+gremlins-action always passes this flag, so the outputs of a sharded step are
+partial too: for those of the whole run, pass `--ci-output` to
+[`gremlins merge`](../merge.md#ci-output).
 
 The key names are stable: new keys may be added, but none is renamed or removed.
 
@@ -794,7 +819,8 @@ gremlins unleash --output - | jq '.files[].mutations[] | select(.status == "LIVE
 
 To write to a file that is itself named `-`, give it a path: `--output ./-`.
 
-A file whose name ends in `.jsonl` gets the report as [JSON Lines](#output-format), one line per mutant as it finishes.
+A file whose name ends in `.html` gets a [page to open in a browser](#html), and one whose name ends in `.jsonl` gets
+[JSON Lines](#json-lines), one line per mutant as it finishes. See [Output format](#output-format).
 
 The output file in JSON format and has the following structure:
 
@@ -840,6 +866,10 @@ The output file in JSON format and has the following structure:
   //(15)
   "package_timeouts": {"github.com/go-gremlins/gremlins": 12.5},
   //(23)
+  "shard": {"index": 2, "count": 5, "digest": "9f86d081884c7d65..."},
+  //(24)
+  "environment": {"os": "linux", "arch": "amd64", "go": "go1.27.5", "gremlins": "v0.11.0", "goflags": "", "cgo_enabled": "1"},
+  //(25)
   "diff": {
     "base": "origin/main",
     "files": [
@@ -990,6 +1020,11 @@ The output file in JSON format and has the following structure:
     [`--test-selection`](#test-selection) it follows the tests selected, and [`--retry-timed-out`](#retry-timed-out)
     shortens the first run. Absent when one fixed timeout holds for every mutant, which `timeout` then gives: with
     `--mutant` and in [integration mode](#integration-mode).
+24. Only with [`--shard`](#shard): the share of the mutants this report holds. `digest` covers the module's code and
+    the mutants of every shard, so shards of the same run have the same one. A shard isn't judged, so its report has no
+    `verdict`, unless the shard itself failed: that of the [merged report](../merge.md) is the run's.
+25. What the run tested with: the platform, the Go version, `GOFLAGS` and `CGO_ENABLED`, as `go env` gives them in the
+    module, and the version of Gremlins, `(devel)` for a build that recorded none.
 
 [//]: # (@formatter:off)
 !!! warning
@@ -1000,9 +1035,17 @@ The output file in JSON format and has the following structure:
 
 :material-flag: `--output-format` · :material-sign-direction: Default: empty - by the extension of `--output`
 
-The format of the [`--output`](#output) report: `json`, the report above, or `jsonl`, the same report as
-[JSON Lines](https://jsonlines.org). Without this flag, a file whose name ends in `.jsonl` gets JSON Lines, and
-anything else, standard output included, gets JSON.
+The format of the [`--output`](#output) report. Without this flag the file's extension selects it, and standard output
+gets `json`.
+
+| Format     | Extension       | What it is                                                                   |
+|------------|-----------------|------------------------------------------------------------------------------|
+| `json`     | any other       | The report described in [Output](#output)                                    |
+| `jsonl`    | `.jsonl`        | The same report as [JSON Lines](#json-lines), written while the run goes on  |
+| `html`     | `.html`, `.htm` | A [page](#html) that shows each mutant in the source                         |
+| `elements` | none            | The [JSON format](#mutation-testing-elements) of Stryker and its dashboard   |
+
+#### JSON Lines
 
 With `jsonl`, Gremlins writes one line for each mutant as soon as it has its final status, so a script or an agent can
 act on the first survivors while the run goes on:
@@ -1024,6 +1067,55 @@ Each line is a JSON object whose `event` says what it holds:
 
 The examples above leave out most fields. A file whose last line is not a `run` isn't a finished run: it was
 interrupted or it failed, so don't read the mutants it holds as the whole result.
+
+#### HTML
+
+```shell
+gremlins unleash --output report.html
+```
+
+The page lists the files with their scores, and shows each mutant in its source, with the code it put there and the
+tests that ran against it. It is one file that needs no network, so it can be kept as a CI artifact. It holds the
+source of every file with a mutant, and the run's settings, such as the path given to [`--output`](#output): share it
+as you would share the code.
+
+The page is the viewer of [mutation-testing-elements](https://github.com/stryker-mutator/mutation-testing-elements),
+which other mutation testing tools use too, and its scores are that project's, not Gremlins'. Its _mutation score_ counts
+a timed-out mutant as detected and a NOT COVERED one as undetected, while [test efficacy](#threshold-efficacy) leaves
+both out. Its colors change at 60 and 80, whatever the thresholds of the run.
+
+#### mutation-testing-elements
+
+```shell
+gremlins unleash --output mutation.json --output-format elements
+```
+
+The data behind the HTML page, in the
+[JSON format](https://github.com/stryker-mutator/mutation-testing-elements/tree/master/packages/report-schema) that
+Stryker and other tools share, for whatever reads it, such as the Stryker dashboard. The statuses map as follows; the
+reason of a mutant, where it has one, is in `statusReason`:
+
+| Gremlins                     | mutation-testing-elements                                                      |
+|------------------------------|--------------------------------------------------------------------------------|
+| `KILLED`                     | `Killed`                                                                       |
+| `LIVED`                      | `Survived`                                                                     |
+| `NOT COVERED`                | `NoCoverage`                                                                   |
+| `TIMED OUT`, `RUN TIMED OUT` | `Timeout`                                                                      |
+| `NOT VIABLE`                 | `CompileError`                                                                 |
+| `ERRORED`, `FLAKY`           | `RuntimeError`, which the score leaves out; `statusReason` starts with `FLAKY` |
+| `SKIPPED`                    | `Ignored`                                                                      |
+| `EQUIVALENT`                 | `Ignored`, which the score leaves out; `statusReason` starts with `EQUIVALENT` |
+| `RUNNABLE`                   | `Pending`                                                                      |
+
+`coveredBy` holds the tests that [`--test-selection`](#test-selection) ran against the mutant, and `testFiles` groups
+the tests by package, under a name such as `example.com/pkg/*_test.go`, since Gremlins doesn't know the file of each.
+`config` holds the run's settings.
+
+A mutant is shown in the file it changes, even where a `//line` directive makes the other formats name another one. Its
+`replacement` includes the parentheses Gremlins adds to keep the grouping, so `a || b || c` can become `(a || b) && c`.
+
+Unlike `json` and `jsonl`, `html` and `elements` can't say why a run tested nothing. They write no report when the
+unmutated tests fail, or when [`--diff`](#diff) changed Go files and none of them is in the run.
 
 ### Remove self-assignments
 
@@ -1116,6 +1208,30 @@ that is cut off too, its mutants are tested as without `--schemata`.
 ```shell
 gremlins unleash --schemata --schemata-build-timeout=20m
 ```
+
+### Shard
+
+:material-flag: `--shard` · :material-sign-direction: Default: empty
+
+Tests only one share of the mutants, written `i/n`, so that `n` machines or CI jobs split a run too long for one:
+
+```shell
+gremlins unleash --shard 2/5 --output shard-2.json
+```
+
+The share comes from a hash of each [mutant's ID](#mutant-ids), so every machine splits the run the same way, and an
+edit moves only the mutants whose ID it changes.
+
+A shard sees too few mutants to be judged, so it exits 0 whatever its scores and the statuses in
+[`--fail-on`](#fail-on). Once every shard is done, [`gremlins merge`](../merge.md) combines their reports into the
+report of the whole run, checks the thresholds the shards were given and exits with the run's code. A shard therefore
+needs [`--output`](#output), except in a [dry run](#dry-run). It can't be combined with [`--mutant`](#mutant).
+
+`--shard` is a flag only: the configuration file and the environment can't set it, because a run that is always a shard
+would always pass.
+
+Each shard gathers coverage and builds the test map for itself. See
+[Gather coverage once](../merge.md#gather-coverage-once) to spare it that.
 
 ### Tags
 

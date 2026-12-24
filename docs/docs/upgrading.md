@@ -64,8 +64,9 @@ These names are deprecated and work until 2.0:
   mutants exits 0, so a CI job could pass without testing anything. Start such a pattern with `^` and the path from the
   module root. Runs of the whole module are unaffected.
 - **An `--output` file whose name ends in `.jsonl` now holds [JSON Lines](usage/commands/unleash/index.md#output-format)**,
-  one line per mutant and a last one for the run, instead of a single JSON object. To keep the JSON report under that
-  name, pass `--output-format json`.
+  one line per mutant and a last one for the run, instead of a single JSON object. One whose name ends in `.html` or
+  `.htm` now holds a [page](usage/commands/unleash/index.md#html). To keep the JSON report under such a name, pass
+  `--output-format json`.
 - **A run whose unmutated tests fail now writes a report.** It used to leave none. The report has no mutants, its
   `baseline.status` is `failed` and its `verdict` doesn't pass; the exit code is still 1. A script that took a missing
   report to mean red tests must read `baseline.status` instead.
@@ -78,6 +79,9 @@ These names are deprecated and work until 2.0:
   `KILLED` ones `ERRORED`: those whose code never ran in their tests. Both have the `reason` `not_reached` in the JSON
   report. Test efficacy and mutator coverage can move, and a run with `--fail-on errored` can fail where it passed: see
   [A mutant the tests never reach](usage/commands/unleash/schemata.md#a-mutant-the-tests-never-reach).
+- A mutant in code that a `//line` directive attributes to another file, as in goyacc's output, can go from `LIVED` to
+  `KILLED`. When such a mutant was run and that file existed, its code went in the wrong file, so it was always
+  `LIVED`. With Go 1.27 most of them don't run: they are `NOT COVERED`, as before.
 
 ## 0.10.0
 

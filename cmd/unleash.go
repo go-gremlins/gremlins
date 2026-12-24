@@ -48,6 +48,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 	"github.com/go-gremlins/gremlins/internal/report"
+	"github.com/go-gremlins/gremlins/internal/shard"
 )
 
 type unleashCmd struct {
@@ -90,6 +91,7 @@ const (
 	paramSchemata           = "schemata"
 	paramSchemataBuild      = "schemata-build-timeout"
 	paramMutant             = "mutant"
+	paramShard              = "shard"
 	paramCacheDir           = "cache-dir"
 	paramCacheSalt          = "cache-salt"
 	paramCacheEnvIgnore     = "cache-env-ignore"
@@ -146,7 +148,7 @@ func longExplainer() string {
 // what they mean from the binary they run, without the docs.
 func exitCodesHelp() string {
 	return "\nExit codes:\n" +
-		"    0  the run passed, or no mutant was in scope, so nothing was tested; with --mutant, every mutant was KILLED\n" +
+		"    0  the run passed, or no mutant was in scope, so nothing was tested; with --mutant, every mutant was KILLED; with --shard, whatever the scores\n" +
 		"    1  Gremlins could not run: an invalid flag or configuration, no Go module, a failed coverage run, or a --mutant ID that matches no mutant or several\n" +
 		execution.Explain() +
 		"  130  the run was interrupted by SIGINT or SIGTERM\n"
@@ -178,6 +180,10 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		}
 		if configuration.Get[int](configuration.UnleashTestCPUKey) < 0 {
 			return errors.New("--test-cpu: want 0 or more CPUs")
+		}
+		share, err := runShard()
+		if err != nil {
+			return err
 		}
 		memoryLimit, err := engine.TestMemoryLimit()
 		if err != nil {
@@ -223,6 +229,10 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if err != nil {
 			return err
 		}
+		env, tree, err := origin(mod.Root, share)
+		if err != nil {
+			return err
+		}
 
 		workDir, err := os.MkdirTemp(os.TempDir(), "gremlins-")
 		if err != nil {
@@ -234,17 +244,17 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		wg.Add(1)
 		var results report.Results
 		go runWithCancel(ctx, wg, func(c context.Context) {
-			results, err = run(c, mod, workDir, sel, engine.WithJudged(stream.Mutant))
+			results, err = run(c, mod, workDir, sel, engine.WithJudged(stream.Mutant), engine.WithShard(share, tree))
 		})
 		wg.Wait()
 		// An interrupted run has judged only part of the module, so it must not pass.
 		if ctx.Err() != nil {
 			return fmt.Errorf("run interrupted: %w", ctx.Err())
 		}
-		results.Stream = stream
+		results.Stream, results.Shard, results.Environment = stream, share, env
 		var red *coverage.BaselineError
 		if errors.As(err, &red) {
-			results.Module, results.CallingDir = mod.Name, mod.CallingDir
+			results.Module = mod.Name
 
 			return report.BaselineFailed(results, err)
 		}
@@ -255,6 +265,41 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 
 		return report.Do(results)
 	}
+}
+
+// runShard reads --shard. A shard passes whatever its scores, so one whose
+// report nobody can merge is refused.
+func runShard() (shard.Shard, error) {
+	s, err := shard.Parse(configuration.Get[string](configuration.UnleashShardKey))
+	if err != nil {
+		return s, fmt.Errorf("--%s: %w", paramShard, err)
+	}
+	if !s.Split() {
+		return s, nil
+	}
+	if configuration.Get[string](configuration.UnleashMutantKey) != "" {
+		return s, fmt.Errorf("--%s cannot split the mutants --%s picks: use one or the other", paramShard, paramMutant)
+	}
+	if configuration.Get[string](configuration.UnleashOutputKey) == "" && !configuration.Get[bool](configuration.UnleashDryRunKey) {
+		return s, fmt.Errorf("--%s needs --%s: 'gremlins %s' checks the thresholds over the shards' reports", paramShard, paramOutput, mergeName)
+	}
+
+	return s, report.CheckSplitFormat()
+}
+
+// origin is what the run tests with and, for a shard, the hash of the code it
+// tests. It must be read before the tests, which may write into the module.
+func origin(root string, share shard.Shard) (*report.Environment, string, error) {
+	env, err := environment(root)
+	if err != nil || !share.Split() {
+		return env, "", err
+	}
+	tree, err := coverage.TreeHash(root)
+	if err != nil {
+		return nil, "", fmt.Errorf("cannot hash the module for --%s: %w", paramShard, err)
+	}
+
+	return env, tree, nil
 }
 
 // warnDeprecated passes the value of each deprecated flag on to the one that
@@ -366,10 +411,8 @@ func selectMutants(mod gomodule.GoModule, prefixes []string) (gomodule.GoModule,
 	if err != nil {
 		return mod, sel, fmt.Errorf("cannot list the module's mutants for --%s: %w", paramMutant, err)
 	}
-	files := map[string]string{}
 	var ids []string
 	for _, m := range found {
-		files[m.ID()] = m.Position().Filename
 		ids = append(ids, m.ID())
 	}
 	for _, prefix := range prefixes {
@@ -378,7 +421,9 @@ func selectMutants(mod gomodule.GoModule, prefixes []string) (gomodule.GoModule,
 			return mod, sel, err
 		}
 		sel.ids = append(sel.ids, id)
-		if dir := path.Dir(files[id]); !slices.Contains(sel.dirs, dir) {
+		// Not from the mutant's Position: a //line directive can move that.
+		file, _, _ := strings.Cut(id, ":")
+		if dir := path.Dir(file); !slices.Contains(sel.dirs, dir) {
 			sel.dirs = append(sel.dirs, dir)
 		}
 	}
@@ -720,7 +765,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramCoverageProfileOut, CfgKey: configuration.UnleashCoverageProfileOutKey, DefaultV: "", Usage: "save the coverage profile of a green run here, with a fingerprint of the tree, for a later --coverage-profile"},
 		{Name: paramDiff, CfgKey: configuration.UnleashDiffRef, Shorthand: "D", DefaultV: "", Usage: "diff base: a git ref, or a jj revision in a jj repository"},
 		{Name: paramOutput, CfgKey: configuration.UnleashOutputKey, Shorthand: "o", DefaultV: "", Usage: "set the output file for machine readable results, - for stdout"},
-		{Name: paramOutputFormat, CfgKey: configuration.UnleashOutputFormatKey, DefaultV: "", Usage: "the format of --output, allowed values - 'json', 'jsonl' for one line per mutant as it finishes; empty means by the file's extension, json for any but .jsonl"},
+		{Name: paramOutputFormat, CfgKey: configuration.UnleashOutputFormatKey, DefaultV: "", Usage: "the format of --output, allowed values - 'json', 'jsonl' for one line per mutant as it finishes, 'elements' for the mutation-testing-elements JSON that Stryker uses, 'html' for a page to open in a browser; empty means by the file's extension, .jsonl or .html, json for any other"},
 		{Name: paramCIOutput, CfgKey: configuration.UnleashCIOutputKey, DefaultV: "", Usage: "append the results as key=value lines to this file; meant for gremlins-action, which passes $GITHUB_OUTPUT"},
 		{Name: paramIntegrationMode, CfgKey: configuration.UnleashIntegrationMode, Shorthand: "i", DefaultV: false, Usage: "makes Gremlins run the complete test suite for each mutation"},
 		{Name: paramExcludeFiles, CfgKey: configuration.UnleashExcludeFiles, Shorthand: "E", DefaultV: []string{}, Usage: "leave out the files whose path from the module root matches this regexp; repeat the flag for several"},
@@ -740,6 +785,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramTestMapDir, CfgKey: configuration.UnleashTestMapDirKey, DefaultV: "", Usage: "keep the map of which tests execute which lines, which --test-selection uses, under this directory, in gremlins/testmap; empty means the user cache directory"},
 		{Name: paramTestMapWorkers, CfgKey: configuration.UnleashTestMapWorkersKey, DefaultV: 0, Usage: "how many of a package's tests --test-selection's map runs at once, each in its own process; 0 means half the CPUs; above 1, a test that fails or skips beside others is re-run alone"},
 		{Name: paramMutant, CfgKey: configuration.UnleashMutantKey, DefaultV: "", Usage: "test only the mutants with these comma-separated IDs (or unique ID prefixes), as printed after each mutant; exits 0 only if all are killed"},
+		{Name: paramShard, CfgKey: configuration.UnleashShardKey, DefaultV: "", Usage: "test only share i of n of the mutants, written i/n, e.g. '2/5'; needs --output, and 'gremlins merge' combines the shards' reports and checks the thresholds"},
 		{Name: paramCacheDir, CfgKey: configuration.UnleashCacheDirKey, DefaultV: "", Usage: "keep each mutant's verdict in this directory, outside the module, and reuse it while nothing it depends on changes; empty means no cache"},
 		{Name: paramCacheSalt, CfgKey: configuration.UnleashCacheSaltKey, DefaultV: "", Usage: "a string entered into every verdict cache key, for anything outside Gremlins' view that can change a verdict"},
 		{Name: paramCacheEnvIgnore, CfgKey: configuration.UnleashCacheEnvIgnoreKey, DefaultV: "", Usage: "a comma-separated list of environment variables, by name or by a prefix ending in '*', left out of every verdict cache key and lookup"},

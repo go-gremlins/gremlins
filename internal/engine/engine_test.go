@@ -504,9 +504,9 @@ var mutationsTests = []mutationsTest{
 	},
 }
 
-// The report names a mutant's package from its file name, which is relative
-// to the folder the run started in.
-func TestRunReportsTheFolderItStartedIn(t *testing.T) {
+// A mutant's file name is relative to the folder the run started in; its
+// package is not.
+func TestMutantPackageHasTheFolderTheRunStartedIn(t *testing.T) {
 	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
 	defer viperReset()
 	mapFS, mod, c := loadFixture("testdata/fixtures/geq_go", "internal/billing")
@@ -514,8 +514,13 @@ func TestRunReportsTheFolderItStartedIn(t *testing.T) {
 
 	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(mapFS))
 	res := mut.Run(context.Background())
-	if res.CallingDir != "internal/billing" {
-		t.Errorf("want the calling dir internal/billing, got %q", res.CallingDir)
+	if len(res.Mutants) == 0 {
+		t.Fatal("want mutants")
+	}
+	for _, m := range res.Mutants {
+		if want := mod.Name + "/internal/billing"; m.Pkg() != want {
+			t.Errorf("want %s in package %s, got %s", m.ID(), want, m.Pkg())
+		}
 	}
 }
 
@@ -719,9 +724,8 @@ func TestWalksNormalDirs(t *testing.T) {
 
 func TestDoesNotPanicOnUnparseableFile(t *testing.T) {
 	t.Parallel()
-	// A file that opens but cannot be read makes go/parser return a nil AST.
-	// Run must skip it instead of dereferencing the nil file (regression test
-	// for SIGSEGV in runOnFile).
+	// Run must skip a file that opens but cannot be read (regression test for
+	// SIGSEGV in runOnFile).
 	sys := unreadableFS{
 		MapFS:   fstest.MapFS{"broken.go": {Data: []byte("package main\n")}},
 		failing: "broken.go",
@@ -743,7 +747,7 @@ func TestDoesNotPanicOnUnparseableFile(t *testing.T) {
 }
 
 // unreadableFS wraps a MapFS but returns a file that errors on Read for the
-// named path, simulating a file go/parser cannot turn into an AST.
+// named path.
 type unreadableFS struct {
 	fstest.MapFS
 	failing string
