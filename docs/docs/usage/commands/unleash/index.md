@@ -303,11 +303,11 @@ having caught the mutant. With this flag a mutant stays KILLED only if every
 rerun kills it too. If a rerun passes, the mutant is `FLAKY`, which counts
 toward neither test efficacy nor mutator coverage; if a rerun reaches no
 verdict, the mutant takes that rerun's status (`TIMED OUT` or `ERRORED`). The
-log names the rerun either way. Pair it with `--fail-on flaky` so a flaky kill
-fails the run. It costs up to this many more test runs per killed mutant.
+log names the rerun either way. A flaky kill fails the run by default: see
+[`--fail-on`](#fail-on). It costs up to this many more test runs per killed mutant.
 
 ```shell
-gremlins unleash --confirm-kills=2 --fail-on=flaky
+gremlins unleash --confirm-kills=2
 ```
 
 ### Cover packages
@@ -532,8 +532,8 @@ and exits with code 0, whatever the thresholds. Mutants of the changes that are 
 `--threshold-mutant-coverage`.
 
 If the diff changes Go files but none of them is a file the run walks, for example because the paths do not meet,
-the run lists them and exits with code 20. Without `--fail-on`, a `--diff` run can pass while its changed mutants
-time out or error, so Gremlins warns about it.
+the run lists them and exits with code 20. With an empty `--fail-on`, a `--diff` run can pass while its changed
+mutants time out or error, so Gremlins warns about it.
 
 #### Branch merge base
 
@@ -666,18 +666,28 @@ gremlins unleash --output-diff-statuses lk
 
 ### Fail on
 
-:material-flag: `--fail-on` · :material-sign-direction: Default: empty
+:material-flag: `--fail-on` · :material-sign-direction: Default: `errored,flaky`
 
 A comma-separated list of statuses that fail the run with exit code 12 when
 any mutant ends in one of them, even if the thresholds are met. The allowed
 values are `timed-out` (TIMED OUT or RUN TIMED OUT), `errored` and `flaky`. None of them counts toward test
-efficacy or mutator coverage, so without this flag a run can pass with
+efficacy or mutator coverage, so a run whose list leaves one out can pass with
 mutants the tests never judged. A threshold failure (exit code 10 or 11) is
 reported first.
 
+By default a mutant whose run broke (`ERRORED`) or whose kill did not repeat (`FLAKY`, only with
+[`--confirm-kills`](#confirm-kills)) fails the run, and a timed-out one does not: a mutant that loops forever
+times out in a healthy run too. With [`--test-memory-limit`](#test-memory-limit), a healthy run can have `ERRORED`
+mutants as well: one that loops forever and allocates on every pass goes over the limit each time. Suppress it with a
+[`//nomutant` directive](../../nomutant-directive.md) on its line, or leave `errored` out of the list. The list you give
+replaces the default one, so name every status that should fail the run:
+
 ```shell
-gremlins unleash --fail-on=timed-out,errored
+gremlins unleash --fail-on=timed-out,errored,flaky
 ```
+
+To let no status fail the run, pass an empty list with `--fail-on=` or set `unleash.fail-on: ""` in the
+[configuration](../../configuration.md). An empty `GREMLINS_UNLEASH_FAIL_ON` counts as not set.
 
 ### Increment decrement
 
@@ -1341,7 +1351,9 @@ process group, which is `go test`, the compiler and linker it starts, and the
 test binary, a few times a second. Once that is over the limit, Gremlins ends
 the group, logs the position, the limit and what it measured, and reports the
 mutant as `ERRORED`: the run reached no verdict, so it counts toward neither
-test efficacy nor mutator coverage.
+test efficacy nor mutator coverage. Such a mutant goes over the limit on every
+run, and `ERRORED` fails the run by default: see [`--fail-on`](#fail-on) for
+the way out.
 
 The value is a number of bytes with an optional `M` (MiB) or `G` (GiB)
 suffix, such as `2G` or `2500M`. Empty or `0` means no limit. A malformed
