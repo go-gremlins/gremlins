@@ -106,6 +106,15 @@ func TestSchemaFakeBinary(_ *testing.T) {
 	case "fail":
 		_, _ = fmt.Fprintln(os.Stdout, "--- FAIL: TestX (0.00s)")
 		os.Exit(1)
+	case "failframed":
+		// What -test.v=test2json prints for a failed subtest and its parent.
+		_, _ = fmt.Fprint(os.Stdout, "\x16=== RUN   TestX\n\x16--- FAIL: TestX/sub (0.00s)\n\x16--- FAIL: TestX (0.00s)\n")
+		os.Exit(1)
+	case "failslow":
+		// A test failed while a parallel one, far from done, goes on.
+		_, _ = fmt.Fprintln(os.Stdout, "\x16--- FAIL: TestX/sub (0.00s)")
+		time.Sleep(20 * time.Second)
+		os.Exit(1)
 	case "timeout":
 		_, _ = fmt.Fprintln(os.Stdout, "panic: test timed out after 1s")
 		os.Exit(2)
@@ -264,6 +273,42 @@ func TestSchemaRunVerdicts(t *testing.T) {
 			got := s.runOne("", nil, binaryRun{pkg: "example.com/a", bin: "a.test", dir: t.TempDir()})
 			if got.status != tc.want || got.outcome.Reason != tc.reason {
 				t.Errorf("got %s (reason %q), want %s (reason %q)", got.status, got.outcome.Reason, tc.want, tc.reason)
+			}
+		})
+	}
+}
+
+func TestSchemaRunStopsAtTheFirstFailure(t *testing.T) {
+	testCases := map[string]struct {
+		mode     string
+		want     mutator.Status
+		killedBy []string
+	}{
+		"a failure ends the run":                     {mode: "failslow", want: mutator.Killed, killedBy: []string{"example.com/a.TestX"}},
+		"a reach only the output tells of counts":    {mode: "failslow-unrecorded", want: mutator.Killed, killedBy: []string{"example.com/a.TestX"}},
+		"a failure without reach is no kill":         {mode: "failframed-unreached", want: mutator.Errored},
+		"a pass lived":                               {mode: "pass", want: mutator.Lived},
+		"a test's own output does not end the run":   {mode: "fail", want: mutator.Killed, killedBy: []string{"example.com/a.TestX"}},
+		"a timeout with no failure is RUN TIMED OUT": {mode: "timeout", want: mutator.RunTimedOut},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			setFake(t, tc.mode)
+			fake := &fakeSchemaBinary{}
+			s, _ := newTestSchemaExecutor(t, fake)
+			s.stopAtFirstFailure = true
+			// Shorter than the fake's sleep only if the failure ends the run.
+			s.legacy.testExecutionTime = time.Minute
+			start := time.Now()
+			got := s.runOne("", nil, binaryRun{pkg: "example.com/a", bin: "a.test", dir: t.TempDir()})
+			if got.status != tc.want || !slices.Equal(s.legacy.mutant.KilledBy(), tc.killedBy) {
+				t.Errorf("got %s by %q, want %s by %q", got.status, s.legacy.mutant.KilledBy(), tc.want, tc.killedBy)
+			}
+			if took := time.Since(start); took > 15*time.Second {
+				t.Errorf("the run went on for %s", took)
+			}
+			if !slices.Contains(fake.args[0], "-test.v=test2json") {
+				t.Errorf("args %q don't have the binary report each test", fake.args[0])
 			}
 		})
 	}
@@ -662,6 +707,18 @@ func TestSchemaNullRun(t *testing.T) {
 			t.Errorf("args %q, want %q", fake.args[0], want)
 		}
 	})
+	t.Run("it reports each test when a mutant's run does", func(t *testing.T) {
+		setFake(t, "pass")
+		fake := &fakeSchemaBinary{}
+		d := newDealer(fake)
+		d.stopAtFirstFailure = true
+		if err := d.schemaNullRun(t.Context(), targets)(build, "a.test", dir); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(fake.args[0], "-test.v=test2json") {
+			t.Errorf("args %q lack -test.v", fake.args[0])
+		}
+	})
 	t.Run("a package whose mutants run its whole suite", func(t *testing.T) {
 		setFake(t, "pass")
 		fake := &fakeSchemaBinary{}
@@ -740,7 +797,7 @@ func TestSchemaExecutorsRouteEachMutant(t *testing.T) {
 	}
 	d := &MutantExecutorDealer{
 		mod: gomodule.GoModule{Name: "example.com", Root: "."}, wdDealer: workdir.NewCachedDealer(t.TempDir()),
-		prepare: prepare, schemata: true, schemataBuildTimeout: 3 * time.Minute,
+		prepare: prepare, schemata: true, schemataBuildTimeout: 3 * time.Minute, stopAtFirstFailure: true,
 	}
 	newExecutor := d.schemaExecutors(t.Context(), []mutator.Mutator{placed, notCovered, red, netted, redElsewhere})
 	if gotBuildTimeout != 3*time.Minute {
@@ -751,8 +808,8 @@ func TestSchemaExecutorsRouteEachMutant(t *testing.T) {
 		t.Errorf("Prepare got %d mutants, want the 4 runnable ones", len(gotRunnable))
 	}
 	wg := &sync.WaitGroup{}
-	if _, ok := newExecutor(placed, nil, wg).(*schemaExecutor); !ok {
-		t.Error("the placed mutant does not run against the build")
+	if ex, ok := newExecutor(placed, nil, wg).(*schemaExecutor); !ok || !ex.stopAtFirstFailure {
+		t.Error("the placed mutant does not run against the build, stopping at the first failure")
 	}
 	for _, m := range []mutator.Mutator{red, netted, notCovered, redElsewhere} {
 		if _, ok := newExecutor(m, nil, wg).(*mutantExecutor); !ok {

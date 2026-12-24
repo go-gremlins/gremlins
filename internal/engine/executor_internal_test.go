@@ -18,6 +18,7 @@ package engine
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/go-gremlins/gremlins/internal/mutator"
+	"github.com/go-gremlins/gremlins/internal/schemata"
 )
 
 func TestGetTestArgs(t *testing.T) {
@@ -381,6 +383,26 @@ func TestOutputScannerBoundsFailedTests(t *testing.T) {
 	}
 }
 
+// TestOutputScannerReportsEachFramedFailure calls onFailure for what the test
+// binary itself reported, not for a line a test printed.
+func TestOutputScannerReportsEachFramedFailure(t *testing.T) {
+	t.Parallel()
+
+	var calls []bool
+	sut := &outputScanner{onFailure: func(reached bool) { calls = append(calls, reached) }}
+	mustWrite(t, sut, "\x16=== RUN   TestA\n--- FAIL: TestFake (0.00s)\n\x16--- PASS: TestB (0.00s)\n")
+	if len(calls) != 0 {
+		t.Fatalf("got %d calls before a test failed", len(calls))
+	}
+	mustWrite(t, sut, "\x16--- FAIL: TestA/sub/deep (0.00s)\n"+schemata.ReachNotRecorded+"\n\x16--- FAIL: TestA (0.00s)\n")
+	if !slices.Equal(calls, []bool{false, true}) {
+		t.Errorf("onFailure got %v, want a call before the reach and one after", calls)
+	}
+	if got, want := sut.failedTestsIn("p"), []string{"p.TestFake", "p.TestA"}; !slices.Equal(got, want) {
+		t.Errorf("failed tests %q, want %q", got, want)
+	}
+}
+
 // TestOutputScannerOutputHead pins what the log says a run with no verdict
 // printed.
 func TestOutputScannerOutputHead(t *testing.T) {
@@ -396,6 +418,7 @@ func TestOutputScannerOutputHead(t *testing.T) {
 		"1\n2\n3\n4\n5\n6\n":        "1\n\t2\n\t3\n\t4\n\t5",
 		"1\n2\n3\n4\n5\nunfinished": "1\n\t2\n\t3\n\t4\n\t5",
 		"1\n2\n3\n4\nunfinished":    "1\n\t2\n\t3\n\t4\n\tunfinished",
+		"\x16=== RUN   TestA\n=== mine\n\x16--- FAIL: TestA (0.00s)\n": "=== mine\n\t--- FAIL: TestA (0.00s)",
 	} {
 		sut := &outputScanner{}
 		mustWrite(t, sut, output)

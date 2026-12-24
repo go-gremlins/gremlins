@@ -63,9 +63,12 @@ const (
 	UnleashSchemataKey = "unleash.schemata"
 	// UnleashSchemataBuildTimeoutKey bounds a --schemata run's one build.
 	UnleashSchemataBuildTimeoutKey = "unleash.schemata-build-timeout"
-	UnleashIntegrationMode         = "unleash.integration"
-	UnleashCrossPackageKey         = "unleash.cross-package"
-	UnleashTestSelectionKey        = "unleash.test-selection"
+	// UnleashStopAtFirstFailureKey ends a schema binary's run at the first test
+	// that fails.
+	UnleashStopAtFirstFailureKey = "unleash.stop-at-first-failure"
+	UnleashIntegrationMode       = "unleash.integration"
+	UnleashCrossPackageKey       = "unleash.cross-package"
+	UnleashTestSelectionKey      = "unleash.test-selection"
 	// UnleashTestMapDirKey is the directory the test map is kept under, in
 	// gremlins/testmap, instead of the user cache directory.
 	UnleashTestMapDirKey         = "unleash.test-map-dir"

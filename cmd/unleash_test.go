@@ -264,6 +264,11 @@ func unleashFlagCases() []unleashFlagCase {
 			defValue: "0s",
 		},
 		{
+			name:     "stop-at-first-failure",
+			flagType: "bool",
+			defValue: "false",
+		},
+		{
 			name:     "workers",
 			flagType: "int",
 			defValue: "0",

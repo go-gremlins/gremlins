@@ -354,6 +354,9 @@ func TestSchemataMatchesTheDefaultRunner(t *testing.T) {
 	if !slices.Equal(got, reached) {
 		t.Errorf("--schemata judged\n%q\nwant\n%q", got, reached)
 	}
+	if stopped, _ := run("--schemata", "--stop-at-first-failure"); !slices.Equal(stopped, reached) {
+		t.Errorf("--stop-at-first-failure judged\n%q\nwant\n%q", stopped, reached)
+	}
 	for _, mt := range mutator.Types {
 		if !slices.ContainsFunc(want, func(m string) bool { return strings.Contains(m, " "+mt.String()+" ") }) {
 			t.Errorf("the fixture has no %s mutant: %q", mt, want)

@@ -340,6 +340,12 @@
             "20m"
           ]
         },
+        "stop-at-first-failure": {
+          "title": "Stop at first failure",
+          "description": "With schemata, kills a mutant's test binary as soon as one test fails, instead of letting the parallel tests already running finish. They get no chance to clean up",
+          "type": "boolean",
+          "default": false
+        },
         "test-memory-limit": {
           "title": "Test memory limit",
           "description": "The cap on each mutant's test memory, in bytes with an optional M or G suffix",

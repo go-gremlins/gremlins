@@ -47,7 +47,12 @@ type schemaExecutor struct {
 	tally  *schemaTally
 	root   string
 	id     int
+	// stopAtFirstFailure ends a binary's run once a test fails: see runOne.
+	stopAtFirstFailure bool
 }
+
+// errFirstFailure ends the run of a binary whose verdict is in.
+var errFirstFailure = errors.New("a test failed")
 
 // goBadMutantID starts what a schema binary prints when it refuses the
 // GREMLINS_MUTANT it was given.
@@ -198,6 +203,11 @@ func (r runResult) rank() int {
 // classifies the run as the per-mutant runner does, except that a run whose
 // tests never reached the mutant says nothing about it: a pass is NOT COVERED
 // instead of LIVED, a failure ERRORED instead of KILLED.
+//
+// -test.failfast starts no test after a failure, but lets the parallel ones
+// already running finish. With stopAtFirstFailure the binary is killed instead,
+// once the mutant was reached: nothing they could do changes the verdict. Only
+// a TestMain that exits 0 after a failure could, which the docs warn of.
 func (s *schemaExecutor) runOne(overlay string, tests []string, r binaryRun) runResult {
 	m := s.legacy
 	pos := m.mutant.Position()
@@ -219,13 +229,22 @@ func (s *schemaExecutor) runOne(overlay string, tests []string, r binaryRun) run
 	timeout := m.runTimeout(r.pkg, tests)
 	ctx, cancel := context.WithTimeout(m.runCtx, timeout+schemaBackstopGrace)
 	defer cancel()
-	cmd := m.execContext(ctx, r.bin, testBinaryArgs(timeout, m.testCPU, tests)...)
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	cmd := m.execContext(ctx, r.bin, testBinaryArgs(timeout, m.testCPU, tests, s.stopAtFirstFailure)...)
 	cmd.Dir = r.dir
 	cmd.Env = append(binaryEnv(m.wdDealer.WorkDir(), r.dir, overlay),
 		"GREMLINS_MUTANT="+strconv.Itoa(s.id),
 		"GREMLINS_REACHED="+reachFile,
 	)
 	out := &outputScanner{}
+	if s.stopAtFirstFailure {
+		out.onFailure = func(reached bool) {
+			if _, err := os.Stat(reachFile); err == nil || reached {
+				stop(errFirstFailure)
+			}
+		}
+	}
 	cmd.Stdout = out
 	cmd.Stderr = out
 	cmd.WaitDelay = binaryWaitDelay
@@ -243,6 +262,10 @@ func (s *schemaExecutor) runOne(overlay string, tests []string, r binaryRun) run
 		log.Errorf("test run for %s ended by --test-memory-limit: %s\n", pos, detail)
 
 		return runResult{status: mutator.Errored, outcome: mutator.Outcome{Reason: mutator.ReasonMemoryLimit, Detail: detail}}
+	case errors.Is(context.Cause(ctx), errFirstFailure):
+		m.mutant.SetKilledBy(out.failedTestsIn(r.pkg))
+
+		return runResult{status: mutator.Killed}
 	case err != nil && out.sawRunTimeout() && !out.sawFailedTest():
 		return runResult{status: mutator.RunTimedOut, outcome: mutator.Outcome{Reason: mutator.ReasonTimeout}}
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):

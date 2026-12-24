@@ -137,7 +137,9 @@ func (m *MutantExecutorDealer) schemaExecutors(ctx context.Context, all []mutato
 	return func(mut mutator.Mutator, outCh chan<- mutator.Mutator, wg *sync.WaitGroup) workerpool.Executor {
 		legacy, _ := m.NewExecutor(mut, outCh, wg).(*mutantExecutor)
 		if id, ok := ids[mut]; ok {
-			return &schemaExecutor{legacy: legacy, build: build, root: root, id: id, tally: tally}
+			return &schemaExecutor{
+				legacy: legacy, build: build, root: root, id: id, tally: tally, stopAtFirstFailure: m.stopAtFirstFailure,
+			}
 		}
 		// Netted, for whatever reason -- a red null run included: the
 		// coverage run saw the tests pass, so the schema build is what
@@ -289,7 +291,7 @@ func (m *MutantExecutorDealer) schemaNullRun(ctx context.Context, targets schema
 		timeout := ex.runTimeout(pkg, targets.tests[pkg])
 		runCtx, cancel := context.WithTimeout(ctx, timeout+schemaBackstopGrace)
 		defer cancel()
-		cmd := m.execContext(runCtx, bin, testBinaryArgs(timeout, m.testCPU, targets.tests[pkg])...)
+		cmd := m.execContext(runCtx, bin, testBinaryArgs(timeout, m.testCPU, targets.tests[pkg], m.stopAtFirstFailure)...)
 		cmd.Dir = pkgDir
 		cmd.Env = binaryEnv(m.wdDealer.WorkDir(), pkgDir, b.Overlay)
 		out := &outputScanner{}
@@ -340,14 +342,18 @@ func binaryEnv(workDir, dir, overlay string) []string {
 
 // testBinaryArgs are a schema test binary's flags: the ones the go test of a
 // mutant's run passes, in their -test. form, with the -test.paniconexit0 go
-// test adds itself.
-func testBinaryArgs(timeout time.Duration, cpu int, tests []string) []string {
+// test adds itself. With report, the binary also reports each test as it ends,
+// framed so that nothing a test logs reads as one.
+func testBinaryArgs(timeout time.Duration, cpu int, tests []string, report bool) []string {
 	args := []string{"-test.count=1", "-test.timeout", timeout.String(), "-test.failfast", "-test.paniconexit0"}
 	if len(tests) > 0 {
 		args = append(args, "-test.run", "^("+strings.Join(tests, "|")+")$")
 	}
 	if cpu != 0 {
 		args = append(args, "-test.cpu", strconv.Itoa(cpu))
+	}
+	if report {
+		args = append(args, "-test.v=test2json")
 	}
 
 	return args
