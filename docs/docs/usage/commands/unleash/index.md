@@ -315,7 +315,8 @@ gremlins unleash --confirm-kills=2 --fail-on=flaky
 :material-flag: `--coverpkg` · :material-sign-direction: Default: empty
 
 Apply coverage analysis in each test to packages matching the patterns.
-The default is for each test to analyze only the package being tested.
+The default is for each test to analyze only the package being tested, or the
+whole module in [integration mode](#integration-mode).
 
 ```shell
 gremlins unleash --coverpkg "./internal/...,./pkg/..."
@@ -353,6 +354,9 @@ Requires `--coverage-elapsed`, unless Gremlins saved the profile.
 go test ./... -coverprofile coverage.out -count=1
 gremlins unleash --coverage-profile coverage.out --coverage-elapsed 2m42s
 ```
+
+For [integration mode](#integration-mode), add `-coverpkg ./...` to that `go test`. Without it the profile counts each
+package's own tests alone, and Gremlins doesn't warn that code only other packages' tests run is `NOT COVERED`.
 
 ### Coverage profile out
 
@@ -701,8 +705,11 @@ example if you are analysing integration or E2E tests. In this scenario, you can
 However, you should be aware that integration mode is generally much slower, and you can also get
 slightly different results depending on your test suite.
 
-A line that only another package's tests run is still `NOT COVERED`, because the coverage run counts each package's own
-tests by default. Add [`--coverpkg`](#cover-packages) with your module's packages, such as `./...`, to test those too.
+The coverage run then counts the whole module too, so code in a function that only another package's tests run is
+covered and its mutants are tested. A mutant in a package-level `const` or `var` can still be `NOT COVERED` when its
+package has no tests, even if another package's test would kill it: Go's coverage profile has no blocks there. See
+[Why a mutant is NOT COVERED](#why-a-mutant-is-not-covered). Set [`--coverpkg`](#cover-packages) to count fewer
+packages.
 
 ```shell
 gremlins unleash --integration
