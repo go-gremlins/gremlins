@@ -71,7 +71,10 @@ These names are deprecated and work until 2.0:
 - **A run whose unmutated tests fail now writes a report.** It used to leave none. The report has no mutants, its
   `baseline.status` is `failed` and its `verdict` doesn't pass; the exit code is still 1. A script that took a missing
   report to mean red tests must read `baseline.status` instead. The `sarif`, `html` and `elements` formats write none.
-
+- **An unknown letter in [`--output-statuses`](usage/commands/unleash/index.md#statuses-output) or
+  [`--output-diff-statuses`](usage/commands/unleash/index.md#diff-statuses-output) stops the run with exit code 1.** The
+  filter used to be ignored, with a note that `--silent` hid. The same goes for `unleash.output-statuses` and
+  `unleash.output-diff-statuses` in the configuration file.
 - **[`--fail-on`](usage/commands/unleash/index.md#fail-on) is `errored,flaky` by default.** It used to be empty. A run
   with an `ERRORED` mutant that passed before now exits 12, unless a threshold fails first, and so does one where
   [`--confirm-kills`](usage/commands/unleash/index.md#confirm-kills) finds a `FLAKY` one. An `ERRORED` mutant means its
