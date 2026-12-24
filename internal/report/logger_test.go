@@ -26,6 +26,35 @@ func TestErrInvalidFilterNamesEveryLetter(t *testing.T) {
 	}
 }
 
+func TestCheckStatusFilters(t *testing.T) {
+	tests := map[string]struct {
+		err                    error
+		statuses, diffStatuses string
+		want                   string
+	}{
+		"neither set":            {},
+		"every letter":           {statuses: "lctkvsrefq", diffStatuses: "lk"},
+		"unknown status":         {statuses: "lz", err: report.ErrInvalidFilter, want: "--output-statuses: "},
+		"a status with no diffs": {statuses: "lc", diffStatuses: "lc", err: report.ErrInvalidDiffFilter, want: "--output-diff-statuses: "},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			defer configuration.Reset()
+			configuration.Set(configuration.UnleashOutputStatusesKey, tt.statuses)
+			configuration.Set(configuration.UnleashOutputDiffStatusesKey, tt.diffStatuses)
+
+			err := report.CheckStatusFilters()
+
+			if !errors.Is(err, tt.err) {
+				t.Fatalf("want %v, got %v", tt.err, err)
+			}
+			if err != nil && !strings.HasPrefix(err.Error(), tt.want) {
+				t.Errorf("want an error starting with %q, got %q", tt.want, err)
+			}
+		})
+	}
+}
+
 func Test_parseFilter(t *testing.T) {
 	tests := []struct {
 		filter string

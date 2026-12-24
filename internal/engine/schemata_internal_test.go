@@ -837,20 +837,109 @@ func TestSchemaExecutorsPrepareNothingWhenNothingIsBuilt(t *testing.T) {
 	}
 }
 
-func TestSchemaExecutorsWithoutAWorkDirectoryGoThroughGoTest(t *testing.T) {
-	d := &MutantExecutorDealer{
-		mod: gomodule.GoModule{Name: "example.com", Root: "."}, wdDealer: workdir.NewCachedDealer(filepath.Join(t.TempDir(), "missing")),
-		prepare: func(context.Context, gomodule.GoModule, string, string, []mutator.Mutator, func(string) []string,
-			time.Duration, time.Duration, schemata.NullRunFunc,
-		) (schemata.Plan, error) {
-			t.Error("Prepare called without a build directory")
+func TestSchemaExecutorsThatCannotPrepareGoThroughGoTest(t *testing.T) {
+	for name, breakIt := range map[string]func(t *testing.T, d *MutantExecutorDealer){
+		"no work directory": func(t *testing.T, d *MutantExecutorDealer) {
+			t.Helper()
+			d.wdDealer = workdir.NewCachedDealer(filepath.Join(t.TempDir(), "missing"))
+		},
+		"no GOFLAGS": func(t *testing.T, _ *MutantExecutorDealer) {
+			t.Helper()
+			t.Setenv("PATH", t.TempDir())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := &MutantExecutorDealer{
+				mod: gomodule.GoModule{Name: "example.com", Root: "."}, wdDealer: workdir.NewCachedDealer(t.TempDir()),
+				prepare: func(context.Context, gomodule.GoModule, string, string, []mutator.Mutator, func(string) []string,
+					time.Duration, time.Duration, schemata.NullRunFunc,
+				) (schemata.Plan, error) {
+					t.Error("Prepare called")
 
-			return schemata.Plan{}, nil
+					return schemata.Plan{}, nil
+				},
+			}
+			breakIt(t, d)
+			m := schemaTestMutant(t)
+			if _, ok := d.schemaExecutors(t.Context(), []mutator.Mutator{m})(m, nil, &sync.WaitGroup{}).(*mutantExecutor); !ok {
+				t.Error("the mutant does not go through go test")
+			}
+		})
+	}
+}
+
+func TestGoTestFlags(t *testing.T) {
+	envFile := filepath.Join(t.TempDir(), "env")
+	if err := os.WriteFile(envFile, []byte("GOFLAGS=-short\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOENV", envFile)
+	for goflags, want := range map[string][]string{
+		// go env -w wrote it to GOENV.
+		"":                                  {"-test.short"},
+		"-mod=mod -tags=short":              nil,
+		"-short --skip=TestA -test.short=0": {"-test.short", "-test.skip=TestA", "-test.short=0"},
+		`'-skip=Test A' "-run=it's"-short`:  {"-test.skip=Test A", "-test.run=it's", "-test.short"},
+		"-bench=. -benchtime=1x -cpu=1,2 -parallel=3 -shuffle=on -v": {
+			"-test.bench=.", "-test.benchtime=1x", "-test.cpu=1,2", "-test.parallel=3", "-test.shuffle=on", "-test.v",
+		},
+		"-count=2 -timeout=1s -failfast=false -json -fuzz=FuzzA -cpuprofile=cpu.out -benchmem": nil,
+	} {
+		t.Run(goflags, func(t *testing.T) {
+			t.Setenv("GOFLAGS", goflags)
+			got, err := goTestFlags(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestSchemaBinariesGetTheTestFlagsOfGOFLAGS(t *testing.T) {
+	setFake(t, "pass")
+	t.Setenv("GOFLAGS", "-mod=mod -short -cpu=4")
+	m := schemaTestMutant(t)
+	fake := &fakeSchemaBinary{}
+	root := t.TempDir()
+	dir := filepath.Join(root, "a")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d := &MutantExecutorDealer{
+		runCtx: t.Context(), mod: gomodule.GoModule{Name: "example.com", Root: root}, wdDealer: workdir.NewCachedDealer(t.TempDir()),
+		execContext: fake.execContext, testExecutionTime: 3 * time.Second, testCPU: 2, progress: noProgress{},
+		prepare: func(_ context.Context, _ gomodule.GoModule, _, _ string, _ []mutator.Mutator, _ func(string) []string,
+			_, _ time.Duration, nullRun schemata.NullRunFunc,
+		) (schemata.Plan, error) {
+			build := schemata.Build{Binaries: map[string]string{"example.com/a": "a.test"}, Overlay: "overlay.json"}
+			if err := nullRun(&build, "a.test", dir); err != nil {
+				t.Error(err)
+			}
+
+			return schemata.Plan{Build: build, Placed: []schemata.Placed{{Mutator: m, ID: 7}}}, nil
 		},
 	}
-	m := schemaTestMutant(t)
-	if _, ok := d.schemaExecutors(t.Context(), []mutator.Mutator{m})(m, nil, &sync.WaitGroup{}).(*mutantExecutor); !ok {
-		t.Error("the mutant does not go through go test")
+	outCh := make(chan mutator.Mutator, 1)
+	wg := &sync.WaitGroup{}
+	wg.Add(1)
+	d.schemaExecutors(t.Context(), []mutator.Mutator{m})(m, outCh, wg).Start(workerpool.NewWorker(1, "w"))
+
+	if got := <-outCh; got.Status() != mutator.Lived {
+		t.Errorf("got %s, want LIVED", got.Status())
+	}
+	// Gremlins' own -test.cpu comes after the one in GOFLAGS, and wins.
+	want := []string{"a.test", "-test.short", "-test.cpu=4", "-test.count=1", "-test.timeout", "3s", "-test.failfast",
+		"-test.paniconexit0", "-test.cpu", "2"}
+	if len(fake.args) != 2 {
+		t.Fatalf("runs %q, want the null run and the mutant's", fake.args)
+	}
+	for _, args := range fake.args {
+		if !slices.Equal(args, want) {
+			t.Errorf("args %q, want %q", args, want)
+		}
 	}
 }
 

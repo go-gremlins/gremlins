@@ -21,7 +21,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -111,6 +113,9 @@ func (m *MutantExecutorDealer) schemaExecutors(ctx context.Context, all []mutato
 		// name it.
 		_, err = overlayFlag(workDir)
 	}
+	if err == nil {
+		m.testFlags, err = goTestFlags(root)
+	}
 	if err != nil {
 		log.Errorf("schemata: %v; every mutant runs through go test\n", err)
 
@@ -137,7 +142,7 @@ func (m *MutantExecutorDealer) schemaExecutors(ctx context.Context, all []mutato
 	return func(mut mutator.Mutator, outCh chan<- mutator.Mutator, wg *sync.WaitGroup) workerpool.Executor {
 		legacy, _ := m.NewExecutor(mut, outCh, wg).(*mutantExecutor)
 		if id, ok := ids[mut]; ok {
-			return &schemaExecutor{legacy: legacy, build: build, root: root, id: id, tally: tally}
+			return &schemaExecutor{legacy: legacy, build: build, root: root, id: id, tally: tally, testFlags: m.testFlags}
 		}
 		// Netted, for whatever reason -- a red null run included: the
 		// coverage run saw the tests pass, so the schema build is what
@@ -280,7 +285,7 @@ func (m *MutantExecutorDealer) schemaNullRun(ctx context.Context, targets schema
 		timeout := ex.runTimeout(pkg, targets.tests[pkg])
 		runCtx, cancel := context.WithTimeout(ctx, timeout+schemaBackstopGrace)
 		defer cancel()
-		cmd := m.execContext(runCtx, bin, testBinaryArgs(timeout, m.testCPU, targets.tests[pkg])...)
+		cmd := m.execContext(runCtx, bin, testBinaryArgs(m.testFlags, timeout, m.testCPU, targets.tests[pkg])...)
 		cmd.Dir = pkgDir
 		cmd.Env = binaryEnv(m.wdDealer.WorkDir(), pkgDir, b.Overlay)
 		out := &outputScanner{}
@@ -329,11 +334,44 @@ func binaryEnv(workDir, dir, overlay string) []string {
 	)
 }
 
+// goFlagsEntry is one flag of GOFLAGS, as the go command splits it: quotes
+// hold a whole flag, and nothing inside them is escaped.
+var goFlagsEntry = regexp.MustCompile(`'([^']*)'|"([^"]*)"|([^ \t\r\n]+)`)
+
+// passedTestFlags are the flags go test passes on to the test binary that
+// change which tests it runs, or how. The others set what the per-mutant runner
+// always sets itself, only change the output or write profiles. -fuzz is left
+// out too: go test builds another binary for it.
+var passedTestFlags = []string{"bench", "benchtime", "cpu", "parallel", "run", "short", "shuffle", "skip", "v"}
+
+// goTestFlags reads, for the module at root, the GOFLAGS that a schema test
+// binary needs to run its tests as go test would, in their -test. form. It asks
+// the go command, since go env -w can set GOFLAGS too.
+func goTestFlags(root string) ([]string, error) {
+	cmd := exec.Command("go", "env", "GOFLAGS")
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("cannot read GOFLAGS: %w", err)
+	}
+	var flags []string
+	for _, m := range goFlagsEntry.FindAllStringSubmatch(string(out), -1) {
+		// The go command takes -short, --short and -test.short.
+		flag := strings.TrimPrefix(strings.TrimLeft(m[1]+m[2]+m[3], "-"), "test.")
+		if name, _, _ := strings.Cut(flag, "="); slices.Contains(passedTestFlags, name) {
+			flags = append(flags, "-test."+flag)
+		}
+	}
+
+	return flags, nil
+}
+
 // testBinaryArgs are a schema test binary's flags: the ones the go test of a
 // mutant's run passes, in their -test. form, with the -test.paniconexit0 go
-// test adds itself.
-func testBinaryArgs(timeout time.Duration, cpu int, tests []string) []string {
-	args := []string{"-test.count=1", "-test.timeout", timeout.String(), "-test.failfast", "-test.paniconexit0"}
+// test adds itself. goFlags, the ones from GOFLAGS, come first, as go test puts
+// them: the last of two equal flags wins.
+func testBinaryArgs(goFlags []string, timeout time.Duration, cpu int, tests []string) []string {
+	args := slices.Concat(goFlags, []string{"-test.count=1", "-test.timeout", timeout.String(), "-test.failfast", "-test.paniconexit0"})
 	if len(tests) > 0 {
 		args = append(args, "-test.run", "^("+strings.Join(tests, "|")+")$")
 	}
