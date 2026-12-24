@@ -135,6 +135,36 @@ func TestCoverageRun(t *testing.T) {
 	}
 }
 
+// Integration mode runs the whole module's tests for each mutant, so its
+// coverage run counts the lines of every package, not just the tested one's.
+func TestCoverageMeasuresTheWholeModuleInIntegrationMode(t *testing.T) {
+	for name, tc := range map[string]struct {
+		coverPkg, want string
+		intMode        bool
+	}{
+		"integration mode":                {intMode: true, want: "-coverpkg ./... -cover"},
+		"integration mode and --coverpkg": {intMode: true, coverPkg: "./pkg/...", want: "-coverpkg ./pkg/... -cover"},
+		"normal mode":                     {want: "-v=false -cover"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			viper.Set(configuration.UnleashCoverPkgKey, tc.coverPkg)
+			viper.Set(configuration.UnleashIntegrationMode, tc.intMode)
+			defer viper.Reset()
+			holder := &commandHolder{}
+			mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+
+			_, _ = coverage.NewWithCmd(fakeExecCommandSuccess(holder), "workdir", mod).Run()
+
+			if len(holder.events) != 2 {
+				t.Fatalf("want two commands, got %d", len(holder.events))
+			}
+			if got := strings.Join(holder.events[1].args, " "); !strings.Contains(got, tc.want) {
+				t.Errorf("want %q in %q", tc.want, got)
+			}
+		})
+	}
+}
+
 func TestCoverageWithPackagesScansOnlyThosePackages(t *testing.T) {
 	// The module root is listed as it is, wherever it falls among the others.
 	testCases := map[string]struct {

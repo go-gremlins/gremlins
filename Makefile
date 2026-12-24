@@ -47,6 +47,17 @@ goimports:
 fieldalignment:
 	fieldalignment -fix ./...
 
+# Copies the report viewer that viewer/package.json names. npm checks it against
+# the hash in the lock file.
+VIEWER=internal/report/viewer
+.PHONY: viewer
+viewer:
+	npm ci --prefix ${VIEWER} --ignore-scripts --no-audit --no-fund
+	cp ${VIEWER}/node_modules/mutation-testing-elements/LICENSE ${VIEWER}/
+	cp ${VIEWER}/node_modules/mutation-testing-elements/dist/mutation-test-elements.js ${VIEWER}/
+	rm -rf -- ${VIEWER}/node_modules
+	@echo "New version? Check ${VIEWER}/THIRD_PARTY_NOTICES: see ${VIEWER}/README.md."
+
 # Signing needs the release workflow's OIDC identity and the SBOMs need Syft, so a
 # local snapshot skips both.
 .PHONY: snapshot
