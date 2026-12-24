@@ -144,6 +144,9 @@ func TestStatementMutantEditsTheSourceInPlace(t *testing.T) {
 	if c := m.Change(); c.File != "a.go" || src[:c.From]+c.Text+src[c.To:] != want {
 		t.Errorf("change in %s of [%d:%d] to %q does not give the mutated file", c.File, c.From, c.To, c.Text)
 	}
+	if c := m.Change(); c.Old != token.ILLEGAL || c.New != token.ILLEGAL {
+		t.Errorf("want no operator before and after, got %s and %s", c.Old, c.New)
+	}
 	if overlay != filepath.Join(out, "overlay.json") {
 		t.Errorf("overlay at %s", overlay)
 	}

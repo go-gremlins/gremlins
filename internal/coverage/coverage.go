@@ -198,6 +198,11 @@ func NewWithCmd(cmdContext execContext, workdir string, mod gomodule.GoModule, o
 	buildTags := configuration.Get[string](configuration.UnleashTagsKey)
 	coverPkg := configuration.Get[string](configuration.UnleashCoverPkgKey)
 	integrationMode := configuration.Get[bool](configuration.UnleashIntegrationMode)
+	if integrationMode && coverPkg == "" {
+		// Every package's tests run for every mutant, so a line that any of
+		// them runs is covered.
+		coverPkg = wholeModule
+	}
 	crossPackage := configuration.Get[bool](configuration.UnleashCrossPackageKey)
 	profilePath := configuration.Get[string](configuration.UnleashCoverageProfileKey)
 	profileElapsed := configuration.Get[string](configuration.UnleashCoverageElapsedKey)

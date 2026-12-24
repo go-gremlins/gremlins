@@ -51,6 +51,8 @@ var (
 // and the time it took to discover and test them.
 type Results struct {
 	Module string
+	// Root is the module's root folder.
+	Root string
 	// CallingDir is the folder the run started in, relative to the module
 	// root; a mutant's file name is relative to it.
 	CallingDir string
@@ -483,6 +485,8 @@ func (r *reportStatus) render() []byte {
 		data, _ = json.Marshal(r.elementsReport())
 	case formatHTML:
 		data = r.htmlReport()
+	case formatSARIF:
+		data, _ = json.Marshal(r.sarifReport())
 	default:
 		data, _ = json.Marshal(r.outputResult())
 	}
@@ -736,7 +740,7 @@ func Do(results Results) error {
 func showsOnlyMutants() bool {
 	format, _ := OutputFormat()
 
-	return format == formatElements || format == formatHTML
+	return format == formatElements || format == formatHTML || format == formatSARIF
 }
 
 // BaselineFailed writes the report of a run that stopped because the unmutated

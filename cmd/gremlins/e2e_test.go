@@ -97,7 +97,7 @@ func TestUnleashEndToEnd(t *testing.T) {
 		{
 			name:     "integration mode runs every package's tests",
 			fixture:  "crosspkg",
-			args:     []string{"--coverpkg", "./...", "--integration"},
+			args:     []string{"--integration"},
 			want:     []string{"inner/inner.go:5:11 ARITHMETIC_BASE KILLED"},
 			wantExit: 0,
 		},

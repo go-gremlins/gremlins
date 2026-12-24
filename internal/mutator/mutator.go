@@ -230,6 +230,9 @@ type Change struct {
 	// Source is the file as it was when the Mutator was found.
 	Source   []byte
 	From, To int
+	// Old and New are the operator before and after, without the parentheses
+	// Text can hold. They are ILLEGAL when the change isn't one of an operator.
+	Old, New token.Token
 }
 
 // Mutator represents a possible mutation of the source code.
