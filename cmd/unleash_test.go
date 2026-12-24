@@ -1530,6 +1530,18 @@ func TestUnleashRefusesADirectoryAsCIOutput(t *testing.T) {
 	}
 }
 
+// A directory given as --coverage-profile-out is refused before the coverage run.
+func TestUnleashRefusesADirectoryAsCoverageProfileOut(t *testing.T) {
+	defer viper.Reset()
+	dir := t.TempDir()
+	viper.Set(configuration.UnleashCoverageProfileOutKey, dir)
+
+	err := runUnleash(context.Background())(nil, []string{dir})
+	if err == nil || !strings.Contains(err.Error(), "--coverage-profile-out "+dir+" is a directory") {
+		t.Errorf("want an error saying --coverage-profile-out is a directory, got %v", err)
+	}
+}
+
 // A link given as --output is written through, as before, so neither the link
 // nor what it points at is removed.
 func TestUnleashKeepsALinkGivenAsOutput(t *testing.T) {
@@ -1581,8 +1593,9 @@ func TestUnleashMakesTheDirectoryOfItsOutputs(t *testing.T) {
 		resolve func() error
 		key     string
 	}{
-		"output":    {resolve: clearOutput, key: configuration.UnleashOutputKey},
-		"ci-output": {resolve: resolveCIOutput, key: configuration.UnleashCIOutputKey},
+		"output":               {resolve: clearOutput, key: configuration.UnleashOutputKey},
+		"ci-output":            {resolve: resolveCIOutput, key: configuration.UnleashCIOutputKey},
+		"coverage-profile-out": {resolve: resolveCoverageProfileOut, key: configuration.UnleashCoverageProfileOutKey},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -1638,8 +1651,9 @@ func TestUnleashStopsWhenItCannotMakeAnOutputDirectory(t *testing.T) {
 		t.Skip("needs a directory nothing can be written in")
 	}
 	tests := map[string]struct{ key, want string }{
-		"output":    {key: configuration.UnleashOutputKey, want: "cannot make the directory of --output"},
-		"ci-output": {key: configuration.UnleashCIOutputKey, want: "cannot make the directory of --ci-output"},
+		"output":               {key: configuration.UnleashOutputKey, want: "cannot make the directory of --output"},
+		"ci-output":            {key: configuration.UnleashCIOutputKey, want: "cannot make the directory of --ci-output"},
+		"coverage-profile-out": {key: configuration.UnleashCoverageProfileOutKey, want: "cannot make the directory of --coverage-profile-out"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
