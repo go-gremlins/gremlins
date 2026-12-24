@@ -36,6 +36,10 @@ that same binary with the `GREMLINS_MUTANT` environment variable set to its
 ID. The build that used to happen per mutant now happens once per package per
 run.
 
+The binary runs the tests that `go test` would run. It gets the flags in
+`GOFLAGS` that change which tests run, or how: `-bench`, `-benchtime`, `-cpu`,
+`-parallel`, `-run`, `-short`, `-shuffle`, `-skip` and `-v`.
+
 A mutant's status comes from its tests, as with the per-mutant runner: `KILLED`
 when one of them fails, `LIVED` when they all pass. The helper also records
 that the switched-on mutant's code ran, so a run that never got there isn't
@@ -152,6 +156,8 @@ A test can also see a difference:
   a dry run.
 - The [verdict cache](index.md#cache-dir) serves only the mutants tested
   without schemata.
+- The schema build's test binaries run directly, not through the program that
+  an `-exec` in `GOFLAGS` names.
 - A test that starts a copy of its own binary, or a program built from the
   module, with an environment of its own runs that copy without the mutant, and
   the mutant's code running there isn't recorded.
