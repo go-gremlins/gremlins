@@ -34,7 +34,7 @@ func module(t *testing.T) string {
 	root := t.TempDir()
 	for _, name := range []string{"go.mod", "a.go", "pkg/b.go", "pkg/testdata/in.txt", ".git/index",
 		".jj/repo/store", ".idea/workspace.xml", "vendor/example.com/m/m.go", "pkg/.DS_Store",
-		".cache/build.txt", "vendored/v.go", "my.idea",
+		".cache/build.txt", "vendored/v.go", "my.idea", "go.work.sum", "pkg/go.sum",
 	} {
 		path := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
@@ -137,6 +137,20 @@ func TestSnapshotChanged(t *testing.T) {
 				t.Helper()
 				write(t, filepath.Join(root, "pkg", ".DS_Store"))
 			},
+		},
+		"checksum files the go command updates": {
+			touch: func(t *testing.T, root string) {
+				t.Helper()
+				write(t, filepath.Join(root, "go.work.sum"))
+				write(t, filepath.Join(root, "pkg", "go.sum"))
+			},
+		},
+		"a checksum file the go command creates": {
+			touch: func(t *testing.T, root string) {
+				t.Helper()
+				write(t, filepath.Join(root, "go.sum"))
+			},
+			want: []string{"."},
 		},
 		// Its parent directory still changes: a false alarm kept on purpose,
 		// since explaining it away could hide a test's scratch file.

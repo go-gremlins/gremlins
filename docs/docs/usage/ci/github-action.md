@@ -181,7 +181,7 @@ with [`--test-memory-limit`](../commands/unleash/index.md#test-memory-limit):
 
 Gremlins ends a test run that goes over the limit and reports its mutant as `ERRORED`, then goes on with the rest.
 Choose a limit that, multiplied by the number of [workers](../commands/unleash/workers.md), fits in the runner's
-memory. To fail the step on such mutants, add `--fail-on errored` (see [Failing the build](#failing-the-build)).
+memory. Such a mutant fails the step (see [Failing the build](#failing-the-build)).
 
 ## Failing the build
 
@@ -196,13 +196,14 @@ too low, pass Gremlins' thresholds in `args`:
 
 Gremlins exits with an error when test efficacy or mutant coverage (in percent) is below the given value.
 
-Timed out and errored mutants count toward neither, so a run can pass with mutants the tests never judged. To fail on
-them too, use [`--fail-on`](../commands/unleash/index.md#fail-on):
+Errored, flaky and timed out mutants count toward neither. Errored and flaky ones fail the step by default. Timed out
+ones do not, so a run can pass with mutants the tests never judged. To fail on them too, use
+[`--fail-on`](../commands/unleash/index.md#fail-on):
 
 ```yaml
       - uses: go-gremlins/gremlins-action@v2
         with:
-          args: --fail-on timed-out,errored
+          args: --fail-on timed-out,errored,flaky
 ```
 
 The [exit code reference](../commands/unleash/index.md#exit-codes) says what each code means.

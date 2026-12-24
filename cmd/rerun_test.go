@@ -316,6 +316,11 @@ func TestUnleashMutantFailsWhenTheOutputCannotBeWritten(t *testing.T) {
 		t.Skip("runs the go tool")
 	}
 	root := rerunModule(t)
+	// Only writing the report finds that the link's target cannot be made.
+	output := filepath.Join(t.TempDir(), "report.json")
+	if err := os.Symlink(filepath.Join(t.TempDir(), "no", "report.json"), output); err != nil {
+		t.Skipf("cannot make a link here: %v", err)
+	}
 	wd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -323,13 +328,13 @@ func TestUnleashMutantFailsWhenTheOutputCannotBeWritten(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(wd) })
 	viper.Set(configuration.UnleashMutantKey, "calc/calc.go:Clamp:CONDITIONALS_NEGATION#1")
 	viper.Set(configuration.MutantTypeEnabledKey(mutator.ConditionalsNegation), true)
-	viper.Set(configuration.UnleashOutputKey, filepath.Join(root, "no", "such", "dir", "report.json"))
+	viper.Set(configuration.UnleashOutputKey, output)
 	defer viper.Reset()
 	log.Init(io.Discard, io.Discard)
 	defer log.Reset()
 
 	err = runUnleash(context.Background())(nil, []string{root})
-	if err == nil || !strings.Contains(err.Error(), "--output") {
+	if err == nil || !strings.Contains(err.Error(), "impossible to write the --output file") {
 		t.Errorf("want the --output write error, got %v", err)
 	}
 }
