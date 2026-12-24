@@ -105,6 +105,30 @@ func TestSARIFReport(t *testing.T) {
 	}
 }
 
+// A mutant that replaces an expression is reported at the whole expression.
+func TestSARIFReportOfAReplacedExpression(t *testing.T) {
+	src := "package calc\n\nfunc F(a, b bool) bool {\n\treturn(a &&\n\t\tb)\n}\n"
+	survivor := changing(src, "(a &&\n\t\tb)", " true", stubMutant{
+		status: mutator.Lived, mutantType: mutator.ReturnBool,
+		position: token.Position{Offset: strings.Index(src, "return(")},
+	})
+
+	results, _ := sarifRun(t, report.Results{Mutants: []mutator.Mutator{survivor}})["results"].([]any)
+
+	if len(results) != 1 {
+		t.Fatalf("want one result, got %v", results)
+	}
+	got, _ := results[0].(map[string]any)
+	want := map[string]any{"text": "Tests passed after changing (a && b) to true."}
+	if diff := cmp.Diff(want, got["message"]); diff != "" {
+		t.Errorf("message (-want +got):\n%s", diff)
+	}
+	location, _ := json.Marshal(got["locations"])
+	if region := `"region":{"endColumn":5,"endLine":5,"startColumn":8,"startLine":4}`; !strings.Contains(string(location), region) {
+		t.Errorf("want %s, got %s", region, location)
+	}
+}
+
 // SARIF asks for an empty array when nothing was found, and null means no analysis.
 func TestSARIFReportWithoutSurvivors(t *testing.T) {
 	run := sarifRun(t, report.Results{})

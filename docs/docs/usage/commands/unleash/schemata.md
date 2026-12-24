@@ -29,8 +29,11 @@ run.
 With the flag, Gremlins writes one *schema file* for each mutated file: the
 original code with every mutation site replaced by a call to a small helper
 that takes the site's mutant IDs. `a < b` becomes, in effect,
-`_gLSS(7, 8, a, b)`, which returns `a < b` unless mutant 7 (`a <= b`) or
-mutant 8 (`a >= b`) is the one switched on. Each package's tests are built
+`_gremlinsLSS(7, 8, a, b)`, which returns `a < b` unless mutant 7 (`a <= b`) or
+mutant 8 (`a >= b`) is the one switched on. A mutant that changes a statement
+rather than an operator is written next to it: `return a < b` becomes
+`switch _gremlinsActive { case 7: return true; case 8: return false; }; return a < b`.
+Each package's tests are built
 once with the schema files laid over the source, and each mutant's run starts
 that same binary with the `GREMLINS_MUTANT` environment variable set to its
 ID. The build that used to happen per mutant now happens once per package per
@@ -48,7 +51,7 @@ the per-mutant [`--compile-allowance`](index.md#compile-allowance).
 
 ## Sites the rewrite can't place yet
 
-A site can only become a helper call where Go allows a function call, and where
+An operator can only become a helper call where Go allows a function call, and where
 the call does what the operator did:
 
 - an operator in a constant the compiler needs while building: a `const`

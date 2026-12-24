@@ -258,6 +258,8 @@ func reportMutatorType(m mutator.Mutator, rep *reportStatus) {
 		rep.mutatorStatistics.InvertNegatives++
 	case mutator.RemoveSelfAssignments:
 		rep.mutatorStatistics.RemoveSelfAssignments++
+	case mutator.ReturnBool:
+		rep.mutatorStatistics.ReturnBool++
 	}
 }
 

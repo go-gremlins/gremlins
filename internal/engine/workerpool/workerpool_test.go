@@ -218,6 +218,8 @@ func (fakeMutant) Apply(_ string) (string, error) {
 	panic("not used in test")
 }
 
+func (fakeMutant) Edits() []mutator.Edit { return nil }
+
 func (fakeMutant) OrigSnippet() []byte {
 	panic("not used in test")
 }

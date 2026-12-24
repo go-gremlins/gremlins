@@ -211,4 +211,5 @@ type MutatorType struct {
 	InvertLoopControl        int `json:"invert_loop_control,omitempty"`
 	InvertNegatives          int `json:"invert_negatives,omitempty"`
 	RemoveSelfAssignments    int `json:"remove_self_assignments,omitempty"`
+	ReturnBool               int `json:"return_bool,omitempty"`
 }

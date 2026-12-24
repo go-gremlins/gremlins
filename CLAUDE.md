@@ -92,7 +92,8 @@ make clean
 - Types: `ArithmeticBase`, `ConditionalsBoundary`,
   `ConditionalsNegation`, `IncrementDecrement`, `InvertAssignments`,
   `InvertBitwise`, `InvertBitwiseAssignments`, `InvertLogical`,
-  `InvertLoopControl`, `InvertNegatives`, `RemoveSelfAssignments`
+  `InvertLoopControl`, `InvertNegatives`, `RemoveSelfAssignments`,
+  `ReturnBool`
 - Status values: `NotCovered`, `Runnable`, `Skipped`, `Lived`,
   `Killed`, `NotViable`, `TimedOut`
 - Each mutator implements: `Apply(dir)` (writes the mutated file and a
@@ -132,7 +133,8 @@ make clean
 2. Coverage analysis determines testable code
 3. `Engine.Run()` walks file tree, parses Go AST
 4. For each token, check `TokenMutantType` mapping for applicable
-   mutations
+   mutations; `StatementMutations` lists the ones that change a
+   statement instead (`internal/engine/statements.go`)
 5. Create mutators with status (`Runnable`, `NotCovered`, `Skipped`)
 6. Worker pool processes runnable mutants:
    - Apply mutation via `Mutator.Apply()` into the worker's directory
@@ -145,10 +147,10 @@ make clean
 
 1. Add new constant to `mutator.Type` in `internal/mutator/mutator.go`
 2. Update `Types` slice and `String()` method
-3. Add token mappings in `internal/engine/mappings.go`
-   (`TokenMutantType`)
-4. Implement mutation logic in `internal/engine/tokenmutator.go`
-   (`ApplyMutation`)
+3. For an operator swap, add token mappings in
+   `internal/engine/mappings.go` (`TokenMutantType`, `tokenMutations`)
+4. For a change to a statement, list its source edits in
+   `StatementMutations` in `internal/engine/statements.go`
 5. Add configuration key in `internal/configuration/`
 6. Update flag registration in `cmd/unleash.go`
 7. Give it a schemata form and a fixture, or a reason to have none, as in

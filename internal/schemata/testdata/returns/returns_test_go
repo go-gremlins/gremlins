@@ -1,0 +1,52 @@
+package returns
+
+import (
+	"fmt"
+	"testing"
+)
+
+// show prints name and f's result, or the value f panicked with.
+func show(name string, f func() any) {
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Printf("%s: panic: %v\n", name, r)
+		}
+	}()
+	fmt.Printf("%s: %v\n", name, f())
+}
+
+func say(name string, v bool) func() bool {
+	return func() bool { fmt.Print(name, " "); return v }
+}
+
+func TestPrint(t *testing.T) {
+	show("Greater", func() any { return []bool{Greater(1, 2), Greater(2, 2), Greater(3, 2)} })
+	show("Call", func() any { return []bool{Call(say("f", true)), Call(say("f", false))} })
+	show("Short", func() any { return []bool{Short(say("f", true), say("g", true)), Short(say("f", false), say("g", true))} })
+	show("Constant", func() any { return []bool{Constant(1), Constant(0)} })
+	show("Named", func() any { return []bool{Named(3), Named(4)} })
+	show("Bare", func() any { return []bool{Bare(3), Bare(4)} })
+	show("Panics", func() any { return []bool{Panics(4, 2), Panics(4, 4)} })
+	show("PanicsZero", func() any { return Panics(4, 0) })
+	show("Nil", func() any { return []bool{Nil(&flags{on: true}), Nil(nil)} })
+	show("Recovers", func() any { return []bool{Recovers([]int{0, 1}, 0), Recovers([]int{0, 1}, 1), Recovers(nil, 1), Recovers([]int{0}, 1)} })
+	show("Clauses", func() any {
+		ready := make(chan int, 2)
+		ready <- 1
+		ready <- 1
+		out := []bool{Clauses(4, ready), Clauses(5, ready)}
+		for a := -2; a < 8; a++ {
+			out = append(out, Clauses(a, nil))
+		}
+		return out
+	})
+	show("Label", func() any { return []bool{Label(0), Label(1), Label(3), Label(4), Label(5)} })
+	show("Lines", func() any { return []bool{Lines(1, 3), Lines(2, 3), Lines(2, 2), Lines(3, 1), Lines(3, 2)} })
+	show("Comment", func() any { return []bool{Comment(-1), Comment(0), Comment(1)} })
+	show("Literal", func() any { return []int{Literal(1, 2), Literal(2, 2), Literal(2, 1)} })
+	show("Inside", func() any { return []bool{Inside(1), Inside(2), Inside(9)} })
+	show("Generic", func() any { return []bool{Generic(1, 2), Generic(2, 2), Generic("b", "a")} })
+	show("Glued", func() any { return []bool{Glued(2), Glued(3)} })
+	show("Method", func() any { return []bool{Method(flags{on: true}), Method(flags{})} })
+	show("Folded", func() any { return Folded() })
+}

@@ -23,20 +23,20 @@ import (
 	"slices"
 
 	"github.com/go-gremlins/gremlins/internal/engine"
-	"github.com/go-gremlins/gremlins/internal/mutator"
 	"github.com/go-gremlins/gremlins/internal/schemata"
 )
 
-// discover finds the sites the engine would, whether or not their mutants
-// compile, and numbers their mutants from 1 in source position order. The | of
-// a type union is left out: the engine's mutant there (~int & ~string) never
-// compiles, and the rewriter refuses it (TestNewRewriter).
-func discover(f *ast.File) []schemata.Site {
+// discover finds the sites the engine would in f, parsed as file, whether or
+// not their mutants compile, and numbers their mutants from 1 in source
+// position order. The | of a type union is left out: the engine's mutant there
+// (~int & ~string) never compiles, and the rewriter refuses it
+// (TestNewRewriter).
+func discover(file *token.File, f *ast.File) []schemata.Site {
 	type found struct {
 		node ast.Node
 		pos  token.Pos
 		tok  token.Token
-		mts  []mutator.Type
+		muts []schemata.Mutant
 	}
 	var typeExprs []ast.Node
 	ast.Inspect(f, func(n ast.Node) bool {
@@ -56,7 +56,19 @@ func discover(f *ast.File) []schemata.Site {
 		return true
 	})
 	var all []found
+	statements := engine.StatementMutations(file, f)
 	ast.Inspect(f, func(n ast.Node) bool {
+		if sms := statements[n]; len(sms) > 0 {
+			st := found{node: n, pos: n.Pos()}
+			for _, sm := range sms {
+				m := schemata.Mutant{Type: sm.Type}
+				for _, e := range sm.Edits {
+					m.Edits = append(m.Edits, schemata.Edit{Text: e.Text, From: file.Pos(e.From), To: file.Pos(e.To)})
+				}
+				st.muts = append(st.muts, m)
+			}
+			all = append(all, st)
+		}
 		tn, ok := engine.NewTokenNode(n)
 		if !ok {
 			return true
@@ -68,7 +80,11 @@ func discover(f *ast.File) []schemata.Site {
 		if !ok {
 			return true
 		}
-		all = append(all, found{node: n, pos: tn.TokPos, tok: tn.Tok(), mts: cands})
+		op := found{node: n, pos: tn.TokPos, tok: tn.Tok()}
+		for _, mt := range cands {
+			op.muts = append(op.muts, schemata.Mutant{Type: mt})
+		}
+		all = append(all, op)
 
 		return true
 	})
@@ -76,12 +92,11 @@ func discover(f *ast.File) []schemata.Site {
 	var sites []schemata.Site
 	next := 1
 	for _, s := range all {
-		site := schemata.Site{Node: s.node, Tok: s.tok}
-		for _, mt := range s.mts {
-			site.Muts = append(site.Muts, schemata.Mutant{ID: next, Type: mt})
+		for i := range s.muts {
+			s.muts[i].ID = next
 			next++
 		}
-		sites = append(sites, site)
+		sites = append(sites, schemata.Site{Node: s.node, Tok: s.tok, Muts: s.muts})
 	}
 
 	return sites
@@ -89,6 +104,6 @@ func discover(f *ast.File) []schemata.Site {
 
 // discoverGrouped is discover's sites, those in one constant gathered as the
 // rewrite of a package gathers them.
-func discoverGrouped(f *ast.File, info *types.Info) []schemata.Site {
-	return schemata.GroupConstantSites(info, []*ast.File{f}, discover(f))
+func discoverGrouped(file *token.File, f *ast.File, info *types.Info) []schemata.Site {
+	return schemata.GroupConstantSites(info, []*ast.File{f}, discover(file, f))
 }

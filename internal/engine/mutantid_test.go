@@ -79,6 +79,8 @@ func TestMutantIDFormat(t *testing.T) {
 		"calc/calc.go:Acc.Add:INVERT_ASSIGNMENTS#1",
 		"calc/calc.go:Acc.Add:INVERT_LOGICAL#1",
 		"calc/calc.go:Acc.Add:REMOVE_SELF_ASSIGNMENTS#1",
+		"calc/calc.go:Acc.Add:RETURN_BOOL#1",
+		"calc/calc.go:Acc.Add:RETURN_BOOL#2",
 		"calc/calc.go:Max:CONDITIONALS_BOUNDARY#1",
 		"calc/calc.go:Max:CONDITIONALS_NEGATION#1",
 		"calc/calc.go:limit:ARITHMETIC_BASE#1",
@@ -105,6 +107,30 @@ func TestMutantFunctionAndPackage(t *testing.T) {
 		}
 		if m.Pkg() != "example.com/calc" {
 			t.Errorf("%s: want package example.com/calc, got %q", m.ID(), m.Pkg())
+		}
+		if m.Outcome() != (mutator.Outcome{}) {
+			t.Errorf("%s: want no outcome without a reason to skip it, got %+v", m.ID(), m.Outcome())
+		}
+	}
+}
+
+func TestEveryMutantKnowsItsSource(t *testing.T) {
+	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
+	defer viperReset()
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+	fsys := fstest.MapFS{"calc/calc.go": {Data: []byte(idSource)}}
+	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(fsys))
+	res := mut.Run(context.Background())
+	if len(res.Mutants) == 0 {
+		t.Fatal("want mutants")
+	}
+	for _, m := range res.Mutants {
+		c := m.Change()
+		if string(c.Source) != idSource {
+			t.Fatalf("%s: want the file's content, got %q", m.ID(), c.Source)
+		}
+		if c.Text == idSource[c.From:c.To] {
+			t.Errorf("%s: changes nothing", m.ID())
 		}
 	}
 }

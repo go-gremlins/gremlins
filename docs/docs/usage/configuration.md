@@ -115,6 +115,8 @@ mutants:
     enabled: true
   remove-self-assignments:
     enabled: true
+  return-bool:
+    enabled: false
 
 ```
 

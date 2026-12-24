@@ -28,6 +28,7 @@ can test a type's mutants. A schemata mutant can still fall back to the per-muta
 | [INVERT BITWISE ](invert_bitwise.md)                        |   YES   |   YES    |    YES     |
 | [INVERT BITWISE ASSIGNMENTS](invert_bitwise_assignments.md) |   YES   |   YES    |    YES     |
 | [REMOVE_SELF_ASSIGNMENTS ](remove_self_assignments.md)      |   YES   |   YES    |    YES     |
+| [RETURN BOOL](return_bool.md)                               |  FALSE  |   YES    |    YES     |
 
 ## Mutants Gremlins does not generate
 

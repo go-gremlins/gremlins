@@ -35,7 +35,7 @@ import (
 )
 
 // FuzzMutantsStayValid checks every mutant of any Go file: it tests the one
-// token change it names, shows that program, and leaves the tree as it was.
+// token change or the statement's edits it names, shows that program, and leaves the tree as it was.
 func FuzzMutantsStayValid(f *testing.F) {
 	addGoSeeds(f)
 	// Crashers that pin checkMutant's skip of operands ending in a type.
@@ -122,6 +122,11 @@ func sortedUniqueIDs(t *testing.T, src []byte) []string {
 // printing as original.
 func checkMutant(t *testing.T, src []byte, original string, m *TokenMutator) {
 	t.Helper()
+	if m.Edits() != nil {
+		checkStatementMutant(t, src, m)
+
+		return
+	}
 	tok := m.tokenNode.Tok()
 	if got := string(src[m.Position().Offset:m.EndPosition().Offset]); got != tok.String() {
 		t.Fatalf("%s mutant at %s spans %q, not %q", m.Type(), m.Position(), got, tok)
@@ -140,6 +145,27 @@ func checkMutant(t *testing.T, src []byte, original string, m *TokenMutator) {
 	// comma before a closing parenthesis on the same line, and the like.
 	checkOneTokenChanged(t, tokensNoParens([]byte(original)), tokensNoParens(tested), tok, tokenMutations[m.Type()][tok])
 	sameProgram(t, m.swappedSource(src), tested)
+}
+
+// checkStatementMutant fails t unless m's edits are in order inside the
+// statement m names, and src with them made is a program and is the source
+// shown for m.
+func checkStatementMutant(t *testing.T, src []byte, m *TokenMutator) {
+	t.Helper()
+	at := m.Position().Offset
+	for _, e := range m.Edits() {
+		if e.From < at || e.To < e.From || e.To > m.EndPosition().Offset {
+			t.Fatalf("%s mutant at %s: edit %+v is out of order or place", m.Type(), m.Position(), e)
+		}
+		at = e.To
+	}
+	tested := mutator.ApplyEdits(src, m.Edits())
+	if _, err := parser.ParseFile(token.NewFileSet(), "p.go", tested, 0); err != nil {
+		t.Fatalf("%s mutant at %s does not parse: %v\n%s", m.Type(), m.Position(), err, tested)
+	}
+	if shown := m.swappedSource(src); !bytes.Equal(shown, tested) {
+		t.Fatalf("%s mutant at %s shows\n%s\nbut tests\n%s", m.Type(), m.Position(), shown, tested)
+	}
 }
 
 // endsInType reports whether an operand of expr ends in a type literal, which

@@ -370,7 +370,7 @@ func TestSchemataMatchesTheDefaultRunner(t *testing.T) {
 	run := func(extra ...string) ([]string, string) {
 		mod := copyFixture(t, "every")
 		out := filepath.Join(t.TempDir(), "results.json")
-		args := append([]string{"unleash", "--workers", "2", "--test-selection", "--output", out, "--invert-bitwise", "--invert-loop-control",
+		args := append([]string{"unleash", "--workers", "2", "--test-selection", "--output", out, "--invert-bitwise", "--invert-loop-control", "--return-bool",
 			// The fixture has a mutant that --schemata reports as ERRORED.
 			"--fail-on="}, extra...)
 		cmd := exec.Command(gremlinsBin, append(args, ".")...) //nolint:gosec // the binary this test built

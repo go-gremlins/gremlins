@@ -36,9 +36,20 @@ var ErrUnsupported = errors.New("schemata: unsupported site")
 type Mutant struct {
 	ID   int
 	Type mutator.Type
+	// Edits are what a mutant of a statement does to its source, in source
+	// order: nil at an operator, whose Type and token say it.
+	Edits []Edit
 }
 
-// Site is an AST node with the mutants that apply to it.
+// Edit replaces the source from From to To, which lie in the site's node, with
+// Text.
+type Edit struct {
+	Text     string
+	From, To token.Pos
+}
+
+// Site is an AST node with the mutants that apply to it: at an operator, Tok,
+// or at a statement, where Tok is ILLEGAL.
 type Site struct {
 	Node ast.Node
 	Tok  token.Token

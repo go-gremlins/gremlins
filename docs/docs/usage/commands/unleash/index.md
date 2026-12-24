@@ -1161,6 +1161,16 @@ Enables/disables the [REMOVE_SELF ASSIGNMENTS](../../mutations/remove_self_assig
 gremlins unleash --remove-self-assignments
 ```
 
+### Return bool
+
+:material-flag: `--return-bool` · :material-sign-direction: Default: `false`
+
+Enables/disables the [RETURN BOOL](../../mutations/return_bool.md) mutant type.
+
+```shell
+gremlins unleash --return-bool
+```
+
 ### Retry timed out
 
 :material-flag: `--retry-timed-out` · :material-sign-direction: Default: `false`

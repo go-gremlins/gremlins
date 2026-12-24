@@ -154,6 +154,7 @@ const (
 	InvertLoopControl
 	InvertNegatives
 	RemoveSelfAssignments
+	ReturnBool
 )
 
 // Types allows to iterate over Type.
@@ -169,6 +170,7 @@ var Types = []Type{
 	InvertLoopControl,
 	InvertNegatives,
 	RemoveSelfAssignments,
+	ReturnBool,
 }
 
 func (mt Type) String() string {
@@ -195,6 +197,8 @@ func (mt Type) String() string {
 		return "INVERT_BITWISE_ASSIGNMENTS"
 	case RemoveSelfAssignments:
 		return "REMOVE_SELF_ASSIGNMENTS"
+	case ReturnBool:
+		return "RETURN_BOOL"
 
 	default:
 		panic("this should not happen")
@@ -227,7 +231,7 @@ type Change struct {
 	Source   []byte
 	From, To int
 	// Old and New are the operator before and after, without the parentheses
-	// Text can hold.
+	// Text can hold. They are ILLEGAL when the change isn't one of an operator.
 	Old, New token.Token
 }
 
@@ -258,11 +262,16 @@ type Mutator interface {
 	// we can consider a refactoring to remove its use and only use Mutator.Pos.
 	Position() token.Position
 
-	// EndPosition returns the token.Position where the mutated token ends.
+	// EndPosition returns the token.Position where the mutated token, or the
+	// mutated part of a statement, ends.
 	EndPosition() token.Position
 
 	// Pos returns the token.Pos of the Mutator.
 	Pos() token.Pos
+
+	// Edits returns the source edits that make the mutant of a statement, in
+	// source order, or nil for the mutant that swaps the token at Position.
+	Edits() []Edit
 
 	// Pkg returns the package where the Mutator is fount.
 	Pkg() string

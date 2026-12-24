@@ -23,6 +23,12 @@ func TestSum(t *testing.T) {
 	}
 }
 
+func TestEven(t *testing.T) {
+	if !Even(4) {
+		t.Fatal("4 is even")
+	}
+}
+
 // TestScaled leaves the comparison unchecked, so its mutants live.
 func TestScaled(t *testing.T) {
 	if n, m, _ := Scaled(255); n != 13 || m != 7 {

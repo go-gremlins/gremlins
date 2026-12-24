@@ -39,6 +39,11 @@ func Sum(n int) int {
 	return s
 }
 
+// Even is tested with an even number only, so its return true mutant lives.
+func Even(n int) bool {
+	return n%2 == 0
+}
+
 // Unused is never called by a test: its mutant is NOT COVERED.
 func Unused(a, b int) int {
 	return a * b

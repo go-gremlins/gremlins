@@ -88,7 +88,10 @@ before seeing it merged.
 A mutant must behave the same whether it runs in a build of its own or in the one build
 of [`--schemata`](https://gremlins.dev/latest/usage/commands/unleash/schemata/). A new type in `mutator.Types` brings:
 
-1. **The plain mutant**: what `Apply` writes, which the per-mutant runner tests.
+1. **The plain mutant**: what `Apply` writes, which the per-mutant runner tests. A mutator that swaps one operator is an
+   entry in `internal/engine/mappings.go`. One that changes a statement is a case in `StatementMutations`, in
+   `internal/engine/statements.go`: it lists the edits to the statement's source, and both runners make the mutant from
+   that list.
 2. **Its schemata form**, in `internal/schemata`: code that does what the source does, or what the plain mutant does
    when the mutant is switched on. Where the mutant takes effect, the form calls the generated `Reached`, which is how
    Gremlins tells a mutant that lived from one no test ran; the helpers do it themselves. A site the form can't handle

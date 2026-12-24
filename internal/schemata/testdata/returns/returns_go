@@ -1,0 +1,103 @@
+// Package returns is the fixture for the form of a return: one function per
+// place a return stands in and per shape of what it returns.
+package returns
+
+type flags struct{ on bool }
+
+func Greater(a, b int) bool { return a > b }
+
+func Call(f func() bool) bool { return f() }
+
+func Short(f, g func() bool) bool { return f() && g() }
+
+func Constant(a int) bool {
+	if a > 0 {
+		return true
+	}
+	return false
+}
+
+func Named(a int) (ok bool) {
+	defer func() { ok = !ok }()
+	return a > 3
+}
+
+func Bare(a int) (ok bool) {
+	ok = a > 3
+	return
+}
+
+func Panics(a, b int) bool { return a/b > 1 }
+
+func Nil(p *flags) bool { return p.on }
+
+func Recovers(a []int, i int) (ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = a == nil
+		}
+	}()
+	return a[i] == 0
+}
+
+func Clauses(a int, c chan int) bool {
+	switch {
+	case a > 5:
+		return a%2 == 0
+	case a > 3:
+		select {
+		case <-c:
+			return a == 5
+		default:
+			return a != 5
+		}
+	}
+	for i := range 3 {
+		if i == a {
+			return i > 1
+		}
+	}
+	return a < -1
+}
+
+func Label(a int) bool {
+	if a > 2 {
+		goto end
+	}
+	return a == 1
+end:
+	return a > 4
+}
+
+func Lines(a, b int) bool {
+	return a > 1 && // both
+		(b > 2 ||
+			a == b)
+}
+
+func Comment(a int) bool { return /* a's sign */ a < 0 /* negative */ }
+
+func Literal(a, b int) int {
+	less := func(x, y int) bool { return x < y }
+	if less(a, b) {
+		return 1
+	}
+	return 2
+}
+
+func Inside(a int) bool {
+	return func(x int) bool { return x > 1 }(a) == (a < 9)
+}
+
+func Generic[T int | string](a, b T) bool { return a < b }
+
+func (f flags) isOn() bool { return f.on }
+
+func Method(f flags) bool { return f.isOn() }
+
+func Glued(a int) bool { return(a > 2) }
+
+func Folded() bool {
+	const size = 4
+	return size*2 == 8
+}

@@ -143,6 +143,27 @@ var fixtures = []fixture{
 		prints:   []string{"Mask: [7 18446744073709551615]", "Third: [1 0]", "Neg: -32", "Typed: 13", "Len: 5"},
 	},
 	{
+		// ARITHMETIC_BASE and the others are for the sites nested in a return.
+		name: "returns",
+		mutators: []mutator.Type{
+			mutator.ReturnBool, mutator.ArithmeticBase, mutator.ConditionalsBoundary, mutator.ConditionalsNegation, mutator.InvertLogical,
+		},
+		mutants: map[string]int{
+			// Both constants, but only the other one for a constant.
+			"Greater RETURN_BOOL": 2, "Constant RETURN_BOOL": 2, "Bare RETURN_BOOL": 0,
+			"Clauses RETURN_BOOL": 10, "Label RETURN_BOOL": 4, "Lines RETURN_BOOL": 2, "Literal RETURN_BOOL": 2,
+			"Inside RETURN_BOOL": 4, "Named RETURN_BOOL": 2,
+		},
+		silent: map[string]int{
+			// Neither a == 1 nor a > 4 holds for 2.
+			"Label CONDITIONALS_BOUNDARY": 1,
+			// The constant is true.
+			"Folded RETURN_BOOL": 1,
+		},
+		// The deferred change of a named result, and one operand not called.
+		prints: []string{"Named: [true false]", "f g f Short: [true false]"},
+	},
+	{
 		// Package variables, which must get their values in the order they have
 		// without the helpers.
 		name:     "initorder",
@@ -185,11 +206,12 @@ func TestEveryMutatorHasAFixture(t *testing.T) {
 	}
 	for _, fx := range fixtures {
 		found := map[mutator.Type]bool{}
-		f, err := parser.ParseFile(token.NewFileSet(), filepath.Join("testdata", fx.name, fx.name+"_go"), nil, parser.SkipObjectResolution)
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, filepath.Join("testdata", fx.name, fx.name+"_go"), nil, parser.SkipObjectResolution)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, s := range discover(f) {
+		for _, s := range discover(fset.File(f.Pos()), f) {
 			for _, m := range s.Muts {
 				found[m.Type] = true
 			}

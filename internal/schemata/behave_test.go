@@ -250,7 +250,7 @@ var cases = []struct {
 	fset := token.NewFileSet()
 	f, info := typeCheck(t, fset, "p.go", src.Bytes())
 	h := &schemata.HelperSet{}
-	out, errs := schemata.Render(fset, fset.File(f.Pos()), src.Bytes(), discover(f), schemata.NewRewriter(info, []*ast.File{f}, testPrefix, h))
+	out, errs := schemata.Render(fset, fset.File(f.Pos()), src.Bytes(), discover(fset.File(f.Pos()), f), schemata.NewRewriter(info, []*ast.File{f}, testPrefix, h))
 	for _, e := range errs {
 		if !errors.Is(e.Err, schemata.ErrUnsupported) {
 			t.Errorf("site at %s: %v", fset.Position(e.Site.Node.Pos()), e.Err)

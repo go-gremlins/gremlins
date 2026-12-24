@@ -19,9 +19,11 @@ package report
 import (
 	"cmp"
 	"fmt"
+	"go/token"
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/go-gremlins/gremlins/internal/diff"
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -42,6 +44,7 @@ var sarifRules = map[mutator.Type]struct{ page, title, change string }{
 	mutator.InvertLoopControl:        {"invert_loop", "Invert loop control", "Swaps break and continue."},
 	mutator.InvertNegatives:          {"invert_negatives", "Invert negatives", "Replaces a minus sign with a plus, such as -x with +x."},
 	mutator.RemoveSelfAssignments:    {"remove_self_assignments", "Remove self-assignments", "Drops the operation from an assignment, such as += to =."},
+	mutator.ReturnBool:               {"return_bool", "Return bool", "Replaces a returned bool with true, or with false."},
 }
 
 type sarifObject map[string]any
@@ -100,18 +103,26 @@ func sarifRule(mt mutator.Type) sarifObject {
 func sarifResult(dir string, m mutator.Mutator) sarifObject {
 	change := m.Change()
 	// An offset is the one in the file, whatever a //line directive says.
-	start := elementsPosition(change.Source, m.Position().Offset)
+	from := m.Position().Offset
+	to := from + len(change.Old.String())
+	before, after := change.Old.String(), change.New.String()
+	if change.Old == token.ILLEGAL {
+		from, to = change.From, change.To
+		// On one line, as the message is.
+		before, after = strings.Join(strings.Fields(string(change.Source[from:to])), " "), strings.TrimSpace(change.Text)
+	}
+	start, end := elementsPosition(change.Source, from), elementsPosition(change.Source, to)
 	uri := url.URL{Path: filepath.ToSlash(filepath.Join(dir, change.File))}
 
 	return sarifObject{
 		"ruleId":              m.Type().String(),
-		"message":             sarifText(fmt.Sprintf("Tests passed after changing %s to %s.", change.Old, change.New)),
+		"message":             sarifText(fmt.Sprintf("Tests passed after changing %s to %s.", before, after)),
 		"partialFingerprints": sarifObject{"primaryLocationLineHash": m.ID()},
 		"locations": []sarifObject{{"physicalLocation": sarifObject{
 			"artifactLocation": sarifObject{"uri": uri.String()},
 			"region": sarifObject{
 				"startLine": start.Line, "startColumn": start.Column,
-				"endLine": start.Line, "endColumn": start.Column + len(change.Old.String()),
+				"endLine": end.Line, "endColumn": end.Column,
 			},
 		}}},
 	}

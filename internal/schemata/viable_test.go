@@ -74,7 +74,7 @@ func TestRewritePackageDropsWhatDoesNotCompile(t *testing.T) {
 			pkg := loadPkg(t, writeModule(t, map[string][]byte{
 				"p.go": []byte("package p\n\nimport \"strings\"\n\nvar _ = strings.ToUpper\n\nfunc F(x int) int {\n" + tc.body + "\n}\n"),
 			}), ".")
-			sites := discover(pkg.Syntax[0])
+			sites := discover(pkg.Fset.File(pkg.Syntax[0].Pos()), pkg.Syntax[0])
 
 			_, placed, dropped := schemata.RewritePackage(context.Background(), pkg, sites, "")
 

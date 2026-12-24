@@ -145,7 +145,7 @@ func TestTheWalkFindsEveryMutantBeforeAnyIsJudged(t *testing.T) {
 	viperSet(map[string]any{configuration.UnleashWorkersKey: 1})
 	defer viperReset()
 
-	const want = 5 // the RUNNABLE mutants of retrySource
+	const want = 9 // the RUNNABLE mutants of retrySource, four of them RETURN_BOOL
 	rec := &recordingProgress{}
 	release := make(chan struct{})
 	done := make(chan struct{})

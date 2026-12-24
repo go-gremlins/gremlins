@@ -329,8 +329,8 @@ type tokenKey struct {
 	line, column int
 }
 
-// sites maps the mutants idx of lp to the operator nodes of its syntax, one
-// Site per token, in stream order; a mutant at no operator is netted.
+// sites maps the mutants idx of lp to the nodes of its syntax, one Site per
+// operator token or statement, in stream order; a mutant at neither is netted.
 func (p *preparer) sites(lp *packages.Package, idx []int) []Site {
 	type op struct {
 		node ast.Node
@@ -375,7 +375,23 @@ func (p *preparer) sites(lp *packages.Package, idx []int) []Site {
 
 	var sites []Site
 	at := map[tokenKey]int{}
+	statements := map[ast.Node]int{}
 	for _, i := range idx {
+		if edits := p.muts[i].Edits(); edits != nil {
+			st, mu := p.statement(lp, i, edits)
+			s, ok := statements[st]
+			switch {
+			case st == nil:
+				p.net(i, fmt.Sprintf("schemata: no statement at %s in the loaded source holds the mutant", p.muts[i].Position()))
+			case ok:
+				sites[s].Muts = append(sites[s].Muts, mu)
+			default:
+				statements[st] = len(sites)
+				sites = append(sites, Site{Node: st, Muts: []Mutant{mu}})
+			}
+
+			continue
+		}
 		pos := p.muts[i].Position()
 		k := tokenKey{p.file(i), pos.Line, pos.Column}
 		if moved[k] {
