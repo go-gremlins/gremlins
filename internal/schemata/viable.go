@@ -24,6 +24,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"math"
 	"os"
 
 	"golang.org/x/tools/go/packages"
@@ -73,6 +74,9 @@ func dropFailing(info *types.Info, files []*ast.File, sites []Site, check func()
 		var muts []Mutant
 		for _, m := range s.Muts {
 			to, ok := constMutation(m.Type, s.Tok)
+			if !ok {
+				to, ok = assignMutation(m.Type, s.Tok)
+			}
 			if ok {
 				*op = to
 				err := check()
@@ -109,9 +113,33 @@ func (r *rewriter) checkedOperator(n ast.Node) *token.Token {
 		if y := r.info.Types[n.Y].Value; inConst || n.Op == token.MUL && y != nil && constant.Sign(y) == 0 {
 			return &n.Op
 		}
+	case *ast.AssignStmt:
+		// In a block the schema shows the error, but the whole site is dropped for it.
+		if r.constantAssign(n) {
+			return &n.Tok
+		}
 	}
 
 	return nil
+}
+
+// constantAssign reports whether a mutant of the op= statement n can fail for the
+// value of its constant operand: a /= 0 from a *= 0, or a = 300 from a <<= 300,
+// which overflows an int8.
+func (r *rewriter) constantAssign(n *ast.AssignStmt) bool {
+	y := r.info.Types[n.Rhs[0]].Value
+	if y == nil {
+		return false
+	}
+	switch n.Tok { //nolint:exhaustive // no other op= has a mutant that fails for a value
+	case token.MUL_ASSIGN:
+		return constant.Sign(y) == 0
+	case token.SHL_ASSIGN, token.SHR_ASSIGN:
+		// Every integer type holds a smaller count.
+		return constant.Compare(constant.ToInt(y), token.GTR, constant.MakeInt64(math.MaxInt8))
+	}
+
+	return false
 }
 
 // importMap imports the packages a loaded package already has.

@@ -103,6 +103,7 @@ type MutantExecutorDealer struct {
 	progress             Progress
 	prepare              prepareFunc
 	tally                *schemaTally
+	testFlags            []string
 	schemataBuildTimeout time.Duration
 	schemata             bool
 }
