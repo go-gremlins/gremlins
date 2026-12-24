@@ -29,8 +29,9 @@ timed out twice.
 Every worker runs its mutant's tests in the module itself, so two workers can run the same test at the same time.
 Before testing any mutant, Gremlins checks whether running the tests changed any file or directory in the module. If
 they did, for example a test that creates a file in its package directory rather than in `t.TempDir()`, Gremlins logs
-what changed and runs one mutant at a time, so that those tests cannot collide. Changes to `go.sum` and `go.work.sum`
-don't count, because the `go` command updates those files itself, under a lock.
+what changed and runs one mutant at a time, so that those tests cannot collide. An update to an existing
+`go.sum` or `go.work.sum` doesn't count, because the `go` command makes it itself, under a lock. When that command
+creates one of them, its directory changes too, so that run still tests one mutant at a time.
 
 The check watches only the tests Gremlins runs before the mutants: the coverage run and, unless `--test-selection=false`,
 the tests it maps. With [`--coverage-profile`](index.md#coverage-profile) the coverage run is skipped, so unless tests are
