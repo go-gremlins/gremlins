@@ -76,6 +76,21 @@ func TestRepoDir(t *testing.T) {
 	}
 }
 
+func TestRepoDirThroughASymlinkFromOutsideTheRepository(t *testing.T) {
+	root := t.TempDir()
+	mkdirs(t, root, ".git", "services/api")
+	link := filepath.Join(t.TempDir(), "api")
+	if err := os.Symlink(filepath.Join(root, "services", "api"), link); err != nil {
+		t.Skipf("cannot make a symbolic link: %v", err)
+	}
+
+	got, err := RepoDir(link)
+
+	if want := filepath.Join("services", "api"); err != nil || got != want {
+		t.Errorf("want %s, got %s and %v", want, got, err)
+	}
+}
+
 func mkdirs(t *testing.T, root string, dirs ...string) {
 	t.Helper()
 	for _, d := range dirs {

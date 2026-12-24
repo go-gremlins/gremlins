@@ -139,6 +139,45 @@ jobs:
           args: --diff "origin/${{ github.base_ref }}"
 ```
 
+## Code scanning
+
+To see the `LIVED` mutants as code scanning alerts, write a [SARIF report](../commands/unleash/index.md#sarif) and
+upload it. The run on `main` covers the whole module, and a pull request only what it changes:
+
+```yaml
+name: gremlins
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  gremlins:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - uses: go-gremlins/gremlins-action@v2
+        with:
+          args: --output mutants.sarif ${{ github.base_ref && format('--diff "origin/{0}"', github.base_ref) }}
+      - uses: github/codeql-action/upload-sarif@v4
+        if: ${{ !cancelled() && hashFiles('mutants.sarif') != '' }}
+        with:
+          sarif_file: mutants.sarif
+          category: gremlins
+```
+
+The `if` uploads the report also when a threshold fails the step, and skips the upload when Gremlins wrote no report.
+With `workdir`, the report is in that directory, so put it in both paths, as in `test/dir/mutants.sarif`.
+
 ## Caching the test map
 
 With [`--test-selection`](../commands/unleash/index.md#test-selection) on (the default), Gremlins builds a map of
