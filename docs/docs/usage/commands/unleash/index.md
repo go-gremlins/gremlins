@@ -173,6 +173,23 @@ gremlins unleash --cache-dir="$HOME/.cache/gremlins"
 ```
 
 [//]: # (@formatter:off)
+!!! tip
+    When you run Gremlins again and again on your machine, for example while you write tests for `LIVED` mutants, add
+    [`--confirm-kills`](#confirm-kills) so that kills are kept too:
+
+    ```shell
+    gremlins unleash --cache-dir="$HOME/.cache/gremlins" --confirm-kills=1
+    ```
+
+    The first run is slower, because it tests every kill twice. A later one tests again only the mutants of the packages
+    you changed and of those that depend on them, and the mutants whose verdict is never kept, such as timed-out ones.
+    Without `--confirm-kills` only `LIVED` verdicts are kept, which saves little when your tests kill most mutants.
+
+    A variable that differs from one terminal to the next, such as `TERM_SESSION_ID`, makes every lookup miss: name it
+    in [`--cache-env-ignore`](#cache-env-ignore).
+[//]: # (@formatter:on)
+
+[//]: # (@formatter:off)
 !!! note
     The timeout is not part of the key, so a kept verdict is the one reached under the run that
     kept it. The cache is not used in [integration mode](#integration-mode), nor for a mutant
@@ -298,7 +315,8 @@ gremlins unleash --confirm-kills=2 --fail-on=flaky
 :material-flag: `--coverpkg` · :material-sign-direction: Default: empty
 
 Apply coverage analysis in each test to packages matching the patterns.
-The default is for each test to analyze only the package being tested.
+The default is for each test to analyze only the package being tested, or the
+whole module in [integration mode](#integration-mode).
 
 ```shell
 gremlins unleash --coverpkg "./internal/...,./pkg/..."
@@ -336,6 +354,9 @@ Requires `--coverage-elapsed`, unless Gremlins saved the profile.
 go test ./... -coverprofile coverage.out -count=1
 gremlins unleash --coverage-profile coverage.out --coverage-elapsed 2m42s
 ```
+
+For [integration mode](#integration-mode), add `-coverpkg ./...` to that `go test`. Without it the profile counts each
+package's own tests alone, and Gremlins doesn't warn that code only other packages' tests run is `NOT COVERED`.
 
 ### Coverage profile out
 
@@ -684,8 +705,11 @@ example if you are analysing integration or E2E tests. In this scenario, you can
 However, you should be aware that integration mode is generally much slower, and you can also get
 slightly different results depending on your test suite.
 
-A line that only another package's tests run is still `NOT COVERED`, because the coverage run counts each package's own
-tests by default. Add [`--coverpkg`](#cover-packages) with your module's packages, such as `./...`, to test those too.
+The coverage run then counts the whole module too, so code in a function that only another package's tests run is
+covered and its mutants are tested. A mutant in a package-level `const` or `var` can still be `NOT COVERED` when its
+package has no tests, even if another package's test would kill it: Go's coverage profile has no blocks there. See
+[Why a mutant is NOT COVERED](#why-a-mutant-is-not-covered). Set [`--coverpkg`](#cover-packages) to count fewer
+packages.
 
 ```shell
 gremlins unleash --integration

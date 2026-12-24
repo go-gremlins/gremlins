@@ -31,6 +31,11 @@ jobs:
         with:
           version: v2.15.0
           skip-cache: true
+      # Dependabot moves the version in package.json, not the embedded copy.
+      - name: Check that the report viewer is the version package.json names
+        run: |
+          make viewer
+          git diff --exit-code --stat || { echo "::error::Run 'make viewer' and commit the result"; exit 1; }
 
   test:
     name: Run the tests suite

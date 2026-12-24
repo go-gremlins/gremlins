@@ -40,7 +40,7 @@
         },
         "coverpkg": {
           "title": "Cover packages",
-          "description": "Apply coverage analysis in each test to packages matching the patterns",
+          "description": "Apply coverage analysis in each test to packages matching the patterns; empty means the tested package, or the whole module with integration",
           "type": "string",
           "default": "",
           "examples": [
