@@ -2578,7 +2578,8 @@ fails the run. It costs up to this many more test runs per killed mutant.</p>
 <h3 id="cover-packages">Cover packages<a class="headerlink" href="#cover-packages" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--coverpkg</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
 <p>Apply coverage analysis in each test to packages matching the patterns.
-The default is for each test to analyze only the package being tested.</p>
+The default is for each test to analyze only the package being tested, or the
+whole module in <a href="#integration-mode">integration mode</a>.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--coverpkg<span class="w"> </span><span class="s2">"./internal/...,./pkg/..."</span>
 </code></pre></div>
 <h3 id="coverage-profile">Coverage profile<a class="headerlink" href="#coverage-profile" title="Permanent link">&para;</a></h3>
@@ -2607,6 +2608,8 @@ checks the profile instead:</p>
 <div class="highlight"><pre><span></span><code>go<span class="w"> </span><span class="nb">test</span><span class="w"> </span>./...<span class="w"> </span>-coverprofile<span class="w"> </span>coverage.out<span class="w"> </span>-count<span class="o">=</span><span class="m">1</span>
 gremlins<span class="w"> </span>unleash<span class="w"> </span>--coverage-profile<span class="w"> </span>coverage.out<span class="w"> </span>--coverage-elapsed<span class="w"> </span>2m42s
 </code></pre></div>
+<p>For <a href="#integration-mode">integration mode</a>, add <code>-coverpkg ./...</code> to that <code>go test</code>. Without it the profile counts each
+package's own tests alone, and Gremlins doesn't warn that code only other packages' tests run is <code>NOT COVERED</code>.</p>
 <h3 id="coverage-profile-out">Coverage profile out<a class="headerlink" href="#coverage-profile-out" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--coverage-profile-out</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
 <p>Saves the coverage profile of a green coverage run at this path, with a
@@ -2857,8 +2860,11 @@ because packages should rely on their own tests, not on the tests of other packa
 example if you are analysing integration or E2E tests. In this scenario, you can enable <em>integration mode</em>.
 However, you should be aware that integration mode is generally much slower, and you can also get
 slightly different results depending on your test suite.</p>
-<p>A line that only another package's tests run is still <code>NOT COVERED</code>, because the coverage run counts each package's own
-tests by default. Add <a href="#cover-packages"><code>--coverpkg</code></a> with your module's packages, such as <code>./...</code>, to test those too.</p>
+<p>The coverage run then counts the whole module too, so code in a function that only another package's tests run is
+covered and its mutants are tested. A mutant in a package-level <code>const</code> or <code>var</code> can still be <code>NOT COVERED</code> when its
+package has no tests, even if another package's test would kill it: Go's coverage profile has no blocks there. See
+<a href="#why-a-mutant-is-not-covered">Why a mutant is NOT COVERED</a>. Set <a href="#cover-packages"><code>--coverpkg</code></a> to count fewer
+packages.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--integration
 </code></pre></div>
 <h3 id="invert-assignments">Invert assignments<a class="headerlink" href="#invert-assignments" title="Permanent link">&para;</a></h3>

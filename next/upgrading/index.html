@@ -2073,6 +2073,12 @@ release. A run that uses it prints a warning on the standard error that names th
 <li>A mutant in code that a <code>//line</code> directive attributes to another file, as in goyacc's output, can go from <code>LIVED</code> to
   <code>KILLED</code>. When such a mutant was run and that file existed, its code went in the wrong file, so it was always
   <code>LIVED</code>. With Go 1.27 most of them don't run: they are <code>NOT COVERED</code>, as before.</li>
+<li>With <a href="../usage/commands/unleash/#integration-mode"><code>--integration</code></a>, code in a function that only another package's
+  tests run is now covered, so its mutants are tested instead of <code>NOT COVERED</code>. Mutator coverage goes up, and test
+  efficacy can move either way. The run takes longer by the mutants it now tests, and the coverage run, and the timeouts
+  that come from it, can take longer too. A coverage profile saved with <code>--integration</code> and no <code>--coverpkg</code> no longer
+  matches: gather it again. To count only some packages, set
+  <a href="../usage/commands/unleash/#cover-packages"><code>--coverpkg</code></a>.</li>
 </ul>
 <h2 id="0100">0.10.0<a class="headerlink" href="#0100" title="Permanent link">&para;</a></h2>
 <h3 id="your-scores-may-change_1">Your scores may change<a class="headerlink" href="#your-scores-may-change_1" title="Permanent link">&para;</a></h3>
