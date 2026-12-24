@@ -65,11 +65,12 @@ These names are deprecated and work until 2.0:
   module root. Runs of the whole module are unaffected.
 - **An `--output` file whose name ends in `.jsonl` now holds [JSON Lines](usage/commands/unleash/index.md#output-format)**,
   one line per mutant and a last one for the run, instead of a single JSON object. One whose name ends in `.html` or
-  `.htm` now holds a [page](usage/commands/unleash/index.md#html). To keep the JSON report under such a name, pass
+  `.htm` now holds a [page](usage/commands/unleash/index.md#html), and one in `.sarif` a
+  [SARIF report](usage/commands/unleash/index.md#sarif). To keep the JSON report under such a name, pass
   `--output-format json`.
 - **A run whose unmutated tests fail now writes a report.** It used to leave none. The report has no mutants, its
   `baseline.status` is `failed` and its `verdict` doesn't pass; the exit code is still 1. A script that took a missing
-  report to mean red tests must read `baseline.status` instead.
+  report to mean red tests must read `baseline.status` instead. The `sarif`, `html` and `elements` formats write none.
 
 - **[`--fail-on`](usage/commands/unleash/index.md#fail-on) is `errored,flaky` by default.** It used to be empty. A run
   with an `ERRORED` mutant that passed before now exits 12, unless a threshold fails first, and so does one where

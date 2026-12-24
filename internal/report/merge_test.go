@@ -355,6 +355,7 @@ func TestSplitRunsReportInTheFormatsOfGremlins(t *testing.T) {
 		"jsonl":    "",
 		"html":     "in the format html",
 		"elements": "in the format elements",
+		"sarif":    "in the format sarif",
 		"xml":      "unknown format",
 	} {
 		viper.Set(configuration.UnleashOutputFormatKey, format)
