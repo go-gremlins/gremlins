@@ -31,6 +31,7 @@ import (
 
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
+	"github.com/go-gremlins/gremlins/internal/schemata"
 )
 
 // Viability answers whether rewriting one token leaves its package legal Go.
@@ -203,12 +204,13 @@ func (v *TypeViability) load(dir, file string) *viabilityPackage {
 
 	fset := token.NewFileSet()
 	cfg := &packages.Config{
-		Mode: packages.NeedImports | packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesSizes,
-		Dir:  dir,
-		Fset: fset,
+		Mode:       packages.NeedImports | packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesSizes,
+		Dir:        dir,
+		Fset:       fset,
+		BuildFlags: schemata.NoListCoverage(),
 	}
 	if v.tags != "" {
-		cfg.BuildFlags = []string{"-tags", v.tags}
+		cfg.BuildFlags = append(cfg.BuildFlags, "-tags", v.tags)
 	}
 
 	// A rejection is only trusted over a package that type-checks unmutated:
