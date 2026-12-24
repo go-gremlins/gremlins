@@ -146,6 +146,13 @@
           "default": 0,
           "minimum": 0
         },
+        "test-map-groups": {
+          "title": "Test map groups",
+          "description": "The most processes the test map runs a package's tests in, each running a group of them; 0 runs each test in its own. A mutant runs every test of each group that reaches its line",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0
+        },
         "map-workers": {
           "title": "Map workers (deprecated)",
           "description": "Deprecated, works until 2.0: use unleash.test-map-workers",

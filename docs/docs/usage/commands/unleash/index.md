@@ -1341,6 +1341,27 @@ service:
 gremlins unleash --test-map-workers=1
 ```
 
+### Test map groups
+
+:material-flag: `--test-map-groups` · :material-sign-direction: Default: `0` (each test on its own)
+
+The most groups the [test map](#test-map-dir) splits a package's tests into. Each group runs in one
+process, and a mutant then runs every test of each group that reaches its line: more tests than it
+needs, but none that reach its line are left out.
+
+Use it for a package with thousands of tests whose test binary is slow to start, where starting a
+process for each test costs more than the tests do. With 3,200 tests, 64 groups start 64 processes
+instead of 3,200:
+
+```shell
+gremlins unleash --test-map-groups=64
+```
+
+A group that fails is split in half until the tests that failed run alone, and a test that skips in
+a group is run again alone. [`--test-map-workers`](#test-map-workers) then sets how many groups run
+at once. A line that a test reaches only when no other test ran before it, such as a one-time setup,
+is seen as it is in a run of the group. Maps made with and without groups are cached apart.
+
 ### Test memory limit
 
 :material-flag: `--test-memory-limit` · :material-sign-direction: Default: `""` (no limit)
@@ -1391,7 +1412,8 @@ first: it compiles each package's test binary once and runs each test on its own
 This is the test map: "test" here means your tests, while in `--test-cpu` and `--test-memory-limit`
 it means the process that runs them. The map is cached under `gremlins/testmap` in the user cache
 directory, or in the one [`--test-map-dir`](#test-map-dir) names, and
-[`--test-map-workers`](#test-map-workers) sets how many tests run at once to build it.
+[`--test-map-workers`](#test-map-workers) sets how many tests run at once to build it. To run several
+in one process, see [`--test-map-groups`](#test-map-groups).
 The map keeps one file per package of each module checkout, so a run scoped to one package keeps
 the rest of the map. A package is re-mapped only when what its test binary is built from or a file
 under its `testdata` directory

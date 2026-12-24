@@ -25,6 +25,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -654,20 +655,23 @@ func respondAsGo(t *testing.T, f fault) {
 	}
 
 	run := strings.Trim(flagValue(os.Args, "-test.run"), "^$")
+	// A group (--test-map-groups) names its tests as (?:A|B).
+	members := strings.Split(strings.TrimSuffix(strings.TrimPrefix(run, "(?:"), ")"), "|")
 	recordInvocation("run " + run)
 	recordInvocation("profile " + flagValue(os.Args, "-test.coverprofile"))
 	recordInvocation("timeout " + flagValue(os.Args, "-test.timeout"))
 	if hasFlag(os.Args, "-test.v") {
 		recordInvocation("verbose " + run)
 	}
-	markRunning(run)
-	failOrSkipOnce(root, run)
+	markRunning()
+	skipped := failOrSkipOnce(root, members)
 	if run == f.noProfileTest {
 		os.Exit(0) // skipcq: RVV-A0003
 	}
-	if slices.Contains(f.failingTests, run) {
-		fmt.Fprintln(os.Stderr, "--- FAIL: "+run)
-		os.Exit(1) // skipcq: RVV-A0003
+	for _, m := range members {
+		if slices.Contains(f.failingTests, m) {
+			fail("--- FAIL: " + m)
+		}
 	}
 	profiles := map[string]string{
 		"TestRangeDescending": profileRangeDescending,
@@ -677,10 +681,15 @@ func respondAsGo(t *testing.T, f fault) {
 		"TestDouble":          profileDouble,
 		"TestTriple":          profileTriple,
 	}
-	profile, ok := profiles[run]
-	if !ok {
-		fmt.Fprintln(os.Stderr, "unexpected -test.run "+run)
-		os.Exit(1) // skipcq: RVV-A0003
+	profile := "mode: set\n"
+	for _, m := range members {
+		one, ok := profiles[m]
+		if !ok {
+			fail("unexpected -test.run " + run)
+		}
+		if !slices.Contains(skipped, m) {
+			profile += strings.TrimPrefix(one, "mode: set\n")
+		}
 	}
 	writeOrDie(flagValue(os.Args, "-test.coverprofile"), profile)
 	os.Exit(0) // skipcq: RVV-A0003
@@ -767,39 +776,47 @@ func buildIDFor(binary string) string {
 	return "buildid-of-" + filepath.Base(binary)
 }
 
-// failOrSkipOnce fails or skips the first run of the test failOnceEnv or
-// skipOnceEnv names, leaving a marker in root so its later runs pass.
-func failOrSkipOnce(root, run string) {
-	for _, once := range []struct{ env, what string }{{failOnceEnv, "failed"}, {skipOnceEnv, "skipped"}} {
-		if run == "" || run != os.Getenv(once.env) {
-			continue
+// failOrSkipOnce fails or skips the first run of each test failOnceEnv or
+// skipOnceEnv names, comma-separated, leaving a marker in root so its later
+// runs pass. It returns the tests this run skipped.
+func failOrSkipOnce(root string, members []string) []string {
+	first := func(env, what string) []string {
+		var tests []string
+		for _, m := range members {
+			marker := filepath.Join(root, "."+what+"-once-"+m)
+			// #nosec G703 - the path is this test's own fixture root
+			if _, err := os.Stat(marker); !os.IsNotExist(err) || !slices.Contains(strings.Split(os.Getenv(env), ","), m) {
+				continue
+			}
+			writeOrDie(marker, "")
+			tests = append(tests, m)
 		}
-		marker := filepath.Join(root, "."+once.what+"-once-"+run)
-		// #nosec G703 - the path is this test's own fixture root
-		if _, err := os.Stat(marker); !os.IsNotExist(err) {
-			continue
-		}
-		writeOrDie(marker, "")
-		if once.what == "failed" {
-			fail("--- FAIL: " + run + " (once)")
-		}
-		// As the testing package reports a skip: only under -test.v.
-		if hasFlag(os.Args, "-test.v") {
-			fmt.Fprintln(os.Stdout, "--- SKIP: "+run+" (0.00s)")
-		}
-		writeOrDie(flagValue(os.Args, "-test.coverprofile"), "mode: set\n")
-		os.Exit(0) // skipcq: RVV-A0003
+
+		return tests
 	}
+	if failed := first(failOnceEnv, "failed"); len(failed) > 0 {
+		fail("--- FAIL: " + failed[0] + " (once)")
+	}
+	skipped := first(skipOnceEnv, "skipped")
+	// As the testing package reports a skip: only under -test.v.
+	if hasFlag(os.Args, "-test.v") {
+		for _, m := range skipped {
+			fmt.Fprintln(os.Stdout, "--- SKIP: "+m+" (0.00s)")
+		}
+	}
+
+	return skipped
 }
 
-// markRunning holds a marker for this run in the concurrency directory long
+// markRunning holds a marker for this process in the concurrency directory long
 // enough for runs beside it to see it, and records how many it saw.
-func markRunning(run string) {
+func markRunning() {
 	dir := os.Getenv(concurrencyDirEnv)
 	if dir == "" {
 		return
 	}
-	mine := filepath.Join(dir, run+".running")
+	// Not named for the run: a group's pattern makes no file name on Windows.
+	mine := filepath.Join(dir, strconv.Itoa(os.Getpid())+".running")
 	writeOrDie(mine, "")
 	// Sampled for a second, so runs that start a little apart still meet.
 	seen := 0

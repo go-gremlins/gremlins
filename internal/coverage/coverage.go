@@ -94,6 +94,9 @@ type Coverage struct {
 	mapScoped bool
 	// mapWorkers is how many of a package's tests the test map runs at once.
 	mapWorkers int
+	// mapGroups is the most groups a package's tests are mapped in, each in one
+	// process; 0 maps each test in its own.
+	mapGroups int
 
 	// When profilePath is set, Run parses that pre-computed profile instead
 	// of gathering coverage itself, and reports profileElapsed as the test
@@ -174,6 +177,16 @@ func WithMapWorkers(n int) Option {
 	}
 }
 
+// WithMapGroups sets the most groups a package's tests are mapped in; 0 or less
+// maps each test in its own process.
+func WithMapGroups(n int) Option {
+	return func(c *Coverage) *Coverage {
+		c.mapGroups = max(n, 0)
+
+		return c
+	}
+}
+
 type execContext = func(name string, args ...string) *exec.Cmd
 
 // New instantiates a Coverage element using exec.Command as execContext,
@@ -229,6 +242,7 @@ func NewWithCmd(cmdContext execContext, workdir string, mod gomodule.GoModule, o
 		crossPackage:    crossPackage,
 		integrationMode: integrationMode,
 		mapWorkers:      mapWorkers,
+		mapGroups:       max(configuration.Get[int](configuration.UnleashTestMapGroupsKey), 0),
 		profilePath:     profilePath,
 		profileElapsed:  profileElapsed,
 		profileOut:      profileOut,

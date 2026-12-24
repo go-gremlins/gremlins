@@ -81,6 +81,7 @@ const (
 	paramTestSelection      = "test-selection"
 	paramTestMapDir         = "test-map-dir"
 	paramTestMapWorkers     = "test-map-workers"
+	paramTestMapGroups      = "test-map-groups"
 	paramFailOn             = "fail-on"
 	paramConfirmKills       = "confirm-kills"
 	paramDetectEquivalent   = "detect-equivalent"
@@ -815,6 +816,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramTestSelection, CfgKey: configuration.UnleashTestSelectionKey, DefaultV: true, Usage: "run only the tests that execute the mutated line"},
 		{Name: paramTestMapDir, CfgKey: configuration.UnleashTestMapDirKey, DefaultV: "", Usage: "keep the map of which tests execute which lines, which --test-selection uses, under this directory, in gremlins/testmap; empty means the user cache directory"},
 		{Name: paramTestMapWorkers, CfgKey: configuration.UnleashTestMapWorkersKey, DefaultV: 0, Usage: "how many of a package's tests --test-selection's map runs at once, each in its own process; 0 means half the CPUs; above 1, a test that fails or skips beside others is re-run alone"},
+		{Name: paramTestMapGroups, CfgKey: configuration.UnleashTestMapGroupsKey, DefaultV: 0, Usage: "map a package's tests (--test-selection) in at most this many groups, each in one process; a mutant then runs every test of each group that reaches its line. 0 maps each test in its own process"},
 		{Name: paramMutant, CfgKey: configuration.UnleashMutantKey, DefaultV: "", Usage: "test only the mutants with these comma-separated IDs (or unique ID prefixes), as printed after each mutant; exits 0 only if all are killed"},
 		{Name: paramShard, CfgKey: configuration.UnleashShardKey, DefaultV: "", Usage: "test only share i of n of the mutants, written i/n, e.g. '2/5'; needs --output, and 'gremlins merge' combines the shards' reports and checks the thresholds"},
 		{Name: paramCacheDir, CfgKey: configuration.UnleashCacheDirKey, DefaultV: "", Usage: "keep each mutant's verdict in this directory, outside the module, and reuse it while nothing it depends on changes; empty means no cache"},

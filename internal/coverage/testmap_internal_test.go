@@ -366,3 +366,23 @@ func TestTestsForOrdersByPackageBeforeName(t *testing.T) {
 		t.Errorf("TestsFor() mismatch (-want +got):\n%s", diff)
 	}
 }
+
+// The scope of a map without groups stays what it was, so one already cached is
+// still found.
+func TestCacheScopeMarksAGroupedMap(t *testing.T) {
+	for _, tc := range []struct {
+		coverPkg string
+		groups   int
+		want     string
+	}{
+		{want: perPackageScope},
+		{groups: 2, want: perPackageScope + groupedScope},
+		{coverPkg: "./a", want: "./a"},
+		{coverPkg: "./a", groups: 2, want: "./a" + groupedScope},
+	} {
+		c := &Coverage{coverPkg: tc.coverPkg, mapGroups: tc.groups}
+		if got := c.cacheScope(); got != tc.want {
+			t.Errorf("%+v: got %q", tc, got)
+		}
+	}
+}

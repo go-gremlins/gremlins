@@ -70,6 +70,7 @@ const (
 	// gremlins/testmap, instead of the user cache directory.
 	UnleashTestMapDirKey         = "unleash.test-map-dir"
 	UnleashTestMapWorkersKey     = "unleash.test-map-workers"
+	UnleashTestMapGroupsKey      = "unleash.test-map-groups"
 	UnleashFailOnKey             = "unleash.fail-on"
 	UnleashConfirmKillsKey       = "unleash.confirm-kills"
 	UnleashDetectEquivalentKey   = "unleash.detect-equivalent"

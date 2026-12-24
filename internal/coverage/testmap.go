@@ -17,10 +17,10 @@
 package coverage
 
 import (
-	"bytes"
 	"cmp"
 	"fmt"
 	"go/token"
+	"iter"
 	"maps"
 	"os"
 	"path/filepath"
@@ -170,7 +170,9 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 	}
 
 	log.Infof("Mapping the tests of %d packages to the code they execute...\n", len(pkgs))
-	if c.mapWorkers > 1 {
+	if c.mapGroups > 0 {
+		log.Infof("Running a package's tests in at most %d groups, %d at a time\n", c.mapGroups, c.mapWorkers)
+	} else if c.mapWorkers > 1 {
 		log.Infof("Running up to %d of a package's tests at a time\n", c.mapWorkers)
 	}
 
@@ -388,7 +390,8 @@ func (c *Coverage) reusableFrom(cached cachedPackage, now sourcePrint) map[strin
 }
 
 // testRun is what one test's mapping run executed, or why it could not be
-// mapped. skipped is known only beside other tests, where the run is verbose.
+// mapped. skipped is known only beside other tests or in a group, where the run
+// is verbose.
 type testRun struct {
 	profile Profile
 	err     error
@@ -397,22 +400,61 @@ type testRun struct {
 }
 
 func (c *Coverage) runTest(pkg *testPackage, name string) testRun {
-	return c.profileForTest(pkg, name)
+	r, _ := c.profileOf(pkg, name)
+
+	return r
 }
 
-// runTests runs the named tests, at most mapWorkers at a time, each in its own
-// process with its own profile.
+// runGroup maps tests in one process and credits each with all the group
+// executed, which can only select more tests than a mutant needs. A failed
+// group is halved until the tests that failed stand alone, and a test that
+// skipped is marked, for aloneIfBent. Each test's time is its share of the run.
+func (c *Coverage) runGroup(pkg *testPackage, names []string) map[string]testRun {
+	if len(names) == 1 {
+		return map[string]testRun{names[0]: c.runTest(pkg, names[0])}
+	}
+	r, skipped := c.profileOf(pkg, names...)
+	if r.err != nil {
+		half := len(names) / 2
+		results := c.runGroup(pkg, names[:half])
+		maps.Copy(results, c.runGroup(pkg, names[half:]))
+
+		return results
+	}
+	results := make(map[string]testRun, len(names))
+	r.elapsed /= time.Duration(len(names))
+	for _, name := range names {
+		r.skipped = skipped[name]
+		results[name] = r
+	}
+
+	return results
+}
+
+// groupsOf splits a package's tests into what each mapping process runs: one
+// test, or with mapGroups at most that many runs of neighbours.
+func (c *Coverage) groupsOf(names []string) iter.Seq[[]string] {
+	size := 1
+	if c.mapGroups > 0 {
+		size = max((len(names)+c.mapGroups-1)/c.mapGroups, 1)
+	}
+
+	return slices.Chunk(names, size)
+}
+
+// runTests runs the named tests, at most mapWorkers groups at a time, each
+// group in its own process with its own profile.
 func (c *Coverage) runTests(pkg *testPackage, names []string) map[string]testRun {
 	results := make(map[string]testRun, len(names))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, c.mapWorkers)
-	for _, name := range names {
+	for group := range c.groupsOf(names) {
 		slots <- struct{}{}
 		wg.Go(func() {
-			r := c.runTest(pkg, name)
+			got := c.runGroup(pkg, group)
 			mu.Lock()
-			results[name] = r
+			maps.Copy(results, got)
 			mu.Unlock()
 			<-slots
 		})
@@ -422,10 +464,11 @@ func (c *Coverage) runTests(pkg *testPackage, names []string) map[string]testRun
 	return results
 }
 
-// aloneIfBent re-runs alone a test that failed or skipped beside others, so a
-// mapping never comes from a run that shared load (a database, memory) bent.
+// aloneIfBent re-runs alone a test that failed or skipped beside others or in a
+// group, so a mapping never comes from a run that shared load (a database,
+// memory) bent.
 func (c *Coverage) aloneIfBent(pkg *testPackage, name string, r testRun) testRun {
-	if c.mapWorkers <= 1 || (r.err == nil && !r.skipped) {
+	if !r.skipped && (r.err == nil || c.mapWorkers <= 1) {
 		return r
 	}
 	what := "skipped"
@@ -538,16 +581,20 @@ func parseTestNames(out string) []string {
 	return names
 }
 
-// profileForTest runs one test and records what it executed, how long its
-// binary ran, and whether it reported a skip. Only beside other tests is it run
-// with -test.v, which a skip report needs, so one worker runs the command it
-// always ran.
-func (c *Coverage) profileForTest(pkg *testPackage, name string) testRun {
+// skipReport matches the line a verbose run prints for a skipped test, and
+// captures the test's name without its subtests'.
+var skipReport = regexp.MustCompile(`--- SKIP: ([^\s/]+)`)
+
+// profileOf runs the named tests in one process and records what they executed,
+// how long the binary ran, and which of them reported a skip, in a subtest
+// included. Only beside other tests is it run with -test.v, which a skip report
+// needs, so one worker runs a lone test with the command it always ran.
+func (c *Coverage) profileOf(pkg *testPackage, names ...string) (testRun, map[string]bool) {
 	// Each run gets a fresh directory under the absolute work dir: tests run at
 	// once, and one that writes no profile must find none.
 	dir, err := os.MkdirTemp(c.mapDir, "testmap-")
 	if err != nil {
-		return testRun{err: err}
+		return testRun{err: err}, nil
 	}
 	defer func() {
 		_ = os.RemoveAll(dir)
@@ -557,11 +604,11 @@ func (c *Coverage) profileForTest(pkg *testPackage, name string) testRun {
 	// go test's default, so a hanging test cannot stall the map.
 	timeout := 10 * time.Minute
 	args := []string{
-		"-test.run", "^" + regexp.QuoteMeta(name) + "$",
+		"-test.run", runPattern(names),
 		"-test.timeout", timeout.String(),
 		"-test.coverprofile", file,
 	}
-	if c.mapWorkers > 1 {
+	if c.mapWorkers > 1 || len(names) > 1 {
 		args = append(args, "-test.v")
 	}
 	cmd := c.cmdContext(pkg.binary, args...)
@@ -571,13 +618,16 @@ func (c *Coverage) profileForTest(pkg *testPackage, name string) testRun {
 	out, err := cmd.CombinedOutput()
 	elapsed := time.Since(start)
 	if err != nil {
-		return testRun{err: fmt.Errorf("%w\n%s", err, out)}
+		return testRun{err: fmt.Errorf("%w\n%s", err, out)}, nil
 	}
-	skipped := bytes.Contains(out, []byte("--- SKIP: "))
+	skipped := map[string]bool{}
+	for _, m := range skipReport.FindAllSubmatch(out, -1) {
+		skipped[string(m[1])] = true
+	}
 
 	f, err := os.Open(file) //nolint:gosec // G304: the path is Gremlins' own working directory
 	if err != nil {
-		return testRun{err: err}
+		return testRun{err: err}, nil
 	}
 	defer func(f *os.File) {
 		_ = f.Close()
@@ -585,7 +635,20 @@ func (c *Coverage) profileForTest(pkg *testPackage, name string) testRun {
 
 	profile, err := c.parse(f)
 
-	return testRun{profile: profile, err: err, elapsed: elapsed, skipped: skipped}
+	return testRun{profile: profile, err: err, elapsed: elapsed, skipped: len(skipped) > 0}, skipped
+}
+
+// runPattern is the -test.run pattern of exactly the named tests.
+func runPattern(names []string) string {
+	quoted := make([]string, len(names))
+	for i, name := range names {
+		quoted[i] = regexp.QuoteMeta(name)
+	}
+	if len(quoted) == 1 {
+		return "^" + quoted[0] + "$"
+	}
+
+	return "^(?:" + strings.Join(quoted, "|") + ")$"
 }
 
 // testMapCoverPkg is the coverage scope a package's tests are mapped under: the
