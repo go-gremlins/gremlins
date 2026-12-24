@@ -1,0 +1,23 @@
+package initorder
+
+// calls has no initial value, so nothing in it depends on the order.
+var calls []int
+
+var one = 1
+
+// second has nothing to mutate, so only the order in the file puts it last.
+var (
+	first  = note(one + one)
+	second = note(5)
+)
+
+func note(n int) int {
+	calls = append(calls, n)
+
+	return n
+}
+
+// Order is the order in which first and second got their values.
+func Order() []int {
+	return calls
+}
