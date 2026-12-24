@@ -352,11 +352,11 @@
         },
         "fail-on": {
           "title": "Fail on",
-          "description": "A comma-separated list of statuses that fail the run, from 'timed-out', 'errored' and 'flaky'",
+          "description": "A comma-separated list of statuses that fail the run, from 'timed-out', 'errored' and 'flaky'; empty means none",
           "type": "string",
-          "default": "",
+          "default": "errored,flaky",
           "examples": [
-            "timed-out,errored"
+            "timed-out,errored,flaky"
           ]
         },
         "confirm-kills": {
