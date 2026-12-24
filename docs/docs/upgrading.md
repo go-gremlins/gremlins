@@ -90,6 +90,12 @@ These names are deprecated and work until 2.0:
 - A mutant in code that a `//line` directive attributes to another file, as in goyacc's output, can go from `LIVED` to
   `KILLED`. When such a mutant was run and that file existed, its code went in the wrong file, so it was always
   `LIVED`. With Go 1.27 most of them don't run: they are `NOT COVERED`, as before.
+- With [`--integration`](usage/commands/unleash/index.md#integration-mode), code in a function that only another package's
+  tests run is now covered, so its mutants are tested instead of `NOT COVERED`. Mutator coverage goes up, and test
+  efficacy can move either way. The run takes longer by the mutants it now tests, and the coverage run, and the timeouts
+  that come from it, can take longer too. A coverage profile saved with `--integration` and no `--coverpkg` no longer
+  matches: gather it again. To count only some packages, set
+  [`--coverpkg`](usage/commands/unleash/index.md#cover-packages).
 
 ## 0.10.0
 
