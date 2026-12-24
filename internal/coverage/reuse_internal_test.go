@@ -17,6 +17,8 @@
 package coverage
 
 import (
+	"archive/zip"
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -232,6 +234,31 @@ func TestBuildInputsOf(t *testing.T) {
 		t.Error("want an embedded file in the inputs")
 	}
 
+	// A go.work above the module can pick another version of a fetched module.
+	modCache := filepath.Join(root, "a-modcache") // sorts before calc
+	fetched := func(version string) string {
+		withCache := strings.Replace(env, `"GOMODCACHE": ""`, `"GOMODCACHE": `+quote(modCache), 1)
+		c := &Coverage{
+			cmdContext: fakeGo(withCache, listing(filepath.Join(modCache, "dep@"+version)), false),
+			mod:        gomodule.GoModule{Root: root}, mapTargets: []string{pkg.importPath},
+		}
+		sum, ok := c.buildInputsOf(pkg)
+		if !ok {
+			t.Fatal("want a fetched dependency not read, only named")
+		}
+
+		return sum
+	}
+	if fetched("v1.0.0") == fetched("v1.1.0") {
+		t.Error("want a fetched dependency's version in the inputs")
+	}
+	// It is no reason to leave out a dependency listed after it.
+	was := fetched("v1.0.0")
+	writeFile(t, filepath.Join(own, "data", "a.txt"), "3\n")
+	if fetched("v1.0.0") == was {
+		t.Error("want the inputs beside a fetched dependency hashed")
+	}
+
 	for name, c := range map[string]*Coverage{
 		"a dependency cannot be read":        coverageFor(listing(filepath.Join(root, "missing")), false),
 		"a dependency is not in the listing": coverageFor(listing(dep, `"example.com/unlisted"`), false),
@@ -247,6 +274,84 @@ func TestBuildInputsOf(t *testing.T) {
 			t.Errorf("want no inputs when %s", name)
 		}
 	}
+}
+
+// The go command picks a dependency's version from files outside the module too:
+// a sibling module of its workspace, or the file a -modfile in GOFLAGS names.
+func TestBuildInputsHoldTheVersionsTheGoCommandPicks(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go tool")
+	}
+	const requires = "module example.com/%s\n\ngo 1.21\n\nrequire example.com/dep %s\n"
+	for name, tc := range map[string]struct {
+		goflags string
+		module  string // the one the file is of
+	}{
+		"a workspace module's go.mod": {goflags: "-modcacherw", module: "b"},
+		"a -modfile":                  {goflags: "-modcacherw -mod=mod -modfile=../b/go.mod", module: "a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			proxy := filepath.Join(root, "proxy", "example.com", "dep", "@v")
+			for _, version := range []string{"v1.0.0", "v1.1.0"} {
+				writeFile(t, filepath.Join(proxy, version+".info"), `{"Version": "`+version+`"}`)
+				writeFile(t, filepath.Join(proxy, version+".mod"), "module example.com/dep\n")
+				writeModuleZip(t, filepath.Join(proxy, version+".zip"), "example.com/dep@"+version)
+			}
+			t.Setenv("GOPROXY", "file://"+filepath.ToSlash(filepath.Join(root, "proxy")))
+			t.Setenv("GONOSUMDB", "example.com")
+			t.Setenv("GOMODCACHE", filepath.Join(root, "modcache"))
+			t.Setenv("GOFLAGS", tc.goflags)
+			if strings.Contains(tc.goflags, "-modfile") {
+				t.Setenv("GOWORK", "off")
+			}
+			dir := filepath.Join(root, "a")
+			writeFile(t, filepath.Join(root, "go.work"), "go 1.21\n\nuse (\n\t./a\n\t./b\n)\n")
+			writeFile(t, filepath.Join(dir, "go.mod"), fmt.Sprintf(requires, "a", "v1.0.0"))
+			writeFile(t, filepath.Join(dir, "a.go"), "package a\n\nimport _ \"example.com/dep\"\n")
+			writeFile(t, filepath.Join(dir, "a_test.go"), "package a\n")
+			t.Chdir(dir)
+			inputs := func(version string) string {
+				writeFile(t, filepath.Join(root, "b", "go.mod"), fmt.Sprintf(requires, tc.module, version))
+				c := &Coverage{cmdContext: exec.Command, mod: gomodule.GoModule{Root: dir}, mapTargets: []string{"example.com/a"}}
+				sum, ok := c.buildInputsOf(&testPackage{importPath: "example.com/a", dir: dir})
+				if !ok {
+					out, _ := exec.Command("go", "list", "-deps", "-test", ".").CombinedOutput()
+					t.Fatalf("cannot hash the inputs:\n%s", out)
+				}
+
+				return sum
+			}
+
+			before := inputs("v1.0.0")
+			if inputs("v1.0.0") != before {
+				t.Error("want the same inputs for the same versions")
+			}
+			if inputs("v1.1.0") == before {
+				t.Error("want other inputs for another version")
+			}
+		})
+	}
+}
+
+// writeModuleZip writes the zip a module proxy serves for a module with one file.
+func writeModuleZip(t *testing.T, path, prefix string) {
+	t.Helper()
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	for name, content := range map[string]string{"go.mod": "module example.com/dep\n", "dep.go": "package dep\n"} {
+		f, err := w.Create(prefix + "/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, buf.String())
 }
 
 func quote(s string) string {
