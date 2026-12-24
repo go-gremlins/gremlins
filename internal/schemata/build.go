@@ -362,6 +362,21 @@ var (
 	writeFile = os.WriteFile
 )
 
+// NoCoverage returns the go test flags that turn coverage off, over a GOFLAGS
+// that turns it on. A go test with an -overlay needs them: with coverage on, the
+// go command builds the original of an overlaid file. -cover=false comes last,
+// because -coverpkg and -coverprofile turn coverage on, even when empty.
+func NoCoverage() []string {
+	return []string{"-coverpkg=", "-coverprofile=", "-cover=false"}
+}
+
+// NoListCoverage is NoCoverage for go list, and for go/packages, which runs it:
+// with coverage on, they load the instrumented originals. go list has no
+// -coverprofile.
+func NoListCoverage() []string {
+	return []string{"-coverpkg=", "-cover=false"}
+}
+
 // buildTest compiles the test binary of pkg, in the module dir with the
 // overlay file laid over it, to bin, with goTmp as the go command's GOTMPDIR
 // and -p procs. The go command runs in its own process group, and the deadline kills the
@@ -371,7 +386,8 @@ func buildTest(ctx context.Context, dir, goTmp, overlay, bin, tags, pkg string, 
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("schemata: build %s: %w", pkg, err)
 	}
-	args := []string{"test", "-c", "-vet=off", "-p=" + strconv.Itoa(procs), "-tags=" + tags, "-overlay=" + overlay, "-o", bin, pkg}
+	args := []string{"test", "-c", "-vet=off", "-p=" + strconv.Itoa(procs), "-tags=" + tags, "-overlay=" + overlay, "-o", bin}
+	args = append(append(args, NoCoverage()...), pkg)
 	cmd := exec.CommandContext(ctx, "go", args...) //nolint:gosec // G204: a fixed tool, the package list is the caller's
 	cmd.Dir = dir
 	// PWD, because the go command takes its working directory from it when it

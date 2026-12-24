@@ -323,7 +323,7 @@ func binaryEnv(workDir, dir, overlay string) []string {
 	})
 
 	return append(env,
-		"GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" "+flag),
+		"GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" "+flag+" "+strings.Join(schemata.NoCoverage(), " ")),
 		"GOTMPDIR="+workDir,
 		"PWD="+dir,
 	)

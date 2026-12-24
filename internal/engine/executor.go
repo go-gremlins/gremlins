@@ -883,6 +883,7 @@ func (m *mutantExecutor) getTestArgs(overlay string, sel testRun) []string {
 	args := []string{"test", "-count=1", "-vet=off"}
 	if overlay != "" {
 		args = append(args, "-overlay", overlay)
+		args = append(args, schemata.NoCoverage()...)
 	}
 	if m.buildTags != "" {
 		args = append(args, "-tags", m.buildTags)
