@@ -151,7 +151,7 @@ make clean
 4. Implement mutation logic in `internal/engine/tokenmutator.go`
    (`ApplyMutation`)
 5. Count it in the report: `MutatorType` in
-   `internal/report/internal/structure.go` and `reportMutatorType` in
+   `internal/report/internal/structure.go` and `outputMutatorStatistics` in
    `internal/report/report.go`
 6. Give it a schemata form and a fixture, or a reason to have none, as in
    "Adding a mutator" in `docs/CONTRIBUTING.md`

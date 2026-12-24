@@ -125,10 +125,9 @@ type reportStatus struct {
 	elapsed *durafmt.Durafmt
 	module  string
 
-	total  int
-	counts map[mutator.Status]int
-
-	mutatorStatistics internal.MutatorType
+	total      int
+	counts     map[mutator.Status]int
+	typeCounts map[mutator.Type]int
 
 	tEfficacy float64
 	mCovered  float64
@@ -146,12 +145,13 @@ func newReport(results Results) *reportStatus {
 	}
 	rep.files = make(map[string][]internal.Mutation)
 	rep.counts = make(map[mutator.Status]int)
+	rep.typeCounts = make(map[mutator.Type]int)
 	for _, m := range results.Mutants {
 		name := m.Position().Filename
 		rep.files[name] = append(rep.files[name], outputMutation(m))
 
 		rep.counts[m.Status()]++
-		reportMutatorType(m, rep)
+		rep.typeCounts[m.Type()]++
 	}
 	killed, notCovered, runnable := rep.counts[mutator.Killed], rep.counts[mutator.NotCovered], rep.counts[mutator.Runnable]
 	if !rep.isDryRun() {
@@ -196,33 +196,6 @@ func outputMutation(m mutator.Mutator) internal.Mutation {
 		Elapsed:        m.Outcome().Elapsed.Seconds(),
 		TimeoutUsed:    m.Outcome().Timeout.Seconds(),
 		CoverageReason: m.CoverageReason(),
-	}
-}
-
-func reportMutatorType(m mutator.Mutator, rep *reportStatus) {
-	switch m.Type() {
-	case mutator.ArithmeticBase:
-		rep.mutatorStatistics.ArithmeticBase++
-	case mutator.ConditionalsNegation:
-		rep.mutatorStatistics.ConditionalsNegation++
-	case mutator.ConditionalsBoundary:
-		rep.mutatorStatistics.ConditionalsBoundary++
-	case mutator.IncrementDecrement:
-		rep.mutatorStatistics.IncrementDecrement++
-	case mutator.InvertAssignments:
-		rep.mutatorStatistics.InvertAssignments++
-	case mutator.InvertBitwiseAssignments:
-		rep.mutatorStatistics.InvertBitwiseAssignments++
-	case mutator.InvertBitwise:
-		rep.mutatorStatistics.InvertBitwise++
-	case mutator.InvertLogical:
-		rep.mutatorStatistics.InvertLogical++
-	case mutator.InvertLoopControl:
-		rep.mutatorStatistics.InvertLoopControl++
-	case mutator.InvertNegatives:
-		rep.mutatorStatistics.InvertNegatives++
-	case mutator.RemoveSelfAssignments:
-		rep.mutatorStatistics.RemoveSelfAssignments++
 	}
 }
 
@@ -491,12 +464,28 @@ func (r *reportStatus) outputResult() internal.OutputResult {
 		MutantsSkipped:     r.counts[mutator.Skipped],
 		MutantsRunnable:    r.counts[mutator.Runnable],
 		ElapsedTime:        r.elapsed.Duration().Seconds(),
-		MutatorStatistics:  r.mutatorStatistics,
+		MutatorStatistics:  r.outputMutatorStatistics(),
 		BaselineVerified:   baseline.Status == internal.BaselinePassed,
 		Baseline:           baseline,
 		PackageTimeouts:    r.outputPackageTimeouts(),
 		Shard:              r.outputShard(),
 		Files:              files,
+	}
+}
+
+func (r *reportStatus) outputMutatorStatistics() internal.MutatorType {
+	return internal.MutatorType{
+		ArithmeticBase:           r.typeCounts[mutator.ArithmeticBase],
+		ConditionalsNegation:     r.typeCounts[mutator.ConditionalsNegation],
+		ConditionalsBoundary:     r.typeCounts[mutator.ConditionalsBoundary],
+		IncrementDecrement:       r.typeCounts[mutator.IncrementDecrement],
+		InvertAssignments:        r.typeCounts[mutator.InvertAssignments],
+		InvertBitwise:            r.typeCounts[mutator.InvertBitwise],
+		InvertBitwiseAssignments: r.typeCounts[mutator.InvertBitwiseAssignments],
+		InvertLogical:            r.typeCounts[mutator.InvertLogical],
+		InvertLoopControl:        r.typeCounts[mutator.InvertLoopControl],
+		InvertNegatives:          r.typeCounts[mutator.InvertNegatives],
+		RemoveSelfAssignments:    r.typeCounts[mutator.RemoveSelfAssignments],
 	}
 }
 
