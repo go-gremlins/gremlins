@@ -67,6 +67,26 @@ func TestRewritePackageDropsWhatDoesNotCompile(t *testing.T) {
 			dropped: []string{"ARITHMETIC_BASE: invalid operation: division by zero"},
 			placed:  []string{"CONDITIONALS_BOUNDARY", "CONDITIONALS_NEGATION"},
 		},
+		"assignment_by_zero": {
+			body:    "x *= 0\nreturn x",
+			dropped: []string{"INVERT_ASSIGNMENTS: invalid operation: division by zero"},
+			placed:  []string{"REMOVE_SELF_ASSIGNMENTS"},
+		},
+		"assignment_by_zero_outside_a_block": {
+			body:    "if x *= 0; true {\n\treturn 1\n}\nreturn x",
+			dropped: []string{"INVERT_ASSIGNMENTS: invalid operation: division by zero"},
+			placed:  []string{"REMOVE_SELF_ASSIGNMENTS"},
+		},
+		"shift_count_overflows": {
+			body:    "y := int8(x)\ny <<= 128\nreturn int(y)",
+			dropped: []string{"REMOVE_SELF_ASSIGNMENTS: cannot use 128"},
+			placed:  []string{"INVERT_BITWISE_ASSIGNMENTS"},
+		},
+		"shift_count_overflows_outside_a_block": {
+			body:    "y := uint8(x)\nif y >>= 300; true {\n\treturn 1\n}\nreturn int(y)",
+			dropped: []string{"REMOVE_SELF_ASSIGNMENTS: cannot use 300"},
+			placed:  []string{"INVERT_BITWISE_ASSIGNMENTS"},
+		},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
