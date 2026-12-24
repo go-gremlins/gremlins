@@ -219,7 +219,9 @@ func TestCoverageOfChangesInNoPackageRunsNoTests(t *testing.T) {
 	}
 }
 
-func TestCoverageOfTheChangedPackagesNeedsGoList(t *testing.T) {
+// go test names the package that go list fails on, and its failure is reported.
+func TestCoverageOfTheChangedPackagesWithoutGoList(t *testing.T) {
+	holder := &commandHolder{}
 	fail := fakeExecCommandFailure(0)
 	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
 	cov := coverage.NewWithCmd(func(command string, args ...string) *exec.Cmd {
@@ -227,11 +229,39 @@ func TestCoverageOfTheChangedPackagesNeedsGoList(t *testing.T) {
 			return fail(command, args...)
 		}
 
-		return fakeExecCommandSuccess(nil)(command, args...)
+		return fakeExecCommandSuccess(holder)(command, args...)
 	}, "workdir", mod, coverage.WithCoverageOf("example.com/a"))
 
-	if _, err := cov.Run(); err == nil || !strings.Contains(err.Error(), "impossible to list the packages") {
-		t.Errorf("want go list's failure, got %v", err)
+	got, _ := cov.Run()
+
+	if args := holder.events[len(holder.events)-1].args; args[0] != "test" || args[len(args)-1] != "./..." {
+		t.Errorf("want go test on ./..., got %v", args)
+	}
+	if got.Partial {
+		t.Error("want a whole coverage run")
+	}
+}
+
+func TestCoverageOfTheChangedPackagesWithCoverPkgInGOFLAGS(t *testing.T) {
+	for goflags, want := range map[string]string{"-coverpkg=./...": "./...", "-count=1": "example.com/b"} {
+		t.Run(goflags, func(t *testing.T) {
+			holder := &commandHolder{}
+			mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+			cov := coverage.NewWithCmd(func(command string, args ...string) *exec.Cmd {
+				cmd := listing(holder, goListOf)(command, args...)
+				if args[0] == "env" {
+					cmd.Env = append(cmd.Env, "GO_TEST_PROCESS_OUTPUT="+goflags)
+				}
+
+				return cmd
+			}, "workdir", mod, coverage.WithCoverageOf("example.com/b"))
+
+			_, _ = cov.Run()
+
+			if args := holder.events[len(holder.events)-1].args; args[0] != "test" || args[len(args)-1] != want {
+				t.Errorf("want go test on %s, got %v", want, args)
+			}
+		})
 	}
 }
 

@@ -48,6 +48,8 @@ type Result struct {
 	// bounds and leaves out the build.
 	PackageElapsed map[string]time.Duration
 	Elapsed        time.Duration
+	// Partial is set when only the packages WithCoverageOf names were tested.
+	Partial bool
 	// BaselineUnverified says why nothing shows the suite passed on this
 	// tree, empty when the coverage run or the profile's fingerprint does.
 	BaselineUnverified string
@@ -277,10 +279,7 @@ func (c *Coverage) Run() (Result, error) {
 	if c.withoutProfile {
 		return Result{BaselineUnverified: "--mutant skips the coverage run"}, nil
 	}
-	targets, err := c.coverageTargets()
-	if err != nil {
-		return Result{}, err
-	}
+	targets, partial := c.coverageTargets()
 	if len(targets) == 0 {
 		log.Infoln("No package to gather the coverage of: no test runs before the mutants")
 
@@ -307,19 +306,20 @@ func (c *Coverage) Run() (Result, error) {
 		}
 	}
 
-	return Result{Profile: profile, PackageElapsed: pkgElapsed, Elapsed: elapsed}, nil
+	return Result{Profile: profile, PackageElapsed: pkgElapsed, Elapsed: elapsed, Partial: partial}, nil
 }
 
 // coverageTargets is what the coverage run tests: the scanned path, or the
-// packages in it that WithCoverageOf names.
-func (c *Coverage) coverageTargets() ([]string, error) {
-	if !c.diffScoped || c.coverPkg != "" || c.integrationMode || c.profileOut != "" {
-		return c.scanPath(), nil
+// packages in it that WithCoverageOf names, and then it reports true.
+func (c *Coverage) coverageTargets() ([]string, bool) {
+	if !c.diffScoped || c.coverPkg != "" || c.integrationMode || c.profileOut != "" || c.goFlagsCoverPkg() {
+		return c.scanPath(), false
 	}
 	// go test fails on a package that is gone, or that go list skips.
 	pkgs, err := c.listPackages()
 	if err != nil {
-		return nil, err
+		// go test names the package that go list fails on.
+		return c.scanPath(), false
 	}
 	var targets []string
 	for _, pkg := range pkgs {
@@ -328,7 +328,15 @@ func (c *Coverage) coverageTargets() ([]string, error) {
 		}
 	}
 
-	return targets, nil
+	return targets, true
+}
+
+// goFlagsCoverPkg reports whether GOFLAGS, which go env -w can set too, passes
+// go test a -coverpkg.
+func (c *Coverage) goFlagsCoverPkg() bool {
+	out, err := c.cmdContext("go", "env", "GOFLAGS").Output()
+
+	return err == nil && strings.Contains(string(out), "-coverpkg")
 }
 
 // okLine is go test's line for a package whose tests passed, and its run

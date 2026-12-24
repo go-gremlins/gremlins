@@ -1412,6 +1412,34 @@ func fakeExecCommandCannotStart(ctx context.Context, _ string, _ ...string) *exe
 	return exec.CommandContext(ctx, "gremlins-test-command-that-does-not-exist")
 }
 
+// A coverage run of some packages alone is too short to cap the timeouts.
+func TestPartialCoverageKeepsTheTimeoutsFloor(t *testing.T) {
+	const pkg = "example.com/fast"
+	for _, tc := range []struct {
+		name    string
+		cfg     map[string]any
+		elapsed time.Duration
+		want    time.Duration
+	}{
+		{name: "at least the floor", elapsed: time.Second, want: engine.MinPackageTimeout},
+		{name: "timeout-min replaces the floor", elapsed: time.Second, cfg: map[string]any{configuration.UnleashTimeoutMinKey: "20s"}, want: 20 * time.Second},
+		{name: "never over timeout-max", elapsed: time.Second, cfg: map[string]any{configuration.UnleashTimeoutMaxKey: "15s"}, want: 15 * time.Second},
+		{name: "a longer run keeps its own", elapsed: time.Minute, want: 5 * time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			viperSet(tc.cfg)
+			defer viperReset()
+			mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
+			d := engine.NewExecutorDealer(t.Context(), mod, newWdDealerStub(t), tc.elapsed,
+				engine.WithPartialCoverage(), engine.WithPackageElapsed(map[string]time.Duration{pkg: tc.elapsed}))
+
+			if d.Timeout() != tc.want || d.PackageTimeouts()[pkg] != tc.want {
+				t.Errorf("want %s for the run and the package, got %s and %s", tc.want, d.Timeout(), d.PackageTimeouts()[pkg])
+			}
+		})
+	}
+}
+
 func TestPackageTimeouts(t *testing.T) {
 	elapsed := map[string]time.Duration{"example.com/slow": 30 * time.Second, "example.com/fast": time.Millisecond, "example.com/untested": 0}
 	for _, tc := range []struct {

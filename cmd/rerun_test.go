@@ -34,6 +34,8 @@ import (
 	"github.com/spf13/viper"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
+	"github.com/go-gremlins/gremlins/internal/coverage"
+	"github.com/go-gremlins/gremlins/internal/engine"
 	"github.com/go-gremlins/gremlins/internal/execution"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
@@ -53,6 +55,7 @@ func rerunModule(t *testing.T) string {
 		"other/other.go":       "package other\n\nfunc Pos(n int) bool { return n > 0 }\n",
 		"other/other_test.go":  "package other\n\nimport \"testing\"\n\nfunc TestPos(t *testing.T) {\n\tif !Pos(1) || Pos(0) {\n\t\tt.Fail()\n\t}\n}\n",
 		"calc/sub/sub.go":      "package sub\n\nfunc Neg(n int) bool { return n < 0 }\n",
+		"calc/sub/doc.go":      "// Package sub has a failing test.\npackage sub\n",
 		"calc/sub/sub_test.go": "package sub\n\nimport \"testing\"\n\nfunc TestFails(t *testing.T) { t.Fail() }\n",
 	}
 	for name, content := range files {
@@ -403,23 +406,7 @@ func TestUnleashReportCarriesTheDiff(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the go tool")
 	}
-	root := rerunModule(t)
-	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(wd) })
-	for _, args := range [][]string{
-		{"init", "-q"},
-		{"add", "."},
-		{"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base"},
-	} {
-		cmd := exec.Command("git", args...) //nolint:gosec // fixed git commands of the test
-		cmd.Dir = root
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
+	root := committedRerunModule(t)
 	src := "package other\n\nfunc Pos(n int) bool { return n >= 1 }\n"
 	if err := os.WriteFile(filepath.Join(root, "other", "other.go"), []byte(src), 0o600); err != nil {
 		t.Fatal(err)
@@ -442,6 +429,7 @@ func TestUnleashReportCarriesTheDiff(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got struct {
+		Timeout float64 `json:"timeout"`
 		Verdict struct {
 			MatchedFiles int `json:"matched_files"`
 		} `json:"verdict"`
@@ -457,6 +445,68 @@ func TestUnleashReportCarriesTheDiff(t *testing.T) {
 	}
 	if got.Diff.Base != "HEAD" || len(got.Diff.Files) != 1 || got.Diff.Files[0].Name != "other/other.go" || got.Verdict.MatchedFiles != 1 {
 		t.Errorf("want the diff against HEAD changing other/other.go, got %s", data)
+	}
+	// The coverage run took one package, so its time doesn't cap the timeout.
+	if got.Timeout < engine.MinPackageTimeout.Seconds() {
+		t.Errorf("want a timeout of at least %s, got %gs", engine.MinPackageTimeout, got.Timeout)
+	}
+}
+
+// committedRerunModule is rerunModule in a git repository of its own.
+func committedRerunModule(t *testing.T) string {
+	t.Helper()
+	root := rerunModule(t)
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(wd) })
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"add", "."},
+		{"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base"},
+	} {
+		cmd := exec.Command("git", args...) //nolint:gosec // fixed git commands of the test
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+
+	return root
+}
+
+// A change that holds no mutant can still break its package's tests, so they
+// run: the nested calc package's test fails by design.
+func TestUnleashDiffRunsTheTestsOfAnyChange(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go tool")
+	}
+	for name, change := range map[string]func(dir string) error{
+		"a new test file": func(dir string) error {
+			return os.WriteFile(filepath.Join(dir, "more_test.go"), []byte("package sub\n"), 0o600)
+		},
+		"a deleted file": func(dir string) error {
+			return os.Remove(filepath.Join(dir, "doc.go"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := committedRerunModule(t)
+			if err := change(filepath.Join(root, "calc", "sub")); err != nil {
+				t.Fatal(err)
+			}
+			viper.Set(configuration.UnleashDiffRef, "HEAD")
+			defer viper.Reset()
+			log.Init(io.Discard, io.Discard)
+			defer log.Reset()
+
+			err := runUnleash(context.Background())(nil, []string{root})
+
+			var baseline *coverage.BaselineError
+			if !errors.As(err, &baseline) {
+				t.Errorf("want the failing test to stop the run, got %v", err)
+			}
+		})
 	}
 }
 

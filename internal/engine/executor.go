@@ -97,6 +97,7 @@ type MutantExecutorDealer struct {
 	integrationMode      bool
 	fixedTimeout         bool
 	shortFirstRuns       bool
+	partialCoverage      bool
 	testCPU              int
 	confirmKills         int
 	equivalence          *equivalence
@@ -125,6 +126,17 @@ func WithTimeout(d time.Duration) ExecutorDealerOption {
 	return func(m MutantExecutorDealer) MutantExecutorDealer {
 		m.testExecutionTime = d
 		m.fixedTimeout = true
+
+		return m
+	}
+}
+
+// WithPartialCoverage says that the coverage run took only some packages'
+// tests. Its time is then no measure of the whole suite's, so the whole run's
+// timeout doesn't go below the floor of a package's.
+func WithPartialCoverage() ExecutorDealerOption {
+	return func(m MutantExecutorDealer) MutantExecutorDealer {
+		m.partialCoverage = true
 
 		return m
 	}
@@ -249,6 +261,12 @@ func NewExecutorDealer(ctx context.Context, mod gomodule.GoModule, wdd workdir.D
 		jd.rule, jd.pkgFloor, jd.firstFloor = rule, MinPackageTimeout, FirstRunPackageTimeout
 		if floor > 0 {
 			jd.pkgFloor, jd.firstFloor = floor, floor
+		}
+		if jd.partialCoverage {
+			jd.testExecutionTime = max(jd.testExecutionTime, jd.pkgFloor)
+			if ceiling > 0 {
+				jd.testExecutionTime = min(jd.testExecutionTime, ceiling)
+			}
 		}
 		jd.pkgTimeouts = packageTimeouts(jd.pkgElapsed, rule, jd.pkgFloor, jd.testExecutionTime)
 		jd.firstTimeouts = packageTimeouts(jd.pkgElapsed, rule, jd.firstFloor, jd.testExecutionTime)

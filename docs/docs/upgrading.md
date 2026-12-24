@@ -70,6 +70,9 @@ These names are deprecated and work until 2.0:
 - **A run whose unmutated tests fail now writes a report.** It used to leave none. The report has no mutants, its
   `baseline.status` is `failed` and its `verdict` doesn't pass; the exit code is still 1. A script that took a missing
   report to mean red tests must read `baseline.status` instead.
+- **The coverage run of a [`--diff`](usage/commands/unleash/index.md#diff) run takes only the changed packages' tests**,
+  instead of every test in the module, so a failing test elsewhere no longer stops it with exit code 1. A CI job that
+  relied on `--diff` to catch failing tests now passes: run `go test ./...` as a step of its own.
 
 ### Your scores may change
 
@@ -82,12 +85,6 @@ These names are deprecated and work until 2.0:
 - A mutant in code that a `//line` directive attributes to another file, as in goyacc's output, can go from `LIVED` to
   `KILLED`. When such a mutant was run and that file existed, its code went in the wrong file, so it was always
   `LIVED`. With Go 1.27 most of them don't run: they are `NOT COVERED`, as before.
-
-### Other changes
-
-- **The coverage run of a [`--diff`](usage/commands/unleash/index.md#diff) run takes only the changed packages' tests**,
-  instead of every test in the module, so a failing test elsewhere no longer stops it with exit code 1. If you relied
-  on that, run `go test ./...` as a step of its own.
 
 ## 0.10.0
 

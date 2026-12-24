@@ -524,13 +524,13 @@ How the base is read depends on the repository:
   If `jj` isn't on the `PATH`, a colocated repository falls back to git.
 - Outside any git or jj repository, the run stops with an error.
 
-The coverage run takes only the tests of the packages with changed code, and with [`--cross-package`](#cross-package)
-those of the packages that depend on them. A failing test anywhere else doesn't stop the run. All the tests run with
-[`--coverpkg`](#cover-packages), in [integration mode](#integration-mode) and with
-[`--coverage-profile-out`](#coverage-profile-out).
+The coverage run takes only the tests of the packages where a Go file changed, tests and deleted files included, and with
+[`--cross-package`](#cross-package) those of the packages that depend on them. A failing test anywhere else doesn't stop
+the run. All the tests run with [`--coverpkg`](#cover-packages) or a `-coverpkg` in `GOFLAGS`, in
+[integration mode](#integration-mode) and with [`--coverage-profile-out`](#coverage-profile-out).
 
 If the changes touch no mutant, for example a change to docs or tests only, no mutant is tested: the run says so
-and exits with code 0, whatever the thresholds. With no changed code at all, no test runs either, so the summary says
+and exits with code 0, whatever the thresholds. With no changed Go file at all, no test runs either, so the summary says
 `Baseline: not verified`. Mutants of the changes that are not covered still fail
 `--threshold-mutant-coverage`.
 
@@ -1021,6 +1021,7 @@ The output file in JSON format and has the following structure:
     the reason in `reason`. `failed` also covers a package or a test that doesn't build. `reason` then names the first
     ten that failed, tests as `<import path>.<test name>`. Such a run stops there: its report holds no mutants, and its
     `verdict` doesn't pass. `baseline_verified` is true only for `passed`. See [Coverage profile](#coverage-profile).
+    With [`--diff`](#diff), it covers only the tests that run took: usually those of the changed packages.
 23. How long, in seconds, the tests of each package are allowed, from the package's own time in the coverage run. A
     mutant whose tests span several packages gets the longest of theirs, and one with a package that has no time of
     its own gets `timeout`. Packages with no tests are left out: they run none. `timeout_used` can be shorter: under
@@ -1495,7 +1496,9 @@ Each mutant then gets a timeout from its own package's time instead, as
 timeout is then raised to at least 60 seconds, since a mutant in a fast suite
 can still wait on a fixed delay, such as a `time.After`, before a test fails it.
 It is never longer than the whole run's timeout, which can bring it below 60
-seconds. So a package's time only shortens the timeout of a mutant in a package
+seconds, except with [`--diff`](#diff): its coverage run takes only some
+packages' tests, so there the whole run's timeout has the same floor.
+So a package's time only shortens the timeout of a mutant in a package
 much faster than the whole suite. For example, with a coverage run of 10
 minutes, whose timeout is 50 minutes:
 
