@@ -92,7 +92,7 @@ func newRootCmd(ctx context.Context, version string) (*gremlinsCmd, error) {
 	}
 	cmd.AddCommand(uc.cmd, newMergeCmd())
 
-	flag := &flags.Flag{Name: "silent", CfgKey: configuration.GremlinsSilentKey, Shorthand: "s", DefaultV: false, Usage: "suppress output and run in silent mode"}
+	flag := &flags.Flag{Name: "silent", CfgKey: configuration.GremlinsSilentKey, Shorthand: "s", DefaultV: false, Usage: "print only errors and a progress line, both on stderr; a report sent to stdout with --output - is still written"}
 	if err := flags.SetPersistent(cmd, flag); err != nil {
 		return nil, err
 	}

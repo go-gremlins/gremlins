@@ -71,9 +71,21 @@ These names are deprecated and work until 2.0:
 - **A run whose unmutated tests fail now writes a report.** It used to leave none. The report has no mutants, its
   `baseline.status` is `failed` and its `verdict` doesn't pass; the exit code is still 1. A script that took a missing
   report to mean red tests must read `baseline.status` instead. The `sarif`, `html` and `elements` formats write none.
+- **An unknown letter in [`--output-statuses`](usage/commands/unleash/index.md#statuses-output) or
+  [`--output-diff-statuses`](usage/commands/unleash/index.md#diff-statuses-output) stops the run with exit code 1.** The
+  filter used to be ignored, with a note that `--silent` hid. The same goes for `unleash.output-statuses` and
+  `unleash.output-diff-statuses` in the configuration file.
+- **[`--fail-on`](usage/commands/unleash/index.md#fail-on) is `errored,flaky` by default.** It used to be empty. A run
+  with an `ERRORED` mutant that passed before now exits 12, unless a threshold fails first, and so does one where
+  [`--confirm-kills`](usage/commands/unleash/index.md#confirm-kills) finds a `FLAKY` one. An `ERRORED` mutant means its
+  run broke, so the tests never judged it. With `--test-memory-limit`, a mutant that loops forever and keeps allocating
+  is `ERRORED` on every run, so a healthy project can exit 12 each time: put `//nomutant` on that line, or give a list
+  without `errored`. Timed-out mutants still don't fail the run. To go back, pass `--fail-on=` or set
+  `unleash.fail-on: ""` in the [configuration](usage/configuration.md). A list you already set is unaffected.
 - **The coverage run of a [`--diff`](usage/commands/unleash/index.md#diff) run takes only the changed packages' tests**,
   instead of every test in the module, so a failing test elsewhere no longer stops it with exit code 1. A CI job that
-  relied on `--diff` to catch failing tests now passes: run `go test ./...` as a step of its own.
+  relied on `--diff` to catch failing tests now passes: run `go test ./...` as a step of its own. When the changes leave
+  no test to run, as a docs change does, `baseline_verified` is now `false`, where it used to be `true`.
 
 ### Your scores may change
 
@@ -81,7 +93,7 @@ These names are deprecated and work until 2.0:
   `mutants.<name>.enabled: false` in the [configuration](usage/configuration.md#reference).
 - With [`--schemata`](usage/commands/unleash/index.md#schemata), some `LIVED` mutants are now `NOT COVERED` and some
   `KILLED` ones `ERRORED`: those whose code never ran in their tests. Both have the `reason` `not_reached` in the JSON
-  report. Test efficacy and mutator coverage can move, and a run with `--fail-on errored` can fail where it passed: see
+  report. Test efficacy and mutator coverage can move, and a run can fail on an `ERRORED` mutant where it passed: see
   [A mutant the tests never reach](usage/commands/unleash/schemata.md#a-mutant-the-tests-never-reach).
 - A mutant in code that a `//line` directive attributes to another file, as in goyacc's output, can go from `LIVED` to
   `KILLED`. When such a mutant was run and that file existed, its code went in the wrong file, so it was always

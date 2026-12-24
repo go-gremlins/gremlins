@@ -236,8 +236,8 @@ it to expose the results as step outputs:
 gremlins unleash --ci-output "$GITHUB_OUTPUT"
 ```
 
-Relative paths start in the directory where you run Gremlins.
-The file is appended to, never truncated, and gets lines like these:
+Relative paths start in the directory where you run Gremlins, and the file's
+directory is made if it doesn't exist. The file is appended to, never truncated, and gets lines like these:
 
 ```
 test-efficacy=85.71
@@ -303,11 +303,11 @@ having caught the mutant. With this flag a mutant stays KILLED only if every
 rerun kills it too. If a rerun passes, the mutant is `FLAKY`, which counts
 toward neither test efficacy nor mutator coverage; if a rerun reaches no
 verdict, the mutant takes that rerun's status (`TIMED OUT` or `ERRORED`). The
-log names the rerun either way. Pair it with `--fail-on flaky` so a flaky kill
-fails the run. It costs up to this many more test runs per killed mutant.
+log names the rerun either way. A flaky kill fails the run by default: see
+[`--fail-on`](#fail-on). It costs up to this many more test runs per killed mutant.
 
 ```shell
-gremlins unleash --confirm-kills=2 --fail-on=flaky
+gremlins unleash --confirm-kills=2
 ```
 
 ### Cover packages
@@ -534,13 +534,14 @@ the run. All the tests run with [`--coverpkg`](#cover-packages) or a `-coverpkg`
 [integration mode](#integration-mode) and with [`--coverage-profile-out`](#coverage-profile-out).
 
 If the changes touch no mutant, for example a change to docs or tests only, no mutant is tested: the run says so
-and exits with code 0, whatever the thresholds. With no changed Go file at all, no test runs either, so the summary says
-`Baseline: not verified`. Mutants of the changes that are not covered still fail
+and exits with code 0, whatever the thresholds. No test runs either when the changes leave no package with tests to run,
+so the summary says `Baseline: not verified`. That is so for changes to docs, to files under `testdata`, to packages
+without tests, or that only delete a package. Mutants of the changes that are not covered still fail
 `--threshold-mutant-coverage`.
 
 If the diff changes Go files but none of them is a file the run walks, for example because the paths do not meet,
-the run lists them and exits with code 20. Without `--fail-on`, a `--diff` run can pass while its changed mutants
-time out or error, so Gremlins warns about it.
+the run lists them and exits with code 20. With an empty `--fail-on`, a `--diff` run can pass while its changed
+mutants time out or error, so Gremlins warns about it.
 
 #### Branch merge base
 
@@ -573,7 +574,9 @@ gremlins unleash --diff "main@origin"
 
 :material-flag:`--dry-run`/`-d` · :material-sign-direction: Default: false
 
-Just performs the analysis but not the mutation testing.
+Lists the mutants without testing them. The tests still run once, to gather the coverage that tells `RUNNABLE` mutants
+from `NOT COVERED` ones, and again to build the [test map](#test-selection) when it isn't cached. Reuse a
+[`--coverage-profile`](#coverage-profile) to skip the coverage run.
 
 ```shell
 gremlins unleash --dry-run
@@ -585,10 +588,10 @@ gremlins unleash --dry-run
 
 The short form `-S` is [deprecated](../../../upgrading.md#deprecated-names) and works until 2.0.
 
-Filters stdout to print only statuses from flag. Useful to filter important findings in big project output.
-Alternative to `gremlins r | grep LIVED` configured from file.
+Prints only the mutants with these statuses, one [letter](#filter-letters) each. Use it to see the important findings
+of a big project. The [`--output`](#output) report and the summary still count every mutant.
 
-Flag do not change json file and stats report content.
+Any other letter stops the run before it starts, with exit code 1.
 
 ### Examples
 
@@ -605,7 +608,7 @@ Output
    NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
 ```
 
-#### Filter out out `SKIPPED`, `KILLED`.
+#### Filter out `SKIPPED` and `KILLED`
 
 ```shell
 gremlins unleash --output-statuses lctv
@@ -639,7 +642,8 @@ Output
 
 Prints a unified diff of the original vs mutated code snippet for mutants whose status matches
 the filter. Only `l` (LIVED) and `k` (KILLED) are accepted — other statuses are not valid because
-diffs are only meaningful for mutants that were actually executed and had their source changed.
+diffs are only meaningful for mutants that were actually executed and had their source changed. Any other
+letter stops the run before it starts, with exit code 1.
 
 This flag works in combination with `--output-statuses`: a mutant that is hidden by
 `--output-statuses` will produce no output at all — no status line and no diff.
@@ -673,18 +677,28 @@ gremlins unleash --output-diff-statuses lk
 
 ### Fail on
 
-:material-flag: `--fail-on` · :material-sign-direction: Default: empty
+:material-flag: `--fail-on` · :material-sign-direction: Default: `errored,flaky`
 
 A comma-separated list of statuses that fail the run with exit code 12 when
 any mutant ends in one of them, even if the thresholds are met. The allowed
 values are `timed-out` (TIMED OUT or RUN TIMED OUT), `errored` and `flaky`. None of them counts toward test
-efficacy or mutator coverage, so without this flag a run can pass with
+efficacy or mutator coverage, so a run whose list leaves one out can pass with
 mutants the tests never judged. A threshold failure (exit code 10 or 11) is
 reported first.
 
+By default a mutant whose run broke (`ERRORED`) or whose kill did not repeat (`FLAKY`, only with
+[`--confirm-kills`](#confirm-kills)) fails the run, and a timed-out one does not: a mutant that loops forever
+times out in a healthy run too. With [`--test-memory-limit`](#test-memory-limit), a healthy run can have `ERRORED`
+mutants as well: one that loops forever and allocates on every pass goes over the limit each time. Suppress it with a
+[`//nomutant` directive](../../nomutant-directive.md) on its line, or leave `errored` out of the list. The list you give
+replaces the default one, so name every status that should fail the run:
+
 ```shell
-gremlins unleash --fail-on=timed-out,errored
+gremlins unleash --fail-on=timed-out,errored,flaky
 ```
+
+To let no status fail the run, pass an empty list with `--fail-on=` or set `unleash.fail-on: ""` in the
+[configuration](../../configuration.md). An empty `GREMLINS_UNLEASH_FAIL_ON` counts as not set.
 
 ### Increment decrement
 
@@ -818,7 +832,7 @@ gremlins unleash --mutant 'internal/cli/cli.go:parseArgs:CONDITIONALS_BOUNDARY#2
 
 :material-flag: `--output`/`-o` · :material-sign-direction: Default: empty
 
-When set, Gremlins will write the give output file with machine readable results.
+Writes the results to this file, in a machine readable format. Its directory is made if it doesn't exist.
 
 ```shell
 gremlins unleash --output=output.json
@@ -1349,7 +1363,9 @@ process group, which is `go test`, the compiler and linker it starts, and the
 test binary, a few times a second. Once that is over the limit, Gremlins ends
 the group, logs the position, the limit and what it measured, and reports the
 mutant as `ERRORED`: the run reached no verdict, so it counts toward neither
-test efficacy nor mutator coverage.
+test efficacy nor mutator coverage. Such a mutant goes over the limit on every
+run, and `ERRORED` fails the run by default: see [`--fail-on`](#fail-on) for
+the way out.
 
 The value is a number of bytes with an optional `M` (MiB) or `G` (GiB)
 suffix, such as `2G` or `2500M`. Empty or `0` means no limit. A malformed
@@ -1520,8 +1536,8 @@ Each mutant then gets a timeout from its own package's time instead, as
 timeout is then raised to at least 60 seconds, since a mutant in a fast suite
 can still wait on a fixed delay, such as a `time.After`, before a test fails it.
 It is never longer than the whole run's timeout, which can bring it below 60
-seconds, except with [`--diff`](#diff): its coverage run takes only some
-packages' tests, so there the whole run's timeout has the same floor.
+seconds, except when the coverage run of a [`--diff`](#diff) run takes only
+some packages' tests: then the whole run's timeout has the same floor.
 So a package's time only shortens the timeout of a mutant in a package
 much faster than the whole suite. For example, with a coverage run of 10
 minutes, whose timeout is 50 minutes:
