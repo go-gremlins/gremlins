@@ -173,6 +173,23 @@ gremlins unleash --cache-dir="$HOME/.cache/gremlins"
 ```
 
 [//]: # (@formatter:off)
+!!! tip
+    When you run Gremlins again and again on your machine, for example while you write tests for `LIVED` mutants, add
+    [`--confirm-kills`](#confirm-kills) so that kills are kept too:
+
+    ```shell
+    gremlins unleash --cache-dir="$HOME/.cache/gremlins" --confirm-kills=1
+    ```
+
+    The first run is slower, because it tests every kill twice. A later one tests again only the mutants of the packages
+    you changed and of those that depend on them, and the mutants whose verdict is never kept, such as timed-out ones.
+    Without `--confirm-kills` only `LIVED` verdicts are kept, which saves little when your tests kill most mutants.
+
+    A variable that differs from one terminal to the next, such as `TERM_SESSION_ID`, makes every lookup miss: name it
+    in [`--cache-env-ignore`](#cache-env-ignore).
+[//]: # (@formatter:on)
+
+[//]: # (@formatter:off)
 !!! note
     The timeout is not part of the key, so a kept verdict is the one reached under the run that
     kept it. The cache is not used in [integration mode](#integration-mode), nor for a mutant

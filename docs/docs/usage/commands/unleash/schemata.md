@@ -155,6 +155,12 @@ A test can also see a difference:
 - A test that starts a copy of its own binary, or a program built from the
   module, with an environment of its own runs that copy without the mutant, and
   the mutant's code running there isn't recorded.
+- Code that depends on the order in which a program initialises its package
+  variables can see another order in the schema build, in two cases: between
+  packages, when one of them doesn't already depend on the `os` package, and
+  for a variable such as `var limit = 2 * 3`, which the compiler otherwise sets
+  before the program starts. A mutant can then get another status than with the
+  per-mutant runner.
 - When two operations of a statement would both panic, the build can panic on
   the other one. In `s[i] + 10/z`, with `i` out of range and `z` zero, the
   source fails on the index and the build on the division. Only a test that
