@@ -25,7 +25,7 @@
       "properties": {
         "dry-run": {
           "title": "Dry-run mode",
-          "description": "List the mutants without testing them; the coverage run still runs the tests, unless a coverage profile is given",
+          "description": "List the mutants without testing them; the tests still run to gather the coverage, unless a coverage profile is given, and to build the test map, unless it is cached",
           "type": "boolean",
           "default": false
         },
@@ -40,7 +40,7 @@
         },
         "coverpkg": {
           "title": "Cover packages",
-          "description": "Apply coverage analysis in each test to packages matching the patterns",
+          "description": "Apply coverage analysis in each test to packages matching the patterns; empty means the tested package, or the whole module with integration",
           "type": "string",
           "default": "",
           "examples": [
@@ -85,7 +85,7 @@
         },
         "output-format": {
           "title": "Output format",
-          "description": "The format of the output file: json, jsonl for one line per mutant as it finishes, elements for the mutation-testing-elements JSON that Stryker uses, or html for a page to open in a browser; empty means by the file's extension, .jsonl or .html, json for any other",
+          "description": "The format of the output file: json, jsonl for one line per mutant as it finishes, elements for the mutation-testing-elements JSON that Stryker uses, html for a page to open in a browser, or sarif for the LIVED mutants as SARIF 2.1.0; empty means by the file's extension, .jsonl, .html or .sarif, json for any other",
           "type": "string",
           "default": "",
           "enum": [
@@ -93,7 +93,8 @@
             "json",
             "jsonl",
             "elements",
-            "html"
+            "html",
+            "sarif"
           ]
         },
         "cache-dir": {
@@ -351,11 +352,11 @@
         },
         "fail-on": {
           "title": "Fail on",
-          "description": "A comma-separated list of statuses that fail the run, from 'timed-out', 'errored' and 'flaky'",
+          "description": "A comma-separated list of statuses that fail the run, from 'timed-out', 'errored' and 'flaky'; empty means none",
           "type": "string",
-          "default": "",
+          "default": "errored,flaky",
           "examples": [
-            "timed-out,errored"
+            "timed-out,errored,flaky"
           ]
         },
         "confirm-kills": {

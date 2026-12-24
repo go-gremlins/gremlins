@@ -134,8 +134,8 @@ func longExplainer() string {
 		Unleash only tests covered mutants, since it doesn't make sense to test mutants 
 		that no test case is able to catch.
 
-		In 'dry-run' mode, unleash gathers the coverage and lists the mutants, but it
-		doesn't test them.
+		In 'dry-run' mode, unleash gathers the coverage, builds the test map and lists
+		the mutants, but it doesn't test them.
 
 		Thresholds are configurable quality gates that make gremlins exit with an error 
 		if those values are not met. Efficacy is the percent of KILLED mutants over
@@ -205,7 +205,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 			log.Infof("--%s is not enforced on %s: test runs have no memory limit\n", paramTestMemoryLimit, runtime.GOOS)
 		}
 		if configuration.Get[string](configuration.UnleashDiffRef) != "" && configuration.Get[string](configuration.UnleashFailOnKey) == "" {
-			log.Infoln("Warning: --diff without --fail-on: the run can pass while changed mutants time out or error")
+			log.Infoln("Warning: --diff with an empty --fail-on: the run can pass while changed mutants time out or error")
 		}
 		if len(args) == 0 {
 			path, _ := os.Getwd()
@@ -334,11 +334,18 @@ func resolveCIOutput() error {
 		return fmt.Errorf("cannot resolve --%s: %w", paramCIOutput, err)
 	}
 	configuration.Set(configuration.UnleashCIOutputKey, abs)
-	if info, err := os.Stat(abs); err == nil && info.IsDir() {
+	info, err := os.Stat(abs)
+	if errors.Is(err, fs.ErrNotExist) {
+		return makeOutputDir(paramCIOutput, abs)
+	}
+	if err != nil {
+		return fmt.Errorf("cannot read --%s: %w", paramCIOutput, err)
+	}
+	if info.IsDir() {
 		return fmt.Errorf("--%s %s is a directory: name the file to append to", paramCIOutput, abs)
 	}
 
-	return makeOutputDir(paramCIOutput, abs)
+	return nil
 }
 
 // makeOutputDir makes the directory that holds the file of the flag param. The
@@ -779,19 +786,19 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 	})
 
 	fls := []*flags.Flag{
-		{Name: paramDryRun, CfgKey: configuration.UnleashDryRunKey, Shorthand: "d", DefaultV: false, Usage: "list the mutants without testing them; the coverage run still runs the tests, unless --coverage-profile is given"},
+		{Name: paramDryRun, CfgKey: configuration.UnleashDryRunKey, Shorthand: "d", DefaultV: false, Usage: "list the mutants without testing them; the tests still run to gather the coverage, unless --coverage-profile is given, and to build the test map, unless it is cached"},
 		{Name: paramOutputStatuses, CfgKey: configuration.UnleashOutputStatusesKey, DefaultV: "", Usage: "print only the mutants with these statuses, one letter each: l LIVED, c NOT COVERED, t TIMED OUT, k KILLED, v NOT VIABLE, s SKIPPED, r RUNNABLE, e ERRORED, f FLAKY, q EQUIVALENT; empty means all; the report always has every mutant"},
 		{Name: paramOutputDiffStatuses, CfgKey: configuration.UnleashOutputDiffStatusesKey, DefaultV: "", Usage: "print the diff of the mutants with these statuses: l LIVED, k KILLED; empty means none"},
 		{Name: paramBuildTags, CfgKey: configuration.UnleashTagsKey, Shorthand: "t", DefaultV: "", Usage: "a comma-separated list of build tags"},
-		{Name: paramCoverPackages, CfgKey: configuration.UnleashCoverPkgKey, DefaultV: "", Usage: "a comma-separated list of patterns of the packages whose code the coverage run measures in every test; empty means each test measures its own package"},
+		{Name: paramCoverPackages, CfgKey: configuration.UnleashCoverPkgKey, DefaultV: "", Usage: "a comma-separated list of patterns of the packages whose code the coverage run measures in every test; empty means each test measures its own package, or the whole module with --integration"},
 		{Name: paramCoverageProfile, CfgKey: configuration.UnleashCoverageProfileKey, DefaultV: "", Usage: "reuse a pre-computed coverage profile instead of gathering coverage (requires --coverage-elapsed unless Gremlins saved it)"},
 		{Name: paramCoverageElapsed, CfgKey: configuration.UnleashCoverageElapsedKey, DefaultV: "", Usage: "how long the test run that produced --coverage-profile took, e.g. '2m42s'; read from the profile's fingerprint when Gremlins saved it"},
 		{Name: paramCoverageProfileOut, CfgKey: configuration.UnleashCoverageProfileOutKey, DefaultV: "", Usage: "save the coverage profile of a green run here, with a fingerprint of the tree, for a later --coverage-profile"},
 		{Name: paramDiff, CfgKey: configuration.UnleashDiffRef, Shorthand: "D", DefaultV: "", Usage: "diff base: a git ref, or a jj revision in a jj repository"},
 		{Name: paramOutput, CfgKey: configuration.UnleashOutputKey, Shorthand: "o", DefaultV: "", Usage: "set the output file for machine readable results, - for stdout"},
-		{Name: paramOutputFormat, CfgKey: configuration.UnleashOutputFormatKey, DefaultV: "", Usage: "the format of --output, allowed values - 'json', 'jsonl' for one line per mutant as it finishes, 'elements' for the mutation-testing-elements JSON that Stryker uses, 'html' for a page to open in a browser; empty means by the file's extension, .jsonl or .html, json for any other"},
+		{Name: paramOutputFormat, CfgKey: configuration.UnleashOutputFormatKey, DefaultV: "", Usage: "the format of --output, allowed values - 'json', 'jsonl' for one line per mutant as it finishes, 'elements' for the mutation-testing-elements JSON that Stryker uses, 'html' for a page to open in a browser, 'sarif' for the LIVED mutants as SARIF 2.1.0; empty means by the file's extension, .jsonl, .html or .sarif, json for any other"},
 		{Name: paramCIOutput, CfgKey: configuration.UnleashCIOutputKey, DefaultV: "", Usage: "append the results as key=value lines to this file; meant for gremlins-action, which passes $GITHUB_OUTPUT"},
-		{Name: paramIntegrationMode, CfgKey: configuration.UnleashIntegrationMode, Shorthand: "i", DefaultV: false, Usage: "makes Gremlins run the complete test suite for each mutation"},
+		{Name: paramIntegrationMode, CfgKey: configuration.UnleashIntegrationMode, Shorthand: "i", DefaultV: false, Usage: "makes Gremlins run the complete test suite for each mutation; code in a function is covered when any test in the module runs it"},
 		{Name: paramExcludeFiles, CfgKey: configuration.UnleashExcludeFiles, Shorthand: "E", DefaultV: []string{}, Usage: "leave out the files whose path from the module root matches this regexp; repeat the flag for several"},
 		{Name: paramExcludeCalls, CfgKey: configuration.UnleashExcludeCalls, DefaultV: []string{}, Usage: "a comma-separated list of functions, by import path and name with '*' as a wildcard, such as 'log.*,log/slog.*'; mutants inside the arguments of calls to them are SKIPPED"},
 		{Name: paramThresholdEfficacy, CfgKey: configuration.UnleashThresholdEfficacyKey, DefaultV: float64(0), Usage: "fail the run when test efficacy is below this percent; 0 is off"},
@@ -801,7 +808,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramTestCPU, CfgKey: configuration.UnleashTestCPUKey, DefaultV: 0, Usage: "the number of CPUs to allow each test run to use"},
 		{Name: paramTimeoutCoefficient, CfgKey: configuration.UnleashTimeoutCoefficientKey, DefaultV: 0, Usage: "the coefficient by which the timeout is increased"},
 		{Name: paramTestMemoryLimit, CfgKey: configuration.UnleashTestMemoryLimitKey, DefaultV: "", Usage: "cap on the resident memory of each mutant's go test and test binary, in bytes with an optional M or G suffix (e.g. 2G); a run over it is ended and the mutant is ERRORED. Not enforced on Windows; empty or 0 means no limit"},
-		{Name: paramFailOn, CfgKey: configuration.UnleashFailOnKey, DefaultV: "", Usage: "a comma-separated list of statuses that fail the run when any mutant ends in one, allowed values - 'timed-out', 'errored', 'flaky'"},
+		{Name: paramFailOn, CfgKey: configuration.UnleashFailOnKey, DefaultV: "errored,flaky", Usage: "a comma-separated list of statuses that fail the run when any mutant ends in one, allowed values - 'timed-out', 'errored', 'flaky'; empty means none"},
 		{Name: paramConfirmKills, CfgKey: configuration.UnleashConfirmKillsKey, DefaultV: 0, Usage: "run a KILLED mutant's tests this many more times; a mutant a rerun passes is FLAKY instead, and one a rerun reaches no verdict on keeps that status. 0 is off"},
 		{Name: paramDetectEquivalent, CfgKey: configuration.UnleashDetectEquivalentKey, DefaultV: false, Usage: "compile each LIVED mutant once more, and report it as EQUIVALENT, left out of test efficacy, when the compiler makes the same code of it as of the original"},
 		{Name: paramCrossPackage, CfgKey: configuration.UnleashCrossPackageKey, DefaultV: false, Usage: "also run the tests of the packages that depend on the mutated one"},

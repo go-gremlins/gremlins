@@ -140,6 +140,11 @@ func unleashFlagCases() []unleashFlagCase {
 			defValue: "true",
 		},
 		{
+			name:     "fail-on",
+			flagType: "string",
+			defValue: "errored,flaky",
+		},
+		{
 			name:      "integration",
 			shorthand: "i",
 			flagType:  "bool",
@@ -380,14 +385,14 @@ func TestUnleashLogsToStderrWhenTheReportGoesToStdout(t *testing.T) {
 	}
 }
 
-func TestUnleashWarnsOfADiffWithoutFailOn(t *testing.T) {
+func TestUnleashWarnsOfADiffWithAnEmptyFailOn(t *testing.T) {
 	for name, tc := range map[string]struct {
 		diff, failOn string
 		want         int
 	}{
-		"diff_without_fail_on": {diff: "main", want: 1},
-		"diff_with_fail_on":    {diff: "main", failOn: "timed-out"},
-		"no_diff":              {},
+		"diff_with_an_empty_fail_on": {diff: "main", want: 1},
+		"diff_with_fail_on":          {diff: "main", failOn: "timed-out"},
+		"no_diff":                    {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			viper.Set(configuration.UnleashDiffRef, tc.diff)
@@ -400,7 +405,7 @@ func TestUnleashWarnsOfADiffWithoutFailOn(t *testing.T) {
 			// Not a module, so the run stops right after its checks.
 			_ = runUnleash(context.Background())(nil, []string{t.TempDir()})
 
-			if said := strings.Count(out.String(), "--diff without --fail-on"); said != tc.want {
+			if said := strings.Count(out.String(), "--diff with an empty --fail-on"); said != tc.want {
 				t.Errorf("warned %d times, want %d:\n%s", said, tc.want, out.String())
 			}
 		})
@@ -1594,6 +1599,36 @@ func TestUnleashMakesTheDirectoryOfItsOutputs(t *testing.T) {
 				t.Errorf("want the directory made, got %v", err)
 			}
 		})
+	}
+}
+
+// The null device exists, but on Windows the directory in its absolute path
+// cannot be made.
+func TestUnleashTakesTheNullDeviceAsCIOutput(t *testing.T) {
+	defer viper.Reset()
+	viper.Set(configuration.UnleashCIOutputKey, os.DevNull)
+
+	if err := resolveCIOutput(); err != nil {
+		t.Errorf("want %s taken, got %v", os.DevNull, err)
+	}
+}
+
+// --ci-output under a path that cannot be read stops the run.
+func TestUnleashStopsWhenItCannotReadCIOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows reports a file used as a directory as not existing")
+	}
+	defer viper.Reset()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile("file", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	viper.Set(configuration.UnleashCIOutputKey, filepath.Join("file", "ci"))
+
+	err := resolveCIOutput()
+	if err == nil || !strings.Contains(err.Error(), "cannot read --ci-output") {
+		t.Errorf("want an error reading --ci-output, got %v", err)
 	}
 }
 

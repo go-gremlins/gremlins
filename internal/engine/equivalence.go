@@ -32,6 +32,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 	"github.com/go-gremlins/gremlins/internal/procgroup"
+	"github.com/go-gremlins/gremlins/internal/schemata"
 )
 
 // equivalence is the check behind --detect-equivalent: it compiles a mutant's
@@ -200,7 +201,7 @@ func (e *equivalence) compile(ctx context.Context, pkg, overlay string) (compile
 	}
 	// Unlike go build, go list -export leaves a main package's archive
 	// unlinked, and says where it is.
-	args := []string{"list", "-export", "-f", "{{.Export}}"}
+	args := append([]string{"list", "-export", "-f", "{{.Export}}"}, schemata.NoListCoverage()...)
 	if overlay != "" {
 		args = append(args, "-overlay", overlay)
 	}

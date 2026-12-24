@@ -309,6 +309,22 @@ func TestMergeKeepsStdoutForTheReport(t *testing.T) {
 	}
 }
 
+// Both outputs may go in directories that don't exist yet.
+func TestMergeMakesTheDirectoriesOfItsOutputs(t *testing.T) {
+	dir := t.TempDir()
+	output, ci := filepath.Join(dir, "out", "r.json"), filepath.Join(dir, "ci", "out.txt")
+
+	if _, err := gremlins(t, "merge", shardFile(t, ""), "-o", output, "--ci-output", ci); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{output, ci} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("want %s written, got %v", path, err)
+		}
+	}
+}
+
 // A link to a file that cannot be made only fails once the report is written.
 func TestMergeFailsWhenItCannotWriteTheReport(t *testing.T) {
 	dir := t.TempDir()

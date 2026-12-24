@@ -40,3 +40,12 @@ updates:
         patterns: [ "*" ]
     labels:
       - "c/dependencies"
+  # The viewer embedded in the HTML report. Its pull requests need `make viewer`.
+  - package-ecosystem: npm
+    directory: /internal/report/viewer
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    labels:
+      - "c/dependencies"
