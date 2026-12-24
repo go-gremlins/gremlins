@@ -64,9 +64,13 @@ const minGoVersion = "go1.21"
 type rewriterFactory func(info *types.Info, files []*ast.File, prefix string, h *HelperSet) Rewriter
 
 // HelperFileName is the name of the helper file generated into a package
-// whose identifier prefix is prefix.
+// whose identifier prefix is prefix. The compiler must get that file first, and
+// the go command sorts them by name: a package variable whose value needs a
+// helper would otherwise wait for the helper's own variables, and get its value
+// after others that the source puts behind it. Only a file such as 0-a.go or
+// 0,a.go would still sort before it.
 func HelperFileName(prefix string) string {
-	return "zz_" + prefix + "_schema.go"
+	return "0-" + prefix + "_schema.go"
 }
 
 // RewritePackage renders every file of pkg holding one of sites, adds the
@@ -368,7 +372,7 @@ func typeCheck(ctx context.Context, dir string, overlay map[string][]byte, tags 
 		Dir:        dir,
 		Tests:      true,
 		Overlay:    overlay,
-		BuildFlags: []string{"-tags=" + tags},
+		BuildFlags: append(NoListCoverage(), "-tags="+tags),
 	}
 	pkgs, err := packages.Load(cfg, ".")
 	if err != nil {
