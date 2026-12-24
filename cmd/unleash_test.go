@@ -331,7 +331,7 @@ func TestUnleash(t *testing.T) {
 		if mtf.Value.Type() != "bool" {
 			t.Errorf("expected %q to be a %q, got %q", s, "bool", mtf.Value.Type())
 		}
-		wantDef := fmt.Sprintf("%v", configuration.IsDefaultEnabled(mt))
+		wantDef := fmt.Sprintf("%v", mt.EnabledByDefault())
 		if mtf.DefValue != wantDef {
 			t.Errorf("expected %q have default %q, got %q", s, wantDef, mtf.DefValue)
 		}
