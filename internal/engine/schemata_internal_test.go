@@ -319,12 +319,36 @@ func TestSchemaRunWithoutAPlaceForItsReachFileHasNoVerdict(t *testing.T) {
 	}
 }
 
-func TestPackageTimeout(t *testing.T) {
-	m := &mutantExecutor{testExecutionTime: time.Minute, pkgTimeouts: map[string]time.Duration{"a": time.Second, "none": 0}}
-	for pkg, want := range map[string]time.Duration{"a": time.Second, "none": time.Minute, "unknown": time.Minute} {
-		if got := m.packageTimeout(pkg); got != want {
-			t.Errorf("%s: got %s, want %s", pkg, got, want)
+func TestRunTimeout(t *testing.T) {
+	m := &mutantExecutor{
+		testExecutionTime: time.Hour,
+		pkgTimeouts:       map[string]time.Duration{"a": time.Minute, "none": 0},
+		testMap:           timedMap{took: 10 * time.Second},
+		rule:              timeoutRule{coefficient: 2},
+	}
+	for _, tc := range []struct {
+		pkg   string
+		tests []string
+		want  time.Duration
+	}{
+		{pkg: "a", want: time.Minute},
+		{pkg: "a", tests: []string{"TestA"}, want: 20 * time.Second},
+		{pkg: "none", tests: []string{"TestA"}, want: time.Hour},
+		{pkg: "unknown", tests: []string{"TestA"}, want: time.Hour},
+	} {
+		if got := m.runTimeout(tc.pkg, tc.tests); got != tc.want {
+			t.Errorf("%s %v: got %s, want %s", tc.pkg, tc.tests, got, tc.want)
 		}
+	}
+}
+
+// Under --mutant one fixed timeout holds, whatever the map says of the tests.
+func TestFixedTimeoutHoldsForSchemaRuns(t *testing.T) {
+	d := NewExecutorDealer(t.Context(), gomodule.GoModule{Root: "."}, workdir.NewCachedDealer(t.TempDir()), 0,
+		WithTimeout(5*time.Minute), WithTestSelection(timedMap{took: time.Second}))
+	ex, _ := d.NewExecutor(schemaTestMutant(t), nil, nil).(*mutantExecutor)
+	if got := ex.runTimeout("example.com/a", []string{"TestA"}); got != 5*time.Minute {
+		t.Errorf("got %s, want 5m0s", got)
 	}
 }
 
@@ -356,7 +380,7 @@ func TestSchemaRunPassesTheMutantTheOverlayAndTheBounds(t *testing.T) {
 	if !slices.Equal(fake.args[0], wantArgs) {
 		t.Errorf("args %q, want %q", fake.args[0], wantArgs)
 	}
-	if got := binaryEnv("/w", dir, "/ov.json"); !slices.Contains(got, "GOFLAGS=-mod=mod -overlay=/ov.json") ||
+	if got := binaryEnv("/w", dir, "/ov.json"); !slices.Contains(got, "GOFLAGS=-mod=mod -overlay=/ov.json -coverpkg= -coverprofile= -cover=false") ||
 		!slices.Contains(got, "GOTMPDIR=/w") || !slices.Contains(got, "PWD="+dir) || slices.Contains(got, "GREMLINS_MUTANT=99") {
 		t.Errorf("binaryEnv kept the inherited mutant or lacks the overlay, GOTMPDIR or PWD: %q", got)
 	}
@@ -374,7 +398,7 @@ func TestBinaryEnvStripsTheInheritedMutant(t *testing.T) {
 			t.Errorf("binaryEnv kept %s", kv)
 		}
 	}
-	if !slices.Contains(env, "GOFLAGS=-overlay=/o.json") {
+	if !slices.Contains(env, "GOFLAGS=-overlay=/o.json -coverpkg= -coverprofile= -cover=false") {
 		t.Errorf("binaryEnv has no overlay GOFLAGS: %q", env)
 	}
 }

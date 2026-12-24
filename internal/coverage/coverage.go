@@ -49,6 +49,8 @@ type Result struct {
 	// bounds and leaves out the build.
 	PackageElapsed map[string]time.Duration
 	Elapsed        time.Duration
+	// Partial is set when only the packages WithCoverageOf names were tested.
+	Partial bool
 	// BaselineUnverified says why nothing shows the suite passed on this
 	// tree, empty when the coverage run or the profile's fingerprint does.
 	BaselineUnverified string
@@ -278,10 +280,7 @@ func (c *Coverage) Run() (Result, error) {
 	if c.withoutProfile {
 		return Result{BaselineUnverified: "--mutant skips the coverage run"}, nil
 	}
-	targets, err := c.coverageTargets()
-	if err != nil {
-		return Result{}, err
-	}
+	targets, partial := c.coverageTargets()
 	if len(targets) == 0 {
 		log.Infoln("No package to gather the coverage of: no test runs before the mutants")
 
@@ -308,7 +307,7 @@ func (c *Coverage) Run() (Result, error) {
 		}
 	}
 
-	return Result{Profile: profile, PackageElapsed: pkgElapsed, Elapsed: elapsed}, nil
+	return Result{Profile: profile, PackageElapsed: pkgElapsed, Elapsed: elapsed, Partial: partial}, nil
 }
 
 // buildTime is what RunBeside adds, for the build, to the times the test map
@@ -319,13 +318,22 @@ const buildTime = 5 * time.Second
 // maps, whose times it knows, are not run. The map says what they cover and how
 // long they take, but one from the cache does not show that they pass now, so
 // the caller runs, with CheckTests or otherwise, the ones it needs. The second
-// result reports whether there are any such packages.
+// result reports whether there are any such packages. A -coverpkg in GOFLAGS
+// needs every test run, since other packages' tests then cover a package too.
 func (c *Coverage) RunBeside(tm *TestMap) (Result, bool, error) {
 	elapsed, rest := tm.suiteTimes()
-	if len(elapsed) == 0 {
+	if len(elapsed) == 0 || c.goFlagsCoverPkg() {
 		res, err := c.Run()
 
 		return res, false, err
+	}
+	partial := c.diffScoped // WithCoverageOf, below, sets it too
+	// Of the packages WithCoverageOf names, those not mapped hold no mutant, but
+	// their tests can still fail.
+	for _, pkg := range c.diffOnly {
+		if _, ok := elapsed[pkg]; !ok && !slices.Contains(rest, pkg) {
+			rest = append(rest, pkg)
+		}
 	}
 	res := Result{}
 	if len(rest) > 0 {
@@ -341,6 +349,8 @@ func (c *Coverage) RunBeside(tm *TestMap) (Result, bool, error) {
 	}
 	maps.Copy(elapsed, res.PackageElapsed)
 	res.PackageElapsed = elapsed
+	// Such a map holds only the changed packages, and so does the time.
+	res.Partial = partial
 
 	return res, true, nil
 }
@@ -358,15 +368,16 @@ func (c *Coverage) CheckTests(pkg string, tests []string) error {
 }
 
 // coverageTargets is what the coverage run tests: the scanned path, or the
-// packages in it that WithCoverageOf names.
-func (c *Coverage) coverageTargets() ([]string, error) {
-	if !c.diffScoped || c.coverPkg != "" || c.integrationMode || c.profileOut != "" {
-		return c.scanPath(), nil
+// packages in it that WithCoverageOf names, and then it reports true.
+func (c *Coverage) coverageTargets() ([]string, bool) {
+	if !c.diffScoped || c.coverPkg != "" || c.integrationMode || c.profileOut != "" || c.goFlagsCoverPkg() {
+		return c.scanPath(), false
 	}
 	// go test fails on a package that is gone, or that go list skips.
 	pkgs, err := c.listPackages()
 	if err != nil {
-		return nil, err
+		// go test names the package that go list fails on.
+		return c.scanPath(), false
 	}
 	var targets []string
 	for _, pkg := range pkgs {
@@ -375,7 +386,15 @@ func (c *Coverage) coverageTargets() ([]string, error) {
 		}
 	}
 
-	return targets, nil
+	return targets, true
+}
+
+// goFlagsCoverPkg reports whether GOFLAGS, which go env -w can set too, passes
+// go test a -coverpkg.
+func (c *Coverage) goFlagsCoverPkg() bool {
+	out, err := c.cmdContext("go", "env", "GOFLAGS").Output()
+
+	return err == nil && strings.Contains(string(out), "-coverpkg")
 }
 
 // okLine is go test's line for a package whose tests passed, and its run

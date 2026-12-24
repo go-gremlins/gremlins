@@ -102,7 +102,7 @@ fails while it is mapped, still gets a coverage run.
   checked and the summary says `Baseline: not verified`.
 
 The coverage run stays with [`--cross-package`](index.md#cross-package),
-[`--coverpkg`](index.md#cover-packages),
+[`--coverpkg`](index.md#cover-packages) or a `-coverpkg` in `GOFLAGS`,
 [`--integration`](index.md#integration-mode) and
 [`--coverage-profile-out`](index.md#coverage-profile-out), which need it.
 

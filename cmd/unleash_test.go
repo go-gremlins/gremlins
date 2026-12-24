@@ -735,7 +735,7 @@ func TestDiffPackages(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if diff := cmp.Diff(tc.want, diffPackages(tc.mod, tc.diff, graph)); diff != "" {
+			if diff := cmp.Diff(tc.want, diffPackages(tc.mod, tc.diff.ChangedGoFiles(), graph)); diff != "" {
 				t.Errorf("diffPackages mismatch (-want +got):\n%s", diff)
 			}
 		})
@@ -895,8 +895,34 @@ func TestTestSelectionFailsOutsideAModule(t *testing.T) {
 	// the directory a test is still in.
 	t.Cleanup(func() { _ = os.Chdir(wd) })
 	_, testMap, _, err := gather(c, mutantSelection{})
-	if testMap != nil || err == nil || !strings.Contains(err.Error(), "map tests") {
-		t.Errorf("want an error about mapping tests, got %v", err)
+	if testMap != nil || err == nil {
+		t.Errorf("want an error and no map, got %v", err)
+	}
+}
+
+// The map is built first with --schemata, and go list can't load this module.
+// The run still reports which package is broken, as the coverage run does.
+func TestTestSelectionNamesThePackageThatDoesNotLoad(t *testing.T) {
+	viper.Set(configuration.UnleashTestSelectionKey, true)
+	viper.Set(configuration.UnleashSchemataKey, true)
+	defer viper.Reset()
+	log.Init(io.Discard, io.Discard)
+	defer log.Reset()
+	root := t.TempDir()
+	for name, content := range map[string]string{
+		"go.mod": "module example.com\n\ngo 1.21\n", "a.go": "package a\n", "b.go": "package b\n",
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(root)
+	c := coverage.New(t.TempDir(), gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."})
+
+	_, testMap, _, err := gather(c, mutantSelection{})
+
+	if _, ok := errors.AsType[*coverage.BaselineError](err); !ok || testMap != nil {
+		t.Errorf("want a baseline error and no map, got %v", err)
 	}
 }
 

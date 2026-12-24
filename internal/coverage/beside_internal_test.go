@@ -88,6 +88,8 @@ func TestBesideHelper(_ *testing.T) {
 	switch os.Getenv("GREMLINS_BESIDE_HELPER") {
 	case "":
 		return
+	case "env":
+		_, _ = os.Stdout.WriteString(os.Getenv("GOFLAGS") + "\n")
 	case "list":
 		_, _ = os.Stdout.WriteString("m/a\t/a\t1\t0\nm/b\t/b\t1\t0\n")
 	case "test":
@@ -108,7 +110,10 @@ func TestRunBeside(t *testing.T) {
 	both := map[TestID]Profile{a: nil, b: nil}
 	testCases := map[string]struct {
 		tm           *TestMap
+		opts         []Option
+		goflags      string
 		fails        bool
+		wantPartial  bool
 		wantTested   []string
 		wantElapsed  map[string]time.Duration
 		wantAtLeast  time.Duration
@@ -140,6 +145,33 @@ func TestRunBeside(t *testing.T) {
 			},
 			fails: true, wantTested: []string{"m/b"}, wantErr: true,
 		},
+		"a changed package with no mutant is run too": {
+			tm: &TestMap{
+				packages: []string{"m/a"}, mapped: map[string]struct{}{"m/a": {}},
+				profiles: map[TestID]Profile{a: nil}, times: map[TestID]time.Duration{a: time.Minute},
+			},
+			opts:        []Option{WithCoverageOf("m/a", "m/b")},
+			wantTested:  []string{"m/b"},
+			wantElapsed: map[string]time.Duration{"m/a": time.Minute, "m/b": 4 * time.Second},
+			wantAtLeast: time.Minute + 5*time.Second, wantDeferred: true, wantPartial: true,
+		},
+		"with only the changed packages mapped, the time is partial": {
+			tm: &TestMap{
+				packages: []string{"m/a"}, mapped: map[string]struct{}{"m/a": {}},
+				profiles: map[TestID]Profile{a: nil}, times: map[TestID]time.Duration{a: time.Minute},
+			},
+			opts:        []Option{WithCoverageOf("m/a")},
+			wantElapsed: map[string]time.Duration{"m/a": time.Minute},
+			wantAtLeast: time.Minute + 5*time.Second, wantDeferred: true, wantPartial: true,
+		},
+		"a -coverpkg in GOFLAGS needs every test": {
+			tm: &TestMap{
+				packages: []string{"m/a", "m/b"}, mapped: map[string]struct{}{"m/a": {}, "m/b": {}},
+				profiles: both, times: map[TestID]time.Duration{a: time.Minute, b: time.Minute},
+			},
+			goflags: "-coverpkg=./...", wantTested: []string{"./..."},
+			wantElapsed: map[string]time.Duration{"m/b": 4 * time.Second},
+		},
 		"no package has its times: all are run": {
 			tm:          &TestMap{packages: []string{"m/a", "m/b"}},
 			wantTested:  []string{"./..."},
@@ -148,6 +180,7 @@ func TestRunBeside(t *testing.T) {
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
+			t.Setenv("GOFLAGS", tc.goflags)
 			out := &bytes.Buffer{}
 			log.Init(out, out)
 			defer log.Reset()
@@ -155,7 +188,7 @@ func TestRunBeside(t *testing.T) {
 			root := t.TempDir()
 			t.Chdir(root) // Run changes into the root; this changes back.
 			mod := gomodule.GoModule{Name: "m", Root: root, CallingDir: "."}
-			c := NewWithCmd(besideGo(&calls, tc.fails), t.TempDir(), mod)
+			c := NewWithCmd(besideGo(&calls, tc.fails), t.TempDir(), mod, tc.opts...)
 
 			got, deferred, err := c.RunBeside(tc.tm)
 
@@ -177,8 +210,8 @@ func TestRunBeside(t *testing.T) {
 			if !strings.Contains(out.String(), tc.wantLog) {
 				t.Errorf("want %q in the log, got %q", tc.wantLog, out.String())
 			}
-			if tc.wantTested == nil && len(calls) != 0 {
-				t.Errorf("want nothing run, got %v", calls)
+			if got.Partial != tc.wantPartial {
+				t.Errorf("Partial = %v, want %v", got.Partial, tc.wantPartial)
 			}
 			if deferred != tc.wantDeferred {
 				t.Errorf("deferred = %v, want %v", deferred, tc.wantDeferred)
