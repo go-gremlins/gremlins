@@ -97,7 +97,8 @@ func dropFailing(info *types.Info, files []*ast.File, sites []Site, check func()
 
 // checkedOperator returns the operator of n when the compiler checks the value
 // of a mutant there and the schema hides it, or nil: n is in a constant or is a
-// multiplication by a constant 0.
+// multiplication by a constant 0. In a copy of a function body the error would
+// show, but drop every mutant that shares the copies.
 func (r *rewriter) checkedOperator(n ast.Node) *token.Token {
 	inConst := r.outermostConstant(n) != nil
 	switch n := n.(type) {

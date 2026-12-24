@@ -53,6 +53,8 @@ type fixture struct {
 	// could print. Any other such mutant fails the harness, which would not tell
 	// a schemata form that does nothing from a right one.
 	silent map[string]int
+	// noFuzz are the functions not to call with random values, and why.
+	noFuzz map[string]string
 }
 
 // fixtures are the modules the harness runs. A new mutator's goes here.
@@ -113,7 +115,7 @@ var fixtures = []fixture{
 		},
 	},
 	{
-		// Sites in constants. Those whose value the compiler needs are refused, and
+		// Sites in constants. Those the compiler needs outside a function are refused, and
 		// a constant shift count, which has no type of its own.
 		name: "constant",
 		mutators: []mutator.Type{
@@ -125,7 +127,7 @@ var fixtures = []fixture{
 			"PanicsShort: recovered runtime error: index out of range [2] with length 1",
 		},
 		refused: map[string]int{
-			"doubled ARITHMETIC_BASE": 1, "table ARITHMETIC_BASE": 1, "Shift ARITHMETIC_BASE": 1, "Table ARITHMETIC_BASE": 2,
+			"doubled ARITHMETIC_BASE": 1, "table ARITHMETIC_BASE": 1, "Shift ARITHMETIC_BASE": 1,
 		},
 		silent: map[string]int{
 			// Both conditions have an operand that decides them: base > 6 is false.
@@ -135,12 +137,42 @@ var fixtures = []fixture{
 		},
 	},
 	{
+		// Sites in constants the compiler needs: under each mutant a function
+		// must behave, down to its line numbers and its caller, as the plain
+		// mutant's does. Only sites outside any function body are refused.
+		name: "compiletime",
+		mutators: []mutator.Type{
+			mutator.ArithmeticBase, mutator.ConditionalsBoundary, mutator.ConditionalsNegation,
+			mutator.InvertNegatives, mutator.InvertBitwise, mutator.InvertLogical,
+		},
+		refused: map[string]int{"outside ARITHMETIC_BASE": 1, "grid ARITHMETIC_BASE": 1, "Param ARITHMETIC_BASE": 1},
+		prints: []string{
+			"Init: [int(5)]", `Recovered: [string("boom4")]`, `Lines: [int(-9) int(144) string("TestPrint") int(147)]`,
+			"LineAfter: [int(153)]", "NoResult: [[]int([]int{2, 2})]", "Reuse: [int(100) *fmt.wrapError(deferred 5)]",
+			"Tight: [int(4)]",
+		},
+		silent: map[string]int{
+			// The conditions are constant, and true either way.
+			"Flags CONDITIONALS_BOUNDARY": 1, "Flags INVERT_LOGICAL": 1,
+			// total is never 20 or 40, so the end after the goto is not reached.
+			"Labels CONDITIONALS_BOUNDARY": 2, "Labels INVERT_NEGATIVES": 1,
+			// 5 * 1 and 5 / 1.
+			"Nested ARITHMETIC_BASE": 1,
+			// At 0, the branch adds nothing.
+			"Reuse CONDITIONALS_BOUNDARY": 1,
+			// No test calls it, so that a mutant is not reached.
+			"Uncalled ARITHMETIC_BASE": 1,
+		},
+		noFuzz: map[string]string{"Labels": "makes a slice of n rows"},
+	},
+	{
 		// Sites that take an untyped operand's type from their context, which the
-		// schema must not compute in int. The array length is refused.
+		// schema must not compute in int.
 		name:     "untyped",
 		mutators: []mutator.Type{mutator.ArithmeticBase, mutator.InvertNegatives},
-		refused:  map[string]int{"Len ARITHMETIC_BASE": 1},
-		prints:   []string{"Mask: [7 18446744073709551615]", "Third: [1 0]", "Neg: -32", "Typed: 13", "Len: 5"},
+		// The operand of len is not evaluated.
+		silent: map[string]int{"Len ARITHMETIC_BASE": 1},
+		prints: []string{"Mask: [7 18446744073709551615]", "Third: [1 0]", "Neg: -32", "Typed: 13", "Len: 5"},
 	},
 	{
 		// Package variables, which must get their values in the order they have

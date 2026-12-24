@@ -55,9 +55,13 @@ the per-mutant [`--compile-allowance`](index.md#compile-allowance).
 A site can only become a helper call where Go allows a function call, and where
 the call does what the operator did:
 
-- an operator in a constant the compiler needs while building: a `const`
-  declaration, `iota` arithmetic, the length in an array type, such as the
-  `+` in `[n + 1]int`, or an index in an array or slice literal;
+- an operator in a constant the compiler needs while building, outside any
+  function body: a `const` declaration, `iota` arithmetic, the length in an
+  array type, such as the `+` in `[n + 1]int`, or an index in an array or
+  slice literal. A function's signature is outside its body. Inside a body,
+  Gremlins places the mutant in a second copy of the body, which runs instead
+  when the mutant is switched on. A file with `//line` directives, or a body
+  whose copies would come to more than 256 KiB, gets none;
 - a mutant of a constant that doesn't compile, such as `1` for `-1` beside a
   `case 1`: the per-mutant runner finds it `NOT VIABLE`;
 - an operator in a constant shift count, such as the `-` in `x << (n - 1)`
@@ -130,6 +134,9 @@ Both have `not_reached` as their `reason` in the [JSON report](index.md#output).
 A mutant with tests in several packages is `LIVED` once one package's tests
 reach it and none fails. A timeout, a crash or a run over the memory limit
 keeps its own status, whether or not the code ran.
+
+A constant the compiler needs, such as an array length, runs nowhere of its own:
+its mutant is reached when the function around it runs.
 
 These statuses count as they always do: a `NOT COVERED` mutant lowers mutator
 coverage instead of test efficacy, and an `ERRORED` one counts toward neither.

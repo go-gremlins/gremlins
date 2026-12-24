@@ -62,6 +62,11 @@ func TestRewritePackageDropsWhatDoesNotCompile(t *testing.T) {
 			dropped: []string{"INVERT_NEGATIVES: invalid argument: index 5 out of bounds", "ARITHMETIC_BASE: invalid argument: index 5 out of bounds"},
 			placed:  []string{"ARITHMETIC_BASE"},
 		},
+		"one_of_two_in_a_body": {
+			body:    "const k = 4 | 1\nconst q = 8 / k\nreturn q",
+			dropped: []string{"INVERT_BITWISE: invalid operation: division by zero"},
+			placed:  []string{"ARITHMETIC_BASE"},
+		},
 		"one_of_two_at_an_operator": {
 			body:    "var a [1]int\nif 2 >= 1 {\n\treturn a[0]\n}\nreturn x * 0",
 			dropped: []string{"ARITHMETIC_BASE: invalid operation: division by zero"},

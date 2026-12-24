@@ -112,6 +112,8 @@ because they take minutes on Windows. For those to work:
   can't, because it changes nothing, goes in the fixture's `silent` list.
 - Functions keep no state between calls, and end under every mutant. A loop that a mutant could run forever needs a second
   condition.
+- A function that can't take any value, such as one that makes a slice of `n` elements, goes in the fixture's `noFuzz`
+  list with the reason.
 
 ### If the fuzz job fails
 

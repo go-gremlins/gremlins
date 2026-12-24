@@ -218,7 +218,8 @@ func TestNewRewriter(t *testing.T) {
 		"add_generic_int_of_mul": {src: "func f[T ~int | ~uint](a, b, c T) T { return a*b + c }", tok: token.ADD, muts: []mutator.Type{ab}, want: "_zzADD(1, a*b, c)"},
 		"mul_float_in_quo":       {src: "func f(x, y, z float64) float64 { return x * y / z }", tok: token.MUL, muts: []mutator.Type{ab}, refusal: "floating-point *"},
 		"neg_float_alone":        {src: "func f(x, y float64) float64 { return -(x / y) }", tok: token.SUB, muts: []mutator.Type{ab}, want: "_zzNEG(1, 0, (x / y))"},
-		"add_in_array_len":       {src: "func f(rows [3][4]int, i int) int { var b [len(rows[i+1])]byte; return len(b) }", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "inside a constant expression"},
+		"add_in_array_len":       {src: "func f(rows [3][4]int, i int) int { var b [len(rows[i+1])]byte; return len(b) }", tok: token.ADD, muts: []mutator.Type{ab}, want: "if _zzActive == 1 { _zzReached(); /*line :3:36*/ var b [len(rows[((i) - (1))])]byte; return len(b)  }; /*line :3:36*/"},
+		"add_in_array_len_var":   {src: "var rows [3][4]int\nvar i int\nvar b [len(rows[i+1])]byte", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "inside a constant expression"},
 		"nested_outer":           {src: "func f(a, b, c int) bool { return a+b < c }", tok: token.LSS, muts: []mutator.Type{cb}, want: "_zzLSS(1, 0, a+b, c)"},
 	}
 	runRewriterCases(t, cases)
@@ -297,6 +298,9 @@ func TestNewRewriterConstants(t *testing.T) {
 	ab := mutator.ArithmeticBase
 	cn := mutator.ConditionalsNegation
 	ib := mutator.InvertBitwise
+	body := func(size int) string {
+		return "const c = 1 + 2; return `" + strings.Repeat("a", size-len("const c = 1 + 2; return ``")) + "`"
+	}
 	runRewriterCases(t, map[string]rewriterCase{
 		"typed":            {src: "import \"time\"\nfunc f() time.Duration { return 2 * time.Second }", tok: token.MUL, muts: []mutator.Type{ab}, want: "_zzConst(1, 2 * time.Second, ((2) / (time.Second)))"},
 		"context":          {src: "func f() uint8 { return 6 / 2 }", tok: token.QUO, muts: []mutator.Type{ab}, want: "_zzConst[uint8](1, 6 / 2, ((6) * (2)))"},
@@ -310,6 +314,15 @@ func TestNewRewriterConstants(t *testing.T) {
 		"map_key":          {src: "var m = map[int]int{1 + 2: 3}", tok: token.ADD, muts: []mutator.Type{ab}, want: "_zzConst[int](1, 1 + 2, ((1) - (2)))"},
 		"in_len":           {src: "func f(x int) int { return len([1]int{x + 1}) }", tok: token.ADD, muts: []mutator.Type{ab}, want: "_zzConst(1, len([1]int{x + 1}), len([1]int{((x) - (1))}))"},
 		"statement_in_len": {src: "func f(x int) int { return len([1]func(){func() { x++ }}) }", tok: token.INC, muts: []mutator.Type{mutator.IncrementDecrement}, refusal: "inside a constant"},
+		"local_const":      {src: "func f(x int) int { const c = 1 + 2; return x * c }", tok: token.ADD, muts: []mutator.Type{ab}, want: "if _zzActive == 1 { _zzReached(); /*line :3:20*/ const c = ((1) - (2)); return x * c  }; /*line :3:20*/"},
+		"local_length":     {src: "func f() {\n\tvar a [-1 + 2]int\n\t_ = a // end\n}", tok: token.ADD, muts: []mutator.Type{ab}, want: "if _zzActive == 1 { _zzReached(); /*line :3:11*/\n\tvar a [((-1) - (2))]int\n\t_ = a // end\n; return }; /*line :3:11*/"},
+		"local_const_id":   {src: "func f() { const c = 1 + 2 }", tok: token.ADD, muts: []mutator.Type{mutator.ConditionalsBoundary}, refusal: "no form for"},
+		"line_directive":   {src: "func f() {\n//line x.y:7\nconst c = 1 + 2\n}", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "constant +"},
+		"line_directive_2": {src: "func f() { const c = /*line x.y:7:1*/ 1 + 2 }", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "constant +"},
+		"big_body":         {src: "func f() string {" + body(256<<10+1) + "}", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "1 copies of a function body"},
+		"largest_body":     {src: "func f() string {" + body(256<<10) + "}", tok: token.ADD, muts: []mutator.Type{ab}, want: "if _zzActive == 1 { _zzReached(); /*line :3:18*/" + strings.Replace(body(256<<10), "1 + 2", "((1) - (2))", 1) + " }; /*line :3:18*/"},
+		"local_lines":      {src: "func f() {\n\tconst c = 1 +\n\t\t(2 +\n\t\t\t3)\n}", tok: token.ADD, muts: []mutator.Type{ab}, want: "if _zzActive == 1 { _zzReached(); /*line :3:11*/\n\tconst c = (\n(1) - ((2 +\n\t\t\t3)))\n; return }; /*line :3:11*/"},
+		"param_length":     {src: "func f(a [1 + 2]int) {}", tok: token.ADD, muts: []mutator.Type{ab}, refusal: "constant +"},
 		"slice_value":      {src: "func f() []int { return []int{0: 1 + 2} }", tok: token.ADD, muts: []mutator.Type{ab}, want: "_zzConst[int](1, 1 + 2, ((1) - (2)))"},
 		"map_key_call":     {src: "func f(g func(int) int) any { return map[int]int{g(1 + 2): 0} }", tok: token.ADD, muts: []mutator.Type{ab}, want: "_zzConst[int](1, 1 + 2, ((1) - (2)))"},
 		"any_conversion":   {src: "func f() any { return any(1 + 2) }", tok: token.ADD, muts: []mutator.Type{ab}, want: "_zzConst[int](1, 1 + 2, ((1) - (2)))"},
@@ -323,17 +336,38 @@ func TestNewRewriterConstants(t *testing.T) {
 }
 
 // TestGroupConstantSites gathers the sites of one constant into the place of
-// its first, and leaves the others.
+// its first, those of constants the compiler needs by function body, and leaves
+// the others.
 func TestGroupConstantSites(t *testing.T) {
 	t.Parallel()
-	src := []byte("package p\n\nfunc f(x int) (int, int) { return x + (2*3 - 1), x - 4/2 }\n\nconst c = 1 + 2\n")
-	f, info := typeCheck(t, token.NewFileSet(), "p.go", src)
+	src := []byte("package p\n\nfunc f(x int) (int, int) { return x + (2*3 - 1), x - 4/2 }\n\nconst c = 1 + 2\n\n" +
+		"func g() {\n\tconst a = 1 + 2\n\tvar b [2 * 3]int\n\t_, _ = b, func() { const d = 5 % 3 }\n\t_ = []int{3 - 1: 0}\n}\n")
+	fset := token.NewFileSet()
+	f, info := typeCheck(t, fset, "p.go", src)
 	var got []string
-	for _, s := range discoverGrouped(f, info) {
+	for _, s := range discoverGrouped(fset, f, info) {
 		got = append(got, fmt.Sprintf("%s %d %d", s.Tok, len(s.Members), len(s.Muts)))
 	}
-	if want := []string{"+ 0 1", "ILLEGAL 2 3", "- 0 2", "ILLEGAL 1 1", "+ 0 1"}; !slices.Equal(got, want) {
+	if want := []string{"+ 0 1", "ILLEGAL 2 3", "- 0 2", "ILLEGAL 1 1", "+ 0 1", "ILLEGAL 3 4", "ILLEGAL 1 1"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// TestRenderCopiesBeforeATouchingStatement checks that the copies of a body
+// whose first statement touches its brace go before that statement's site, and
+// not inside it.
+func TestRenderCopiesBeforeATouchingStatement(t *testing.T) {
+	t.Parallel()
+	src := []byte("package p\n\nfunc f(x int) int {x++; const n = 1 + 1; return x + n}\n")
+	fset := token.NewFileSet()
+	f, info := typeCheck(t, fset, "p.go", src)
+	rw := schemata.NewRewriter(info, []*ast.File{f}, testPrefix, &schemata.HelperSet{})
+	out, errs := schemata.Render(fset, fset.File(f.Pos()), src, discoverGrouped(fset, f, info), rw)
+	if len(errs) > 0 {
+		t.Errorf("not placed: %v", errs)
+	}
+	if want := "func f(x int) int {if _zzActive == "; !strings.Contains(string(out), want) {
+		t.Errorf("got %s, want %q in it", out, want)
 	}
 }
 
@@ -387,7 +421,7 @@ func runRewriterCases(t *testing.T, cases map[string]rewriterCase) {
 			if tc.noFiles {
 				files = nil
 			}
-			site = schemata.GroupConstantSites(info, files, []schemata.Site{site})[0]
+			site = schemata.GroupConstantSites(fset, info, files, []schemata.Site{site})[0]
 			got, err := schemata.NewRewriter(info, files, testPrefix, &schemata.HelperSet{})(site, inner)
 			if tc.want == "" {
 				if !errors.Is(err, schemata.ErrUnsupported) || !strings.Contains(err.Error(), tc.refusal) {
@@ -461,7 +495,7 @@ func TestNewRewriterRefusesMutantIDZero(t *testing.T) {
 			src := []byte("package p\n\nfunc f(a, b int) int { return " + sum + " }\n")
 			fset := token.NewFileSet()
 			f, info := typeCheck(t, fset, "p.go", src)
-			sites := discoverGrouped(f, info)
+			sites := discoverGrouped(fset, f, info)
 			for _, s := range slices.Concat(sites, sites[0].Members) {
 				for i := range s.Muts {
 					s.Muts[i].ID = 0
@@ -498,7 +532,7 @@ func TestNewRewriterAfterKeyword(t *testing.T) {
 	src := []byte("package A\nfunc X2z() {\na :=1\n  if+a !=000{ }} ")
 	fset := token.NewFileSet()
 	f, info := typeCheck(t, fset, "p.go", src)
-	sites := discoverGrouped(f, info)
+	sites := discoverGrouped(fset, f, info)
 	h := &schemata.HelperSet{}
 	out, errs := schemata.Render(fset, fset.File(f.Pos()), src, sites, schemata.NewRewriter(info, []*ast.File{f}, testPrefix, h))
 	if len(errs) != 0 {
