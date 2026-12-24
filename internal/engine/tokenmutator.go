@@ -462,6 +462,7 @@ func (m *TokenMutator) Change() mutator.Change {
 	edits := m.swapEdits(m.source)
 	from, to := edits[0].from, edits[len(edits)-1].to
 	mutated := applyEdits(m.source, edits)
+	tok := m.tokenNode.Tok()
 
 	return mutator.Change{
 		File:   m.sourceFile(),
@@ -469,6 +470,8 @@ func (m *TokenMutator) Change() mutator.Change {
 		From:   from,
 		To:     to,
 		Text:   string(mutated[from : len(mutated)-(len(m.source)-to)]),
+		Old:    tok,
+		New:    tokenMutations[m.Type()][tok],
 	}
 }
 

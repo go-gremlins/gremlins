@@ -223,6 +223,7 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 	}
 	res.Elapsed = time.Since(start)
 	res.Module = mu.module.Name
+	res.Root = mu.module.Root
 	res.CallingDir = mu.module.CallingDir
 
 	return res

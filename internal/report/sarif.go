@@ -1,0 +1,118 @@
+/*
+ * Copyright 2026 The Gremlins Authors
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
+ */
+
+package report
+
+import (
+	"cmp"
+	"fmt"
+	"net/url"
+	"path/filepath"
+	"slices"
+
+	"github.com/go-gremlins/gremlins/internal/diff"
+	"github.com/go-gremlins/gremlins/internal/mutator"
+)
+
+const mutationDocs = "https://gremlins.dev/latest/usage/mutations/"
+
+// sarifRules describes each mutator, with the name of its page in the docs.
+var sarifRules = map[mutator.Type]struct{ page, title, change string }{
+	mutator.ArithmeticBase:           {"arithmetic_base", "Arithmetic base", "Replaces an arithmetic operator with another, such as + with -."},
+	mutator.ConditionalsBoundary:     {"conditionals_boundary", "Conditionals boundary", "Moves the boundary of a comparison, such as > to >=."},
+	mutator.ConditionalsNegation:     {"conditionals_negation", "Conditionals negation", "Negates a comparison, such as == to !=."},
+	mutator.IncrementDecrement:       {"increment_decrement", "Increment decrement", "Swaps ++ and --."},
+	mutator.InvertAssignments:        {"invert_assignments", "Invert assignments", "Replaces an arithmetic assignment with another, such as += with -=."},
+	mutator.InvertBitwise:            {"invert_bitwise", "Invert bitwise", "Replaces a bitwise operator with another, such as & with |."},
+	mutator.InvertBitwiseAssignments: {"invert_bitwise_assignments", "Invert bitwise assignments", "Replaces a bitwise assignment with another, such as &= with |=."},
+	mutator.InvertLogical:            {"invert_logical", "Invert logical operators", "Swaps && and ||."},
+	mutator.InvertLoopControl:        {"invert_loop", "Invert loop control", "Swaps break and continue."},
+	mutator.InvertNegatives:          {"invert_negatives", "Invert negatives", "Replaces a minus sign with a plus, such as -x with +x."},
+	mutator.RemoveSelfAssignments:    {"remove_self_assignments", "Remove self-assignments", "Drops the operation from an assignment, such as += to =."},
+}
+
+type sarifObject map[string]any
+
+func sarifText(text string) sarifObject {
+	return sarifObject{"text": text}
+}
+
+// sarifReport is the run's LIVED mutants in the SARIF format.
+func (r *reportStatus) sarifReport() sarifObject {
+	rules := make([]sarifObject, 0, len(mutator.Types))
+	for _, mt := range mutator.Types {
+		rules = append(rules, sarifRule(mt))
+	}
+	// Code scanning reads paths from the root of the repository. Outside one,
+	// they start at the module root.
+	dir, _ := diff.RepoDir(r.results.Root)
+	dir = filepath.Join(dir, r.results.CallingDir)
+	// The workers finish the mutants in another order in each run.
+	mutants := slices.SortedFunc(slices.Values(r.results.Mutants), func(a, b mutator.Mutator) int { return cmp.Compare(a.ID(), b.ID()) })
+	survivors := []sarifObject{}
+	for _, m := range mutants {
+		if m.Status() == mutator.Lived {
+			survivors = append(survivors, sarifResult(dir, m))
+		}
+	}
+
+	return sarifObject{
+		"$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+		"version": "2.1.0",
+		"runs": []sarifObject{{
+			"tool":       sarifObject{"driver": sarifObject{"name": "Gremlins", "rules": rules}},
+			"columnKind": "utf16CodeUnits",
+			"results":    survivors,
+		}},
+	}
+}
+
+func sarifRule(mt mutator.Type) sarifObject {
+	const help = "The tests pass with this change. Add one that fails with it."
+	rule := sarifRules[mt]
+	link := mutationDocs + rule.page + "/"
+
+	return sarifObject{
+		"id":               mt.String(),
+		"shortDescription": sarifText(rule.title),
+		"fullDescription":  sarifText(rule.change),
+		"helpUri":          link,
+		"help": sarifObject{
+			"text":     fmt.Sprintf("%s See %s", help, link),
+			"markdown": fmt.Sprintf("%s See [%s](%s).", help, rule.title, link),
+		},
+	}
+}
+
+func sarifResult(dir string, m mutator.Mutator) sarifObject {
+	change := m.Change()
+	// An offset is the one in the file, whatever a //line directive says.
+	start := elementsPosition(change.Source, m.Position().Offset)
+	uri := url.URL{Path: filepath.ToSlash(filepath.Join(dir, change.File))}
+
+	return sarifObject{
+		"ruleId":              m.Type().String(),
+		"message":             sarifText(fmt.Sprintf("Tests passed after changing %s to %s.", change.Old, change.New)),
+		"partialFingerprints": sarifObject{"primaryLocationLineHash": m.ID()},
+		"locations": []sarifObject{{"physicalLocation": sarifObject{
+			"artifactLocation": sarifObject{"uri": uri.String()},
+			"region": sarifObject{
+				"startLine": start.Line, "startColumn": start.Column,
+				"endLine": start.Line, "endColumn": start.Column + len(change.Old.String()),
+			},
+		}}},
+	}
+}

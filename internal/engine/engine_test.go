@@ -543,6 +543,9 @@ func TestMutations(t *testing.T) {
 			if res.Module != expectedModule {
 				t.Errorf("expected module to be %q, got %q", expectedModule, res.Module)
 			}
+			if res.Root != mod.Root {
+				t.Errorf("expected root to be %q, got %q", mod.Root, res.Root)
+			}
 
 			if tc.token == token.ILLEGAL {
 				if len(got) != 0 {

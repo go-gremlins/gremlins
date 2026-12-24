@@ -34,6 +34,7 @@ const (
 	formatJSONL    = "jsonl"
 	formatElements = "elements"
 	formatHTML     = "html"
+	formatSARIF    = "sarif"
 )
 
 // CheckSplitFormat fails when --output is in a format the reports of a split run
@@ -55,7 +56,7 @@ func CheckSplitFormat() error {
 // without it the one the file's extension names, JSON for any other.
 func OutputFormat() (string, error) {
 	switch f := configuration.Get[string](configuration.UnleashOutputFormatKey); f {
-	case formatJSON, formatJSONL, formatElements, formatHTML:
+	case formatJSON, formatJSONL, formatElements, formatHTML, formatSARIF:
 		return f, nil
 	case "":
 		switch filepath.Ext(configuration.Get[string](configuration.UnleashOutputKey)) {
@@ -63,11 +64,13 @@ func OutputFormat() (string, error) {
 			return formatJSONL, nil
 		case ".html", ".htm":
 			return formatHTML, nil
+		case ".sarif":
+			return formatSARIF, nil
 		default:
 			return formatJSON, nil
 		}
 	default:
-		return "", fmt.Errorf("--output-format: unknown format %q, want json, jsonl, elements or html", f)
+		return "", fmt.Errorf("--output-format: unknown format %q, want json, jsonl, elements, html or sarif", f)
 	}
 }
 

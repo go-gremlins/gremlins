@@ -102,9 +102,9 @@ func NullRunFailed(reason string) bool {
 // when its package's rewritten files cannot be written, or when the build or
 // the second null run of a package testPkgs names for it fails. A netted
 // mutant has a reason and an error log line (a warning when the null run
-// failed, information when the rewrite does not support the site) carrying the
-// reason's first line, cut to 200 bytes; a reason the line cuts is logged whole
-// once per package.
+// failed, information when the rewrite does not support the site or the mutant
+// does not compile) carrying the reason's first line, cut to 200 bytes; a
+// reason the line cuts is logged whole once per package.
 // Every mutant of runnable ends in exactly one of Placed and Netted. Prepare
 // writes nothing outside workDir, which the caller removes. A relative
 // mod.Root is taken from the working directory. The error is the context's,
@@ -199,7 +199,7 @@ func prepare(ctx context.Context, mod gomodule.GoModule, workDir, tags string, r
 // fallback that points at something broken is an error.
 func fallbackLog(reason string) func(string, ...any) {
 	switch {
-	case strings.HasPrefix(reason, ErrUnsupported.Error()):
+	case strings.HasPrefix(reason, ErrUnsupported.Error()), strings.HasPrefix(reason, errNotViable.Error()):
 		return log.Infof
 	case NullRunFailed(reason):
 		// These tests pass without the schema build.

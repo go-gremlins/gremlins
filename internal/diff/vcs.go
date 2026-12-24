@@ -31,6 +31,17 @@ func findRepo(dir string) (repo, error) {
 	}
 }
 
+// RepoDir returns dir as a path from the root of the git or jj repository that
+// holds it.
+func RepoDir(dir string) (string, error) {
+	r, err := findRepo(dir)
+	if err != nil {
+		return "", err
+	}
+
+	return filepath.Rel(r.root, dir)
+}
+
 func isDir(path string) bool {
 	info, err := os.Stat(path)
 
