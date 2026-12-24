@@ -210,6 +210,10 @@ func TestRunBeside(t *testing.T) {
 			if !strings.Contains(out.String(), tc.wantLog) {
 				t.Errorf("want %q in the log, got %q", tc.wantLog, out.String())
 			}
+			// Reading GOFLAGS is all it needs then.
+			if tc.wantTested == nil && len(calls) != 1 {
+				t.Errorf("want nothing listed or tested, got %v", calls)
+			}
 			if got.Partial != tc.wantPartial {
 				t.Errorf("Partial = %v, want %v", got.Partial, tc.wantPartial)
 			}
