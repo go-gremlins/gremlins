@@ -64,9 +64,13 @@ const minGoVersion = "go1.21"
 type rewriterFactory func(info *types.Info, files []*ast.File, prefix string, h *HelperSet) Rewriter
 
 // HelperFileName is the name of the helper file generated into a package
-// whose identifier prefix is prefix.
+// whose identifier prefix is prefix. The compiler must get that file first, and
+// the go command sorts them by name: a package variable whose value needs a
+// helper would otherwise wait for the helper's own variables, and get its value
+// after others that the source puts behind it. Only a file such as 0-a.go or
+// 0,a.go would still sort before it.
 func HelperFileName(prefix string) string {
-	return "zz_" + prefix + "_schema.go"
+	return "0-" + prefix + "_schema.go"
 }
 
 // RewritePackage renders every file of pkg holding one of sites, adds the
@@ -80,8 +84,9 @@ func HelperFileName(prefix string) string {
 // innermost placed site whose rendered text contains it; those sites are
 // dropped and the package rendered again from its original source, until it
 // type-checks. A type error inside no placed site drops every site of the
-// package with ErrUnattributable. Every input site ends in exactly one of
-// placed and dropped. When no site is placed, files is empty. The
+// package with ErrUnattributable. Every input mutant ends in exactly one of
+// placed and dropped: those of one constant expression at one site (see
+// GroupConstantSites), and one that does not compile at a site of its own. When no site is placed, files is empty. The
 // type-checks load packages under ctx; once it ends, every site still placed
 // is dropped.
 func RewritePackage(ctx context.Context, pkg *packages.Package, sites []Site, tags string) (map[string][]byte, []Site, []SiteError) {
@@ -112,7 +117,10 @@ func rewritePackage(ctx context.Context, pkg *packages.Package, sites []Site, ta
 		return nil, nil, dropAll(nil, sites, fmt.Errorf("schemata: %s already exists", helperPath))
 	}
 
+	sites, notViable := dropNotViable(ctx, pkg, sites)
+	sites = GroupConstantSites(pkg.TypesInfo, pkg.Syntax, sites)
 	files, dropped := groupSites(pkg, sites)
+	dropped = append(notViable, dropped...)
 	// Every round drops a site, and a site dropped for a type error is
 	// restored at most once (see restoreChildren): twice the work.
 	rounds := 2 * len(sites)
@@ -364,7 +372,7 @@ func typeCheck(ctx context.Context, dir string, overlay map[string][]byte, tags 
 		Dir:        dir,
 		Tests:      true,
 		Overlay:    overlay,
-		BuildFlags: []string{"-tags=" + tags},
+		BuildFlags: append(NoListCoverage(), "-tags="+tags),
 	}
 	pkgs, err := packages.Load(cfg, ".")
 	if err != nil {

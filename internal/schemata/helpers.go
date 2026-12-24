@@ -133,6 +133,16 @@ func {{.}}Xor[B ~bool](id int, b B) B {
 	return b
 }
 `),
+	def("Const", true, nil, nil, `
+// {{.}}Const is a constant expression's value, c, or m with its mutant active.
+func {{.}}Const[T any](id int, c, m T) T {
+	if {{.}}Active == id {
+		{{.}}Reached()
+		return m
+	}
+	return c
+}
+`),
 	ordered("LSS", "<", "<=", ">="),
 	ordered("LEQ", "<=", "<", ">"),
 	ordered("GTR", ">", ">=", "<="),

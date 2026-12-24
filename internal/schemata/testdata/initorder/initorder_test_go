@@ -1,0 +1,10 @@
+package initorder
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestPrint(t *testing.T) {
+	fmt.Printf("Order: %v\n", Order())
+}

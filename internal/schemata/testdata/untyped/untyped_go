@@ -1,7 +1,7 @@
 package untyped
 
-// Mask is 1<<n - 1 in a uint64 context. With the shift no site, the - is
-// refused: as helper arguments, 1<<n and 1 would both be int.
+// Mask is 1<<n - 1 in a uint64 context, which the helper must be told: as its
+// arguments, 1<<n and 1 would both be int.
 func Mask(n uint) uint64 {
 	var m uint64 = 1<<n - 1
 	return m
@@ -12,7 +12,7 @@ func Third(n uint) uint8 {
 	return 1<<n / 3
 }
 
-// Neg negates a shift of an untyped constant, refused like Mask.
+// Neg negates a shift of an untyped constant.
 func Neg(n uint) int64 {
 	return -(1 << n)
 }
