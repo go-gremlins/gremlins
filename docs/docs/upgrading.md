@@ -66,8 +66,13 @@ These names are deprecated and work until 2.0:
 - **An `--output` file whose name ends in `.jsonl` now holds [JSON Lines](usage/commands/unleash/index.md#output-format)**,
   one line per mutant and a last one for the run, instead of a single JSON object. One whose name ends in `.html` or
   `.htm` now holds a [page](usage/commands/unleash/index.md#html), and one in `.sarif` a
-  [SARIF report](usage/commands/unleash/index.md#sarif). To keep the JSON report under such a name, pass
-  `--output-format json`.
+  [SARIF report](usage/commands/unleash/index.md#sarif). To keep the JSON report under such a name, put its
+  type before it: `-o json=report.jsonl`.
+- **An [`--output`](usage/commands/unleash/index.md#output) file with a `=` in its name needs a path.** The text before
+  the `=` is now the type of the report, so `-o a=b.json` stops with exit code 1. Write `-o ./a=b.json`.
+- **`unleash.output` in the `config` of the [JSON report](usage/commands/unleash/index.md#output) is now a list**, since
+  a run can write several reports. Each entry has its type and its path, such as `json=/path/to/report.json`. It used to
+  be the path alone.
 - **A run whose unmutated tests fail now writes a report.** It used to leave none. The report has no mutants, its
   `baseline.status` is `failed` and its `verdict` doesn't pass; the exit code is still 1. A script that took a missing
   report to mean red tests must read `baseline.status` instead. The `sarif`, `html` and `elements` formats write none.
