@@ -150,7 +150,7 @@ func longExplainer() string {
 func exitCodesHelp() string {
 	return "\nExit codes:\n" +
 		"    0  the run passed, or no mutant was in scope, so nothing was tested; with --mutant, every mutant was KILLED; with --shard, whatever the scores\n" +
-		"    1  Gremlins could not run: an invalid flag or configuration, no Go module, a failed coverage run, or a --mutant ID that matches no mutant or several\n" +
+		"    1  Gremlins could not run: an invalid flag or configuration, no Go module, an -overlay in GOFLAGS, a failed coverage run, or a --mutant ID that matches no mutant or several\n" +
 		execution.Explain() +
 		"  130  the run was interrupted by SIGINT or SIGTERM\n"
 }
@@ -218,15 +218,18 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if err := resolveCacheDir(mod.Root); err != nil {
 			return err
 		}
+		env, tree, err := origin(mod.Root, share)
+		if err != nil {
+			return err
+		}
+		if err := checkOverlay(env.GoFlags); err != nil {
+			return err
+		}
 		prefixes, err := mutantPrefixes()
 		if err != nil {
 			return err
 		}
 		mod, sel, err := selectMutants(mod, prefixes)
-		if err != nil {
-			return err
-		}
-		env, tree, err := origin(mod.Root, share)
 		if err != nil {
 			return err
 		}

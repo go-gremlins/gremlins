@@ -1779,3 +1779,45 @@ func TestSelectMutantsReportsAnUnreadableRoot(t *testing.T) {
 		t.Errorf("want an error listing the mutants, got %v", err)
 	}
 }
+
+// Its mutants would be tested without the overlay, and a dry run would list
+// those of files that aren't the ones built.
+func TestUnleashRefusesAnOverlayInGOFLAGS(t *testing.T) {
+	overlay := filepath.Join(t.TempDir(), "overlay.json")
+	if err := os.WriteFile(overlay, []byte(`{"Replace":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tests := map[string]struct {
+		key   string
+		value any
+	}{
+		"a run":     {key: configuration.UnleashDryRunKey, value: false},
+		"a dry run": {key: configuration.UnleashDryRunKey, value: true},
+		// An ID that only the overlay's source has would otherwise match nothing.
+		"a mutant": {key: configuration.UnleashMutantKey, value: "a.go:Big:CONDITIONALS_BOUNDARY#1"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com\n\ngo 1.22\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("GOFLAGS", "-overlay="+overlay)
+			t.Chdir(dir)
+			viper.Set(tt.key, tt.value)
+			defer viper.Reset()
+			out := &bytes.Buffer{}
+			log.Init(out, out)
+			defer log.Reset()
+
+			err := runUnleash(context.Background())(nil, []string{dir})
+
+			if err == nil || !strings.Contains(err.Error(), "GOFLAGS has an -overlay") {
+				t.Errorf("want the overlay refused, got %v", err)
+			}
+			if strings.Contains(out.String(), "Gathering coverage") {
+				t.Errorf("want it refused before the coverage run, got %q", out)
+			}
+		})
+	}
+}

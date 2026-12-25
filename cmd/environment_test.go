@@ -85,3 +85,31 @@ func TestEnvironmentNeedsTheGoCommand(t *testing.T) {
 		t.Errorf("want the go command's failure, got %v", err)
 	}
 }
+
+func TestCheckOverlay(t *testing.T) {
+	const want = "GOFLAGS has an -overlay, which Gremlins can't apply to the mutants it tests: remove it from GOFLAGS"
+	tests := map[string]struct {
+		goFlags string
+		refused bool
+	}{
+		"none":          {goFlags: "-short -tags=overlay"},
+		"an overlay":    {goFlags: "-short -overlay=/o.json", refused: true},
+		"two dashes":    {goFlags: "--overlay=/o.json", refused: true},
+		"a quoted path": {goFlags: "'-overlay=/a b/o.json'", refused: true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			err := checkOverlay(tt.goFlags)
+			if !tt.refused {
+				if err != nil {
+					t.Errorf("want no error, got %v", err)
+				}
+
+				return
+			}
+			if err == nil || err.Error() != want {
+				t.Errorf("want %q, got %v", want, err)
+			}
+		})
+	}
+}

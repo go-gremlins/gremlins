@@ -79,6 +79,8 @@ These names are deprecated and work until 2.0:
 - **A [saved coverage profile](usage/commands/unleash/index.md#coverage-profile-out) is refused when `GOFLAGS`
   differs**, as it already was with other `--tags`. A profile saved by an earlier version doesn't record `GOFLAGS`, so
   it's refused too: gather it again.
+- **An `-overlay` in `GOFLAGS` stops the run with exit code 1**, with `--dry-run` too. The mutants used to be tested
+  without the overlay, so their statuses could be wrong. Remove it from `GOFLAGS` to run Gremlins.
 - **An unknown letter in [`--output-statuses`](usage/commands/unleash/index.md#statuses-output) or
   [`--output-diff-statuses`](usage/commands/unleash/index.md#diff-statuses-output) stops the run with exit code 1.** The
   filter used to be ignored, with a note that `--silent` hid. The same goes for `unleash.output-statuses` and

@@ -521,7 +521,7 @@ func TestMain(m *testing.M) {
 
 func runTests(m *testing.M) int {
 	if testing.Short() {
-		return m.Run()
+		return runWithoutGoFlags(m)
 	}
 	dir, err := os.MkdirTemp("", "gremlins-e2e-")
 	if err != nil {
@@ -540,6 +540,15 @@ func runTests(m *testing.M) int {
 
 		return 1
 	}
+
+	return runWithoutGoFlags(m)
+}
+
+// runWithoutGoFlags runs the tests with no GOFLAGS: when Gremlins tests itself
+// with --schemata, it has an -overlay, which the runs they start would refuse.
+// The build of gremlinsBin needs it, to compile the mutated code.
+func runWithoutGoFlags(m *testing.M) int {
+	_ = os.Unsetenv("GOFLAGS")
 
 	return m.Run()
 }
