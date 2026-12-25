@@ -2554,8 +2554,9 @@ report=/path/to/report.json
 </code></pre></div>
 <p><code>mutants-total</code> counts every mutant, whatever its status, and the other
 <code>mutants-*</code> keys, one per status, add up to it.</p>
-<p><code>report</code> is written only when <a href="#output"><code>--output</code></a> is set, and holds the
-absolute path of that file. The lines are written even when a threshold fails
+<p><code>report</code> is the absolute path of the <a href="#output"><code>--output</code></a> file. With several,
+it is the first in <code>json</code> or <code>jsonl</code>, or the first of all when none is. It is
+left out when no report goes to a file. The lines are written even when a threshold fails
 the run, but not when Gremlins fails before reporting or when no mutant is in
 scope. <code>--output</code> and <code>--silent</code> work as they do without this flag.</p>
 <p>With <a href="#shard"><code>--shard</code></a>, the scores and counts are those of that share alone.
@@ -2958,10 +2959,17 @@ can pipe it without a temporary file:</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output<span class="w"> </span>-<span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span><span class="s1">'.files[].mutations[] | select(.status == "LIVED")'</span>
 </code></pre></div>
 <p>To write to a file that is itself named <code>-</code>, give it a path: <code>--output ./-</code>.</p>
-<p>A file whose name ends in <code>.html</code> gets a <a href="#html">page to open in a browser</a>, one whose name ends in <code>.sarif</code> gets a
-<a href="#sarif">SARIF report</a>, and one whose name ends in <code>.jsonl</code> gets <a href="#json-lines">JSON Lines</a>, one line per mutant as it
-finishes. See <a href="#output-format">Output format</a>.</p>
-<p>The output file in JSON format and has the following structure:</p>
+<p>To write several reports in one run, repeat the flag:</p>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>-o<span class="w"> </span>report.json<span class="w"> </span>-o<span class="w"> </span>mutants.sarif<span class="w"> </span>-o<span class="w"> </span><span class="nv">elements</span><span class="o">=</span>mutation.json
+</code></pre></div>
+<p>The file's extension picks the <a href="#output-format">format</a>, or a type before a <code>=</code> names it, as in <code>elements=mutation.json</code>.
+Only one report can go to standard output, and two can't go to the same file. To write to a file
+with a <code>=</code> in its name, give it a path: <code>--output ./a=b.json</code>.</p>
+<p>If one report can't be written, the others still are, and the run exits 1. The <code>verdict</code> in those is still the one of the
+mutants and can say <code>"pass": true</code>, so rely on the <a href="#exit-codes">exit code</a>.</p>
+<p>In the <a href="../../configuration/">configuration file</a>, <code>unleash.output</code> takes one value or a list. The flag replaces that
+list, so <code>--output=</code> writes no report. The <code>GREMLINS_UNLEASH_OUTPUT</code> variable holds one output only.</p>
+<p>The JSON report has the following structure:</p>
 <div class="highlight"><pre><span></span><code><span class="p">{</span>
 <span class="w">  </span><span class="nt">"schema_version"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
 <span class="w">  </span><span class="c1">//(1)</span>
@@ -3116,8 +3124,10 @@ finishes. See <a href="#output-format">Output format</a>.</p>
     because the unmutated tests failed. A run removes the report an earlier run left at the same path before it checks
     its settings, so a missing report always means a failure. So does a <a href="#output-format">JSON Lines</a> report without its
     final <code>run</code> line: that run didn't finish. Only a command line or a configuration file Gremlins cannot read stops it
-    sooner, with exit code 1. A directory as <code>--output</code> stops the run before it starts; a link or a device such as
-    <code>/dev/stdout</code> is written through and never removed.</li>
+    sooner, with exit code 1 and the old reports left in place. An unknown <code>--output</code> type and two outputs with the same
+    file count as such. A directory as <code>--output</code> stops the run before it starts; a link or a device such as
+    <code>/dev/stdout</code> is written through and never removed. When one of several reports can't be written, the run exits 1,
+    but the verdict in the others is still the one of the mutants and can say <code>"pass": true</code>.</li>
 <li>The longest any mutant's tests were allowed, in seconds: the whole run's timeout. A mutant whose packages
     all have their own time from the coverage run gets a shorter one, in <code>timeout_used</code>. See
     <a href="#timeout-coefficient">Timeout coefficient</a>.</li>
@@ -3165,13 +3175,12 @@ finishes. See <a href="#output-format">Output format</a>.</p>
 <p>The JSON output file is not <em>pretty printed</em>; it is optimised for machine reading.</p>
 </div>
 <h3 id="output-format">Output format<a class="headerlink" href="#output-format" title="Permanent link">&para;</a></h3>
-<p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--output-format</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty - by the extension of <code>--output</code></p>
-<p>The format of the <a href="#output"><code>--output</code></a> report. Without this flag the file's extension selects it, and standard output
-gets <code>json</code>.</p>
+<p>The type before the <code>=</code> in <a href="#output"><code>--output</code></a> names the format of the report, as in <code>--output json=report.txt</code>.
+Without a type the file's extension selects it, and standard output gets <code>json</code>.</p>
 <table>
 <thead>
 <tr>
-<th>Format</th>
+<th>Type</th>
 <th>Extension</th>
 <th>What it is</th>
 </tr>
@@ -3207,7 +3216,7 @@ gets <code>json</code>.</p>
 <h4 id="json-lines">JSON Lines<a class="headerlink" href="#json-lines" title="Permanent link">&para;</a></h4>
 <p>With <code>jsonl</code>, Gremlins writes one line for each mutant as soon as it has its final status, so a script or an agent can
 act on the first survivors while the run goes on:</p>
-<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output<span class="w"> </span>-<span class="w"> </span>--output-format<span class="w"> </span>jsonl<span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>-c<span class="w"> </span><span class="s1">'select(.status == "LIVED") | {id, original, mutated}'</span>
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output<span class="w"> </span><span class="nv">jsonl</span><span class="o">=</span>-<span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>-c<span class="w"> </span><span class="s1">'select(.status == "LIVED") | {id, original, mutated}'</span>
 </code></pre></div>
 <p>Each line is a JSON object whose <code>event</code> says what it holds:</p>
 <div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"event"</span><span class="p">:</span><span class="s2">"mutant"</span><span class="p">,</span><span class="nt">"file_name"</span><span class="p">:</span><span class="s2">"myFile.go"</span><span class="p">,</span><span class="nt">"id"</span><span class="p">:</span><span class="s2">"myFile.go:parseArgs:CONDITIONALS_NEGATION#1"</span><span class="p">,</span><span class="nt">"status"</span><span class="p">:</span><span class="s2">"LIVED"</span><span class="p">}</span>
@@ -3252,7 +3261,7 @@ which other mutation testing tools use too, and its scores are that project's, n
 a timed-out mutant as detected and a NOT COVERED one as undetected, while <a href="#threshold-efficacy">test efficacy</a> leaves
 both out. Its colors change at 60 and 80, whatever the thresholds of the run.</p>
 <h4 id="mutation-testing-elements">mutation-testing-elements<a class="headerlink" href="#mutation-testing-elements" title="Permanent link">&para;</a></h4>
-<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output<span class="w"> </span>mutation.json<span class="w"> </span>--output-format<span class="w"> </span>elements
+<div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--output<span class="w"> </span><span class="nv">elements</span><span class="o">=</span>mutation.json
 </code></pre></div>
 <p>The data behind the HTML page, in the
 <a href="https://github.com/stryker-mutator/mutation-testing-elements/tree/master/packages/report-schema">JSON format</a> that
@@ -3388,7 +3397,8 @@ edit moves only the mutants whose ID it changes.</p>
 <p>A shard sees too few mutants to be judged, so it exits 0 whatever its scores and the statuses in
 <a href="#fail-on"><code>--fail-on</code></a>. Once every shard is done, <a href="../merge/"><code>gremlins merge</code></a> combines their reports into the
 report of the whole run, checks the thresholds the shards were given and exits with the run's code. A shard therefore
-needs <a href="#output"><code>--output</code></a>, except in a <a href="#dry-run">dry run</a>. It can't be combined with <a href="#mutant"><code>--mutant</code></a>.</p>
+needs <a href="#output"><code>--output</code></a>, except in a <a href="#dry-run">dry run</a>, and can write only <code>json</code> and <code>jsonl</code>. It can't be
+combined with <a href="#mutant"><code>--mutant</code></a>.</p>
 <p><code>--shard</code> is a flag only: the configuration file and the environment can't set it, because a run that is always a shard
 would always pass.</p>
 <p>Each shard gathers coverage and builds the test map for itself. See

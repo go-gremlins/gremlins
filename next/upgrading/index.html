@@ -2057,8 +2057,13 @@ release. A run that uses it prints a warning on the standard error that names th
 <li><strong>An <code>--output</code> file whose name ends in <code>.jsonl</code> now holds <a href="../usage/commands/unleash/#output-format">JSON Lines</a></strong>,
   one line per mutant and a last one for the run, instead of a single JSON object. One whose name ends in <code>.html</code> or
   <code>.htm</code> now holds a <a href="../usage/commands/unleash/#html">page</a>, and one in <code>.sarif</code> a
-  <a href="../usage/commands/unleash/#sarif">SARIF report</a>. To keep the JSON report under such a name, pass
-  <code>--output-format json</code>.</li>
+  <a href="../usage/commands/unleash/#sarif">SARIF report</a>. To keep the JSON report under such a name, put its
+  type before it: <code>-o json=report.jsonl</code>.</li>
+<li><strong>An <a href="../usage/commands/unleash/#output"><code>--output</code></a> file with a <code>=</code> in its name needs a path.</strong> The text before
+  the <code>=</code> is now the type of the report, so <code>-o a=b.json</code> stops with exit code 1. Write <code>-o ./a=b.json</code>.</li>
+<li><strong><code>unleash.output</code> in the <code>config</code> of the <a href="../usage/commands/unleash/#output">JSON report</a> is now a list</strong>, since
+  a run can write several reports. Each entry has its type and its path, such as <code>json=/path/to/report.json</code>. It used to
+  be the path alone.</li>
 <li><strong>A run whose unmutated tests fail now writes a report.</strong> It used to leave none. The report has no mutants, its
   <code>baseline.status</code> is <code>failed</code> and its <code>verdict</code> doesn't pass; the exit code is still 1. A script that took a missing
   report to mean red tests must read <code>baseline.status</code> instead. The <code>sarif</code>, <code>html</code> and <code>elements</code> formats write none.</li>
