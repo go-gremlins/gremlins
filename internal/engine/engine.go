@@ -413,6 +413,46 @@ func nonValueIdents(node ast.Node) []*ast.Ident {
 		return []*ast.Ident{n.Sel}
 	case *ast.Field:
 		return n.Names
+	case *ast.FuncDecl:
+		return []*ast.Ident{n.Name}
+	case *ast.CompositeLit:
+		return nonValueKeys(n)
+	default:
+		return nil
+	}
+}
+
+// nonValueKeys returns the true or false keys of lit that FLIP_BOOLEANS must
+// leave alone: the field names of a struct literal (a named type, which may
+// also be a map, is skipped as a whole), and the keys of a map literal whose
+// flip would repeat another key, which Go rejects.
+func nonValueKeys(lit *ast.CompositeLit) []*ast.Ident {
+	var keys []*ast.Ident
+	for _, el := range lit.Elts {
+		kv, ok := el.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		if id, ok := kv.Key.(*ast.Ident); ok && (id.Name == "true" || id.Name == "false") {
+			keys = append(keys, id)
+		}
+	}
+	switch lit.Type.(type) {
+	case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr:
+		return keys
+	case *ast.MapType:
+		var skipped []*ast.Ident
+		for _, k := range keys {
+			for _, other := range keys {
+				if other != k && other.Name != k.Name {
+					skipped = append(skipped, k)
+
+					break
+				}
+			}
+		}
+
+		return skipped
 	default:
 		return nil
 	}
@@ -490,7 +530,9 @@ func (mu *Engine) viable(status mutator.Status, pos token.Position, tok token.To
 // arithmetic on strings or on a constant later divided by, an assignment
 // operator on strings, a break or continue moved out of its place, and a shift
 // that overflows a constant or a shift assignment whose count has another type.
-// Every other mutation swaps an operator for one defined on the same operands.
+// Every other mutation swaps an operator for one defined on the same operands,
+// and a flipped boolean always compiles: a key that a flip would repeat in a
+// map literal is not generated (see nonValueKeys).
 func mayNotCompile(mt mutator.Type, tok token.Token) bool {
 	switch mt {
 	case mutator.ArithmeticBase, mutator.InvertAssignments, mutator.InvertLoopControl:

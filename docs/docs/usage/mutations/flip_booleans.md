@@ -36,4 +36,7 @@ with `--flip-booleans` or the `flip-booleans` key of the configuration.
 
 - A literal in a `const` declaration: flipping it would change every use of the constant, which is not what a test of
   one place checks.
-- A field or method named `true` or `false`, and a variable that shadows one: they are not the predeclared constants.
+- A field or method named `true` or `false` (including a method declaration and a key of a struct literal), and a
+  variable that shadows one in the same file: they are not the predeclared constants. A `true` or `false` declared at
+  package level in another file is not detected.
+- A key of a `map[bool]` literal whose flip would repeat another key of the literal, which Go rejects.
