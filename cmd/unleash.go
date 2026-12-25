@@ -192,7 +192,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if configuration.Get[string](configuration.UnleashOutputKey) == report.Stdout {
 			log.InfoToErr()
 		}
-		if err := resolveCIOutput(); err != nil {
+		if err := resolveOutputs(); err != nil {
 			return err
 		}
 		stream, err := report.NewStream()
@@ -321,35 +321,58 @@ func warnDeprecated(fs *pflag.FlagSet, table []configuration.Renamed) {
 	}
 }
 
-// resolveCIOutput makes --ci-output absolute before the coverage run changes
-// directory, and makes its directory, the same way clearOutput does for
-// --output. The file itself is left alone, since it is only appended to.
+// resolveOutputs checks the files the run writes besides --output, which
+// clearOutput checks.
+func resolveOutputs() error {
+	if err := resolveCIOutput(); err != nil {
+		return err
+	}
+
+	return resolveCoverageProfileOut()
+}
+
+// resolveCIOutput checks --ci-output before the run. An existing file is left
+// alone, since it is only appended to.
 func resolveCIOutput() error {
-	output := configuration.Get[string](configuration.UnleashCIOutputKey)
+	return resolveOutputFile(paramCIOutput, configuration.UnleashCIOutputKey)
+}
+
+// resolveCoverageProfileOut checks --coverage-profile-out before the coverage
+// run. An existing profile stays until a green run replaces it.
+func resolveCoverageProfileOut() error {
+	return resolveOutputFile(paramCoverageProfileOut, configuration.UnleashCoverageProfileOutKey)
+}
+
+// resolveOutputFile makes the file that the flag param names under key
+// absolute, before the coverage run changes directory. It refuses a directory,
+// and makes the one the file goes in when the file doesn't exist.
+func resolveOutputFile(param, key string) error {
+	output := configuration.Get[string](key)
 	if output == "" {
 		return nil
 	}
 	abs, err := filepath.Abs(output)
 	if err != nil {
-		return fmt.Errorf("cannot resolve --%s: %w", paramCIOutput, err)
+		return fmt.Errorf("cannot resolve --%s: %w", param, err)
 	}
-	configuration.Set(configuration.UnleashCIOutputKey, abs)
+	configuration.Set(key, abs)
 	info, err := os.Stat(abs)
 	if errors.Is(err, fs.ErrNotExist) {
-		return makeOutputDir(paramCIOutput, abs)
+		return makeOutputDir(param, abs)
 	}
 	if err != nil {
-		return fmt.Errorf("cannot read --%s: %w", paramCIOutput, err)
+		return fmt.Errorf("cannot read --%s: %w", param, err)
 	}
 	if info.IsDir() {
-		return fmt.Errorf("--%s %s is a directory: name the file to append to", paramCIOutput, abs)
+		return fmt.Errorf("--%s %s is a directory: name the file to write", param, abs)
 	}
 
 	return nil
 }
 
 // makeOutputDir makes the directory that holds the file of the flag param. The
-// file is written once every mutant has run, too late to find that it can't be.
+// file is written after the tests or the mutants have run, too late to find that
+// it can't be.
 func makeOutputDir(param, path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return fmt.Errorf("cannot make the directory of --%s: %w", param, err)
@@ -847,7 +870,7 @@ func mutantTypeFlags() []*flags.Flag {
 		fls = append(fls, &flags.Flag{
 			Name:     configuration.TypeConfigName(name),
 			CfgKey:   configuration.MutantTypeEnabledKey(mt),
-			DefaultV: configuration.IsDefaultEnabled(mt),
+			DefaultV: mt.EnabledByDefault(),
 			Usage:    fmt.Sprintf("enable %q mutants", name),
 		})
 	}

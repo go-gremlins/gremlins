@@ -165,15 +165,6 @@ func WithoutProfile() Option {
 	}
 }
 
-// WithMapWorkers sets how many tests the test map runs at once, at least 1.
-func WithMapWorkers(n int) Option {
-	return func(c *Coverage) *Coverage {
-		c.mapWorkers = max(n, 1)
-
-		return c
-	}
-}
-
 type execContext = func(name string, args ...string) *exec.Cmd
 
 // New instantiates a Coverage element using exec.Command as execContext,

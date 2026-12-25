@@ -295,7 +295,7 @@ func TestBuildTimeout(t *testing.T) {
 }
 
 // TestBuildAllTakesARelativeModuleRoot passes the module root relative to the
-// working directory, as BuildAll's doc allows, and requires the rewritten
+// working directory, as buildAll's doc allows, and requires the rewritten
 // files, keyed by absolute path, written and laid over the module.
 func TestBuildAllTakesARelativeModuleRoot(t *testing.T) {
 	mod := twoPkgsModule(t)

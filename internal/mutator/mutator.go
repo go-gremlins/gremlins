@@ -171,34 +171,39 @@ var Types = []Type{
 	RemoveSelfAssignments,
 }
 
-func (mt Type) String() string {
-	switch mt {
-	case ConditionalsBoundary:
-		return "CONDITIONALS_BOUNDARY"
-	case ConditionalsNegation:
-		return "CONDITIONALS_NEGATION"
-	case IncrementDecrement:
-		return "INCREMENT_DECREMENT"
-	case InvertLogical:
-		return "INVERT_LOGICAL"
-	case InvertNegatives:
-		return "INVERT_NEGATIVES"
-	case ArithmeticBase:
-		return "ARITHMETIC_BASE"
-	case InvertLoopControl:
-		return "INVERT_LOOP_CONTROL"
-	case InvertAssignments:
-		return "INVERT_ASSIGNMENTS"
-	case InvertBitwise:
-		return "INVERT_BITWISE"
-	case InvertBitwiseAssignments:
-		return "INVERT_BITWISE_ASSIGNMENTS"
-	case RemoveSelfAssignments:
-		return "REMOVE_SELF_ASSIGNMENTS"
+// typeInfo describes a Type.
+type typeInfo struct {
+	name        string
+	onByDefault bool
+}
 
-	default:
+var typeInfos = map[Type]typeInfo{
+	ArithmeticBase:           {name: "ARITHMETIC_BASE", onByDefault: true},
+	ConditionalsBoundary:     {name: "CONDITIONALS_BOUNDARY", onByDefault: true},
+	ConditionalsNegation:     {name: "CONDITIONALS_NEGATION", onByDefault: true},
+	IncrementDecrement:       {name: "INCREMENT_DECREMENT", onByDefault: true},
+	InvertAssignments:        {name: "INVERT_ASSIGNMENTS", onByDefault: true},
+	InvertBitwise:            {name: "INVERT_BITWISE", onByDefault: true},
+	InvertBitwiseAssignments: {name: "INVERT_BITWISE_ASSIGNMENTS", onByDefault: true},
+	InvertLogical:            {name: "INVERT_LOGICAL", onByDefault: true},
+	InvertLoopControl:        {name: "INVERT_LOOP_CONTROL", onByDefault: true},
+	InvertNegatives:          {name: "INVERT_NEGATIVES", onByDefault: true},
+	RemoveSelfAssignments:    {name: "REMOVE_SELF_ASSIGNMENTS", onByDefault: true},
+}
+
+func (mt Type) String() string {
+	info, ok := typeInfos[mt]
+	if !ok {
 		panic("this should not happen")
 	}
+
+	return info.name
+}
+
+// EnabledByDefault reports whether mutants of the type are made when no
+// setting says otherwise.
+func (mt Type) EnabledByDefault() bool {
+	return typeInfos[mt].onByDefault
 }
 
 // RenamedType is the old name of a mutator type, which still works as input
