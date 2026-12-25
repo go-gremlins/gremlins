@@ -76,6 +76,9 @@ These names are deprecated and work until 2.0:
 - **A run whose unmutated tests fail now writes a report.** It used to leave none. The report has no mutants, its
   `baseline.status` is `failed` and its `verdict` doesn't pass; the exit code is still 1. A script that took a missing
   report to mean red tests must read `baseline.status` instead. The `sarif`, `html` and `elements` formats write none.
+- **Gremlins now mutates the files that the build tags in `GOFLAGS` select**, and follows the `GOOS`, `GOARCH` and
+  `CGO_ENABLED` set with `go env -w`. It used to follow only `--tags` and the environment, so it could mutate files that
+  weren't in the build and miss some that were. With such settings your scores can move.
 - **A [saved coverage profile](usage/commands/unleash/index.md#coverage-profile-out) is refused when `GOFLAGS`
   differs**, as it already was with other `--tags`. A profile saved by an earlier version doesn't record `GOFLAGS`, so
   it's refused too: gather it again.
