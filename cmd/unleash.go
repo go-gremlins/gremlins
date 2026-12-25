@@ -386,11 +386,17 @@ func reserveStdout(outputs []report.Output) {
 		return
 	}
 	log.InfoToErr()
-	if len(outputs) > 1 {
+	if outliveStdout(outputs) {
 		// Caught, the signal becomes a write error. signal.Ignore would do that
 		// too, but the test processes would inherit it.
 		signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	}
+}
+
+// outliveStdout reports whether outputs, one of them on standard output, has
+// others to write once its reader is gone.
+func outliveStdout(outputs []report.Output) bool {
+	return len(outputs) > 1
 }
 
 // clearOutputs returns the reports to write, once it has made --output absolute,

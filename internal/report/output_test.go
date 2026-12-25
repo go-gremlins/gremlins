@@ -59,6 +59,7 @@ func TestOutputs(t *testing.T) {
 		{name: "empty", value: ""},
 		{name: "an empty list", value: []string{}},
 		{name: "a list of nothing", value: []string{""}},
+		{name: "an empty value before a file", value: []string{"", "a.json"}, want: one("json", abs("a.json"))},
 		{name: "JSON by its extension", value: "report.json", want: one("json", abs("report.json"))},
 		{name: "any other extension is JSON", value: "report.out", want: one("json", abs("report.out"))},
 		{name: "JSON Lines by its extension", value: "r.jsonl", want: one("jsonl", abs("r.jsonl"))},

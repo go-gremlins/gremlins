@@ -102,11 +102,20 @@ func readReport(t *testing.T, path string) judgedReport {
 // logged.
 func gremlins(t *testing.T, args ...string) (string, error) {
 	t.Helper()
+
+	// Away from this module's own configuration file.
+	return gremlinsIn(t, t.TempDir(), args...)
+}
+
+// gremlinsIn runs the command in dir, whose .gremlins.yaml it reads. A test
+// must not pass --config: cobra keeps the hook that reads the file, so every
+// later command of the test binary exits once the file is gone.
+func gremlinsIn(t *testing.T, dir string, args ...string) (string, error) {
+	t.Helper()
 	viper.Reset()
 	t.Cleanup(viper.Reset)
-	// Away from this module's own configuration file. Gathering coverage
-	// changes directory too, which the test's end undoes.
-	t.Chdir(t.TempDir())
+	// Gathering coverage changes directory too, which the test's end undoes.
+	t.Chdir(dir)
 	out := &bytes.Buffer{}
 	log.Init(out, out)
 	defer log.Reset()

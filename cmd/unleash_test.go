@@ -1498,10 +1498,6 @@ func TestUnleashRemovesEveryOldReport(t *testing.T) {
 }
 
 func TestOutputFlagReplacesTheConfiguredList(t *testing.T) {
-	config := filepath.Join(t.TempDir(), "gremlins.yaml")
-	if err := os.WriteFile(config, []byte("unleash:\n  output: [cfg.json, cfg.sarif]\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	for _, tt := range []struct {
 		name       string
 		args, want []string
@@ -1513,7 +1509,13 @@ func TestOutputFlagReplacesTheConfiguredList(t *testing.T) {
 		{name: "a shard", args: []string{"--shard", "1/2", "-o", "s.json"}, want: []string{"s.json"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := gremlins(t, append([]string{"unleash", t.TempDir(), "--config", config}, tt.args...)...)
+			dir := t.TempDir()
+			config := []byte("unleash:\n  output: [cfg.json, cfg.sarif]\n")
+			if err := os.WriteFile(filepath.Join(dir, ".gremlins.yaml"), config, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			_, err := gremlinsIn(t, dir, append([]string{"unleash", t.TempDir()}, tt.args...)...)
 			if err == nil || !strings.Contains(err.Error(), "not in a Go module") {
 				t.Fatalf("want the outputs accepted, got %v", err)
 			}
@@ -1530,6 +1532,16 @@ func TestOutputFlagReplacesTheConfiguredList(t *testing.T) {
 				t.Errorf("want %q, got %q", tt.want, got)
 			}
 		})
+	}
+}
+
+func TestOnlyOtherOutputsOutliveStdout(t *testing.T) {
+	stdout, file := report.Output{Format: "jsonl", Path: report.Stdout}, report.Output{Format: "json", Path: "/r.json"}
+	if outliveStdout([]report.Output{stdout}) {
+		t.Error("want a closed stdout to end a run with no other output")
+	}
+	if !outliveStdout([]report.Output{stdout, file}) {
+		t.Error("want the file written after stdout closes")
 	}
 }
 
