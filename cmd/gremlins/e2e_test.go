@@ -344,12 +344,13 @@ func TestUnleashWithCoverageInGOFLAGS(t *testing.T) {
 }
 
 // Both runners leave out the tests that GOFLAGS leaves out, here the only one
-// that kills the mutant.
+// that kills the mutant, and run the one that its -tags brings in.
 func TestUnleashWithTestFlagsInGOFLAGS(t *testing.T) {
 	for goflags, status := range map[string]string{
-		"":               "KILLED",
-		"-short":         "LIVED",
-		"-skip=TestSlow": "LIVED",
+		"":                    "KILLED",
+		"-short":              "LIVED",
+		"-skip=TestSlow":      "LIVED",
+		"-short -tags=tagged": "KILLED",
 	} {
 		for _, runner := range []string{"--schemata=false", "--schemata"} {
 			t.Run(goflags+runner, func(t *testing.T) {

@@ -82,6 +82,10 @@ These names are deprecated and work until 2.0:
   is `ERRORED` on every run, so a healthy project can exit 12 each time: put `//nomutant` on that line, or give a list
   without `errored`. Timed-out mutants still don't fail the run. To go back, pass `--fail-on=` or set
   `unleash.fail-on: ""` in the [configuration](usage/configuration.md). A list you already set is unaffected.
+- **The coverage run of a [`--diff`](usage/commands/unleash/index.md#diff) run takes only the changed packages' tests**,
+  instead of every test in the module, so a failing test elsewhere no longer stops it with exit code 1. A CI job that
+  relied on `--diff` to catch failing tests now passes: run `go test ./...` as a step of its own. When the changes leave
+  no test to run, as a docs change does, `baseline_verified` is now `false`, where it used to be `true`.
 
 ### Your scores may change
 

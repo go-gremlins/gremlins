@@ -62,6 +62,8 @@ the call does what the operator did:
   `case 1`: the per-mutant runner finds it `NOT VIABLE`;
 - an `op=` mutant that doesn't compile because of its constant operand, such as
   `a /= 0` for `a *= 0`: `NOT VIABLE` too;
+- an `op=` mutant that leaves a local variable unused, such as `n = 1` for
+  `n += 1` when nothing else reads `n`: `NOT VIABLE` too;
 - an operator in a constant shift count, such as the `-` in `x << (n - 1)`
   with `n` a constant, or in a constant converted to a type parameter;
 - an operator in a type constraint, such as the `|` in `~int | ~string`;

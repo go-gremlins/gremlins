@@ -26,6 +26,7 @@ import (
 	"go/types"
 	"math"
 	"os"
+	"slices"
 
 	"golang.org/x/tools/go/packages"
 )
@@ -35,10 +36,11 @@ var errNotViable = errors.New("schemata: the mutant does not compile")
 
 // dropNotViable takes the mutants out of sites that the compiler rejects and
 // the schema would not: Go computes and checks a constant, as in x / (4&1),
-// a[len(a)+1] or two equal cases, but not the result of a helper call. The
-// engine does not ask about every one. The per-mutant runner finds such a
-// mutant NOT VIABLE. A mutant is checked by type-checking pkg with its operator
-// changed, until ctx ends.
+// a[len(a)+1] or two equal cases, but not the result of a helper call. And Go
+// refuses an unused variable, as n = 1 can leave n, but the schema keeps the
+// n += 1 that uses it. The engine does not ask about every one. The per-mutant
+// runner finds such a mutant NOT VIABLE. A mutant is checked by type-checking
+// pkg with its operator changed, until ctx ends.
 func dropNotViable(ctx context.Context, pkg *packages.Package, sites []Site) ([]Site, []SiteError) {
 	imports := importMap{}
 	for _, p := range pkg.Types.Imports() {
@@ -114,8 +116,8 @@ func (r *rewriter) checkedOperator(n ast.Node) *token.Token {
 			return &n.Op
 		}
 	case *ast.AssignStmt:
-		// In a block the schema shows the error, but the whole site is dropped for it.
-		if r.constantAssign(n) {
+		// In a block the schema shows a constant's error, but the whole site is dropped for it.
+		if r.constantAssign(n) || r.onlyUse(n) {
 			return &n.Tok
 		}
 	}
@@ -137,6 +139,43 @@ func (r *rewriter) constantAssign(n *ast.AssignStmt) bool {
 	case token.SHL_ASSIGN, token.SHR_ASSIGN:
 		// Every integer type holds a smaller count.
 		return constant.Compare(constant.ToInt(y), token.GTR, constant.MakeInt64(math.MaxInt8))
+	}
+
+	return false
+}
+
+// onlyUse reports whether the op= statement n is the one use of a local variable,
+// which = in its place would leave unused. Go accepts an unused parameter or result.
+func (r *rewriter) onlyUse(n *ast.AssignStmt) bool {
+	id, ok := ast.Unparen(n.Lhs[0]).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	v, ok := r.info.Uses[id].(*types.Var)
+	if !ok || v.Kind() != types.LocalVar {
+		return false
+	}
+	if r.uses == nil {
+		r.uses = map[types.Object]int{}
+		for id, obj := range r.info.Uses {
+			if !r.assigned(id) {
+				r.uses[obj]++
+			}
+		}
+	}
+
+	return r.uses[v] == 1
+}
+
+// assigned reports whether id is only assigned to, by =, := or a range clause: Go
+// does not count that as a use.
+func (r *rewriter) assigned(id *ast.Ident) bool {
+	isID := func(x ast.Expr) bool { return ast.Unparen(x) == id }
+	switch p := r.nonParenParent(id).(type) {
+	case *ast.AssignStmt:
+		return (p.Tok == token.ASSIGN || p.Tok == token.DEFINE) && slices.ContainsFunc(p.Lhs, isID)
+	case *ast.RangeStmt:
+		return !isID(p.X)
 	}
 
 	return false
