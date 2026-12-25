@@ -733,6 +733,18 @@ func TestAdd(t *testing.T) {
 // or the package has no files and its mutant is netted.
 func TestPrepareBuildsWithTheRunsTags(t *testing.T) {
 	t.Parallel()
+	prepareTagged(t, "schematag")
+}
+
+// TestPrepareBuildsWithTheTagsInGOFLAGS is the same with the tag in GOFLAGS
+// alone, which the go command reads as long as it gets no -tags.
+func TestPrepareBuildsWithTheTagsInGOFLAGS(t *testing.T) {
+	t.Setenv("GOFLAGS", "-tags=schematag")
+	prepareTagged(t, "")
+}
+
+func prepareTagged(t *testing.T, tags string) {
+	t.Helper()
 	root := t.TempDir()
 	files := map[string]string{
 		"go.mod":          "module tagged\n\ngo 1.21\n",
@@ -751,7 +763,7 @@ func TestPrepareBuildsWithTheRunsTags(t *testing.T) {
 	mod := gomodule.GoModule{Name: "tagged", Root: root, CallingDir: "."}
 	in := streamMutants(t, mod)
 
-	plan, err := schemata.Prepare(context.Background(), mod, t.TempDir(), "schematag", in, ownPackage, 2*time.Minute, 0, (&nullRuns{}).run)
+	plan, err := schemata.Prepare(context.Background(), mod, t.TempDir(), tags, in, ownPackage, 2*time.Minute, 0, (&nullRuns{}).run)
 	if err != nil {
 		t.Fatal(err)
 	}
