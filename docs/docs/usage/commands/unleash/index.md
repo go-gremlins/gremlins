@@ -54,8 +54,8 @@ See [What stays stable](../../../stability.md#exit-codes).
 
 `gremlins unleash --help` lists the same codes, for the version installed.
 
-Gremlins could not run (1): an invalid flag or configuration, no Go module, a coverage run that failed, or a
-`--mutant` ID that matches no mutant or several.
+Gremlins could not run (1): an invalid flag or configuration, no Go module, an `-overlay` in `GOFLAGS`, a coverage run
+that failed, or a `--mutant` ID that matches no mutant or several.
 
 Code 19 is returned whatever `--fail-on` says, and before a threshold failure.
 
@@ -1444,10 +1444,9 @@ under its `testdata` directory
 changes. On an unchanged tree the map costs one `go env` and two `go list` for the run, then a
 parse of each package's files and a hash of its in-module dependencies, embedded files and
 `testdata`, with no compile and no test runs. Under `--cross-package` or `--coverpkg` each
-package is still compiled, and reused only when its test binary's build ID is unchanged. Three
-edits made in place are not seen: to the Go toolchain under the same version, to a dependency in
-the module cache (made writable with `-modcacherw`), and to the files an `-overlay` in `GOFLAGS`
-points at, since only the flag's text is hashed. Clear the map after one. When a package's
+package is still compiled, and reused only when its test binary's build ID is unchanged. Two
+edits made in place are not seen: to the Go toolchain under the same version, and to a dependency
+in the module cache (made writable with `-modcacherw`). Clear the map after one. When a package's
 own functions change, only the tests that executed a changed function, and the changed tests
 themselves, are re-mapped. Any other change re-maps the whole package: to a constant, variable,
 type, import or test helper, to a method's or init's presence, receiver or signature, to a new
