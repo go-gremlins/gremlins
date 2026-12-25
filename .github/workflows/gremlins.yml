@@ -96,7 +96,16 @@ jobs:
           merge-multiple: true
       # The thresholds are those of .gremlins.yaml, which the reports carry.
       - name: Merge the reports and check the thresholds
-        run: '"$RUNNER_TEMP/gremlins" merge --silent "$RUNNER_TEMP"/shards/shard-*.json'
+        run: '"$RUNNER_TEMP/gremlins" merge --silent --output "$RUNNER_TEMP/mutants.sarif" "$RUNNER_TEMP"/shards/shard-*.json'
+      # For upload-sarif, also when a threshold fails. The alerts are optional, so
+      # not keeping the report must not fail the check.
+      - name: Keep the SARIF report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants-sarif
+          path: ${{ runner.temp }}/mutants.sarif
 
   # A push to main tests every mutant in one run, for the report the dashboard
   # shows. Its name isn't gremlins: a pull request would get a second check of
@@ -130,9 +139,18 @@ jobs:
       # --schemata is passed here and not set in .gremlins.yaml, which would turn
       # it on for both runs of compare-runners.
       - name: Run Gremlins
-        run: '"$RUNNER_TEMP/gremlins" unleash --silent --schemata --output "elements=$RUNNER_TEMP/elements.json"'
+        run: '"$RUNNER_TEMP/gremlins" unleash --silent --schemata --output "elements=$RUNNER_TEMP/elements.json" --output "$RUNNER_TEMP/mutants.sarif"'
         env:
           GREMLINS_UNLEASH_TEST_MAP_DIR: ${{ runner.temp }}/gremlins-cache
+      # For upload-sarif, also when a threshold fails. The alerts are optional, so
+      # not keeping the report must not fail the check.
+      - name: Keep the SARIF report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants-sarif
+          path: ${{ runner.temp }}/mutants.sarif
       # The README badge reads its score from here. A run that fails its
       # thresholds still has a report, and the dashboard being down must not
       # fail the self-check.
@@ -154,6 +172,36 @@ jobs:
         with:
           path: ${{ runner.temp }}/gremlins-cache
           key: gremlins-testmap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # Shows the LIVED mutants as code scanning alerts. A job of its own, so that
+  # the ones that build and run a pull request's code can't write alerts.
+  upload-sarif:
+    needs: [gremlins, full-run]
+    # One of the two is always skipped, and a failed threshold still leaves a report.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      security-events: write
+    steps:
+      # There is no report when a shard failed. That is for the gremlins job to
+      # say, and an empty upload would close the alerts.
+      - name: Get the SARIF report
+        id: report
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mutants-sarif
+      # Code scanning being down must not fail the checks.
+      - name: Upload to code scanning
+        if: steps.report.outcome == 'success'
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: mutants.sarif
+          # The same on main and on pull requests, so that code scanning can tell
+          # which mutants a pull request adds.
+          category: gremlins
 
   # Runs the self-check with both runners and fails if any mutant's status
   # differs, so --schemata is checked against the default runner on every
