@@ -1677,7 +1677,8 @@ workers, <code>--silent</code>, the coverage profile, and where the test map and
 <li>a shard's unmutated tests failed, or it was interrupted;</li>
 <li>the shards are not of the same run: their code, the paths they test, their <code>--diff</code>, any other setting not listed
   above, their platform, Go version, <code>GOFLAGS</code>, <code>CGO_ENABLED</code> or Gremlins version differ;</li>
-<li>the shards have a setting this version of Gremlins doesn't know.</li>
+<li>the shards have a setting this version of Gremlins doesn't know;</li>
+<li>you asked for <code>sarif</code>, and a shard ran a Gremlins too old to put the SARIF results in its report.</li>
 </ul>
 <p>The code is every Go file, <code>go.mod</code>, <code>go.sum</code> and what is under <code>testdata</code>, outside hidden directories. A change to
 another file your tests read, such as an embedded template or one in a directory that a symbolic link leads to, goes
@@ -1692,9 +1693,10 @@ shard allowed, and <code>config</code>, <code>environment</code> and <code>test_
 <p>Writes the merged report to this file, or to standard output with <code>-</code>, in the format an unsplit run
 <a href="../unleash/#output">writes</a>. It can't be one of the reports to merge, so keep it out of their glob. Repeat the
 flag to write several.</p>
-<p>The <a href="../unleash/#output-format">format</a> is <code>json</code> or <code>jsonl</code>, by the file's extension or by a type before a <code>=</code>, as
-in <code>--output jsonl=-</code>. The shards' reports can be in either. The <code>sarif</code>, <code>html</code> and <code>elements</code> formats need the source
-code, which the reports don't hold, so neither a shard nor <code>merge</code> can write them.</p>
+<p>The <a href="../unleash/#output-format">format</a> is <code>json</code>, <code>jsonl</code> or <code>sarif</code>, by the file's extension or by a type before a
+<code>=</code>, as in <code>--output jsonl=-</code>. The shards' reports can be <code>json</code> or <code>jsonl</code>, and hold what <code>merge</code> needs to write
+<a href="../unleash/#sarif">SARIF</a> without a checkout. <code>merge</code> can't write <code>html</code> and <code>elements</code>: they show the replacement
+of every mutant, and the reports don't have it for the mutants that never ran.</p>
 <h3 id="ci-output">CI output<a class="headerlink" href="#ci-output" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--ci-output</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
 <p>Appends the results of the whole run as <code>key=value</code> lines to this file, as for <a href="../unleash/#ci-output"><code>unleash</code></a>.</p>
@@ -1724,6 +1726,9 @@ code, which the reports don't hold, so neither a shard nor <code>merge</code> ca
 <span class="w">    </span><span class="nt">needs</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">shard</span>
 <span class="w">    </span><span class="nt">if</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">always()</span>
 <span class="w">    </span><span class="nt">runs-on</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ubuntu-latest</span>
+<span class="w">    </span><span class="nt">permissions</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">contents</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">read</span>
+<span class="w">      </span><span class="nt">security-events</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">write</span>
 <span class="w">    </span><span class="nt">steps</span><span class="p">:</span>
 <span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/setup-go@v7</span>
 <span class="w">        </span><span class="nt">with</span><span class="p">:</span>
@@ -1732,8 +1737,15 @@ code, which the reports don't hold, so neither a shard nor <code>merge</code> ca
 <span class="w">        </span><span class="nt">with</span><span class="p">:</span>
 <span class="w">          </span><span class="nt">pattern</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">shard-*</span>
 <span class="w">          </span><span class="nt">merge-multiple</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
-<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">go run github.com/go-gremlins/gremlins/cmd/gremlins@latest merge shard-*.json</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">go run github.com/go-gremlins/gremlins/cmd/gremlins@latest merge -o mutants.sarif shard-*.json</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">github/codeql-action/upload-sarif@v4</span>
+<span class="w">        </span><span class="nt">if</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${{ !cancelled() &amp;&amp; hashFiles('mutants.sarif') != '' }}</span>
+<span class="w">        </span><span class="nt">with</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">sarif_file</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">mutants.sarif</span>
+<span class="w">          </span><span class="nt">category</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">gremlins</span>
 </code></pre></div>
+<p>The last step shows the LIVED mutants as <a href="../../ci/github-action/#code-scanning">code scanning</a> alerts, also when a
+threshold fails the merge. If you don't use code scanning, leave out that step, <code>-o mutants.sarif</code> and <code>permissions</code>.</p>
 <p>Make <code>merge</code> the required check, and keep its <code>if: always()</code>. Without it, GitHub skips <code>merge</code> when a shard fails and
 counts a skipped check as passed. With it, <code>merge</code> runs and fails because a report is missing.</p>
 <p><code>go run</code> exits 1 for every failure. To tell the <a href="../unleash/#exit-codes">exit codes</a> apart, install the binary

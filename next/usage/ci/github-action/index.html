@@ -1958,6 +1958,8 @@ upload it. The run on <code>main</code> covers the whole module, and a pull requ
 </code></pre></div>
 <p>The <code>if</code> uploads the report also when a threshold fails the step, and skips the upload when Gremlins wrote no report.
 With <code>workdir</code>, the report is in that directory, so put it in both paths, as in <code>test/dir/mutants.sarif</code>.</p>
+<p>If you split the run with <code>--shard</code>, upload the report of
+<a href="../../commands/merge/#in-github-actions"><code>gremlins merge</code></a> instead.</p>
 <h2 id="caching-the-test-map">Caching the test map<a class="headerlink" href="#caching-the-test-map" title="Permanent link">&para;</a></h2>
 <p>With <a href="../../commands/unleash/#test-selection"><code>--test-selection</code></a> on (the default), Gremlins builds a map of
 which tests execute which lines. Building it is slow, and every CI runner starts without one. Set <code>cache: true</code> to keep the map between
