@@ -870,7 +870,7 @@ func mutantTypeFlags() []*flags.Flag {
 		fls = append(fls, &flags.Flag{
 			Name:     configuration.TypeConfigName(name),
 			CfgKey:   configuration.MutantTypeEnabledKey(mt),
-			DefaultV: configuration.IsDefaultEnabled(mt),
+			DefaultV: mt.EnabledByDefault(),
 			Usage:    fmt.Sprintf("enable %q mutants", name),
 		})
 	}
