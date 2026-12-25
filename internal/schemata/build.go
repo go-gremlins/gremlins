@@ -72,7 +72,13 @@ type Build struct {
 	Overlay string
 }
 
-// BuildAll writes the rewritten files into workDir -- rewritten maps a
+// buildFunc compiles the test binary of pkg, in the module dir with the
+// overlay file laid over it, to bin, with goTmp as the go command's GOTMPDIR,
+// running at most procs build steps at once: buildTest's signature, and the
+// seam the tests replace it through.
+type buildFunc func(ctx context.Context, dir, goTmp, overlay, bin, tags, pkg string, procs int) error
+
+// buildAll writes the rewritten files into workDir -- rewritten maps a
 // package's import path to the files RewritePackage returned for it, keyed by
 // absolute path under modRoot -- and compiles the test binary of every
 // package in testPkgs in the module at modRoot with `go test -c -overlay`,
@@ -87,19 +93,7 @@ type Build struct {
 // compile, timed out or was killed, and whether that was after a retry. A
 // package that builds without test files is in Build.NoTests, with neither.
 // If the module root cannot be made absolute, every package has that error.
-func BuildAll(ctx context.Context, modRoot, workDir, tags string, rewritten map[string]map[string][]byte,
-	testPkgs []string, timeout time.Duration,
-) (Build, map[string]error) {
-	return buildAll(ctx, modRoot, workDir, tags, rewritten, testPkgs, timeout, buildTest)
-}
-
-// buildFunc compiles the test binary of pkg, in the module dir with the
-// overlay file laid over it, to bin, with goTmp as the go command's GOTMPDIR,
-// running at most procs build steps at once: buildTest's signature, and the
-// seam the tests replace it through.
-type buildFunc func(ctx context.Context, dir, goTmp, overlay, bin, tags, pkg string, procs int) error
-
-// buildAll is BuildAll with the build of each package done by build.
+// Each binary is compiled by build.
 func buildAll(ctx context.Context, modRoot, workDir, tags string, rewritten map[string]map[string][]byte,
 	testPkgs []string, timeout time.Duration, build buildFunc,
 ) (Build, map[string]error) {

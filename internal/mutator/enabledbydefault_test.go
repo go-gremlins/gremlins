@@ -14,12 +14,11 @@
  *    limitations under the License.
  */
 
-package configuration_test
+package mutator_test
 
 import (
 	"testing"
 
-	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
@@ -80,7 +79,7 @@ func TestMutantDefaultStatus(t *testing.T) {
 		tc := tc
 		t.Run(tc.mutantType.String(), func(t *testing.T) {
 			t.Parallel()
-			got := configuration.IsDefaultEnabled(tc.mutantType)
+			got := tc.mutantType.EnabledByDefault()
 
 			if got != tc.expected {
 				t.Errorf("expected %s to be %q, got %q", tc.mutantType, enabled(tc.expected), enabled(got))
