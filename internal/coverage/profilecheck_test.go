@@ -19,6 +19,7 @@ package coverage_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -456,5 +457,58 @@ func TestCoverageProfileOutIsAKnownConfigKey(t *testing.T) {
 
 	if err := configuration.Init([]string{file}); err != nil {
 		t.Errorf("a config setting coverage-profile-out is refused: %v", err)
+	}
+}
+
+// WithAroundSave runs in place of the write of --coverage-profile-out: the
+// hook is called once, and the profile is saved when it calls save.
+func TestCoverageProfileOutIsSavedThroughAroundSave(t *testing.T) {
+	root := writeModule(t)
+	t.Chdir(root)
+	mod := gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."}
+	saved := filepath.Join(t.TempDir(), "coverage.out")
+	viper.Set(configuration.UnleashCoverageProfileOutKey, saved)
+	defer viper.Reset()
+
+	calls := 0
+	cov := coverage.New(t.TempDir(), mod, coverage.WithAroundSave(func(save func() error) error {
+		calls++
+
+		return save()
+	}))
+	if _, err := cov.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Errorf("the hook ran %d times, want once", calls)
+	}
+	if _, err := os.Stat(saved); err != nil {
+		t.Errorf("the profile was not saved inside the hook: %v", err)
+	}
+}
+
+// A hook that fails without saving turns the run into an error naming the
+// profile, and nothing is saved.
+func TestCoverageProfileOutSaveFailure(t *testing.T) {
+	root := writeModule(t)
+	t.Chdir(root)
+	mod := gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."}
+	saved := filepath.Join(t.TempDir(), "coverage.out")
+	viper.Set(configuration.UnleashCoverageProfileOutKey, saved)
+	defer viper.Reset()
+
+	refused := errors.New("the tests wrote here")
+	cov := coverage.New(t.TempDir(), mod, coverage.WithAroundSave(func(func() error) error {
+		return refused
+	}))
+	_, err := cov.Run()
+	if !errors.Is(err, refused) {
+		t.Fatalf("want the hook's error wrapped, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "impossible to save the coverage profile") {
+		t.Errorf("want the save failure named, got %v", err)
+	}
+	if _, err := os.Stat(saved); !os.IsNotExist(err) {
+		t.Errorf("a profile was saved by a hook that refused: %v", err)
 	}
 }
