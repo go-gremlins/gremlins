@@ -17,8 +17,10 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/MakeNowJust/heredoc"
 	"github.com/spf13/cobra"
@@ -50,8 +52,8 @@ func newMergeCmd() *cobra.Command {
 
 			It exits 1 without a result when a shard is missing or given twice, when a
 			shard's unmutated tests failed, when the reports are not of the same run, or when
-			SARIF is asked for and a shard's report lacks its results. The other codes are
-			those of 'gremlins unleash --help'.
+			SARIF is asked for and a shard's report lacks the result of a LIVED mutant. The
+			other codes are those of 'gremlins unleash --help'.
 		`),
 		RunE: func(_ *cobra.Command, args []string) error { return runMerge(args, out) },
 	}
@@ -70,13 +72,14 @@ func runMerge(paths []string, out mergeOutput) error {
 		return err
 	}
 	reserveStdout(outputs)
-	if err := report.CheckMergeFormat(outputs); err != nil {
-		return err
-	}
+	// Before any other check that can fail, so no failure leaves an old report.
 	if err := keepInputs(paths, outputs); err != nil {
 		return err
 	}
 	if _, err := clearOutputs(); err != nil {
+		return err
+	}
+	if err := report.CheckMergeFormat(outputs); err != nil {
 		return err
 	}
 	if err := resolveCIOutput(); err != nil {
@@ -110,17 +113,35 @@ func runMerge(paths []string, out mergeOutput) error {
 }
 
 // keepInputs refuses an --output that is one of the reports to merge, which
-// would be removed before it is read. A glob can pick up an earlier merge.
+// would be removed before it is read. A glob can pick up an earlier merge. The
+// other outputs are removed, since the refused merge will not replace them.
 func keepInputs(paths []string, outputs []report.Output) error {
+	var refused error
+	var others []string
 	for _, o := range outputs {
-		// A file that is not there is the same as no other.
-		target, _ := os.Stat(o.Path)
-		for _, p := range paths {
-			if info, _ := os.Stat(p); os.SameFile(info, target) {
-				return fmt.Errorf("--%s %s is also one of the reports to merge", paramOutput, o.Path)
-			}
+		if isInput(paths, o.Path) {
+			refused = errors.Join(refused, fmt.Errorf("--%s %s is also one of the reports to merge", paramOutput, o.Path))
+		} else if o.Path != report.Stdout {
+			others = append(others, o.Path)
 		}
 	}
+	if refused == nil {
+		return nil
+	}
+	for _, path := range others {
+		refused = errors.Join(refused, clearOutputFile(path))
+	}
 
-	return nil
+	return refused
+}
+
+func isInput(paths []string, output string) bool {
+	// A file that is not there is the same as no other.
+	target, _ := os.Stat(output)
+
+	return slices.ContainsFunc(paths, func(p string) bool {
+		info, _ := os.Stat(p)
+
+		return os.SameFile(info, target)
+	})
 }

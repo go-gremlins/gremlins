@@ -29,7 +29,7 @@ workers, `--silent`, the coverage profile, and where the test map and the verdic
 - the shards are not of the same run: their code, the paths they test, their `--diff`, any other setting not listed
   above, their platform, Go version, `GOFLAGS`, `CGO_ENABLED` or Gremlins version differ;
 - the shards have a setting this version of Gremlins doesn't know;
-- you asked for `sarif`, and a shard ran a Gremlins too old to put the SARIF results in its report.
+- you asked for `sarif`, and a shard with a LIVED mutant ran a Gremlins too old to put its SARIF result in the report.
 
 The code is every Go file, `go.mod`, `go.sum` and what is under `testdata`, outside hidden directories. A change to
 another file your tests read, such as an embedded template or one in a directory that a symbolic link leads to, goes
