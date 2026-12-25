@@ -1755,6 +1755,8 @@ the call does what the operator did:</p>
   <code>case 1</code>: the per-mutant runner finds it <code>NOT VIABLE</code>;</li>
 <li>an <code>op=</code> mutant that doesn't compile because of its constant operand, such as
   <code>a /= 0</code> for <code>a *= 0</code>: <code>NOT VIABLE</code> too;</li>
+<li>an <code>op=</code> mutant that leaves a local variable unused, such as <code>n = 1</code> for
+  <code>n += 1</code> when nothing else reads <code>n</code>: <code>NOT VIABLE</code> too;</li>
 <li>an operator in a constant shift count, such as the <code>-</code> in <code>x &lt;&lt; (n - 1)</code>
   with <code>n</code> a constant, or in a constant converted to a type parameter;</li>
 <li>an operator in a type constraint, such as the <code>|</code> in <code>~int | ~string</code>;</li>
