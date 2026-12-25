@@ -2062,6 +2062,9 @@ release. A run that uses it prints a warning on the standard error that names th
 <li><strong>A run whose unmutated tests fail now writes a report.</strong> It used to leave none. The report has no mutants, its
   <code>baseline.status</code> is <code>failed</code> and its <code>verdict</code> doesn't pass; the exit code is still 1. A script that took a missing
   report to mean red tests must read <code>baseline.status</code> instead. The <code>sarif</code>, <code>html</code> and <code>elements</code> formats write none.</li>
+<li><strong>A <a href="../usage/commands/unleash/#coverage-profile-out">saved coverage profile</a> is refused when <code>GOFLAGS</code>
+  differs</strong>, as it already was with other <code>--tags</code>. A profile saved by an earlier version doesn't record <code>GOFLAGS</code>, so
+  it's refused too: gather it again.</li>
 <li><strong>An unknown letter in <a href="../usage/commands/unleash/#statuses-output"><code>--output-statuses</code></a> or
   <a href="../usage/commands/unleash/#diff-statuses-output"><code>--output-diff-statuses</code></a> stops the run with exit code 1.</strong> The
   filter used to be ignored, with a note that <code>--silent</code> hid. The same goes for <code>unleash.output-statuses</code> and
