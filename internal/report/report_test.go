@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"go/token"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -995,6 +996,106 @@ func TestReportToStdout(t *testing.T) {
 	}
 	if strings.Contains(string(ci), "report=") {
 		t.Errorf("want no report key when the report went to stdout, got %q", ci)
+	}
+}
+
+func TestReportWritesEveryOutput(t *testing.T) {
+	defer viper.Reset()
+	t.Chdir(t.TempDir())
+	viper.Set(configuration.UnleashOutputKey, []string{"r.json", "m.sarif", "elements=e.json", "p.html"})
+
+	if _, err := doLogged(t, ciOutputResults()); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, want := range map[string]string{
+		"r.json":  `"schema_version":`,
+		"m.sarif": `"version":"2.1.0"`,
+		"e.json":  `"schemaVersion":`,
+		"p.html":  "<!DOCTYPE html>",
+	} {
+		data, err := os.ReadFile(name) //nolint:gosec // the test's own output
+		if err != nil || !strings.Contains(string(data), want) {
+			t.Errorf("%s: want %s in it, got %v and %.200q", name, want, err, data)
+		}
+	}
+}
+
+// The mutants have run, so what can be kept of them is.
+func TestReportWritesTheOthersWhenOneFails(t *testing.T) {
+	defer viper.Reset()
+	t.Chdir(t.TempDir())
+	viper.Set(configuration.UnleashOutputKey, []string{filepath.Join("missing", "m.sarif"), "r.json"})
+
+	_, err := doLogged(t, ciOutputResults())
+
+	if err == nil || !strings.Contains(err.Error(), "impossible to write the --output file") {
+		t.Errorf("want the write error, got %v", err)
+	}
+	if _, err := os.Stat("r.json"); err != nil {
+		t.Errorf("want the other report written, got %v", err)
+	}
+}
+
+func TestOnlyGremlinsFormatsReportARunThatTestedNothing(t *testing.T) {
+	for name, run := range map[string]func() error{
+		"red tests":              func() error { return report.BaselineFailed(report.Results{}, errors.New("exit status 1")) },
+		"a diff with no matches": func() error { return report.Do(report.Results{DiffUnmatched: []string{"a.go"}}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer viper.Reset()
+			t.Chdir(t.TempDir())
+			viper.Set(configuration.UnleashOutputKey, []string{"m.sarif", "r.json"})
+
+			if err := run(); err == nil {
+				t.Error("want the run to fail")
+			}
+
+			if _, err := os.Stat("r.json"); err != nil {
+				t.Errorf("want the JSON report, got %v", err)
+			}
+			if _, err := os.Stat("m.sarif"); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("want no SARIF report, got %v", err)
+			}
+		})
+	}
+}
+
+func TestCIOutputNamesTheReportToRead(t *testing.T) {
+	for _, tt := range []struct {
+		name, want string
+		outputs    []string
+	}{
+		{name: "JSON over another format", outputs: []string{"m.sarif", "r.json"}, want: "r.json"},
+		{name: "the first of JSON and JSON Lines", outputs: []string{"m.sarif", "r.jsonl", "r.json"}, want: "r.jsonl"},
+		{name: "the first file without either", outputs: []string{"m.sarif", "p.html"}, want: "m.sarif"},
+		{name: "a file over stdout", outputs: []string{"-", "m.sarif"}, want: "m.sarif"},
+		{name: "only stdout", outputs: []string{"-"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			defer viper.Reset()
+			defer report.SetStdout(io.Discard)()
+			abs := workingDir(t)
+			viper.Set(configuration.UnleashOutputKey, tt.outputs)
+			viper.Set(configuration.UnleashCIOutputKey, "ci")
+
+			if _, err := doLogged(t, ciOutputResults()); err != nil {
+				t.Fatal(err)
+			}
+
+			data, err := os.ReadFile("ci")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, got, _ := strings.Cut(string(data), "report=")
+			want := ""
+			if tt.want != "" {
+				want = abs(tt.want) + "\n"
+			}
+			if got != want {
+				t.Errorf("want report=%q, got %q", want, got)
+			}
+		})
 	}
 }
 

@@ -41,6 +41,13 @@ func (o Output) String() string {
 	return o.Format + "=" + o.Path
 }
 
+// showsOnlyMutants reports whether o's format can't say why a run tested
+// nothing: only those of Gremlins can, and in the others a report without
+// mutants reads as a module without any.
+func (o Output) showsOnlyMutants() bool {
+	return o.Format == formatElements || o.Format == formatHTML || o.Format == formatSARIF
+}
+
 // Outputs returns the reports --output asks for, in the order given. It fails
 // on a value it cannot read, and when two outputs would write the same place.
 func Outputs() ([]Output, error) {

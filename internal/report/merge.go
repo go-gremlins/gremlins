@@ -43,7 +43,6 @@ import (
 var machineKeys = []string{
 	configuration.GremlinsSilentKey,
 	configuration.UnleashOutputKey,
-	configuration.UnleashOutputFormatKey,
 	configuration.UnleashCIOutputKey,
 	configuration.UnleashCoverageProfileKey,
 	configuration.UnleashCoverageElapsedKey,

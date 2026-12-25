@@ -18,6 +18,7 @@ package report
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -92,22 +93,36 @@ func (r *reportStatus) outputShard() *internal.Shard {
 	return &internal.Shard{Index: s.Index, Count: s.Count, Digest: r.results.Digest}
 }
 
-// Stdout is the --output value that writes the JSON report to standard output.
+// Stdout is the --output file that stands for standard output.
 const Stdout = "-"
 
 // stdout is where an --output of Stdout goes.
 var stdout io.Writer = os.Stdout
 
+// fileReport writes every --output. One that can't be written doesn't cost the
+// others, since the mutants have already run.
 func (r *reportStatus) fileReport() error {
-	output := configuration.Get[string](configuration.UnleashOutputKey)
-	if output == "" {
-		return nil
+	outputs, err := Outputs()
+	if err != nil {
+		return err
 	}
+	var errs []error
 	if r.results.Stream != nil {
-		return r.results.Stream.finish(r.outputResult())
+		errs = append(errs, r.results.Stream.finish(r.outputResult()))
 	}
-	data := r.render()
-	if output == Stdout {
+	testedNothing := r.results.BaselineFailed != "" || len(r.results.DiffUnmatched) > 0
+	for _, o := range outputs {
+		if o.Format == formatJSONL || testedNothing && o.showsOnlyMutants() {
+			continue
+		}
+		errs = append(errs, o.write(r.render(o.Format)))
+	}
+
+	return errors.Join(errs...)
+}
+
+func (o Output) write(data []byte) error {
+	if o.Path == Stdout {
 		if _, err := fmt.Fprintln(stdout, string(data)); err != nil {
 			return fmt.Errorf("impossible to write the report to stdout: %w", err)
 		}
@@ -116,18 +131,17 @@ func (r *reportStatus) fileReport() error {
 	}
 	// The mode is the one os.Create uses.
 	//nolint:gosec // output path is from configuration, not arbitrary user input
-	if err := os.WriteFile(output, data, 0o666); err != nil {
+	if err := os.WriteFile(o.Path, data, 0o666); err != nil {
 		return fmt.Errorf("impossible to write the --output file: %w", err)
 	}
 
 	return nil
 }
 
-// render is the whole report in the format of --output, which the run checked
-// before it started.
-func (r *reportStatus) render() []byte {
+// render is the whole report in format.
+func (r *reportStatus) render(format string) []byte {
 	var data []byte
-	switch format, _ := OutputFormat(); format {
+	switch format {
 	case formatElements:
 		data, _ = json.Marshal(r.elementsReport())
 	case formatHTML:
