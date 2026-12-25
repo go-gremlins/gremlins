@@ -67,7 +67,12 @@ func (c *Coverage) currentFingerprint() (fingerprint, error) {
 	if err != nil {
 		return fingerprint{}, fmt.Errorf("impossible to fingerprint the module: %w", err)
 	}
-	settings := fmt.Sprintf("tags=%s coverpkg=%s paths=%s", c.buildTags, c.coverPkg, strings.Join(c.scanPath(), ","))
+	goFlags, err := c.goFlags()
+	if err != nil {
+		return fingerprint{}, err
+	}
+	settings := fmt.Sprintf("tags=%s coverpkg=%s paths=%s goflags=%s",
+		c.buildTags, c.coverPkg, strings.Join(c.scanPath(), ","), goFlags)
 
 	return fingerprint{Tree: tree, Settings: settings}, nil
 }
