@@ -62,8 +62,9 @@ type shardReport struct {
 
 // Merge reads the JSON or JSON Lines reports of every shard of a run, and
 // returns the results of the whole run with the settings it ran with. It
-// fails unless each shard is there once and all come from the same run.
-func Merge(paths []string) (Results, map[string]any, error) {
+// fails unless each shard is there once and all come from the same run, and when
+// one of outputs is a SARIF report and a LIVED mutant has no result for it.
+func Merge(paths []string, outputs []Output) (Results, map[string]any, error) {
 	shards := make([]shardReport, 0, len(paths))
 	for _, p := range paths {
 		s, err := readShard(p)
@@ -75,7 +76,8 @@ func Merge(paths []string) (Results, map[string]any, error) {
 	if err := checkShards(shards); err != nil {
 		return Results{}, nil, err
 	}
-	results, err := mergeShards(shards)
+	sarif := slices.ContainsFunc(outputs, func(o Output) bool { return o.Format == formatSARIF })
+	results, err := mergeShards(shards, sarif)
 
 	return results, shards[0].Config, err
 }
@@ -235,8 +237,10 @@ func settingsOf(a, b shardReport) []string {
 }
 
 // mergeShards joins what the shards found. They ran side by side, so the run
-// took as long as the slowest; a timeout is the longest a shard allowed.
-func mergeShards(shards []shardReport) (Results, error) {
+// took as long as the slowest; a timeout is the longest a shard allowed. With
+// sarif, every LIVED mutant must have its SARIF result: code scanning closes the
+// alert of one that is left out.
+func mergeShards(shards []shardReport, sarif bool) (Results, error) {
 	first := shards[0]
 	results := Results{Module: first.GoModule, Environment: first.Environment, PackageTimeouts: map[string]time.Duration{}}
 	if d := first.Diff; d != nil {
@@ -259,6 +263,10 @@ func mergeShards(shards []shardReport) (Results, error) {
 				m, err := newReportedMutant(f.Filename, mutation)
 				if err != nil {
 					return Results{}, fmt.Errorf("%s: %w", s.path, err)
+				}
+				m.sarif = s.Shard.SARIF[mutation.ID]
+				if sarif && m.status == mutator.Lived && m.sarif == nil {
+					return Results{}, fmt.Errorf("%s: no SARIF result for the LIVED mutant %s: its shard ran an older Gremlins, so run the shards again with this one", s.path, mutation.ID)
 				}
 				results.Mutants = append(results.Mutants, m)
 			}
@@ -303,6 +311,7 @@ func seconds(s float64) time.Duration {
 // made of and nothing to run: any other method of the interface panics.
 type reportedMutant struct {
 	mutator.Mutator
+	sarif    any
 	file     string
 	mutation internal.Mutation
 	status   mutator.Status

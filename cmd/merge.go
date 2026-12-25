@@ -81,7 +81,7 @@ func runMerge(paths []string, out mergeOutput) error {
 	if err := resolveCIOutput(); err != nil {
 		return err
 	}
-	results, settings, err := report.Merge(paths)
+	results, settings, err := report.Merge(paths, outputs)
 	if err != nil {
 		return err
 	}

@@ -21,6 +21,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,7 +39,6 @@ import (
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 	"github.com/go-gremlins/gremlins/internal/report"
-	"github.com/go-gremlins/gremlins/internal/report/internal"
 	"github.com/go-gremlins/gremlins/internal/shard"
 )
 
@@ -124,7 +125,7 @@ func TestMergedShardsReportTheWholeRun(t *testing.T) {
 				writeReport(t, splitRun(2, 3), name),
 			}
 
-			merged, settings, err := report.Merge(paths)
+			merged, settings, err := report.Merge(paths, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -172,7 +173,7 @@ func TestMergeTakesTheSlowestShard(t *testing.T) {
 	slow.PackageTimeouts = map[string]time.Duration{"example.com/calc": 6 * time.Second, "example.com/other": time.Second}
 	slow.BaselineUnverified = "no fingerprint"
 
-	got, _, err := report.Merge([]string{writeReport(t, slow, "slow.json"), writeReport(t, fast, "fast.json")})
+	got, _, err := report.Merge([]string{writeReport(t, slow, "slow.json"), writeReport(t, fast, "fast.json")}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +192,7 @@ func TestMergeTakesTheSlowestShard(t *testing.T) {
 func TestMergeHoldsPackagesToTheirThresholds(t *testing.T) {
 	defer viper.Reset()
 	viper.Set(configuration.UnleashThresholdPackagesKey, map[string]any{"example.com/calc": map[string]any{"efficacy": 90}})
-	merged, settings, err := report.Merge([]string{writeReport(t, splitRun(1, 2), "1.json"), writeReport(t, splitRun(2, 2), "2.json")})
+	merged, settings, err := report.Merge([]string{writeReport(t, splitRun(1, 2), "1.json"), writeReport(t, splitRun(2, 2), "2.json")}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,13 +212,21 @@ func TestMergeOfADiffThatMatchedNoFile(t *testing.T) {
 	results.Mutants = nil
 	results.DiffFiles = []report.DiffFile{{Name: "gone.go"}}
 
-	merged, _, err := report.Merge([]string{writeReport(t, results, "1.json")})
+	merged, _, err := report.Merge([]string{writeReport(t, results, "1.json")}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	if diff := cmp.Diff([]string{"gone.go"}, merged.DiffUnmatched); diff != "" {
 		t.Error(diff)
+	}
+
+	// An empty SARIF report would close every alert.
+	output := filepath.Join(t.TempDir(), "m.sarif")
+	viper.Set(configuration.UnleashOutputKey, output)
+	_, _ = doLogged(t, merged)
+	if _, err := os.Stat(output); err == nil {
+		t.Error("want no SARIF report")
 	}
 }
 
@@ -229,7 +238,7 @@ func TestMergedMutantsAreLogged(t *testing.T) {
 
 		return r
 	}(), "1.json")
-	merged, _, err := report.Merge([]string{path})
+	merged, _, err := report.Merge([]string{path}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +346,7 @@ func TestMergeRefusesWhatIsNotOneWholeRun(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			viper.Reset()
 
-			_, _, err := report.Merge([]string{first(t), tt.second(t)})
+			_, _, err := report.Merge([]string{first(t), tt.second(t)}, nil)
 
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("want an error with %q, got %v", tt.want, err)
@@ -367,7 +376,7 @@ func TestSplitRunsReportInTheFormatsOfGremlins(t *testing.T) {
 func TestMergeNamesTheMissingShards(t *testing.T) {
 	defer viper.Reset()
 
-	_, _, err := report.Merge([]string{writeReport(t, splitRun(2, 3), "2.json")})
+	_, _, err := report.Merge([]string{writeReport(t, splitRun(2, 3), "2.json")}, nil)
 
 	if err == nil || !strings.Contains(err.Error(), "missing the report of shard 1/3, 3/3") {
 		t.Errorf("want the missing shards named, got %v", err)
@@ -395,7 +404,7 @@ func TestMergeRefusesShardsWithOtherSettings(t *testing.T) {
 				paths = append(paths, path)
 			}
 
-			_, _, err := report.Merge(paths)
+			_, _, err := report.Merge(paths, nil)
 
 			if slices.Contains(machine, key) {
 				if err != nil {
@@ -417,7 +426,7 @@ func TestMergeRefusesASettingOnlyOneShardHas(t *testing.T) {
 	first := writeReport(t, splitRun(1, 2), "1.json")
 	viper.Set(configuration.UnleashConfirmKillsKey, 2)
 
-	_, _, err := report.Merge([]string{first, writeReport(t, splitRun(2, 2), "2.json")})
+	_, _, err := report.Merge([]string{first, writeReport(t, splitRun(2, 2), "2.json")}, nil)
 
 	if err == nil || !strings.Contains(err.Error(), configuration.UnleashConfirmKillsKey) {
 		t.Errorf("want %s named, got %v", configuration.UnleashConfirmKillsKey, err)
@@ -432,7 +441,7 @@ func TestMergeHoldsPackagesWhoseFilesAreRenamedByLine(t *testing.T) {
 	m, _ := results.Mutants[0].(stubMutant)
 	m.position = newPosition("/src/parser.y", 4, 12)
 	results.Mutants = []mutator.Mutator{m}
-	merged, settings, err := report.Merge([]string{writeReport(t, splitRun(1, 2), "1.json"), writeReport(t, results, "2.json")})
+	merged, settings, err := report.Merge([]string{writeReport(t, splitRun(1, 2), "1.json"), writeReport(t, results, "2.json")}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -471,7 +480,7 @@ func TestMergeRefusesAShardWithoutABaseline(t *testing.T) {
 	viper.Set(configuration.UnleashOutputKey, path)
 	_ = report.BaselineFailed(splitRun(1, 1), errors.New("exit status 1"))
 
-	_, _, err := report.Merge([]string{path})
+	_, _, err := report.Merge([]string{path}, nil)
 
 	if err == nil || !strings.Contains(err.Error(), "unmutated tests failed: exit status 1") {
 		t.Errorf("want the failed baseline named, got %v", err)
@@ -491,7 +500,7 @@ func TestMergeRefusesAMutantItDoesNotKnow(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		_, _, err = report.Merge([]string{path})
+		_, _, err = report.Merge([]string{path}, nil)
 
 		if err == nil || !strings.Contains(err.Error(), unknown) {
 			t.Errorf("want %s refused, got %v", unknown, err)
@@ -505,13 +514,103 @@ func TestReportSaysWhichShardItIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff(&internal.Shard{Index: 2, Count: 3, Digest: "digest"}, got.Shard); diff != "" {
-		t.Error(diff)
+	if s := got.Shard; s == nil || s.Index != 2 || s.Count != 3 || s.Digest != "digest" {
+		t.Fatalf("want shard 2/3, got %+v", s)
+	}
+	if ids := slices.Collect(maps.Keys(got.Shard.SARIF)); !slices.Equal(ids, []string{"calc/a.go:F:ARITHMETIC_BASE#1"}) {
+		t.Errorf("want the SARIF result of the survivor, got %q", ids)
 	}
 
 	whole, _ := reportJSON(t, splitRun(0, 0))
 	data, _ := json.Marshal(whole)
 	if bytes.Contains(data, []byte(`"shard"`)) {
 		t.Error("want no shard on a run that is not split")
+	}
+}
+
+// sarifSplit is a run with two survivors, or shard i of 2 of it. The second
+// shard holds the first ID, so that merging must sort.
+func sarifSplit(t *testing.T, i int) report.Results {
+	t.Helper()
+	repo := t.TempDir()
+	root := filepath.Join(repo, "services", "api")
+	for _, dir := range []string{filepath.Join(repo, ".git"), root} {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := "package calc\n\nfunc F(s string, a int) bool { return s == \"é🐦\" && a >= 1 }\n"
+	survivor := func(id, from, to string, old, now token.Token) mutator.Mutator {
+		m := changing(src, from, to, stubMutant{
+			id: id, status: mutator.Lived, mutantType: mutator.InvertLogical,
+			position: token.Position{Filename: "a.go", Offset: strings.Index(src, from), Line: 3, Column: 1},
+		})
+		m.change.File, m.change.Old, m.change.New = "a.go", old, now
+
+		return m
+	}
+	mutants := []mutator.Mutator{
+		survivor("calc/a.go:F:INVERT_LOGICAL#2", "&&", "||", token.LAND, token.LOR),
+		survivor("calc/a.go:F:INVERT_LOGICAL#1", ">=", ">", token.GEQ, token.GTR),
+	}
+	r := report.Results{Module: "example.com", Root: root, CallingDir: "calc", Mutants: mutants}
+	if i > 0 {
+		r.Shard, r.Digest, r.Mutants = shard.Shard{Index: i, Count: 2}, "digest", mutants[i-1:i]
+	}
+
+	return r
+}
+
+var sarifOutput = []report.Output{{Format: "sarif", Path: "/m.sarif"}}
+
+func TestMergedSARIFIsThatOfTheWholeRun(t *testing.T) {
+	for _, name := range []string{"report.json", "report.jsonl"} {
+		t.Run(name, func(t *testing.T) {
+			defer viper.Reset()
+			merged, _, err := report.Merge([]string{
+				writeReport(t, sarifSplit(t, 1), name), writeReport(t, sarifSplit(t, 2), name),
+			}, sarifOutput)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			want, got := sarifRun(t, sarifSplit(t, 0)), sarifRun(t, merged)
+
+			if results, _ := got["results"].([]any); len(results) != 2 {
+				t.Errorf("want 2 results, got %v", results)
+			}
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Errorf("SARIF of the whole run (-want +merged):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestMergedSARIFWithoutSurvivors(t *testing.T) {
+	defer viper.Reset()
+	merged, _, err := report.Merge([]string{writeReport(t, splitRun(1, 1), "1.json")}, sarifOutput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if results, ok := sarifRun(t, merged)["results"].([]any); !ok || len(results) != 0 {
+		t.Errorf("want an empty results array, got %v", results)
+	}
+}
+
+// Code scanning closes the alert of a survivor the report leaves out.
+func TestMergeRefusesASurvivorWithoutItsSARIFResult(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.json")
+	content := `{"schema_version": 1, "shard": {"index": 1, "count": 1}, "config": {}, "files": [{"file_name": "a.go", "mutations": [
+		{"id": "a.go:F:ARITHMETIC_BASE#1", "type": "ARITHMETIC_BASE", "status": "LIVED"}]}]}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, err := report.Merge([]string{path}, sarifOutput)
+	if err == nil || !strings.Contains(err.Error(), "old.json: ") || !strings.Contains(err.Error(), "a.go:F:ARITHMETIC_BASE#1") {
+		t.Errorf("want the report and the mutant named, got %v", err)
+	}
+	if _, _, err := report.Merge([]string{path}, nil); err != nil {
+		t.Errorf("want the other formats merged, got %v", err)
 	}
 }
