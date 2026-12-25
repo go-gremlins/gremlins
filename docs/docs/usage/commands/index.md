@@ -42,15 +42,10 @@ gremlins <command> --config=config.yml
 
 :material-flag:`--silent`/`-s` · :material-sign-direction: Default: false
 
-Makes Gremlins work in _silent mode_, which means only errors will be reported on STDOUT. This is useful in CI runs
-when you don't want to clutter the log, but just read the results from a file or check the exit error code in
-combination with a threshold configuration.
-
-With `--silent` Gremlins still prints a [progress line](unleash/progress.md) every 30 seconds.
-
-!!! warning
-    Apart from errors, Gremlins prints only the 30-second progress line on STDERR, so a quiet log doesn't mean it is
-    unresponsive.
+Prints only errors and the [progress line](unleash/progress.md), every 30 seconds, both on standard error. This is
+useful in CI runs when you don't want to clutter the log, but just read the results from a file or check the exit code
+in combination with a threshold configuration. A report sent to standard output with
+[`--output -`](unleash/index.md#output) is still written.
 
 ```shell
 gremlins <command> --silent

@@ -18,6 +18,11 @@ package report
 
 import "io"
 
+// NewStreamTo returns a Stream that writes w.
+func NewStreamTo(w io.WriteCloser) *Stream {
+	return &Stream{open: func() (io.WriteCloser, error) { return w, nil }}
+}
+
 // SetStdout points an --output of "-" at w until the returned func runs.
 func SetStdout(w io.Writer) func() {
 	prev := stdout

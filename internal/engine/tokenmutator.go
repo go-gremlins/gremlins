@@ -49,6 +49,7 @@ type TokenMutator struct {
 	fs         *token.FileSet
 	file       *ast.File
 	tokenNode  *NodeToken
+	source     []byte
 	workDir    string
 	status     mutator.Status
 	mutantType mutator.Type
@@ -70,6 +71,11 @@ func NewTokenMutant(pkg string, set *token.FileSet, file *ast.File, node *NodeTo
 		file:      file,
 		tokenNode: node,
 	}
+}
+
+// SetSource sets the content of the mutant's file, which Change needs.
+func (m *TokenMutator) SetSource(src []byte) {
+	m.source = src
 }
 
 // ID returns the mutant's stable ID.
@@ -140,11 +146,12 @@ func (m *TokenMutator) Pkg() string {
 // The token is mutated and put back under the file's lock, because the AST is
 // shared by every mutant of the file.
 func (m *TokenMutator) Apply(dir string) (string, error) {
-	fileLock(m.Position().Filename).Lock()
-	defer fileLock(m.Position().Filename).Unlock()
+	name := m.sourceFile()
+	fileLock(name).Lock()
+	defer fileLock(name).Unlock()
 
 	// The go command matches overlay keys against absolute paths.
-	filename, err := filepath.Abs(filepath.Join(m.workDir, m.Position().Filename))
+	filename, err := filepath.Abs(filepath.Join(m.workDir, name))
 	if err != nil {
 		return "", err
 	}
@@ -173,6 +180,12 @@ func (m *TokenMutator) Apply(dir string) (string, error) {
 	return writeOverlay(dir, map[string]string{filename: mutated})
 }
 
+// sourceFile is the file that holds the token, which a //line directive makes
+// Position name another one for.
+func (m *TokenMutator) sourceFile() string {
+	return m.fs.PositionFor(m.tokenNode.TokPos, false).Filename
+}
+
 // edit replaces src[from:to] with text; from == to inserts it.
 type edit struct {
 	text     string
@@ -183,6 +196,66 @@ type edit struct {
 // parentheses and spaces that make it parse to the program that was tested.
 func (m *TokenMutator) swappedSource(src []byte) []byte {
 	return applyEdits(src, m.swapEdits(src))
+}
+
+// swapped returns the absolute path of the mutant's file and its source with
+// the token swapped in place, so every line keeps its number, which the
+// printed file of Apply does not promise.
+func (m *TokenMutator) swapped() (string, []byte, error) {
+	name := m.sourceFile()
+	filename, err := filepath.Abs(filepath.Join(m.workDir, name))
+	if err != nil {
+		return "", nil, err
+	}
+	//nolint:gosec // filename is internally constructed, not user input
+	src, err := os.ReadFile(filename)
+	if err != nil {
+		return "", nil, err
+	}
+	// Another mutant of the file may have its token mutated right now.
+	fileLock(name).Lock()
+	defer fileLock(name).Unlock()
+
+	return filename, m.swappedSource(src), nil
+}
+
+// compiledInPlace reports whether the mutant is in the body of a function
+// that the compiler turns into code whole when it compiles the package. A
+// generic function's body is compiled where it is instantiated, and a constant
+// or a type can reach other packages without leaving a trace in its own.
+func (m *TokenMutator) compiledInPlace() bool {
+	pos := m.tokenNode.TokPos
+	for _, d := range m.file.Decls {
+		if fn, ok := d.(*ast.FuncDecl); ok && fn.Body != nil && inSpans([]span{{fn.Body.Pos(), fn.Body.End()}}, pos) {
+			return !isGeneric(fn)
+		}
+	}
+
+	return false
+}
+
+// isGeneric reports whether fn has type parameters, of its own or of its
+// receiver.
+func isGeneric(fn *ast.FuncDecl) bool {
+	if fn.Type.TypeParams != nil {
+		return true
+	}
+	if fn.Recv == nil {
+		return false
+	}
+	generic := false
+	// A receiver is a type name, with a * or parentheses at most: only its
+	// type parameters are in brackets.
+	ast.Inspect(fn.Recv, func(n ast.Node) bool {
+		switch n.(type) {
+		case *ast.IndexExpr, *ast.IndexListExpr:
+			generic = true
+		}
+
+		return true
+	})
+
+	return generic
 }
 
 // swapEdits are the edits swappedSource makes to src, in source order.
@@ -231,12 +304,12 @@ func unglued(src []byte, start, end int, op string) string {
 // the printer of the tested file adds the same parentheses.
 func (m *TokenMutator) regroup(mutated token.Token) []edit {
 	expr := m.tokenNode.expr
-	was, now := m.tokenNode.Tok().Precedence(), mutated.Precedence()
-	if expr == nil || was == now {
+	if expr == nil {
 		return nil
 	}
+	now := mutated.Precedence()
 	var edits []edit
-	if now < was {
+	if now < expr.Op.Precedence() {
 		edits = m.parenthesize(edits, expr)
 	}
 	if x, ok := expr.X.(*ast.BinaryExpr); ok && x.Op.Precedence() < now {
@@ -404,6 +477,26 @@ func (m *TokenMutator) SetOutcome(o mutator.Outcome) {
 // MutatedSnippet returns the mutated code snippet around the mutation point.
 func (m *TokenMutator) MutatedSnippet() []byte {
 	return m.mutatedSnippet
+}
+
+// Change returns what the TokenMutator changes in its file, with the
+// parentheses the swap adds. It reads the token, so no mutant of the file may
+// be running.
+func (m *TokenMutator) Change() mutator.Change {
+	edits := m.swapEdits(m.source)
+	from, to := edits[0].from, edits[len(edits)-1].to
+	mutated := applyEdits(m.source, edits)
+	tok := m.tokenNode.Tok()
+
+	return mutator.Change{
+		File:   m.sourceFile(),
+		Source: m.source,
+		From:   from,
+		To:     to,
+		Text:   string(mutated[from : len(mutated)-(len(m.source)-to)]),
+		Old:    tok,
+		New:    tokenMutations[m.Type()][tok],
+	}
 }
 
 // lineOf returns the 1-based line of src that offset falls on.

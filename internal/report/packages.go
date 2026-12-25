@@ -262,6 +262,7 @@ type packageScore struct {
 	pkg        string
 	killed     int
 	lived      int
+	equivalent int
 	notCovered int
 }
 
@@ -271,6 +272,8 @@ func (s *packageScore) count(st mutator.Status) {
 		s.killed++
 	case mutator.Lived:
 		s.lived++
+	case mutator.Equivalent:
+		s.equivalent++
 	case mutator.NotCovered:
 		s.notCovered++
 	case mutator.Runnable, mutator.Skipped, mutator.NotViable, mutator.TimedOut, mutator.RunTimedOut, mutator.Errored, mutator.Flaky:
@@ -280,12 +283,12 @@ func (s *packageScore) count(st mutator.Status) {
 
 // scorePackages groups the mutants by package, keeping the packages a key
 // matches, each with its most specific key, sorted by import path. A mutant's
-// file name is relative to callingDir, the folder the run started in.
-func scorePackages(module, callingDir string, mutants []mutator.Mutator, floors []packageFloor) []*packageScore {
+// file name is no help: a //line directive can change it.
+func scorePackages(mutants []mutator.Mutator, floors []packageFloor) []*packageScore {
 	byPkg := map[string]*packageScore{}
 	var scores []*packageScore
 	for _, m := range mutants {
-		pkg := importPath(module, path.Join(filepath.ToSlash(callingDir), path.Dir(filepath.ToSlash(m.Position().Filename))))
+		pkg := m.Pkg()
 		s, ok := byPkg[pkg]
 		if !ok {
 			f, found := matchFloor(pkg, floors)
@@ -335,8 +338,11 @@ type packageMiss struct {
 func assessPackages(scores []*packageScore, et, ct float64, minimum int) []packageMiss {
 	var misses []packageMiss
 	for _, s := range scores {
-		tested, inScope := s.killed+s.lived, s.killed+s.lived+s.notCovered
-		eff, cov := ratio(s.killed, tested), ratio(tested, inScope)
+		tested := s.killed + s.lived
+		// An EQUIVALENT mutant was covered, though no test could have killed it.
+		covered := tested + s.equivalent
+		inScope := covered + s.notCovered
+		eff, cov := ratio(s.killed, tested), ratio(covered, inScope)
 		line := fmt.Sprintf("%s: efficacy %s, mutator coverage %s", s.pkg, eff, cov)
 		if inScope < minimum {
 			log.Infof("%s, not held: fewer than %d mutants\n", line, minimum)
@@ -354,7 +360,7 @@ func assessPackages(scores []*packageScore, et, ct float64, minimum int) []packa
 		if below(s.killed, tested, pe) {
 			misses = append(misses, packageMiss{efficacy: true, line: fmt.Sprintf("%s: efficacy %s is below %.2f%%", s.pkg, eff, pe)})
 		}
-		if below(tested, inScope, pc) {
+		if below(covered, inScope, pc) {
 			misses = append(misses, packageMiss{line: fmt.Sprintf("%s: mutator coverage %s is below %.2f%%", s.pkg, cov, pc)})
 		}
 	}

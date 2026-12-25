@@ -36,8 +36,10 @@ import (
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
+const fuzzSourcePath = "p/p.go"
+
 // discoverMutants returns every mutant of every type the engine finds in src,
-// placed at p/p.go. It returns false when src does not parse.
+// placed at fuzzSourcePath. It returns false when src does not parse.
 func discoverMutants(t testing.TB, src []byte) ([]*TokenMutator, bool) {
 	t.Helper()
 	if _, err := parser.ParseFile(token.NewFileSet(), "p.go", src, parser.ParseComments); err != nil {
@@ -47,7 +49,7 @@ func discoverMutants(t testing.TB, src []byte) ([]*TokenMutator, bool) {
 	resetConfiguration()
 	configuration.Set(configuration.UnleashDryRunKey, true)
 
-	fsys := fstest.MapFS{"p/p.go": {Data: src}}
+	fsys := fstest.MapFS{fuzzSourcePath: {Data: src}}
 	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
 	eng := New(mod, CodeData{}, nil, WithDirFs(fsys), WithViability(nil))
 	found, err := eng.Discover()
@@ -163,7 +165,7 @@ func renderDirective(s directiveScope) string {
 	if !s.all {
 		keys := make([]string, 0, len(s.types))
 		for mt := range s.types {
-			keys = append(keys, configKeyForType(mt))
+			keys = append(keys, configuration.TypeConfigName(mt.String()))
 		}
 		slices.Sort(keys)
 		list = strings.Join(keys, ",")

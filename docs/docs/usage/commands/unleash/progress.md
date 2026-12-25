@@ -13,8 +13,8 @@ above it, and the status is erased when the run ends:
 142/310 · 12m40s · killed 98 · lived 31 · timed out 2 · errored 1 · slowest 1m12s/2m40s engine/engine.go:212
 ```
 
-Everywhere else (CI, a pipe, `gremlins unleash 2>log`) Gremlins prints the second line alone, without colour, every 30
-seconds:
+Everywhere else (CI, a pipe, `gremlins unleash 2>log`), and always on Windows, Gremlins prints the second line alone,
+without colour, every 30 seconds:
 
 ```text
 142/310 · 12m40s · killed 98 · lived 31 · timed out 2 · errored 1 · slowest 1m12s/2m40s engine/engine.go:212
@@ -34,7 +34,7 @@ follows has the totals.
 - `slowest`: the `go test` run that has used the largest share of its deadline at the moment, its elapsed time against
   that deadline, and the position of the mutant. It is left out when no run is in progress.
 
-`NOT VIABLE`, `FLAKY` and `SKIPPED` mutants count in the first number but have no field of their own, so the four
+`NOT VIABLE`, `FLAKY`, `EQUIVALENT` and `SKIPPED` mutants count in the first number but have no field of their own, so the four
 counts may not add up to it.
 
 A `TIMED OUT` mutant held back for `--retry-timed-out` is not done yet. It counts only when the retry gives its verdict,

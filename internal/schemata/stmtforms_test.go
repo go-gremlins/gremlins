@@ -25,22 +25,35 @@ import (
 	"github.com/go-gremlins/gremlins/internal/schemata"
 )
 
-// assignMutators are the mutators with a statement form.
-var assignMutators = []mutator.Type{
-	mutator.InvertAssignments, mutator.InvertBitwiseAssignments, mutator.RemoveSelfAssignments,
-}
-
 // TestAssignMutationsMatchEngine holds the statement forms' table to the
-// engine's: for every assignment mutator and every token, both rewrite it to
+// engine's: for every mutator and every op= token, both rewrite it to
 // the same token, or neither applies.
 func TestAssignMutationsMatchEngine(t *testing.T) {
 	t.Parallel()
-	for _, mt := range assignMutators {
-		for tok := token.ILLEGAL; tok <= token.TILDE; tok++ {
+	for _, mt := range mutator.Types {
+		for tok := token.ADD_ASSIGN; tok <= token.AND_NOT_ASSIGN; tok++ {
 			want, wok := engine.TokenMutation(mt, tok)
 			got, gok := schemata.AssignMutation(mt, tok)
 			if got != want || gok != wok {
 				t.Errorf("%s %s: statement forms rewrite to %s (%v), engine to %s (%v)", mt, tok, got, gok, want, wok)
+			}
+		}
+	}
+}
+
+// TestConstMutationsMatchEngine is TestAssignMutationsMatchEngine for the
+// operators of constants.
+func TestConstMutationsMatchEngine(t *testing.T) {
+	t.Parallel()
+	for _, mt := range mutator.Types {
+		for tok := token.ILLEGAL; tok <= token.TILDE; tok++ {
+			if tok.Precedence() == token.LowestPrec {
+				continue
+			}
+			want, wok := engine.TokenMutation(mt, tok)
+			got, gok := schemata.ConstMutation(mt, tok)
+			if got != want || gok != wok {
+				t.Errorf("%s %s: constants rewrite to %s (%v), engine to %s (%v)", mt, tok, got, gok, want, wok)
 			}
 		}
 	}
@@ -53,20 +66,20 @@ func TestNewRewriterAssign(t *testing.T) {
 	ib := mutator.InvertBitwiseAssignments
 	rs := mutator.RemoveSelfAssignments
 	cases := map[string]rewriterCase{
-		"add_block":            {src: "func f(x, y int) { x += y }", tok: token.ADD_ASSIGN, muts: []mutator.Type{ia, rs}, want: "switch _zzActive { case 1: x -= y; case 2: x = y; default: x += y }"},
-		"rem_block_remove":     {src: "func f(x, y int) { x %= y }", tok: token.REM_ASSIGN, muts: []mutator.Type{rs}, want: "switch _zzActive { case 1: x = y; default: x %= y }"},
-		"and_block":            {src: "func f(x, y int) { x &= /* c */ y }", tok: token.AND_ASSIGN, muts: []mutator.Type{ib, rs}, want: "switch _zzActive { case 2: x = /* c */ y; case 1: x |= /* c */ y; default: x &= /* c */ y }"},
-		"andnot_block":         {src: "func f(x, y int) { x &^= y }", tok: token.AND_NOT_ASSIGN, muts: []mutator.Type{ib}, want: "switch _zzActive { case 1: x &= y; default: x &^= y }"},
-		"string_block":         {src: "func f(s, t string) { s += t }", tok: token.ADD_ASSIGN, muts: []mutator.Type{rs}, want: "switch _zzActive { case 1: s = t; default: s += t }"},
-		"generic_block":        {src: "func f[T ~int | ~string](x, y T) { x += y }", tok: token.ADD_ASSIGN, muts: []mutator.Type{rs}, want: "switch _zzActive { case 1: x = y; default: x += y }"},
-		"case_body":            {src: "func f(x int) { switch { case x > 0: x += 1 } }", tok: token.ADD_ASSIGN, muts: []mutator.Type{ia}, want: "switch _zzActive { case 1: x -= 1; default: x += 1 }"},
-		"comm_body":            {src: "func f(x int) { select { default: x *= 2 } }", tok: token.MUL_ASSIGN, muts: []mutator.Type{ia}, want: "switch _zzActive { case 1: x /= 2; default: x *= 2 }"},
-		"labelled":             {src: "func f(x int) int { goto L\nL:\n\tx -= 1\n\treturn x }", tok: token.SUB_ASSIGN, muts: []mutator.Type{ia}, want: "switch _zzActive { case 1: x += 1; default: x -= 1 }"},
+		"add_block":            {src: "func f(x, y int) { x += y }", tok: token.ADD_ASSIGN, muts: []mutator.Type{ia, rs}, want: "switch _zzActive { case 1: _zzReached(); x -= y; case 2: _zzReached(); x = y; default: x += y }"},
+		"rem_block_remove":     {src: "func f(x, y int) { x %= y }", tok: token.REM_ASSIGN, muts: []mutator.Type{rs}, want: "switch _zzActive { case 1: _zzReached(); x = y; default: x %= y }"},
+		"and_block":            {src: "func f(x, y int) { x &= /* c */ y }", tok: token.AND_ASSIGN, muts: []mutator.Type{ib, rs}, want: "switch _zzActive { case 2: _zzReached(); x = /* c */ y; case 1: _zzReached(); x |= /* c */ y; default: x &= /* c */ y }"},
+		"andnot_block":         {src: "func f(x, y int) { x &^= y }", tok: token.AND_NOT_ASSIGN, muts: []mutator.Type{ib}, want: "switch _zzActive { case 1: _zzReached(); x &= y; default: x &^= y }"},
+		"string_block":         {src: "func f(s, t string) { s += t }", tok: token.ADD_ASSIGN, muts: []mutator.Type{rs}, want: "switch _zzActive { case 1: _zzReached(); s = t; default: s += t }"},
+		"generic_block":        {src: "func f[T ~int | ~string](x, y T) { x += y }", tok: token.ADD_ASSIGN, muts: []mutator.Type{rs}, want: "switch _zzActive { case 1: _zzReached(); x = y; default: x += y }"},
+		"case_body":            {src: "func f(x int) { switch { case x > 0: x += 1 } }", tok: token.ADD_ASSIGN, muts: []mutator.Type{ia}, want: "switch _zzActive { case 1: _zzReached(); x -= 1; default: x += 1 }"},
+		"comm_body":            {src: "func f(x int) { select { default: x *= 2 } }", tok: token.MUL_ASSIGN, muts: []mutator.Type{ia}, want: "switch _zzActive { case 1: _zzReached(); x /= 2; default: x *= 2 }"},
+		"labelled":             {src: "func f(x int) int { goto L\nL:\n\tx -= 1\n\treturn x }", tok: token.SUB_ASSIGN, muts: []mutator.Type{ia}, want: "switch _zzActive { case 1: _zzReached(); x += 1; default: x -= 1 }"},
 		"block_multiline":      {src: "func f(x, y int) {\n\tx +=\n\t\ty\n}", tok: token.ADD_ASSIGN, muts: []mutator.Type{ia, rs}, want: "_zzADDAssign(1, 2, &x,\n\t\ty)"},
 		"float_mul_helper":     {src: "func f(x, y float64) { for z := 0.0; z < 1; z += x * y {} }", tok: token.ADD_ASSIGN, muts: []mutator.Type{ia, rs}, refusal: "floating-point += of a *"},
 		"float_neg_mul_helper": {src: "func f(x, y float64) { for z := 0.0; z < 1; z -= -(x * y) {} }", tok: token.SUB_ASSIGN, muts: []mutator.Type{ia, rs}, refusal: "floating-point -= of a *"},
 		"float_conv_helper":    {src: "func f(x, y float64) { for z := 0.0; z < 1; z += float64(x * y) {} }", tok: token.ADD_ASSIGN, muts: []mutator.Type{ia, rs}, want: "_zzADDAssign(1, 2, &z, float64(x * y))"},
-		"float_mul_block":      {src: "func f(x, y, z float64) { z += x * y }", tok: token.ADD_ASSIGN, muts: []mutator.Type{ia, rs}, want: "switch _zzActive { case 1: z -= x * y; case 2: z = x * y; default: z += x * y }"},
+		"float_mul_block":      {src: "func f(x, y, z float64) { z += x * y }", tok: token.ADD_ASSIGN, muts: []mutator.Type{ia, rs}, want: "switch _zzActive { case 1: _zzReached(); z -= x * y; case 2: _zzReached(); z = x * y; default: z += x * y }"},
 		"for_post":             {src: "func f() { for i := 0; i < 3; i += 2 {} }", tok: token.ADD_ASSIGN, muts: []mutator.Type{ia, rs}, want: "_zzADDAssign(1, 2, &i, 2)"},
 		"for_init":             {src: "func f(x float64) { for x /= 2; ; { break } }", tok: token.QUO_ASSIGN, muts: []mutator.Type{ia}, want: "_zzQUOAssign(1, 0, &x, 2)"},
 		"if_init":              {src: "func f(x int) bool { if x %= 3; x > 0 { return true }; return false }", tok: token.REM_ASSIGN, muts: []mutator.Type{rs, ia}, want: "_zzREMAssign(2, 1, &x, 3)"},
@@ -98,7 +111,7 @@ func TestNewRewriterAssign(t *testing.T) {
 // TestNewRewriterBranch is TestNewRewriter for the break and continue form.
 func TestNewRewriterBranch(t *testing.T) {
 	t.Parallel()
-	lc := mutator.InvertLoopCtrl
+	lc := mutator.InvertLoopControl
 	cases := map[string]rewriterCase{
 		"break_in_for":      {src: "func f() { for { break } }", tok: token.BREAK, muts: []mutator.Type{lc}, want: "if _zzXor(1, false) { continue } else { break }"},
 		"continue_in_for":   {src: "func f(x int) { for x < 3 { continue } }", tok: token.CONTINUE, muts: []mutator.Type{lc}, want: "if _zzXor(1, false) { break } else { continue }"},

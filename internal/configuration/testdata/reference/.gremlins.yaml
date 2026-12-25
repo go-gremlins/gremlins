@@ -20,12 +20,14 @@ unleash:
   timeout-max: 0s #(9)
   compile-allowance: 2m0s #(10)
   retry-timed-out: false #(14)
+  schemata: false #(16)
+  schemata-build-timeout: 0s #(17)
   test-memory-limit: ""
-  map-workers: 0 #(8)
+  test-map-workers: 0 #(8)
   cache-dir: "" #(13)
   cache-salt: ""
   cache-env-ignore: ""
-  fail-on: "" #(7)
+  fail-on: "errored,flaky" #(7)
   threshold: #(5)
     efficacy: 0
     mutant-coverage: 0
@@ -47,15 +49,15 @@ mutants:
   invert-assignments:
     enabled: true
   invert-bitwise:
-    enabled: false
-  invert-bwassign:
+    enabled: true
+  invert-bitwise-assignments:
     enabled: true
   invert-negatives:
     enabled: true
   invert-logical:
     enabled: true
-  invert-loopctrl:
-    enabled: false
+  invert-loop-control:
+    enabled: true
   remove-self-assignments:
     enabled: true
 

@@ -17,10 +17,13 @@
 package coverage
 
 import (
+	"archive/zip"
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -61,6 +64,16 @@ func Double(n int) int { return n * 2 }
 func init() {}
 
 func init() {}
+
+func Triple(n int) int { return n * 3 }
+`)
+	writeFile(t, filepath.Join(dir, "calc_test.go"), `package calc
+
+import "testing"
+
+func check(t *testing.T) {}
+
+func TestDouble(t *testing.T) { check(t) }
 `)
 	writeFile(t, filepath.Join(dir, "sub", "x.txt"), "below the package\n")
 
@@ -73,6 +86,12 @@ func init() {}
 	// Two inits in one file cannot be told apart, so neither is attributed.
 	if _, ok := sp.Decls["calc/calc.go:init"]; ok {
 		t.Error("want the two inits left in the shell")
+	}
+	// What cannot be attributed hides nothing declared after it.
+	for _, key := range []string{"calc/calc.go:Triple", "test:TestDouble"} {
+		if _, ok := sp.Decls[key]; !ok {
+			t.Errorf("want %s attributed, got %v", key, sp.Decls)
+		}
 	}
 }
 
@@ -105,6 +124,26 @@ func TestReusableReMapsWhenAKeptBlockIsInNoDeclaration(t *testing.T) {
 	kept, ok := reusable(cached, now)
 	if !ok || len(kept) != 1 {
 		t.Errorf("want TestG kept, got %v %v", kept, ok)
+	}
+}
+
+// A kept function that moved down takes both ends of its blocks along.
+func TestReusableMovesBlocksWithTheirFunction(t *testing.T) {
+	was := sourcePrint{Shell: "s", Decls: map[string]declPrint{
+		"a.go:F": {Hash: "1", File: "a.go", Start: 3, End: 5},
+		"a.go:G": {Hash: "1", File: "a.go", Start: 7, End: 12},
+	}}
+	now := sourcePrint{Shell: "s", Decls: map[string]declPrint{
+		"a.go:F": {Hash: "2", File: "a.go", Start: 3, End: 8},
+		"a.go:G": {Hash: "1", File: "a.go", Start: 10, End: 15},
+	}}
+	cached := cachedPackage{Source: was, Tests: map[string]Profile{"TestG": {"a.go": {{StartLine: 8, EndLine: 11}}}}}
+
+	kept, ok := reusable(cached, now)
+
+	want := map[string]Profile{"TestG": {"a.go": {{StartLine: 11, EndLine: 14}}}}
+	if !ok || !reflect.DeepEqual(kept, want) {
+		t.Errorf("want %v kept, got %v %v", want, kept, ok)
 	}
 }
 
@@ -195,6 +234,31 @@ func TestBuildInputsOf(t *testing.T) {
 		t.Error("want an embedded file in the inputs")
 	}
 
+	// A go.work above the module can pick another version of a fetched module.
+	modCache := filepath.Join(root, "a-modcache") // sorts before calc
+	fetched := func(version string) string {
+		withCache := strings.Replace(env, `"GOMODCACHE": ""`, `"GOMODCACHE": `+quote(modCache), 1)
+		c := &Coverage{
+			cmdContext: fakeGo(withCache, listing(filepath.Join(modCache, "dep@"+version)), false),
+			mod:        gomodule.GoModule{Root: root}, mapTargets: []string{pkg.importPath},
+		}
+		sum, ok := c.buildInputsOf(pkg)
+		if !ok {
+			t.Fatal("want a fetched dependency not read, only named")
+		}
+
+		return sum
+	}
+	if fetched("v1.0.0") == fetched("v1.1.0") {
+		t.Error("want a fetched dependency's version in the inputs")
+	}
+	// It is no reason to leave out a dependency listed after it.
+	was := fetched("v1.0.0")
+	writeFile(t, filepath.Join(own, "data", "a.txt"), "3\n")
+	if fetched("v1.0.0") == was {
+		t.Error("want the inputs beside a fetched dependency hashed")
+	}
+
 	for name, c := range map[string]*Coverage{
 		"a dependency cannot be read":        coverageFor(listing(filepath.Join(root, "missing")), false),
 		"a dependency is not in the listing": coverageFor(listing(dep, `"example.com/unlisted"`), false),
@@ -212,6 +276,84 @@ func TestBuildInputsOf(t *testing.T) {
 	}
 }
 
+// The go command picks a dependency's version from files outside the module too:
+// a sibling module of its workspace, or the file a -modfile in GOFLAGS names.
+func TestBuildInputsHoldTheVersionsTheGoCommandPicks(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go tool")
+	}
+	const requires = "module example.com/%s\n\ngo 1.21\n\nrequire example.com/dep %s\n"
+	for name, tc := range map[string]struct {
+		goflags string
+		module  string // the one the file is of
+	}{
+		"a workspace module's go.mod": {goflags: "-modcacherw", module: "b"},
+		"a -modfile":                  {goflags: "-modcacherw -mod=mod -modfile=../b/go.mod", module: "a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			proxy := filepath.Join(root, "proxy", "example.com", "dep", "@v")
+			for _, version := range []string{"v1.0.0", "v1.1.0"} {
+				writeFile(t, filepath.Join(proxy, version+".info"), `{"Version": "`+version+`"}`)
+				writeFile(t, filepath.Join(proxy, version+".mod"), "module example.com/dep\n")
+				writeModuleZip(t, filepath.Join(proxy, version+".zip"), "example.com/dep@"+version)
+			}
+			t.Setenv("GOPROXY", "file:///"+strings.TrimPrefix(filepath.ToSlash(filepath.Join(root, "proxy")), "/"))
+			t.Setenv("GONOSUMDB", "example.com")
+			t.Setenv("GOMODCACHE", filepath.Join(root, "modcache"))
+			t.Setenv("GOFLAGS", tc.goflags)
+			if strings.Contains(tc.goflags, "-modfile") {
+				t.Setenv("GOWORK", "off")
+			}
+			dir := filepath.Join(root, "a")
+			writeFile(t, filepath.Join(root, "go.work"), "go 1.21\n\nuse (\n\t./a\n\t./b\n)\n")
+			writeFile(t, filepath.Join(dir, "go.mod"), fmt.Sprintf(requires, "a", "v1.0.0"))
+			writeFile(t, filepath.Join(dir, "a.go"), "package a\n\nimport _ \"example.com/dep\"\n")
+			writeFile(t, filepath.Join(dir, "a_test.go"), "package a\n")
+			t.Chdir(dir)
+			inputs := func(version string) string {
+				writeFile(t, filepath.Join(root, "b", "go.mod"), fmt.Sprintf(requires, tc.module, version))
+				c := &Coverage{cmdContext: exec.Command, mod: gomodule.GoModule{Root: dir}, mapTargets: []string{"example.com/a"}}
+				sum, ok := c.buildInputsOf(&testPackage{importPath: "example.com/a", dir: dir})
+				if !ok {
+					out, _ := exec.Command("go", "list", "-deps", "-test", ".").CombinedOutput()
+					t.Fatalf("cannot hash the inputs:\n%s", out)
+				}
+
+				return sum
+			}
+
+			before := inputs("v1.0.0")
+			if inputs("v1.0.0") != before {
+				t.Error("want the same inputs for the same versions")
+			}
+			if inputs("v1.1.0") == before {
+				t.Error("want other inputs for another version")
+			}
+		})
+	}
+}
+
+// writeModuleZip writes the zip a module proxy serves for a module with one file.
+func writeModuleZip(t *testing.T, path, prefix string) {
+	t.Helper()
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	for name, content := range map[string]string{"go.mod": "module example.com/dep\n", "dep.go": "package dep\n"} {
+		f, err := w.Create(prefix + "/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, buf.String())
+}
+
 func quote(s string) string {
 	return `"` + strings.ReplaceAll(s, `\`, `\\`) + `"`
 }
@@ -224,6 +366,7 @@ func TestUnder(t *testing.T) {
 	}{
 		{filepath.Join(dir, "src"), dir, true},
 		{dir, dir, true},
+		{filepath.Dir(dir), dir, false},
 		{filepath.Join(dir, "..", "rootless"), dir, false},
 		{dir, "", false},
 	}
@@ -314,6 +457,23 @@ func TestASymlinkedFileIsHashedThroughTheLink(t *testing.T) {
 	writeFile(t, target, "package calc\n\nvar Rate = 3\n")
 	if after, _ := hashDirectory(dir); !ok || after == before {
 		t.Error("want a dependency's linked file in its directory's hash")
+	}
+}
+
+// A link to nothing, such as an editor's lock file, is no file to hash.
+func TestADanglingLinkIsLeftOut(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "calc.go"), "package calc\n")
+	before, _ := hashDirectory(dir)
+	if err := os.Symlink(filepath.Join(dir, "missing"), filepath.Join(dir, ".#calc.go")); err != nil {
+		t.Fatal(err)
+	}
+
+	if after, ok := hashDirectory(dir); !ok || after != before {
+		t.Errorf("want the dangling link left out of the directory's hash, got ok %v", ok)
 	}
 }
 

@@ -43,6 +43,7 @@ nav:
   - Install: install.md
   - Go and platform support: support.md
   - Upgrading: upgrading.md
+  - What stays stable: stability.md
   - Quick start: quick-start.md
   - Usage:
       - Commands:
@@ -51,6 +52,8 @@ nav:
             - usage/commands/unleash/index.md
             - usage/commands/unleash/workers.md
             - usage/commands/unleash/progress.md
+            - usage/commands/unleash/schemata.md
+          - usage/commands/merge.md
       - usage/configuration.md
       - usage/nomutant-directive.md
       - Coding agents: usage/agents.md

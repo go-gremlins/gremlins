@@ -1,7 +1,6 @@
 unleash:
   exclude-files:
     - "testdata/"
-  fail-on: errored
   # Tests tagged !gremlins build and run whole Go programs (the schemata
   # behaviour tests). Run once per mutant they would blow the self-check's
   # time limit, so the self-check leaves them out; they still run in CI's
@@ -10,3 +9,16 @@ unleash:
   threshold:
     efficacy: 90
     mutant-coverage: 95
+    # Every mutant in these packages is killed, and stays so. internal/schemata
+    # is held to the run-wide thresholds until its own survivors are gone.
+    packages:
+      github.com/go-gremlins/gremlins/cmd:
+        efficacy: 100
+        mutant-coverage: 100
+      github.com/go-gremlins/gremlins/cmd/internal/...:
+        efficacy: 100
+        mutant-coverage: 100
+      github.com/go-gremlins/gremlins/internal/...:
+        efficacy: 100
+        mutant-coverage: 100
+      github.com/go-gremlins/gremlins/internal/schemata: {}

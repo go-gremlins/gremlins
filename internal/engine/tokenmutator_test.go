@@ -116,10 +116,11 @@ func TestTokenMutator_Apply_SetsSnippets(t *testing.T) {
 	}
 }
 
-// parseBinaryExprs parses src as name in dir and returns the token nodes of
+// parseBinaryExprs parses src as sourceFile.go in dir and returns the token nodes of
 // its binary expressions.
-func parseBinaryExprs(t *testing.T, dir, name, src string) (*token.FileSet, *ast.File, []*engine.NodeToken) {
+func parseBinaryExprs(t *testing.T, dir, src string) (*token.FileSet, *ast.File, []*engine.NodeToken) {
 	t.Helper()
+	const name = "sourceFile.go"
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +168,7 @@ func TestTokenMutatorApplyLaysTheMutantOverTheUntouchedSource(t *testing.T) {
 		"package main\n\nfunc main() {\n\ta := 1 + 2\n\tb := 1 - 2\n}\n",
 	}
 	srcDir := t.TempDir()
-	set, f, nodes := parseBinaryExprs(t, srcDir, "sourceFile.go", src)
+	set, f, nodes := parseBinaryExprs(t, srcDir, src)
 	srcFile := filepath.Join(srcDir, "sourceFile.go")
 
 	for i, n := range nodes {
@@ -215,7 +216,7 @@ func TestTokenMutatorApplyLaysTheMutantOverTheUntouchedSource(t *testing.T) {
 // backslashes).
 func TestTokenMutatorApplyKeysTheOverlayByAbsolutePath(t *testing.T) {
 	srcDir := t.TempDir()
-	set, f, nodes := parseBinaryExprs(t, srcDir, "sourceFile.go", "package main\n\nvar a = 1 + 2\n")
+	set, f, nodes := parseBinaryExprs(t, srcDir, "package main\n\nvar a = 1 + 2\n")
 	t.Chdir(srcDir)
 
 	mut := engine.NewTokenMutant("example.com/test", set, f, nodes[0])
@@ -247,7 +248,7 @@ func TestTokenMutatorApplyInParallelKeepsEachMutantApart(t *testing.T) {
 		"package main\n\nvar a = 1 + 2\n\nvar b = 3 - 4\n",
 	}
 	srcDir := t.TempDir()
-	set, f, nodes := parseBinaryExprs(t, srcDir, "sourceFile.go", src)
+	set, f, nodes := parseBinaryExprs(t, srcDir, src)
 
 	for range 50 {
 		got := make([]string, len(nodes))
@@ -337,6 +338,36 @@ func TestTokenMutatorEndPositionIsPastTheOperator(t *testing.T) {
 	}
 }
 
+// goyacc writes such directives, with no column.
+func TestTokenMutatorChangesTheFileItIsInWhateverALineDirectiveSays(t *testing.T) {
+	srcDir := t.TempDir()
+	src := "package main\n\n//line grammar.y:2\nvar a = 1 < 2\n"
+	set, f, nodes := parseBinaryExprs(t, srcDir, src)
+	if err := os.WriteFile(filepath.Join(srcDir, "grammar.y"), []byte("%%\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mut := engine.NewTokenMutant("example.com/test", set, f, nodes[0])
+	mut.SetType(mutator.ConditionalsNegation)
+	mut.SetSource([]byte(src))
+	mut.SetWorkdir(srcDir)
+	if mut.Position().Filename != "grammar.y" {
+		t.Fatalf("want the directive followed, got %s", mut.Position())
+	}
+
+	from := strings.Index(src, "<")
+	want := mutator.Change{File: "sourceFile.go", Text: ">=", Source: []byte(src), From: from, To: from + 1, Old: token.LSS, New: token.GEQ}
+	if diff := cmp.Diff(want, mut.Change()); diff != "" {
+		t.Error(diff)
+	}
+	overlay, err := mut.Apply(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replace := readOverlay(t, overlay); len(replace) != 1 || replace[filepath.Join(srcDir, "sourceFile.go")] == "" {
+		t.Errorf("want sourceFile.go replaced, got %v", replace)
+	}
+}
+
 func TestTokenMutatorApplyReturnsItsErrors(t *testing.T) {
 	testCases := map[string]func(t *testing.T, srcDir string) (dir string){
 		"the source file is missing": func(t *testing.T, srcDir string) string {
@@ -365,7 +396,7 @@ func TestTokenMutatorApplyReturnsItsErrors(t *testing.T) {
 	for name, setup := range testCases {
 		t.Run(name, func(t *testing.T) {
 			srcDir := t.TempDir()
-			set, f, nodes := parseBinaryExprs(t, srcDir, "sourceFile.go", "package main\n\nvar a = 1 + 2\n")
+			set, f, nodes := parseBinaryExprs(t, srcDir, "package main\n\nvar a = 1 + 2\n")
 			mut := engine.NewTokenMutant("example.com/test", set, f, nodes[0])
 			mut.SetType(mutator.ArithmeticBase)
 			mut.SetWorkdir(srcDir)
@@ -388,7 +419,7 @@ func TestTokenMutatorApplyFailsWithoutAWorkingDirectory(t *testing.T) {
 		t.Skip("Windows cannot remove the working directory")
 	}
 	srcDir := t.TempDir()
-	set, f, nodes := parseBinaryExprs(t, srcDir, "sourceFile.go", "package main\n\nvar a = 1 + 2\n")
+	set, f, nodes := parseBinaryExprs(t, srcDir, "package main\n\nvar a = 1 + 2\n")
 	gone := filepath.Join(t.TempDir(), "gone")
 	if err := os.Mkdir(gone, 0o750); err != nil {
 		t.Fatal(err)
@@ -421,7 +452,7 @@ func TestTokenMutatorSnippetsDifferOnlyOnTheMutantsLine(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			workdir := t.TempDir()
-			set, f, nodes := parseBinaryExprs(t, workdir, "sourceFile.go", src)
+			set, f, nodes := parseBinaryExprs(t, workdir, src)
 			mut := engine.NewTokenMutant("example.com/test", set, f, nodes[0])
 			mut.SetType(mutator.ArithmeticBase)
 			mut.SetStatus(mutator.Runnable)
@@ -453,7 +484,7 @@ func TestTokenMutatorSnippetsDifferOnlyOnTheMutantsLine(t *testing.T) {
 func TestTokenMutatorSnippetsCoverTheParenthesesTheyAdd(t *testing.T) {
 	src := "package main\n\nfunc f(a1, a2, a3, a4, a5, a6 bool) {\n\tif a1 &&\n\t\ta2 &&\n\t\ta3 &&\n\t\ta4 &&\n\t\ta5 &&\n\t\ta6 {\n\t\treturn\n\t}\n}\n"
 	workdir := t.TempDir()
-	set, f, nodes := parseBinaryExprs(t, workdir, "sourceFile.go", src)
+	set, f, nodes := parseBinaryExprs(t, workdir, src)
 	// The outermost expression holds the last &&.
 	mut := engine.NewTokenMutant("example.com/test", set, f, nodes[0])
 	mut.SetType(mutator.InvertLogical)

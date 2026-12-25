@@ -41,6 +41,8 @@ import (
 //     ran past their -timeout: they started, and did not finish.
 //   - Flaky means that the tests killed the TokenMutant, but a rerun of them
 //     with --confirm-kills passed.
+//   - Equivalent means that the TokenMutant lived, and --detect-equivalent found
+//     that it compiles to the same code as the original, so no test can kill it.
 type Status int
 
 // Currently supported MutantStatus.
@@ -55,6 +57,7 @@ const (
 	Errored
 	RunTimedOut
 	Flaky
+	Equivalent
 )
 
 // Statuses allows to iterate over Status.
@@ -69,6 +72,7 @@ var Statuses = []Status{
 	Errored,
 	RunTimedOut,
 	Flaky,
+	Equivalent,
 }
 
 func (ms Status) String() string {
@@ -93,6 +97,8 @@ func (ms Status) String() string {
 		return "RUN TIMED OUT"
 	case Flaky:
 		return "FLAKY"
+	case Equivalent:
+		return "EQUIVALENT"
 	default:
 		panic("this should not happen")
 	}
@@ -111,14 +117,16 @@ const (
 	ReasonStartFailed   Reason = "start_failed"
 	ReasonApplyFailed   Reason = "apply_failed"
 	ReasonSuppressed    Reason = "suppressed"
+	ReasonExcludedCall  Reason = "excluded_call"
 	ReasonNotInDiff     Reason = "not_in_diff"
 	ReasonCached        Reason = "cached"
+	ReasonNotReached    Reason = "not_reached"
 )
 
 // Outcome is what testing a mutant found besides its status.
 type Outcome struct {
 	Reason Reason
-	// Detail is free text: the directive's note, the signal, the output's first line.
+	// Detail is free text: the directive's note, the excluded function, the signal, the output's first line.
 	Detail string
 	// Elapsed is how long its test run took, Timeout how long it was allowed.
 	Elapsed time.Duration
@@ -143,7 +151,7 @@ const (
 	InvertBitwise
 	InvertBitwiseAssignments
 	InvertLogical
-	InvertLoopCtrl
+	InvertLoopControl
 	InvertNegatives
 	RemoveSelfAssignments
 	FlipBooleans
@@ -159,42 +167,76 @@ var Types = []Type{
 	InvertBitwiseAssignments,
 	IncrementDecrement,
 	InvertLogical,
-	InvertLoopCtrl,
+	InvertLoopControl,
 	InvertNegatives,
 	RemoveSelfAssignments,
 	FlipBooleans,
 }
 
-func (mt Type) String() string {
-	switch mt {
-	case ConditionalsBoundary:
-		return "CONDITIONALS_BOUNDARY"
-	case ConditionalsNegation:
-		return "CONDITIONALS_NEGATION"
-	case IncrementDecrement:
-		return "INCREMENT_DECREMENT"
-	case InvertLogical:
-		return "INVERT_LOGICAL"
-	case InvertNegatives:
-		return "INVERT_NEGATIVES"
-	case ArithmeticBase:
-		return "ARITHMETIC_BASE"
-	case InvertLoopCtrl:
-		return "INVERT_LOOPCTRL"
-	case InvertAssignments:
-		return "INVERT_ASSIGNMENTS"
-	case InvertBitwise:
-		return "INVERT_BITWISE"
-	case InvertBitwiseAssignments:
-		return "INVERT_BWASSIGN"
-	case RemoveSelfAssignments:
-		return "REMOVE_SELF_ASSIGNMENTS"
-	case FlipBooleans:
-		return "FLIP_BOOLEANS"
+// typeInfo describes a Type.
+type typeInfo struct {
+	name        string
+	onByDefault bool
+}
 
-	default:
+var typeInfos = map[Type]typeInfo{
+	ArithmeticBase:           {name: "ARITHMETIC_BASE", onByDefault: true},
+	ConditionalsBoundary:     {name: "CONDITIONALS_BOUNDARY", onByDefault: true},
+	ConditionalsNegation:     {name: "CONDITIONALS_NEGATION", onByDefault: true},
+	IncrementDecrement:       {name: "INCREMENT_DECREMENT", onByDefault: true},
+	InvertAssignments:        {name: "INVERT_ASSIGNMENTS", onByDefault: true},
+	InvertBitwise:            {name: "INVERT_BITWISE", onByDefault: true},
+	InvertBitwiseAssignments: {name: "INVERT_BITWISE_ASSIGNMENTS", onByDefault: true},
+	InvertLogical:            {name: "INVERT_LOGICAL", onByDefault: true},
+	InvertLoopControl:        {name: "INVERT_LOOP_CONTROL", onByDefault: true},
+	InvertNegatives:          {name: "INVERT_NEGATIVES", onByDefault: true},
+	RemoveSelfAssignments:    {name: "REMOVE_SELF_ASSIGNMENTS", onByDefault: true},
+	FlipBooleans:             {name: "FLIP_BOOLEANS", onByDefault: false},
+}
+
+func (mt Type) String() string {
+	info, ok := typeInfos[mt]
+	if !ok {
 		panic("this should not happen")
 	}
+
+	return info.name
+}
+
+// EnabledByDefault reports whether mutants of the type are made when no
+// setting says otherwise.
+func (mt Type) EnabledByDefault() bool {
+	return typeInfos[mt].onByDefault
+}
+
+// RenamedType is the old name of a mutator type, which still works as input
+// until 2.0: as a flag, a config key, in a //nomutant directive and in a
+// mutant ID.
+type RenamedType struct {
+	Old  string
+	Type Type
+}
+
+// RenamedTypes lists the old names of the mutator types.
+var RenamedTypes = []RenamedType{
+	{Old: "INVERT_BWASSIGN", Type: InvertBitwiseAssignments},
+	{Old: "INVERT_LOOPCTRL", Type: InvertLoopControl},
+}
+
+// Change is the edit a Mutator makes to its source file: Text takes the place
+// of Source[From:To].
+type Change struct {
+	// File is the file that is changed, whatever a //line directive in it
+	// says. Like the name in a Position, it is relative to the directory the
+	// run started in.
+	File string
+	Text string
+	// Source is the file as it was when the Mutator was found.
+	Source   []byte
+	From, To int
+	// Old and New are the operator before and after, without the parentheses
+	// Text can hold.
+	Old, New token.Token
 }
 
 // Mutator represents a possible mutation of the source code.
@@ -251,6 +293,9 @@ type Mutator interface {
 
 	// MutatedSnippet returns the mutated code snippet around the mutation point.
 	MutatedSnippet() []byte
+
+	// Change returns what the Mutator changes in its source file.
+	Change() Change
 
 	// TestsRun returns the tests that were run against the Mutator, empty when
 	// the whole test suite of its package ran.

@@ -28,6 +28,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/go-gremlins/gremlins/internal/log"
+	"github.com/go-gremlins/gremlins/internal/schemata"
 )
 
 // Viability answers whether rewriting one token leaves its package legal Go.
@@ -58,7 +59,7 @@ type TypeViability struct {
 	// one would grow with the module; the engine walks the tree depth first,
 	// so it comes back only to an ancestor.
 	pkgs map[string]*viabilityPackage
-	// reported holds the paths already logged as unchecked, to log each once.
+	// reported holds what was already logged as unchecked, to log each once.
 	reported map[string]bool
 }
 
@@ -87,6 +88,8 @@ type viabilityPackage struct {
 	importer types.Importer
 	sizes    types.Sizes
 	tokens   map[tokenSite]*token.Token
+	// callees is built the first time a call is asked about.
+	callees map[tokenSite]callee
 }
 
 // tokenSite is where a token is written: the engine and the checker parse the
@@ -160,13 +163,13 @@ func (v *TypeViability) load(dir, file string) *viabilityPackage {
 
 	fset := token.NewFileSet()
 	cfg := &packages.Config{
-		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles |
-			packages.NeedImports | packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesSizes,
-		Dir:  dir,
-		Fset: fset,
+		Mode:       packages.NeedImports | packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesSizes,
+		Dir:        dir,
+		Fset:       fset,
+		BuildFlags: schemata.NoListCoverage(),
 	}
 	if v.tags != "" {
-		cfg.BuildFlags = []string{"-tags", v.tags}
+		cfg.BuildFlags = append(cfg.BuildFlags, "-tags", v.tags)
 	}
 
 	// A rejection is only trusted over a package that type-checks unmutated:
@@ -192,7 +195,7 @@ func (v *TypeViability) load(dir, file string) *viabilityPackage {
 
 func newViabilityPackage(fset *token.FileSet, loaded *packages.Package) *viabilityPackage {
 	pkg := &viabilityPackage{
-		path:     loaded.PkgPath,
+		path:     loaded.Types.Path(),
 		fset:     fset,
 		files:    loaded.Syntax,
 		importer: dependencyImporter(loaded),

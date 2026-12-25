@@ -1,0 +1,108 @@
+package operands
+
+import (
+	"fmt"
+	"reflect"
+	"testing"
+)
+
+// named returns a function that prints name and returns v.
+func named[T any](name string, v T) func() T {
+	return func() T {
+		fmt.Print(name, " ")
+		return v
+	}
+}
+
+// each returns a function that prints name and returns the next of vs.
+func each[T any](name string, vs ...T) func() T {
+	return func() T {
+		fmt.Print(name, " ")
+		v := vs[0]
+		vs = vs[1:]
+		return v
+	}
+}
+
+// show prints name, what f prints, and what it returns with its types or the
+// value it panicked with.
+func show(name string, f func() any) {
+	fmt.Print(name, ": ")
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Println("panic:", r)
+		}
+	}()
+	fmt.Println(workerShow(reflect.ValueOf(f())))
+}
+
+func TestPrint(t *testing.T) {
+	i := named("i", 1)
+	v := named("v", 3)
+	yes, no := named("yes", true), named("no", false)
+	show("Guard", func() any { return Guard(&node{x: 1}, 1) })
+	show("GuardNil", func() any { return Guard(nil, 1) })
+	show("Unguarded", func() any { return Unguarded(&node{x: 1}, 2) })
+	show("UnguardedX", func() any { return Unguarded(&node{x: 2}, 2) })
+	show("UnguardedY", func() any { return Unguarded(&node{y: 2}, 2) })
+	show("Sum", func() any { return Sum(named("a", 1), named("b", 2), named("c", 3)) })
+	show("Quotients", func() any { return Quotients(named[int8]("a", 7), named[int8]("b", 2), named[int8]("c", 5)) })
+	show("QuotientsZero", func() any { return Quotients(named[int8]("a", 7), named[int8]("b", 0), named[int8]("c", 5)) })
+	show("Floats", func() any { return Floats(named("a", 1.5), named("b", 2.0), named("c", 0.0)) })
+	show("Negate", func() any { a, b := Negate(named("a", 0.0), named[int8]("b", -128)); return []any{a, b} })
+	show("NegateSmall", func() any { a, b := Negate(named("a", 1.5), named[int8]("b", 3)); return []any{a, b} })
+	show("Join", func() any { return Join(named("a", "x"), named("b", "x")) })
+	show("Ordered", func() any { return Ordered(named("a", 1.0), named("b", 2.0)) })
+	show("OrderedSame", func() any { return Ordered(named("a", 1.0), named("b", 1.0)) })
+	show("Chain", func() any { return Chain(yes, no, no) })
+	show("Bits", func() any { return Bits(named[uint8]("a", 12), named[uint8]("b", 10), named[uint8]("c", 7)) })
+	show("Shifts", func() any { return Shifts(named[int32]("a", 40), named("n", 2), named[uint]("m", 3)) })
+	show("ShiftsNegative", func() any { return Shifts(named[int32]("a", 40), named("n", -2), named[uint]("m", 3)) })
+	show("Mixed", func() any { return Mixed([]int{1, 2, 3}, i, v, yes) })
+	show("MixedOpposite", func() any { return Mixed([]int{1, 3}, i, v, yes) })
+	show("Reads", func() any { a, b := Reads(&node{x: 1, y: 2}); return []any{a, b} })
+	show("ReadsSame", func() any { a, b := Reads(&node{x: 1, y: 22}); return []any{a, b} })
+	show("Swap", func() any { a, b := Swap(1, 2); return []any{a, b} })
+	show("Select", func() any { return Select(&node{x: 1, y: 2}, named[chan int]("c", nil)) })
+	show("Panics", func() any { a, b, c := Panics([]int{3, 4}, &node{x: 5, y: 6}, 1, 2); return []any{a, b, c} })
+	show("PanicsMore", func() any { a, b, c := Panics([]int{4, 5}, &node{x: 5, y: 6}, 1, 2); return []any{a, b, c} })
+	show("PanicsFirst", func() any { a, b, c := Panics([]int{3, 4}, &node{x: 5, y: 6}, 0, 2); return []any{a, b, c} })
+	show("PanicsZero", func() any { a, b, c := Panics([]int{3, 4}, &node{}, 5, 0); return []any{a, b, c} })
+	show("Store", func() any { xs, p := []int{3, 4, 5}, &node{}; Store(xs, p, 1, 2); return []any{xs, *p} })
+	show("StoreRange", func() any {
+		xs, p := []int{3, 4}, &node{}
+		defer func() { fmt.Print(xs, *p, " ") }()
+		Store(xs, p, 1, 2)
+		return nil
+	})
+	show("StoreZero", func() any { Store([]int{3}, &node{}, 5, 0); return nil })
+	show("Compare", func() any { a, b := Compare(1, nil, false, v); return []any{a, b} })
+	show("CompareZero", func() any { a, b := Compare(1, nil, false, named("f", 0)); return []any{a, b} })
+	show("CompareOne", func() any { a, b := Compare(1, nil, false, named("f", 1)); return []any{a, b} })
+	show("CompareSame", func() any { a, b := Compare(1, nil, true, v); return []any{a, b} })
+	show("Element", func() any { return Element([]int{4, 5, 6}, i, v) })
+	show("ElementOne", func() any { return Element([]int{20}, named("i", 0), v) })
+	show("ElementTwo", func() any { return Element([]int{4, 5}, i, v) })
+	show("ElementRange", func() any { return Element([]int{4}, i, v) })
+	show("Pointer", func() any { x := 5; Pointer(named("p", &x), v); return x })
+	show("Field", func() any { n := &node{x: 5, y: 6}; Field(named("p", n), v); return *n })
+	show("Entry", func() any {
+		return Entry(map[string]uint16{"a": 12, "b": 1}, named("k", "a"), each[uint16]("v", 3, 22, 5, 1, 7))
+	})
+	show("EntryOne", func() any {
+		return Entry(map[string]uint16{"a": 12}, named("k", "a"), each[uint16]("v", 3, 22, 5, 1, 7))
+	})
+	show("ShiftEntry", func() any {
+		m, xs := map[int]int16{1: 40}, []int16{7, 80}
+		ShiftEntry(m, xs, i, named("n", 1))
+		return []any{m, xs}
+	})
+	show("IncElement", func() any { return IncElement([]uint8{1, 255}, i) })
+	show("IncPointer", func() any { x := float32(1.5); IncPointer(named("p", &x)); return x })
+	show("Loop", func() any { return Loop(no, no, []int{5, 0, 7}) })
+	show("LoopIndex", func() any { return Loop(no, no, []int{5, 1}) })
+	show("LoopStop", func() any { return Loop(yes, no, []int{5, 0, 7}) })
+	show("LoopSkip", func() any { return Loop(no, yes, []int{5, 0, 7}) })
+	show("LoopLabel", func() any { return LoopLabel(yes, no) })
+	show("LoopLabelBreak", func() any { return LoopLabel(no, yes) })
+}

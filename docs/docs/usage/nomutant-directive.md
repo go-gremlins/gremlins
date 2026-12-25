@@ -24,7 +24,8 @@ a := b + c //nomutant:arithmetic-base,invert-bitwise
 
 The type names are the same as the configuration keys for each mutator type —
 see [Configuration](configuration.md) for the full list (e.g.
-`arithmetic-base`, `conditionals-boundary`, `invert-bwassign`).
+`arithmetic-base`, `conditionals-boundary`, `invert-bitwise-assignments`). A mutator's
+[deprecated](../upgrading.md#deprecated-names) old name still works, with a warning, until 2.0.
 
 Either form may be followed by a reason, separated by whitespace:
 
@@ -150,6 +151,9 @@ your build.
   effect; it is not silently dropped.
 - File-level `exclude-files` rules and `//nomutant:` directives are
   independent. Either one is sufficient to suppress a mutation.
+- `exclude-calls` skips the mutants inside calls to the functions it lists,
+  such as logging, wherever they are. A directive that also covers the
+  mutant gives the reason in the report.
 - Disabling a mutator type via configuration takes effect before the
   directive is evaluated; if a mutator type is disabled globally, the
   directive has nothing to suppress.

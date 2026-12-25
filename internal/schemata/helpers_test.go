@@ -39,7 +39,7 @@ import (
 const testPrefix = "_zz"
 
 var allHelpers = []string{
-	"Active", "Xor", "LSS", "LEQ", "GTR", "GEQ",
+	"Active", "Reached", "Const", "Xor", "LSS", "LEQ", "GTR", "GEQ",
 	"ADD", "SUB", "MUL", "QUO", "REM", "NEG", "POS", "IncDec", "IncDecMap",
 	"AND", "OR", "XOR", "ANDNOT", "SHL", "SHR",
 	"ADDAssign", "ADDAssignMap", "ADDAssignStr", "ADDAssignStrMap", "SUBAssign", "SUBAssignMap",
@@ -95,7 +95,7 @@ func TestUseRejectsUnknownHelper(t *testing.T) {
 // bitwise ones, and the op= statement ones.
 var escapeSets = map[string][]string{
 	"default": {
-		"Xor", "LSS", "LEQ", "GTR", "GEQ", "ADD", "SUB", "MUL", "QUO", "REM", "NEG", "POS",
+		"Const", "Xor", "LSS", "LEQ", "GTR", "GEQ", "ADD", "SUB", "MUL", "QUO", "REM", "NEG", "POS",
 		"IncDec", "IncDecMap",
 	},
 	"bitwise": {"AND", "OR", "XOR", "ANDNOT", "SHL", "SHR"},
@@ -111,14 +111,14 @@ var escapeSets = map[string][]string{
 // escapeLine is a -gcflags=-m=1 diagnostic: "file.go:12:34: message".
 var escapeLine = regexp.MustCompile(`^(?:\./)?([^:\s]+\.go):(\d+):\d+: (.*)$`)
 
-// allocations returns the -m=1 lines that show a helper allocating. In the
-// helper file: "escapes to heap", "moved to heap", and any "leaking param"
+// allocations returns the -m=1 lines that show a helper allocating. In
+// helpers.go: "escapes to heap", "moved to heap", and any "leaking param"
 // that does not flow to a result -- a parameter leaking to the heap makes the
 // caller's argument allocate, and the compiler reports that only at the
-// caller. In the caller's file: "escapes to heap" and "moved to heap", where
+// caller. In main.go, the caller: "escapes to heap" and "moved to heap", where
 // that allocation shows. "leaking param: p to result ~r0 level=0" is a value
 // passed through, which allocates nothing.
-func allocations(out, helperFile, callerFile string) []string {
+func allocations(out string) []string {
 	var found []string
 	for _, line := range strings.Split(out, "\n") {
 		m := escapeLine.FindStringSubmatch(strings.TrimSpace(line))
@@ -128,11 +128,11 @@ func allocations(out, helperFile, callerFile string) []string {
 		file, msg := filepath.Base(m[1]), m[3]
 		alloc := strings.Contains(msg, "escapes to heap") || strings.Contains(msg, "moved to heap")
 		switch file {
-		case helperFile:
+		case "helpers.go":
 			if alloc || strings.HasPrefix(msg, "leaking param") && !strings.Contains(msg, " to result ") {
 				found = append(found, line)
 			}
-		case callerFile:
+		case "main.go":
 			if alloc {
 				found = append(found, line)
 			}
@@ -160,7 +160,7 @@ func TestAllocationsParsing(t *testing.T) {
 		"./helpers.go:17:6: leaking param: p",
 	}, "\n")
 	want := []string{"leaking param content: m", "moved to heap: x", "func literal escapes", "main.go:5:2: n escapes", "leaking param: p"}
-	got := allocations(out, "helpers.go", "main.go")
+	got := allocations(out)
 	if len(got) != len(want) {
 		t.Fatalf("allocations = %q, want %d lines", got, len(want))
 	}
@@ -173,19 +173,20 @@ func TestAllocationsParsing(t *testing.T) {
 
 // TestEscapeSetsCoverEveryHelper holds the hand-listed escape sets to the
 // list of all helpers: a helper added to one and not the other would go
-// unchecked for allocation. Active is declared by every file and needs no call.
+// unchecked for allocation. Every file declares Active and Reached, and the
+// other helpers call them.
 func TestEscapeSetsCoverEveryHelper(t *testing.T) {
 	t.Parallel()
 	var union []string
 	for _, names := range escapeSets {
 		union = append(union, names...)
 	}
-	union = append(union, "Active")
+	union = append(union, "Active", "Reached")
 	slices.Sort(union)
 	want := slices.Clone(allHelpers)
 	slices.Sort(want)
 	if !slices.Equal(union, want) {
-		t.Errorf("escape sets plus Active = %v, allHelpers = %v", union, want)
+		t.Errorf("escape sets plus Active and Reached = %v, allHelpers = %v", union, want)
 	}
 }
 
@@ -206,5 +207,20 @@ func TestHelperFileWithEveryHelperTypeChecks(t *testing.T) {
 	conf := types.Config{Importer: importer.Default()}
 	if _, err := conf.Check("p", fset, []*ast.File{f}, nil); err != nil {
 		t.Errorf("%v\n%s", err, src)
+	}
+}
+
+// TestBadMutantPanicIsWhatActivePanics holds BadMutantPanic, which the
+// engine looks for in a schema binary's output, to the panic Active raises.
+func TestBadMutantPanicIsWhatActivePanics(t *testing.T) {
+	t.Parallel()
+	h := &schemata.HelperSet{}
+	h.Use("Xor")
+	f, err := h.File("p", testPrefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(f), `panic("`+schemata.BadMutantPanic+`"`) {
+		t.Errorf("Active does not panic with %q:\n%s", schemata.BadMutantPanic, f)
 	}
 }

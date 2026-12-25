@@ -54,15 +54,15 @@ func F() int {
 	idx := buildDirectiveIndex(set, file)
 
 	pos := positionOf(t, set, src, "+")
-	if !idx.isSuppressed(pos, mutator.ArithmeticBase) {
+	if _, ok := idx.suppression(pos, mutator.ArithmeticBase); !ok {
 		t.Errorf("expected ArithmeticBase on line %d to be suppressed", pos.Line)
 	}
-	if !idx.isSuppressed(pos, mutator.InvertBitwise) {
+	if _, ok := idx.suppression(pos, mutator.InvertBitwise); !ok {
 		t.Errorf("expected InvertBitwise on line %d to be suppressed (untyped directive applies to all)", pos.Line)
 	}
 
 	posReturn := positionOf(t, set, src, "return")
-	if idx.isSuppressed(posReturn, mutator.ArithmeticBase) {
+	if _, ok := idx.suppression(posReturn, mutator.ArithmeticBase); ok {
 		t.Errorf("did not expect line %d to be suppressed", posReturn.Line)
 	}
 }
@@ -81,10 +81,10 @@ func F() int {
 	idx := buildDirectiveIndex(set, file)
 
 	pos := positionOf(t, set, src, "+")
-	if !idx.isSuppressed(pos, mutator.ArithmeticBase) {
+	if _, ok := idx.suppression(pos, mutator.ArithmeticBase); !ok {
 		t.Errorf("expected ArithmeticBase to be suppressed by typed filter")
 	}
-	if idx.isSuppressed(pos, mutator.InvertBitwise) {
+	if _, ok := idx.suppression(pos, mutator.InvertBitwise); ok {
 		t.Errorf("did NOT expect InvertBitwise to be suppressed (not in typed filter)")
 	}
 }
@@ -110,13 +110,13 @@ func G() int {
 
 	for _, tok := range []string{"+", "*"} {
 		pos := positionOf(t, set, src, tok)
-		if !idx.isSuppressed(pos, mutator.ArithmeticBase) {
+		if _, ok := idx.suppression(pos, mutator.ArithmeticBase); !ok {
 			t.Errorf("expected token %q at line %d to be suppressed (inside block-scoped F)", tok, pos.Line)
 		}
 	}
 
 	posG := positionOfNth(t, set, src, "+", 2)
-	if idx.isSuppressed(posG, mutator.ArithmeticBase) {
+	if _, ok := idx.suppression(posG, mutator.ArithmeticBase); ok {
 		t.Errorf("did NOT expect token at line %d (inside G) to be suppressed", posG.Line)
 	}
 }
@@ -137,12 +137,12 @@ func F() int {
 	idx := buildDirectiveIndex(set, file)
 
 	posPlus := positionOfNth(t, set, src, "+", 1)
-	if !idx.isSuppressed(posPlus, mutator.ArithmeticBase) {
+	if _, ok := idx.suppression(posPlus, mutator.ArithmeticBase); !ok {
 		t.Errorf("expected first '+' at line %d to be suppressed by single-stmt block scope", posPlus.Line)
 	}
 
 	posMul := positionOf(t, set, src, "*")
-	if idx.isSuppressed(posMul, mutator.ArithmeticBase) {
+	if _, ok := idx.suppression(posMul, mutator.ArithmeticBase); ok {
 		t.Errorf("did NOT expect '*' at line %d to be suppressed (block scope is single stmt)", posMul.Line)
 	}
 }
@@ -164,7 +164,7 @@ func F() int {
 	for _, tok := range []string{"+", "*"} {
 		pos := positionOf(t, set, src, tok)
 		for _, mt := range mutator.Types {
-			if !idx.isSuppressed(pos, mt) {
+			if _, ok := idx.suppression(pos, mt); !ok {
 				t.Errorf("expected %s at line %d to be suppressed by file-scope directive", mt, pos.Line)
 			}
 		}
@@ -185,7 +185,8 @@ func F() int {
 	set, file := parseSrc(t, src)
 	idx := buildDirectiveIndex(set, file)
 
-	if pos := positionOf(t, set, src, "+"); !idx.isSuppressed(pos, mutator.ArithmeticBase) {
+	pos := positionOf(t, set, src, "+")
+	if _, ok := idx.suppression(pos, mutator.ArithmeticBase); !ok {
 		t.Errorf("%q at line %d must be suppressed by the package line's directive", "+", pos.Line)
 	}
 }
@@ -207,7 +208,8 @@ func F(a, b int) int {
 	set, file := parseSrc(t, src)
 	idx := buildDirectiveIndex(set, file)
 
-	if pos := positionOf(t, set, src, ">"); !idx.isSuppressed(pos, mutator.ConditionalsBoundary) {
+	pos := positionOf(t, set, src, ">")
+	if _, ok := idx.suppression(pos, mutator.ConditionalsBoundary); !ok {
 		t.Errorf("%q on line %d must be suppressed: the if it belongs to ends on the directive's line", ">", pos.Line)
 	}
 }
@@ -226,10 +228,10 @@ func F() int {
 	idx := buildDirectiveIndex(set, file)
 
 	pos := positionOf(t, set, src, "+")
-	if !idx.isSuppressed(pos, mutator.ArithmeticBase) {
+	if _, ok := idx.suppression(pos, mutator.ArithmeticBase); !ok {
 		t.Errorf("expected ArithmeticBase to be suppressed by typed file-scope directive")
 	}
-	if idx.isSuppressed(pos, mutator.InvertBitwise) {
+	if _, ok := idx.suppression(pos, mutator.InvertBitwise); ok {
 		t.Errorf("did NOT expect InvertBitwise to be suppressed (not listed in typed file-scope directive)")
 	}
 }
@@ -260,7 +262,7 @@ func F() int {
 			idx := buildDirectiveIndex(set, file) // must not panic
 
 			pos := positionOf(t, set, src, "+")
-			if idx.isSuppressed(pos, mutator.ArithmeticBase) {
+			if _, ok := idx.suppression(pos, mutator.ArithmeticBase); ok {
 				t.Errorf("did NOT expect malformed directive to suppress mutants")
 			}
 		})
@@ -271,12 +273,12 @@ func TestDirectiveIndex_NilReceiverIsSafe(t *testing.T) {
 	t.Parallel()
 
 	// A nil index must answer "not suppressed" without panicking. The
-	// engine relies on this so it can call isSuppressed unconditionally
+	// engine relies on this so it can call suppression unconditionally
 	// even when no index has been built (currently never happens, but
 	// the guard is cheap and protects future call sites).
 	var idx *directiveIndex
-	if idx.isSuppressed(token.Position{Line: 1}, mutator.ArithmeticBase) {
-		t.Errorf("nil directiveIndex must return false from isSuppressed")
+	if _, ok := idx.suppression(token.Position{Line: 1}, mutator.ArithmeticBase); ok {
+		t.Errorf("nil directiveIndex must suppress nothing")
 	}
 }
 
@@ -296,13 +298,13 @@ func F() int {
 	idx := buildDirectiveIndex(set, file)
 
 	pos := positionOf(t, set, src, "+")
-	if !idx.isSuppressed(pos, mutator.ArithmeticBase) {
+	if _, ok := idx.suppression(pos, mutator.ArithmeticBase); !ok {
 		t.Errorf("expected ArithmeticBase to be suppressed (valid type before doubled comma)")
 	}
-	if !idx.isSuppressed(pos, mutator.InvertBitwise) {
+	if _, ok := idx.suppression(pos, mutator.InvertBitwise); !ok {
 		t.Errorf("expected InvertBitwise to be suppressed (valid type after doubled comma)")
 	}
-	if idx.isSuppressed(pos, mutator.ConditionalsBoundary) {
+	if _, ok := idx.suppression(pos, mutator.ConditionalsBoundary); ok {
 		t.Errorf("did NOT expect ConditionalsBoundary to be suppressed (not in filter)")
 	}
 }
@@ -329,19 +331,19 @@ func F() int {
 	// Position of the first '+' (inside the inner block-scope). Both the
 	// outer and the inner directive cover this position.
 	posInner := positionOfNth(t, set, src, "+", 1)
-	if !idx.isSuppressed(posInner, mutator.ArithmeticBase) {
+	if _, ok := idx.suppression(posInner, mutator.ArithmeticBase); !ok {
 		t.Errorf("inner block must suppress ArithmeticBase on its own statement")
 	}
-	if !idx.isSuppressed(posInner, mutator.InvertBitwise) {
+	if _, ok := idx.suppression(posInner, mutator.InvertBitwise); !ok {
 		t.Errorf("outer block must STILL suppress InvertBitwise inside the inner block (additive)")
 	}
 
 	// Position of the second '+' (outside the inner block, still inside outer).
 	posOuter := positionOfNth(t, set, src, "+", 2)
-	if idx.isSuppressed(posOuter, mutator.ArithmeticBase) {
+	if _, ok := idx.suppression(posOuter, mutator.ArithmeticBase); ok {
 		t.Errorf("inner block should NOT suppress ArithmeticBase outside its range")
 	}
-	if !idx.isSuppressed(posOuter, mutator.InvertBitwise) {
+	if _, ok := idx.suppression(posOuter, mutator.InvertBitwise); !ok {
 		t.Errorf("outer block must suppress InvertBitwise outside inner block too")
 	}
 }
@@ -359,10 +361,10 @@ func F() int {
 	idx := buildDirectiveIndex(set, file)
 
 	pos := positionOf(t, set, src, "+")
-	if !idx.isSuppressed(pos, mutator.InvertBitwise) {
+	if _, ok := idx.suppression(pos, mutator.InvertBitwise); !ok {
 		t.Errorf("expected InvertBitwise to be suppressed (it is in the typed filter, even if not applicable to '+')")
 	}
-	if idx.isSuppressed(pos, mutator.ArithmeticBase) {
+	if _, ok := idx.suppression(pos, mutator.ArithmeticBase); ok {
 		t.Errorf("did NOT expect ArithmeticBase to be suppressed (not in typed filter)")
 	}
 }
@@ -572,13 +574,13 @@ func G() int {
 
 		pos := positionOf(t, set, string(formatted), "+")
 		for _, mt := range mutator.Types {
-			if !idx.isSuppressed(pos, mt) {
+			if _, ok := idx.suppression(pos, mt); !ok {
 				t.Errorf("%s: %s not suppressed after gofmt", name, mt)
 			}
 		}
 		if name == "func" {
 			posG := positionOfNth(t, set, string(formatted), "+", 2)
-			if idx.isSuppressed(posG, mutator.ArithmeticBase) {
+			if _, ok := idx.suppression(posG, mutator.ArithmeticBase); ok {
 				t.Errorf("func: G must not be suppressed")
 			}
 		}
@@ -600,11 +602,13 @@ func F(a, b int) int {
 	set, file := parseSrc(t, src)
 	idx := buildDirectiveIndex(set, file)
 
-	if pos := positionOf(t, set, src, "a + b"); idx.isSuppressed(pos, mutator.ArithmeticBase) {
+	pos := positionOf(t, set, src, "a + b")
+	if _, ok := idx.suppression(pos, mutator.ArithmeticBase); ok {
 		t.Errorf("'} //nomutant:all' must not suppress the next statement (line %d)", pos.Line)
 	}
 	// It ends the if statement, so it covers it.
-	if pos := positionOf(t, set, src, ">"); !idx.isSuppressed(pos, mutator.ConditionalsBoundary) {
+	pos = positionOf(t, set, src, ">")
+	if _, ok := idx.suppression(pos, mutator.ConditionalsBoundary); !ok {
 		t.Errorf("'} //nomutant:all' must cover the if statement it ends (line %d)", pos.Line)
 	}
 }
@@ -626,11 +630,13 @@ func F(a, b int) int {
 	idx := buildDirectiveIndex(set, file)
 
 	for _, tok := range []string{"a+1", "b-1"} {
-		if pos := positionOf(t, set, src, tok); !idx.isSuppressed(pos, mutator.ArithmeticBase) {
+		pos := positionOf(t, set, src, tok)
+		if _, ok := idx.suppression(pos, mutator.ArithmeticBase); !ok {
 			t.Errorf("%q on line %d must be suppressed by the statement's end-of-line directive", tok, pos.Line)
 		}
 	}
-	if pos := positionOf(t, set, src, "c * 2"); idx.isSuppressed(pos, mutator.ArithmeticBase) {
+	pos := positionOf(t, set, src, "c * 2")
+	if _, ok := idx.suppression(pos, mutator.ArithmeticBase); ok {
 		t.Errorf("the next statement (line %d) must not be suppressed", pos.Line)
 	}
 }
@@ -674,7 +680,8 @@ func F() int {
 			if !strings.Contains(logged, "src.go:") || !strings.Contains(logged, "applies to nothing") {
 				t.Errorf("want a warning naming the position, got %q", logged)
 			}
-			if pos := positionOf(t, set, src, "+"); idx.isSuppressed(pos, mutator.ArithmeticBase) {
+			pos := positionOf(t, set, src, "+")
+			if _, ok := idx.suppression(pos, mutator.ArithmeticBase); ok {
 				t.Errorf("a dangling directive must not suppress line %d", pos.Line)
 			}
 		})
@@ -696,20 +703,20 @@ func F(a, b int) bool {
 	idx := buildDirectiveIndex(set, file)
 
 	pos := positionOf(t, set, src, "+")
-	if !idx.isSuppressed(pos, mutator.ArithmeticBase) {
+	if _, ok := idx.suppression(pos, mutator.ArithmeticBase); !ok {
 		t.Errorf("first file-scope directive was dropped")
 	}
-	if !idx.isSuppressed(pos, mutator.ConditionalsBoundary) {
+	if _, ok := idx.suppression(pos, mutator.ConditionalsBoundary); !ok {
 		t.Errorf("second file-scope directive was dropped")
 	}
-	if idx.isSuppressed(pos, mutator.InvertNegatives) {
+	if _, ok := idx.suppression(pos, mutator.InvertNegatives); ok {
 		t.Errorf("an unlisted type must not be suppressed")
 	}
 
 	srcAll := "//nomutant:arithmetic-base\n//nomutant:all\npackage p\n\nvar x = 1 + 2\n"
 	set, file = parseSrc(t, srcAll)
 	idx = buildDirectiveIndex(set, file)
-	if pos := positionOf(t, set, srcAll, "+"); !idx.isSuppressed(pos, mutator.InvertNegatives) {
+	if _, ok := idx.suppression(positionOf(t, set, srcAll, "+"), mutator.InvertNegatives); !ok {
 		t.Errorf("a later //nomutant:all must widen the file scope to every type")
 	}
 }
@@ -735,7 +742,7 @@ func TestBuildDirectiveIndex_BareFormWarnsAndSuppressesNothing(t *testing.T) {
 			}
 			pos := positionOf(t, set, src, "+")
 			for _, mt := range mutator.Types {
-				if idx.isSuppressed(pos, mt) {
+				if _, ok := idx.suppression(pos, mt); ok {
 					t.Errorf("%s suppressed by %q", mt, directive)
 				}
 			}
@@ -776,10 +783,12 @@ func F(a, b int) int {
 	set, file := parseSrc(t, src)
 	idx := buildDirectiveIndex(set, file)
 
-	if pos := positionOf(t, set, src, "-a"); !idx.isSuppressed(pos, mutator.InvertNegatives) {
+	pos := positionOf(t, set, src, "-a")
+	if _, ok := idx.suppression(pos, mutator.InvertNegatives); !ok {
 		t.Errorf("the node's first byte, %q at line %d, must be suppressed", "-", pos.Line)
 	}
-	if pos := positionOf(t, set, src, "-b"); idx.isSuppressed(pos, mutator.ArithmeticBase) {
+	pos = positionOf(t, set, src, "-b")
+	if _, ok := idx.suppression(pos, mutator.ArithmeticBase); ok {
 		t.Errorf("%q at line %d is past the node a and must not be suppressed", "-", pos.Line)
 	}
 }
@@ -800,10 +809,12 @@ func F(a, b int) {
 	set, file := parseSrc(t, src)
 	idx := buildDirectiveIndex(set, file)
 
-	if pos := positionOf(t, set, src, "-a"); !idx.isSuppressed(pos, mutator.InvertNegatives) {
+	pos := positionOf(t, set, src, "-a")
+	if _, ok := idx.suppression(pos, mutator.InvertNegatives); !ok {
 		t.Errorf("%q at line %d in the first statement must be suppressed", "-a", pos.Line)
 	}
-	if pos := positionOf(t, set, src, "-b"); idx.isSuppressed(pos, mutator.InvertNegatives) {
+	pos = positionOf(t, set, src, "-b")
+	if _, ok := idx.suppression(pos, mutator.InvertNegatives); ok {
 		t.Errorf("%q at line %d in the second statement must not be suppressed", "-b", pos.Line)
 	}
 }
@@ -836,10 +847,12 @@ func F(a, b int) int {
 	set, file := parseSrc(t, src)
 	idx := buildDirectiveIndex(set, file)
 
-	if pos := positionOf(t, set, src, "-b"); !idx.isSuppressed(pos, mutator.InvertNegatives) {
+	pos := positionOf(t, set, src, "-b")
+	if _, ok := idx.suppression(pos, mutator.InvertNegatives); !ok {
 		t.Errorf("%q at line %d is in the widest node and must be suppressed", "-b", pos.Line)
 	}
-	if pos := positionOf(t, set, src, "-a"); idx.isSuppressed(pos, mutator.InvertNegatives) {
+	pos = positionOf(t, set, src, "-a")
+	if _, ok := idx.suppression(pos, mutator.InvertNegatives); ok {
 		t.Errorf("%q at line %d is on a later line and must not be suppressed", "-a", pos.Line)
 	}
 }
@@ -872,7 +885,8 @@ func F() int {
 				set, file = parseSrc(t, src)
 				idx = buildDirectiveIndex(set, file)
 			})
-			if pos := positionOf(t, set, src, "+"); !idx.isSuppressed(pos, mutator.ArithmeticBase) {
+			pos := positionOf(t, set, src, "+")
+			if _, ok := idx.suppression(pos, mutator.ArithmeticBase); !ok {
 				t.Errorf("the directive after the bad one must suppress line %d", pos.Line)
 			}
 		})
@@ -946,5 +960,48 @@ func F(a, b int) int {
 	}
 	if _, ok := idx.suppression(positionOf(t, set, src, "+"), mutator.InvertLogical); ok {
 		t.Error("want a type no file directive names left alone")
+	}
+}
+
+// A directive keeps working under a mutator's old name until 2.0, with a warning.
+func TestBuildDirectiveIndex_OldMutatorName(t *testing.T) {
+	src := `package p
+
+func F(a, b int) int {
+	a &= b //nomutant:invert-bwassign
+	for {
+		break //nomutant:invert-loopctrl,arithmetic-base
+	}
+	return a
+}
+`
+	warned.Clear()
+	t.Cleanup(warned.Clear)
+	set, file := parseSrc(t, src)
+	var idx *directiveIndex
+	logged := captureLog(t, func() {
+		idx = buildDirectiveIndex(set, file)
+		// A --mutant run reads every file twice.
+		buildDirectiveIndex(set, file)
+	})
+
+	pos := positionOf(t, set, src, "&=")
+	if _, ok := idx.suppression(pos, mutator.InvertBitwiseAssignments); !ok {
+		t.Errorf("want INVERT_BITWISE_ASSIGNMENTS suppressed on line %d", pos.Line)
+	}
+	pos = positionOf(t, set, src, "break")
+	if _, ok := idx.suppression(pos, mutator.InvertLoopControl); !ok {
+		t.Errorf("want INVERT_LOOP_CONTROL suppressed on line %d", pos.Line)
+	}
+	for _, want := range []string{
+		"WARNING: invert-bwassign in the //nomutant directive at src.go:4:9 is deprecated, use invert-bitwise-assignments\n",
+		"WARNING: invert-loopctrl in the //nomutant directive at src.go:6:9 is deprecated, use invert-loop-control\n",
+	} {
+		if n := strings.Count(logged, want); n != 1 {
+			t.Errorf("want %q once, got it %d times in:\n%s", want, n, logged)
+		}
+	}
+	if strings.Contains(logged, "unknown") {
+		t.Errorf("want no unknown type reported, got:\n%s", logged)
 	}
 }

@@ -19,6 +19,7 @@ package engine_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -204,10 +205,55 @@ func TestTimedOutMutantsAreNotRunAgainOnceTheRunIsCancelled(t *testing.T) {
 	}
 }
 
-func retryEngine(d *retryDealer) *engine.Engine {
+// Whoever follows a run acts on a status, so each mutant is handed over once,
+// after any second run.
+func TestWithJudgedGetsEachMutantOnceWithItsFinalStatus(t *testing.T) {
+	viperSet(map[string]any{
+		configuration.UnleashWorkersKey:       4,
+		configuration.UnleashRetryTimedOutKey: true,
+	})
+	defer viperReset()
+	got := map[string][]mutator.Status{}
+
+	d := &retryDealer{runs: map[mutator.Mutator]int{}, second: mutator.Killed}
+	res := retryEngine(d, engine.WithJudged(func(m mutator.Mutator) {
+		got[m.ID()] = append(got[m.ID()], m.Status())
+	})).Run(context.Background())
+
+	if len(res.Mutants) == 0 || len(got) != len(res.Mutants) {
+		t.Fatalf("want each of the %d mutants, got %d", len(res.Mutants), len(got))
+	}
+	for id, statuses := range got {
+		if !slices.Equal(statuses, []mutator.Status{mutator.Killed}) {
+			t.Errorf("%s: want KILLED once, got %v", id, statuses)
+		}
+	}
+}
+
+// A cancelled run gives the mutants it cuts short a status they didn't earn.
+func TestWithJudgedGetsNoMutantOnceTheRunIsCancelled(t *testing.T) {
+	viperSet(map[string]any{
+		configuration.UnleashWorkersKey:       4,
+		configuration.UnleashRetryTimedOutKey: true,
+	})
+	defer viperReset()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	d := &retryDealer{runs: map[mutator.Mutator]int{}, second: mutator.Killed, onFirst: cancel}
+
+	res := retryEngine(d, engine.WithJudged(func(m mutator.Mutator) {
+		t.Errorf("want no mutant after the cancel, got %s %s", m.ID(), m.Status())
+	})).Run(ctx)
+
+	if len(res.Mutants) == 0 {
+		t.Fatal("want the mutants tested before the cancel")
+	}
+}
+
+func retryEngine(d *retryDealer, opts ...engine.Option) *engine.Engine {
 	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
 	sys := fstest.MapFS{"retry.go": {Data: []byte(retrySource)}}
-	e := engine.New(mod, engine.CodeData{}, d, engine.WithDirFs(sys))
+	e := engine.New(mod, engine.CodeData{}, d, append(opts, engine.WithDirFs(sys))...)
 
 	return &e
 }

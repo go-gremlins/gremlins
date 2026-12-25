@@ -98,6 +98,12 @@ func TestExitErr(t *testing.T) {
 			wantExitCode: 21,
 		},
 		{
+			name:         "mutant-equivalent",
+			errorType:    execution.MutantEquivalent,
+			wantExitMsg:  "a mutant is equivalent to the original",
+			wantExitCode: 22,
+		},
+		{
 			name:         "mutant-skipped",
 			errorType:    execution.MutantSkipped,
 			wantExitMsg:  "a mutant was skipped",
@@ -125,14 +131,14 @@ func TestExitErr(t *testing.T) {
 func TestExplainListsEveryCodeInOrder(t *testing.T) {
 	lines := strings.Split(strings.TrimSuffix(execution.Explain(), "\n"), "\n")
 
-	if len(lines) != 12 {
-		t.Fatalf("got %d lines, want 12:\n%s", len(lines), execution.Explain())
+	if len(lines) != 13 {
+		t.Fatalf("got %d lines, want 13:\n%s", len(lines), execution.Explain())
 	}
 	if want := "   10  test efficacy is below --threshold-efficacy, or a package's is below its threshold"; lines[0] != want {
 		t.Errorf("first line: got %q, want %q", lines[0], want)
 	}
-	if !strings.HasPrefix(lines[11], "   21  ") {
-		t.Errorf("last line: got %q, want code 21", lines[11])
+	if !strings.HasPrefix(lines[len(lines)-1], "   22  ") {
+		t.Errorf("last line: got %q, want code 22", lines[len(lines)-1])
 	}
 	previous := 0
 	for _, l := range lines {

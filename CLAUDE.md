@@ -92,7 +92,7 @@ make clean
 - Types: `ArithmeticBase`, `ConditionalsBoundary`,
   `ConditionalsNegation`, `IncrementDecrement`, `InvertAssignments`,
   `InvertBitwise`, `InvertBitwiseAssignments`, `InvertLogical`,
-  `InvertLoopCtrl`, `InvertNegatives`, `RemoveSelfAssignments`
+  `InvertLoopControl`, `InvertNegatives`, `RemoveSelfAssignments`
 - Status values: `NotCovered`, `Runnable`, `Skipped`, `Lived`,
   `Killed`, `NotViable`, `TimedOut`
 - Each mutator implements: `Apply(dir)` (writes the mutated file and a
@@ -144,13 +144,17 @@ make clean
 **Adding New Mutation Type:**
 
 1. Add new constant to `mutator.Type` in `internal/mutator/mutator.go`
-2. Update `Types` slice and `String()` method
+2. List it in `Types` and describe it in `typeInfos`, with its name and
+   whether it is on by default; its flag and configuration key follow
 3. Add token mappings in `internal/engine/mappings.go`
    (`TokenMutantType`)
 4. Implement mutation logic in `internal/engine/tokenmutator.go`
    (`ApplyMutation`)
-5. Add configuration key in `internal/configuration/`
-6. Update flag registration in `cmd/unleash.go`
+5. Count it in the report: `MutatorType` in
+   `internal/report/internal/structure.go` and `outputMutatorStatistics` in
+   `internal/report/report.go`
+6. Give it a schemata form and a fixture, or a reason to have none, as in
+   "Adding a mutator" in `docs/CONTRIBUTING.md`
 
 ### Important Patterns
 
@@ -188,7 +192,7 @@ and its `README.md`, linked from this repo's pull request.
 ## Module Structure
 
 ```text
-cmd/                    - CLI commands (main.go, unleash.go, cobra setup)
+cmd/                    - CLI commands (main.go, unleash.go, merge.go, cobra setup)
 internal/
   configuration/        - Config handling (Viper-based)
   coverage/            - Test coverage analysis
@@ -199,7 +203,10 @@ internal/
   gomodule/            - Go module detection and info
   log/                 - Logging utilities
   mutator/             - Mutation definitions and interface
+  procgroup/           - Run a command in its own process group, kill the tree
   report/              - Result formatting and output
+  schemata/            - Mutant schemata: all mutants in one test build
+  shard/               - Which share of a run's mutants a machine tests
 ```
 
 ## Quality Standards

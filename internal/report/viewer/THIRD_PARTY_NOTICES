@@ -1,0 +1,100 @@
+Third-party notices for mutation-test-elements.js
+
+mutation-test-elements.js is the report viewer of mutation-testing-elements
+3.9.0, by the Stryker Mutator team, under the Apache License 2.0. The file
+bundles the work listed here, whose licenses ask to keep these notices.
+
+
+== Under the Apache License 2.0 ==
+
+RxJS 7.8.2, https://github.com/ReactiveX/rxjs
+Copyright (c) 2015-2018 Google, Inc., Netflix, Inc., Microsoft Corp. and contributors
+
+
+== Under the BSD 3-Clause License ==
+
+Lit 3.3.3 (lit, lit-html, lit-element and @lit/reactive-element), https://github.com/lit/lit
+Copyright (c) 2017 Google LLC. All rights reserved.
+
+@lit-labs/observers 2.1.0, https://github.com/lit/lit
+Copyright (c) The Lit Project Contributors.
+Copyright (c) 2021 Google LLC. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+== Under the MIT License ==
+
+Prism 1.30.0, https://github.com/PrismJS/prism
+Copyright (c) 2012 Lea Verou
+
+GHColors and Atom Dark themes for Prism, https://github.com/PrismJS/prism-themes
+Copyright (c) 2015 PrismJS
+
+prism-svelte 0.5.0, by pngwn, https://github.com/pngwn/prism-svelte
+(published under the MIT License with no copyright line)
+
+GitHub theme of prism-react-renderer, https://github.com/FormidableLabs/prism-react-renderer
+Copyright (c) 2018 Nearform
+
+fuzziersort 4.0.2, https://github.com/hugo-vrijswijk/fuzziersort
+Copyright (c) 2018 Stephen Kamenar
+
+Anser 2.3.5, https://github.com/IonicaBizau/anser
+Copyright (c) 2012-25 Ionică Bizău <bizauionica@gmail.com> (https://ionicabizau.net)
+
+Tailwind CSS 4.3.3, https://github.com/tailwindlabs/tailwindcss
+Copyright (c) Tailwind Labs, Inc.
+
+@tailwindcss/forms 0.5.11, https://github.com/tailwindlabs/tailwindcss-forms
+Copyright (c) Tailwind Labs, Inc.
+
+Octicons, https://github.com/primer/octicons
+Copyright (c) 2026 GitHub Inc.
+
+Seti UI icons, https://github.com/jesseweed/seti-ui
+Copyright (c) 2014 Jesse Weed
+
+Colors of the Seti icon theme of Visual Studio Code, https://github.com/microsoft/vscode
+Copyright (c) 2015 - present Microsoft Corporation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

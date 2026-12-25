@@ -17,12 +17,41 @@ import (
 
 // The error names every letter ParseFilter accepts.
 func TestErrInvalidFilterNamesEveryLetter(t *testing.T) {
-	letters := "lctkvsref"
+	letters := "lctkvsrefq"
 	if _, err := report.ParseFilter(letters); err != nil {
 		t.Fatalf("ParseFilter(%q) = %v", letters, err)
 	}
 	if !strings.Contains(report.ErrInvalidFilter.Error(), "'"+letters+"'") {
 		t.Errorf("ErrInvalidFilter = %q, want it to name %q", report.ErrInvalidFilter, letters)
+	}
+}
+
+func TestCheckStatusFilters(t *testing.T) {
+	tests := map[string]struct {
+		err                    error
+		statuses, diffStatuses string
+		want                   string
+	}{
+		"neither set":            {},
+		"every letter":           {statuses: "lctkvsrefq", diffStatuses: "lk"},
+		"unknown status":         {statuses: "lz", err: report.ErrInvalidFilter, want: "--output-statuses: "},
+		"a status with no diffs": {statuses: "lc", diffStatuses: "lc", err: report.ErrInvalidDiffFilter, want: "--output-diff-statuses: "},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			defer configuration.Reset()
+			configuration.Set(configuration.UnleashOutputStatusesKey, tt.statuses)
+			configuration.Set(configuration.UnleashOutputDiffStatusesKey, tt.diffStatuses)
+
+			err := report.CheckStatusFilters()
+
+			if !errors.Is(err, tt.err) {
+				t.Fatalf("want %v, got %v", tt.err, err)
+			}
+			if err != nil && !strings.HasPrefix(err.Error(), tt.want) {
+				t.Errorf("want an error starting with %q, got %q", tt.want, err)
+			}
+		})
 	}
 }
 

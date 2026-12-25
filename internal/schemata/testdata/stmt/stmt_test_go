@@ -2,17 +2,18 @@ package stmt
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 )
 
-// show prints name and f's result, or the value f panicked with.
+// show prints name and f's result with its types, or the value f panicked with.
 func show(name string, f func() any) {
 	defer func() {
 		if r := recover(); r != nil {
 			fmt.Printf("%s: panic: %v\n", name, r)
 		}
 	}()
-	fmt.Printf("%s: %v\n", name, f())
+	fmt.Printf("%s: %s\n", name, workerShow(reflect.ValueOf(f())))
 }
 
 func TestPrint(t *testing.T) {
@@ -40,6 +41,7 @@ func TestPrint(t *testing.T) {
 	show("ForPostAddAssign", func() any { return ForPostAddAssign() })
 	show("IfInitAssign", func() any { return []int{IfInitAssign(1), IfInitAssign(5)} })
 	show("SimpleInt", func() any { v, m := SimpleInt(13, 5); return []any{v, m} })
+	show("SimpleIntMasked", func() any { v, m := SimpleInt(12, 5); return []any{v, m} })
 	show("SimpleShift", func() any { v, m := SimpleShift(12, 2, 1); return []any{v, m} })
 	show("SimpleShiftConst", func() any { v, m, b, c := SimpleShiftConst(12, 3); return []any{v, m, b, c} })
 	show("SimpleFloat", func() any { x, m := SimpleFloat(7, 4); return []any{x, m} })

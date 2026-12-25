@@ -62,6 +62,32 @@ func TestSchemaMatchesKnownKeys(t *testing.T) {
 	assertSameKeys(t, "schema", got, append(knownKeys(), oldKeys(RenamedSettings())...))
 }
 
+// An editor shows a key marked deprecated as such.
+func TestSchemaMarksOldKeysDeprecated(t *testing.T) {
+	data, err := os.ReadFile("../../docs/docs/schema/configuration.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := viper.New()
+	schema.SetConfigType("json")
+	if err := schema.ReadConfig(bytes.NewReader(data)); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, r := range RenamedSettings() {
+		if !r.KeyChanged() {
+			continue
+		}
+		path := "properties." + strings.ReplaceAll(r.OldKey, ".", ".properties.")
+		if !schema.GetBool(path + ".deprecated") {
+			t.Errorf("want %s marked deprecated in the schema", r.OldKey)
+		}
+		if got := schema.GetString(path + ".description"); !strings.Contains(got, r.NewKey) {
+			t.Errorf("want the description of %s to name %s, got %q", r.OldKey, r.NewKey, got)
+		}
+	}
+}
+
 // The reference config in the docs must list every key a config file may set.
 func TestDocsReferenceListsEveryKnownKey(t *testing.T) {
 	page, err := os.ReadFile("../../docs/docs/usage/configuration.md")

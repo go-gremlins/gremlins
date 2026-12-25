@@ -23,20 +23,25 @@ import (
 	"strings"
 
 	"github.com/spf13/viper"
+
+	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
 // Renamed is a setting whose old name still works, with a warning, until the
 // next major release. The key names the GREMLINS_* variable too. The flags are
 // empty when the setting has none, or when its flag keeps its name; the keys are
-// empty when only the flag is renamed.
+// empty when only the flag is renamed. OldShorthand is a letter that NewFlag no
+// longer has.
 //
 // Only a single setting can be renamed, not a section nor the
-// unleash.threshold.packages map.
+// unleash.threshold.packages map. Nor can --silent and --config, which are
+// registered on the root command: unleash fails to start if the table names one.
 type Renamed struct {
-	OldKey  string
-	NewKey  string
-	OldFlag string
-	NewFlag string
+	OldKey       string
+	NewKey       string
+	OldFlag      string
+	NewFlag      string
+	OldShorthand string
 }
 
 // KeyChanged reports whether the config key was renamed, and not only the flag.
@@ -59,7 +64,29 @@ func oldKeys(table []Renamed) []string {
 // renamedSettings lists every deprecated name. An entry stays until the next
 // major release, then its old key moves to removedKeys. Each one is listed in
 // the docs, under "Deprecated names" in upgrading.md.
-var renamedSettings []Renamed
+var renamedSettings = append([]Renamed{
+	{OldFlag: "threshold-mcover", NewFlag: "threshold-mutant-coverage"},
+	{OldKey: "cache-dir", NewKey: UnleashTestMapDirKey},
+	{OldKey: "unleash.map-workers", NewKey: UnleashTestMapWorkersKey, OldFlag: "map-workers", NewFlag: "test-map-workers"},
+	{OldShorthand: "S", NewFlag: "output-statuses"},
+}, renamedMutators()...)
+
+// renamedMutators renames the flag, the config key and the variable of each
+// mutator type with an old name.
+func renamedMutators() []Renamed {
+	table := make([]Renamed, 0, len(mutator.RenamedTypes))
+	for _, r := range mutator.RenamedTypes {
+		oldName, newName := TypeConfigName(r.Old), TypeConfigName(r.Type.String())
+		table = append(table, Renamed{
+			OldKey:  "mutants." + oldName + ".enabled",
+			NewKey:  MutantTypeEnabledKey(r.Type),
+			OldFlag: oldName,
+			NewFlag: newName,
+		})
+	}
+
+	return table
+}
 
 // removedKeys maps a config key that no longer works to the one that replaced
 // it, or to "" when nothing did.

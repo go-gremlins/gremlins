@@ -36,6 +36,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 	"github.com/go-gremlins/gremlins/internal/report/internal"
+	"github.com/go-gremlins/gremlins/internal/shard"
 )
 
 var (
@@ -50,6 +51,8 @@ var (
 // and the time it took to discover and test them.
 type Results struct {
 	Module string
+	// Root is the module's root folder.
+	Root string
 	// CallingDir is the folder the run started in, relative to the module
 	// root; a mutant's file name is relative to it.
 	CallingDir string
@@ -69,16 +72,34 @@ type Results struct {
 	TestMap *TestMapStats
 	// Timeout is how long each mutant's tests were allowed.
 	Timeout time.Duration
-	// BaselineUnverified is set when nothing showed the unmutated suite
-	// passing on this tree.
-	BaselineUnverified bool
+	// BaselineUnverified says why nothing showed the unmutated suite passing
+	// on this tree, empty when something did.
+	BaselineUnverified string
+	// BaselineFailed says how the unmutated suite failed, empty when it did not.
+	BaselineFailed string
+	// PackageTimeouts is how long the tests of each package the coverage run
+	// timed were allowed.
+	PackageTimeouts map[string]time.Duration
+	// Stream has written a line for each mutant and takes the run's; nil unless
+	// the report is JSON Lines.
+	Stream *Stream
 	// MutantRun is set when --mutant picked the mutants: the run's verdict is
 	// then theirs, and a threshold's gives way to it.
 	MutantRun bool
 	// Workers is how many workers tested the mutants; 0 leaves the configured
 	// number in the report.
 	Workers int
+	// Shard is the share of the mutants the run tested.
+	Shard shard.Shard
+	// Digest covers the module's code and every mutant the run found, whatever
+	// its shard.
+	Digest string
+	// Environment is what the run tested with.
+	Environment *Environment
 }
+
+// Environment is the platform and the versions a run tested with.
+type Environment = internal.Environment
 
 // DiffFile is a Go file --diff changed, with the line ranges it changed.
 type DiffFile struct {
@@ -99,29 +120,19 @@ type reportStatus struct {
 	files map[string][]internal.Mutation
 
 	results Results
-	verdict internal.Verdict
+	verdict *internal.Verdict
 
 	elapsed *durafmt.Durafmt
 	module  string
 
-	killed      int
-	lived       int
-	timedOut    int
-	runTimedOut int
-	notCovered  int
-	skipped     int
-	notViable   int
-	total       int
-	runnable    int
-	errored     int
-	flaky       int
-
-	mutatorStatistics internal.MutatorType
+	total      int
+	counts     map[mutator.Status]int
+	typeCounts map[mutator.Type]int
 
 	tEfficacy float64
 	mCovered  float64
 
-	baselineUnverified bool
+	baselineUnverified string
 }
 
 func newReport(results Results) *reportStatus {
@@ -133,99 +144,58 @@ func newReport(results Results) *reportStatus {
 		total:              len(results.Mutants),
 	}
 	rep.files = make(map[string][]internal.Mutation)
+	rep.counts = make(map[mutator.Status]int)
+	rep.typeCounts = make(map[mutator.Type]int)
 	for _, m := range results.Mutants {
-		original, mutated := changedLines(m)
-		rep.files[m.Position().Filename] = append(rep.files[m.Position().Filename], internal.Mutation{
-			ID:        m.ID(),
-			Package:   m.Pkg(),
-			Function:  m.Function(),
-			Line:      m.Position().Line,
-			Column:    m.Position().Column,
-			EndLine:   m.EndPosition().Line,
-			EndColumn: m.EndPosition().Column,
-			Type:      m.Type().String(),
-			Status:    m.Status().String(),
-			Original:  original,
-			Mutated:   mutated,
-			TestsRun:  m.TestsRun(),
-			KilledBy:  m.KilledBy(),
-			Retried:   m.Retried(),
+		name := m.Position().Filename
+		rep.files[name] = append(rep.files[name], outputMutation(m))
 
-			Reason:         string(m.Outcome().Reason),
-			ReasonDetail:   m.Outcome().Detail,
-			Elapsed:        m.Outcome().Elapsed.Seconds(),
-			TimeoutUsed:    m.Outcome().Timeout.Seconds(),
-			CoverageReason: m.CoverageReason(),
-		})
-
-		reportMutationStatus(m, rep)
-		reportMutatorType(m, rep)
+		rep.counts[m.Status()]++
+		rep.typeCounts[m.Type()]++
 	}
+	killed, notCovered, runnable := rep.counts[mutator.Killed], rep.counts[mutator.NotCovered], rep.counts[mutator.Runnable]
 	if !rep.isDryRun() {
-		if rep.killed > 0 {
-			rep.tEfficacy = float64(rep.killed) / float64(rep.killed+rep.lived) * 100
+		if killed > 0 {
+			rep.tEfficacy = float64(killed) / float64(killed+rep.counts[mutator.Lived]) * 100
 		}
-		if rep.killed+rep.lived > 0 {
-			rep.mCovered = float64(rep.killed+rep.lived) / float64(rep.killed+rep.lived+rep.notCovered) * 100
+		if rep.covered() > 0 {
+			rep.mCovered = float64(rep.covered()) / float64(rep.covered()+notCovered) * 100
 		}
-	} else if rep.runnable > 0 {
-		rep.mCovered = float64(rep.runnable) / float64(rep.runnable+rep.notCovered) * 100
+	} else if runnable > 0 {
+		rep.mCovered = float64(runnable) / float64(runnable+notCovered) * 100
 	}
 
 	return rep
 }
 
-func reportMutationStatus(m mutator.Mutator, rep *reportStatus) {
-	switch m.Status() {
-	case mutator.Killed:
-		rep.killed++
-	case mutator.Lived:
-		rep.lived++
-	case mutator.NotCovered:
-		rep.notCovered++
-	case mutator.Skipped:
-		rep.skipped++
-	case mutator.TimedOut:
-		rep.timedOut++
-	case mutator.RunTimedOut:
-		rep.runTimedOut++
-	case mutator.NotViable:
-		rep.notViable++
-	case mutator.Runnable:
-		rep.runnable++
-	case mutator.Errored:
-		rep.errored++
-	case mutator.Flaky:
-		rep.flaky++
+// outputMutation is m as the JSON reports write it.
+func outputMutation(m mutator.Mutator) internal.Mutation {
+	if r, ok := m.(reportedMutant); ok {
+		return r.mutation
 	}
-}
+	original, mutated := changedLines(m)
 
-func reportMutatorType(m mutator.Mutator, rep *reportStatus) {
-	switch m.Type() {
-	case mutator.ArithmeticBase:
-		rep.mutatorStatistics.ArithmeticBase++
-	case mutator.ConditionalsNegation:
-		rep.mutatorStatistics.ConditionalsNegation++
-	case mutator.ConditionalsBoundary:
-		rep.mutatorStatistics.ConditionalsBoundary++
-	case mutator.IncrementDecrement:
-		rep.mutatorStatistics.IncrementDecrement++
-	case mutator.InvertAssignments:
-		rep.mutatorStatistics.InvertAssignments++
-	case mutator.InvertBitwiseAssignments:
-		rep.mutatorStatistics.InvertBitwiseAssignments++
-	case mutator.InvertBitwise:
-		rep.mutatorStatistics.InvertBitwise++
-	case mutator.InvertLogical:
-		rep.mutatorStatistics.InvertLogical++
-	case mutator.InvertLoopCtrl:
-		rep.mutatorStatistics.InvertLoopCtrl++
-	case mutator.InvertNegatives:
-		rep.mutatorStatistics.InvertNegatives++
-	case mutator.RemoveSelfAssignments:
-		rep.mutatorStatistics.RemoveSelfAssignments++
-	case mutator.FlipBooleans:
-		rep.mutatorStatistics.FlipBooleans++
+	return internal.Mutation{
+		ID:        m.ID(),
+		Package:   m.Pkg(),
+		Function:  m.Function(),
+		Line:      m.Position().Line,
+		Column:    m.Position().Column,
+		EndLine:   m.EndPosition().Line,
+		EndColumn: m.EndPosition().Column,
+		Type:      m.Type().String(),
+		Status:    m.Status().String(),
+		Original:  original,
+		Mutated:   mutated,
+		TestsRun:  m.TestsRun(),
+		KilledBy:  m.KilledBy(),
+		Retried:   m.Retried(),
+
+		Reason:         string(m.Outcome().Reason),
+		ReasonDetail:   m.Outcome().Detail,
+		Elapsed:        m.Outcome().Elapsed.Seconds(),
+		TimeoutUsed:    m.Outcome().Timeout.Seconds(),
+		CoverageReason: m.CoverageReason(),
 	}
 }
 
@@ -239,19 +209,23 @@ func (r *reportStatus) reportFindings() {
 	} else {
 		r.fullRunReport()
 	}
-	if r.baselineUnverified {
-		if configuration.Get[string](configuration.UnleashCoverageProfileKey) != "" {
-			log.Infoln("Baseline: not verified, the reused coverage profile has no Gremlins fingerprint")
-		} else {
-			log.Infoln("Baseline: not verified, --mutant skips the coverage run")
-		}
+	if r.baselineUnverified != "" {
+		log.Infof("Baseline: not verified, %s\n", r.baselineUnverified)
 	}
+}
+
+// covered counts the mutants the tests judged, which are the ones mutator
+// coverage counts as covered. An EQUIVALENT mutant is one of them, so that
+// --detect-equivalent never lowers that score.
+func (r *reportStatus) covered() int {
+	return r.counts[mutator.Killed] + r.counts[mutator.Lived] + r.counts[mutator.Equivalent]
 }
 
 // tested counts every mutant that is neither NOT COVERED nor SKIPPED, a cached
 // verdict and a mutant that could not be written included.
 func (r *reportStatus) tested() int {
-	return r.killed + r.lived + r.timedOut + r.runTimedOut + r.errored + r.flaky + r.notViable
+	return r.covered() + r.counts[mutator.TimedOut] + r.counts[mutator.RunTimedOut] +
+		r.counts[mutator.Errored] + r.counts[mutator.Flaky] + r.counts[mutator.NotViable]
 }
 
 // matchedFiles counts the changed Go files the run walked under --diff, and
@@ -290,11 +264,24 @@ func (r *reportStatus) judge() error {
 		log.Infoln("No mutant was tested.")
 	}
 
+	if s := r.results.Shard; s.Split() {
+		if !r.isDryRun() {
+			log.Infof("Shard %s: 'gremlins merge' checks the thresholds and --fail-on over every shard's report\n", s)
+		}
+
+		return nil
+	}
+
 	return r.assess(r.results)
 }
 
+// setVerdict leaves a shard that did its part without a verdict: whoever reads
+// only that would take it for a pass of the run.
 func (r *reportStatus) setVerdict(exitErr *execution.ExitError) {
-	r.verdict = internal.Verdict{Pass: exitErr == nil, Tested: r.tested(), MatchedFiles: r.matchedFiles()}
+	if r.results.Shard.Split() && exitErr == nil {
+		return
+	}
+	r.verdict = &internal.Verdict{Pass: exitErr == nil, Tested: r.tested(), MatchedFiles: r.matchedFiles()}
 	if exitErr != nil {
 		r.verdict.ExitCode = exitErr.ExitCode()
 		r.verdict.Reasons = []string{exitErr.Error()}
@@ -325,16 +312,17 @@ func (r *reportStatus) ciOutputLines() (string, error) {
 	fmt.Fprintf(&b, "test-efficacy=%.2f\n", r.tEfficacy)
 	fmt.Fprintf(&b, "mutations-coverage=%.2f\n", r.mCovered)
 	fmt.Fprintf(&b, "mutants-total=%d\n", r.total)
-	fmt.Fprintf(&b, "mutants-killed=%d\n", r.killed)
-	fmt.Fprintf(&b, "mutants-lived=%d\n", r.lived)
-	fmt.Fprintf(&b, "mutants-not-covered=%d\n", r.notCovered)
-	fmt.Fprintf(&b, "mutants-not-viable=%d\n", r.notViable)
-	fmt.Fprintf(&b, "mutants-timed-out=%d\n", r.timedOut)
-	fmt.Fprintf(&b, "mutants-run-timed-out=%d\n", r.runTimedOut)
-	fmt.Fprintf(&b, "mutants-errored=%d\n", r.errored)
-	fmt.Fprintf(&b, "mutants-flaky=%d\n", r.flaky)
-	fmt.Fprintf(&b, "mutants-skipped=%d\n", r.skipped)
-	fmt.Fprintf(&b, "mutants-runnable=%d\n", r.runnable)
+	fmt.Fprintf(&b, "mutants-killed=%d\n", r.counts[mutator.Killed])
+	fmt.Fprintf(&b, "mutants-lived=%d\n", r.counts[mutator.Lived])
+	fmt.Fprintf(&b, "mutants-not-covered=%d\n", r.counts[mutator.NotCovered])
+	fmt.Fprintf(&b, "mutants-not-viable=%d\n", r.counts[mutator.NotViable])
+	fmt.Fprintf(&b, "mutants-timed-out=%d\n", r.counts[mutator.TimedOut])
+	fmt.Fprintf(&b, "mutants-run-timed-out=%d\n", r.counts[mutator.RunTimedOut])
+	fmt.Fprintf(&b, "mutants-errored=%d\n", r.counts[mutator.Errored])
+	fmt.Fprintf(&b, "mutants-flaky=%d\n", r.counts[mutator.Flaky])
+	fmt.Fprintf(&b, "mutants-equivalent=%d\n", r.counts[mutator.Equivalent])
+	fmt.Fprintf(&b, "mutants-skipped=%d\n", r.counts[mutator.Skipped])
+	fmt.Fprintf(&b, "mutants-runnable=%d\n", r.counts[mutator.Runnable])
 	if output := configuration.Get[string](configuration.UnleashOutputKey); output != "" && output != Stdout {
 		// Absolute, because the caller may read it from another working directory.
 		abs, err := filepath.Abs(output)
@@ -385,6 +373,15 @@ func (r *reportStatus) outputTestMap() *internal.TestMap {
 	return &internal.TestMap{Tests: tm.Tests, Mapped: tm.Mapped, Reused: tm.Reused}
 }
 
+func (r *reportStatus) outputShard() *internal.Shard {
+	s := r.results.Shard
+	if !s.Split() {
+		return nil
+	}
+
+	return &internal.Shard{Index: s.Index, Count: s.Count, Digest: r.results.Digest}
+}
+
 // Stdout is the --output value that writes the JSON report to standard output.
 const Stdout = "-"
 
@@ -392,57 +389,127 @@ const Stdout = "-"
 var stdout io.Writer = os.Stdout
 
 func (r *reportStatus) fileReport() error {
-	if output := configuration.Get[string](configuration.UnleashOutputKey); output != "" {
-		files := make([]internal.OutputFile, 0, len(r.files))
-		for fName, mutations := range r.files {
-			of := internal.OutputFile{Filename: fName}
-			of.Mutations = append(of.Mutations, mutations...)
-			files = append(files, of)
+	output := configuration.Get[string](configuration.UnleashOutputKey)
+	if output == "" {
+		return nil
+	}
+	if r.results.Stream != nil {
+		return r.results.Stream.finish(r.outputResult())
+	}
+	data := r.render()
+	if output == Stdout {
+		if _, err := fmt.Fprintln(stdout, string(data)); err != nil {
+			return fmt.Errorf("impossible to write the report to stdout: %w", err)
 		}
 
-		result := internal.OutputResult{
-			SchemaVersion:      internal.SchemaVersion,
-			Verdict:            r.verdict,
-			Diff:               r.outputDiff(),
-			TestMap:            r.outputTestMap(),
-			Config:             r.effectiveConfig(),
-			Timeout:            r.results.Timeout.Seconds(),
-			GoModule:           r.module,
-			TestEfficacy:       r.tEfficacy,
-			MutationsCoverage:  r.mCovered,
-			MutantsTotal:       r.total,
-			MutantsKilled:      r.killed,
-			MutantsLived:       r.lived,
-			MutantsNotViable:   r.notViable,
-			MutantsNotCovered:  r.notCovered,
-			MutantsTimedOut:    r.timedOut,
-			MutantsRunTimedOut: r.runTimedOut,
-			MutantsErrored:     r.errored,
-			MutantsFlaky:       r.flaky,
-			MutantsSkipped:     r.skipped,
-			MutantsRunnable:    r.runnable,
-			ElapsedTime:        r.elapsed.Duration().Seconds(),
-			MutatorStatistics:  r.mutatorStatistics,
-			BaselineVerified:   !r.baselineUnverified,
-			Files:              files,
-		}
-
-		jsonResult, _ := json.Marshal(result)
-		if output == Stdout {
-			if _, err := fmt.Fprintln(stdout, string(jsonResult)); err != nil {
-				return fmt.Errorf("impossible to write the report to stdout: %w", err)
-			}
-
-			return nil
-		}
-		// The mode is the one os.Create uses.
-		//nolint:gosec // output path is from configuration, not arbitrary user input
-		if err := os.WriteFile(output, jsonResult, 0o666); err != nil {
-			return fmt.Errorf("impossible to write the --output file: %w", err)
-		}
+		return nil
+	}
+	// The mode is the one os.Create uses.
+	//nolint:gosec // output path is from configuration, not arbitrary user input
+	if err := os.WriteFile(output, data, 0o666); err != nil {
+		return fmt.Errorf("impossible to write the --output file: %w", err)
 	}
 
 	return nil
+}
+
+// render is the whole report in the format of --output, which the run checked
+// before it started.
+func (r *reportStatus) render() []byte {
+	var data []byte
+	switch format, _ := OutputFormat(); format {
+	case formatElements:
+		data, _ = json.Marshal(r.elementsReport())
+	case formatHTML:
+		data = r.htmlReport()
+	case formatSARIF:
+		data, _ = json.Marshal(r.sarifReport())
+	default:
+		data, _ = json.Marshal(r.outputResult())
+	}
+
+	return data
+}
+
+func (r *reportStatus) outputResult() internal.OutputResult {
+	baseline := r.outputBaseline()
+	files := make([]internal.OutputFile, 0, len(r.files))
+	for fName, mutations := range r.files {
+		of := internal.OutputFile{Filename: fName}
+		of.Mutations = append(of.Mutations, mutations...)
+		files = append(files, of)
+	}
+
+	return internal.OutputResult{
+		SchemaVersion:      internal.SchemaVersion,
+		Verdict:            r.verdict,
+		Diff:               r.outputDiff(),
+		TestMap:            r.outputTestMap(),
+		Config:             r.effectiveConfig(),
+		Environment:        r.results.Environment,
+		Timeout:            r.results.Timeout.Seconds(),
+		GoModule:           r.module,
+		TestEfficacy:       r.tEfficacy,
+		MutationsCoverage:  r.mCovered,
+		MutantsTotal:       r.total,
+		MutantsKilled:      r.counts[mutator.Killed],
+		MutantsLived:       r.counts[mutator.Lived],
+		MutantsNotViable:   r.counts[mutator.NotViable],
+		MutantsNotCovered:  r.counts[mutator.NotCovered],
+		MutantsTimedOut:    r.counts[mutator.TimedOut],
+		MutantsRunTimedOut: r.counts[mutator.RunTimedOut],
+		MutantsErrored:     r.counts[mutator.Errored],
+		MutantsFlaky:       r.counts[mutator.Flaky],
+		MutantsEquivalent:  r.counts[mutator.Equivalent],
+		MutantsSkipped:     r.counts[mutator.Skipped],
+		MutantsRunnable:    r.counts[mutator.Runnable],
+		ElapsedTime:        r.elapsed.Duration().Seconds(),
+		MutatorStatistics:  r.outputMutatorStatistics(),
+		BaselineVerified:   baseline.Status == internal.BaselinePassed,
+		Baseline:           baseline,
+		PackageTimeouts:    r.outputPackageTimeouts(),
+		Shard:              r.outputShard(),
+		Files:              files,
+	}
+}
+
+func (r *reportStatus) outputMutatorStatistics() internal.MutatorType {
+	return internal.MutatorType{
+		ArithmeticBase:           r.typeCounts[mutator.ArithmeticBase],
+		ConditionalsNegation:     r.typeCounts[mutator.ConditionalsNegation],
+		ConditionalsBoundary:     r.typeCounts[mutator.ConditionalsBoundary],
+		IncrementDecrement:       r.typeCounts[mutator.IncrementDecrement],
+		InvertAssignments:        r.typeCounts[mutator.InvertAssignments],
+		InvertBitwise:            r.typeCounts[mutator.InvertBitwise],
+		InvertBitwiseAssignments: r.typeCounts[mutator.InvertBitwiseAssignments],
+		InvertLogical:            r.typeCounts[mutator.InvertLogical],
+		InvertLoopControl:        r.typeCounts[mutator.InvertLoopControl],
+		InvertNegatives:          r.typeCounts[mutator.InvertNegatives],
+		RemoveSelfAssignments:    r.typeCounts[mutator.RemoveSelfAssignments],
+		FlipBooleans:             r.typeCounts[mutator.FlipBooleans],
+	}
+}
+
+// outputBaseline is whether the unmutated suite passed, and why not when
+// nothing showed it passing.
+func (r *reportStatus) outputBaseline() internal.Baseline {
+	switch {
+	case r.results.BaselineFailed != "":
+		return internal.Baseline{Status: internal.BaselineFailed, Reason: r.results.BaselineFailed}
+	case r.baselineUnverified != "":
+		return internal.Baseline{Status: internal.BaselineNotVerified, Reason: r.baselineUnverified}
+	default:
+		return internal.Baseline{Status: internal.BaselinePassed}
+	}
+}
+
+func (r *reportStatus) outputPackageTimeouts() map[string]float64 {
+	timeouts := make(map[string]float64, len(r.results.PackageTimeouts))
+	for pkg, d := range r.results.PackageTimeouts {
+		timeouts[pkg] = d.Seconds()
+	}
+
+	return timeouts
 }
 
 // effectiveConfig is every setting the run read, with the number of workers
@@ -457,33 +524,37 @@ func (r *reportStatus) effectiveConfig() map[string]any {
 }
 
 func (r *reportStatus) dryRunReport() {
-	notCovered := fgHiYellow(r.notCovered)
-	runnable := fgGreen(r.runnable)
+	notCovered := r.counts[mutator.NotCovered]
+	runnable := r.counts[mutator.Runnable]
 	log.Infoln("")
 	log.Infof("Dry run completed in %s\n", r.elapsed.String())
-	log.Infof("Runnable: %s, Not covered: %s\n", runnable, notCovered)
-	log.Infof("Mutator coverage: %s\n", percent(r.mCovered, r.runnable, r.runnable+r.notCovered))
+	log.Infof("Runnable: %s, Not covered: %s\n", fgGreen(runnable), fgHiYellow(notCovered))
+	log.Infof("Mutator coverage: %s\n", percent(r.mCovered, runnable, runnable+notCovered))
 }
 
 func (r *reportStatus) fullRunReport() {
-	killed := fgHiGreen(r.killed)
-	lived := fgRed(r.lived)
-	timedOut := fgGreen(r.timedOut)
-	notViable := fgHiBlack(r.notViable)
-	skipped := fgHiBlack(r.skipped)
-	notCovered := fgHiYellow(r.notCovered)
-	errored := fgRed(r.errored)
+	killed := r.counts[mutator.Killed]
+	lived := r.counts[mutator.Lived]
+	timedOut := fgGreen(r.counts[mutator.TimedOut])
+	notViable := fgHiBlack(r.counts[mutator.NotViable])
+	skipped := fgHiBlack(r.counts[mutator.Skipped])
+	notCovered := r.counts[mutator.NotCovered]
+	errored := fgRed(r.counts[mutator.Errored])
 	log.Infoln("")
 	log.Infof("Mutation testing completed in %s\n", r.elapsed.String())
-	log.Infof("Killed: %s, Lived: %s, Not covered: %s\n", killed, lived, notCovered)
-	flaky := ""
-	if r.flaky > 0 {
-		flaky = ", Flaky: " + fgRed(r.flaky)
+	log.Infof("Killed: %s, Lived: %s, Not covered: %s\n", fgHiGreen(killed), fgRed(lived), fgHiYellow(notCovered))
+	// Statuses only a flag can give are left out when there are none.
+	optional := ""
+	if r.counts[mutator.Flaky] > 0 {
+		optional = ", Flaky: " + fgRed(r.counts[mutator.Flaky])
+	}
+	if r.counts[mutator.Equivalent] > 0 {
+		optional += ", Equivalent: " + fgHiBlack(r.counts[mutator.Equivalent])
 	}
 	log.Infof("Timed out: %s, Run timed out: %s, Not viable: %s, Skipped: %s, Errored: %s%s\n",
-		timedOut, fgGreen(r.runTimedOut), notViable, skipped, errored, flaky)
-	log.Infof("Test efficacy: %s\n", percent(r.tEfficacy, r.killed, r.killed+r.lived))
-	log.Infof("Mutator coverage: %s\n", percent(r.mCovered, r.killed+r.lived, r.killed+r.lived+r.notCovered))
+		timedOut, fgGreen(r.counts[mutator.RunTimedOut]), notViable, skipped, errored, optional)
+	log.Infof("Test efficacy: %s\n", percent(r.tEfficacy, killed, killed+lived))
+	log.Infof("Mutator coverage: %s\n", percent(r.mCovered, r.covered(), r.covered()+notCovered))
 }
 
 // percent formats a run-wide score, which reads 0% when there is nothing to count.
@@ -495,13 +566,13 @@ func (r *reportStatus) assess(results Results) error {
 	if r.isDryRun() {
 		return nil
 	}
-	if r.killed+r.lived == 0 && r.timedOut+r.runTimedOut+r.errored+r.notViable+r.flaky > 0 {
+	if r.covered() == 0 && r.tested() > 0 {
 		return execution.NewExitErr(execution.NoVerdict)
 	}
 
-	// No killed or lived mutant leaves no efficacy to score; NOT COVERED
-	// mutants still score 0% mutant coverage.
-	scored := r.killed+r.lived > 0
+	// No killed or lived mutant leaves no efficacy to score; NOT COVERED and
+	// EQUIVALENT mutants still score mutant coverage.
+	scored := r.counts[mutator.Killed]+r.counts[mutator.Lived] > 0
 	et, ct, err := runThresholds()
 	if err != nil {
 		return err
@@ -514,14 +585,14 @@ func (r *reportStatus) assess(results Results) error {
 	if err != nil {
 		return err
 	}
-	misses := assessPackages(scorePackages(results.Module, results.CallingDir, results.Mutants, floors), et, ct, minimum)
+	misses := assessPackages(scorePackages(results.Mutants, floors), et, ct, minimum)
 	for _, m := range misses {
 		log.Errorln(m.line)
 	}
 	if (scored && r.tEfficacy < et) || slices.ContainsFunc(misses, func(m packageMiss) bool { return m.efficacy }) {
 		return execution.NewExitErr(execution.EfficacyThreshold)
 	}
-	if ((scored || r.notCovered > 0) && r.mCovered < ct) || len(misses) > 0 {
+	if (r.covered()+r.counts[mutator.NotCovered] > 0 && r.mCovered < ct) || len(misses) > 0 {
 		return execution.NewExitErr(execution.MutantCoverageThreshold)
 	}
 	failOn, err := FailOnStatuses()
@@ -563,15 +634,14 @@ func FailOnStatuses() ([]mutator.Status, error) {
 	return out, nil
 }
 
+// count counts the mutants --fail-on means by st: its timed-out covers both
+// kinds of timeout.
 func (r *reportStatus) count(st mutator.Status) int {
 	if st == mutator.TimedOut {
-		return r.timedOut + r.runTimedOut
-	}
-	if st == mutator.Flaky {
-		return r.flaky
+		return r.counts[mutator.TimedOut] + r.counts[mutator.RunTimedOut]
 	}
 
-	return r.errored
+	return r.counts[st]
 }
 
 // Do generates the report of the Results received.
@@ -604,6 +674,9 @@ func Do(results Results) error {
 			return err
 		}
 	}
+	if len(results.DiffUnmatched) > 0 && showsOnlyMutants() {
+		return verdict
+	}
 	// The JSON report is written for every run that reaches a verdict, so a
 	// script can tell an empty or failed one apart from a missing report.
 	if err := rep.fileReport(); err != nil {
@@ -611,6 +684,30 @@ func Do(results Results) error {
 	}
 
 	return verdict
+}
+
+// showsOnlyMutants reports whether the --output format can't say why a run
+// tested nothing: only those of Gremlins can, and in the others a report
+// without mutants reads as a module without any. The run checked the format
+// before it started.
+func showsOnlyMutants() bool {
+	format, _ := OutputFormat()
+
+	return format == formatElements || format == formatHTML || format == formatSARIF
+}
+
+// BaselineFailed writes the report of a run that stopped because the unmutated
+// suite failed, so that a script can tell it apart from a run that broke. It
+// returns cause, with the write error if there is one.
+func BaselineFailed(results Results, cause error) error {
+	results.BaselineFailed = cause.Error()
+	rep := newReport(results)
+	if showsOnlyMutants() {
+		return cause
+	}
+	rep.verdict = &internal.Verdict{ExitCode: 1, Reasons: []string{cause.Error()}}
+
+	return errors.Join(cause, rep.fileReport())
 }
 
 // mutantVerdicts are the exit codes of a --mutant run, most urgent first: a
@@ -627,6 +724,7 @@ var mutantVerdicts = []struct {
 	{mutator.Skipped, execution.MutantSkipped},
 	{mutator.NotCovered, execution.MutantNotCovered},
 	{mutator.Lived, execution.MutantLived},
+	{mutator.Equivalent, execution.MutantEquivalent},
 }
 
 // mutantVerdict passes a --mutant run only when every mutant was killed, and
@@ -660,7 +758,7 @@ func Mutant(m mutator.Mutator) {
 		status = fgHiYellow(m.Status())
 	case mutator.TimedOut, mutator.RunTimedOut:
 		status = fgGreen(m.Status())
-	case mutator.NotViable, mutator.Skipped:
+	case mutator.NotViable, mutator.Skipped, mutator.Equivalent:
 		status = fgHiBlack(m.Status())
 	case mutator.Errored, mutator.Flaky:
 		status = fgRed(m.Status())

@@ -43,6 +43,8 @@ var swappedSourceCases = []struct {
 	{"unary operator is not glued to a binary one", "a+-b", "-", mutator.InvertNegatives, "a+ +b"},
 	{"parenthesized operand is not wrapped again", "(a + b) & c", "&", mutator.InvertBitwise, "((a + b) | c)"},
 	{"wraps under a comparison", "x == b & c", "&", mutator.InvertBitwise, "x == (b | c)"},
+	{"left operand that binds as tightly is not wrapped", "a*b | c", "|", mutator.InvertBitwise, "a*b & c"},
+	{"operator is not glued to a plus right after it", "a-+b", "-", mutator.ArithmeticBase, "a+ +b"},
 	{"closes the left operand before the token", "a+b|c", "|", mutator.InvertBitwise, "(a+b)&c"},
 	{"wraps the right operand of equal precedence", "a || b && c", "||", mutator.InvertLogical, "a && (b && c)"},
 	{"keeps the line break", "a &&\n\tb || c", "&&", mutator.InvertLogical, "(a ||\n\tb) || c"},
@@ -60,6 +62,12 @@ func TestSwappedSourceIsTheTestedProgram(t *testing.T) {
 				t.Errorf("want %q, got %q", want, shown)
 			}
 			sameProgram(t, shown, m.mutatedFile())
+			// The mutant never ran, as under --schemata.
+			m.SetSource(src)
+			c := m.Change()
+			if got := string(src[:c.From]) + c.Text + string(src[c.To:]); got != string(shown) {
+				t.Errorf("want the change to give %q, got %q", shown, got)
+			}
 		})
 	}
 }
