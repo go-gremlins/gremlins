@@ -909,7 +909,7 @@ The JSON report has the following structure:
   //(15)
   "package_timeouts": {"github.com/go-gremlins/gremlins": 12.5},
   //(23)
-  "shard": {"index": 2, "count": 5, "digest": "9f86d081884c7d65..."},
+  "shard": {"index": 2, "count": 5, "digest": "9f86d081884c7d65...", "sarif": {}},
   //(24)
   "environment": {"os": "linux", "arch": "amd64", "go": "go1.27.5", "gremlins": "v0.11.0", "goflags": "", "cgo_enabled": "1"},
   //(25)
@@ -1067,7 +1067,8 @@ The JSON report has the following structure:
     shortens the first run. Absent when one fixed timeout holds for every mutant, which `timeout` then gives: with
     `--mutant` and in [integration mode](#integration-mode).
 24. Only with [`--shard`](#shard): the share of the mutants this report holds. `digest` covers the module's code and
-    the mutants of every shard, so shards of the same run have the same one. A shard isn't judged, so its report has no
+    the mutants of every shard, so shards of the same run have the same one. `sarif` has the [SARIF](#sarif) result of
+    each LIVED mutant, by its ID, for `merge` to write that format. A shard isn't judged, so its report has no
     `verdict`, unless the shard itself failed: that of the [merged report](../merge.md) is the run's.
 25. What the run tested with: the platform, the Go version, `GOFLAGS` and `CGO_ENABLED`, as `go env` gives them in the
     module, and the version of Gremlins, `(devel)` for a build that recorded none.
@@ -1089,6 +1090,14 @@ Without a type the file's extension selects it, and standard output gets `json`.
 | `sarif`    | `.sarif`        | The LIVED mutants as [SARIF 2.1.0](#sarif), for code scanning                |
 | `html`     | `.html`, `.htm` | A [page](#html) that shows each mutant in the source                         |
 | `elements` | none            | The [JSON format](#mutation-testing-elements) of Stryker and its dashboard   |
+
+A [shard](#shard) and [`merge`](../merge.md) can't write every type:
+
+| Type               | Run without `--shard` | Shard | `merge` |
+|--------------------|-----------------------|-------|---------|
+| `json`, `jsonl`    | Yes                   | Yes   | Yes     |
+| `sarif`            | Yes                   | No    | Yes     |
+| `html`, `elements` | Yes                   | No    | No      |
 
 #### JSON Lines
 
@@ -1295,8 +1304,8 @@ edit moves only the mutants whose ID it changes.
 A shard sees too few mutants to be judged, so it exits 0 whatever its scores and the statuses in
 [`--fail-on`](#fail-on). Once every shard is done, [`gremlins merge`](../merge.md) combines their reports into the
 report of the whole run, checks the thresholds the shards were given and exits with the run's code. A shard therefore
-needs [`--output`](#output), except in a [dry run](#dry-run), and can write only `json` and `jsonl`. It can't be
-combined with [`--mutant`](#mutant).
+needs [`--output`](#output), except in a [dry run](#dry-run), and can write only `json` and `jsonl`; `merge` can write
+[more types](#output-format). It can't be combined with [`--mutant`](#mutant).
 
 `--shard` is a flag only: the configuration file and the environment can't set it, because a run that is always a shard
 would always pass.
