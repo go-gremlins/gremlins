@@ -291,7 +291,7 @@ func runShard(outputs []report.Output) (shard.Shard, error) {
 		return s, fmt.Errorf("--%s needs --%s: 'gremlins %s' checks the thresholds over the shards' reports", paramShard, paramOutput, mergeName)
 	}
 
-	return s, report.CheckSplitFormat(outputs)
+	return s, report.CheckShardFormat(outputs)
 }
 
 // origin is what the run tests with and, for a shard, the hash of the code it

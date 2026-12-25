@@ -49,13 +49,14 @@ func newMergeCmd() *cobra.Command {
 			with the code the unsplit run would have. It needs only the reports, not the code.
 
 			It exits 1 without a result when a shard is missing or given twice, when a
-			shard's unmutated tests failed, or when the reports are not of the same run. The
-			other codes are those of 'gremlins unleash --help'.
+			shard's unmutated tests failed, when the reports are not of the same run, or when
+			SARIF is asked for and a shard's report lacks its results. The other codes are
+			those of 'gremlins unleash --help'.
 		`),
 		RunE: func(_ *cobra.Command, args []string) error { return runMerge(args, out) },
 	}
 	fs := cmd.Flags()
-	fs.StringArrayVarP(&out.outputs, paramOutput, "o", nil, "write the merged report to this file, or to standard output with -; repeat the flag for several; type=file names the format, allowed types - 'json', 'jsonl'")
+	fs.StringArrayVarP(&out.outputs, paramOutput, "o", nil, "write the merged report to this file, or to standard output with -; repeat the flag for several; type=file names the format, allowed types - 'json', 'jsonl', 'sarif'")
 	fs.StringVar(&out.ciOutput, paramCIOutput, "", "append the results as key=value lines to this file")
 
 	return cmd
@@ -69,7 +70,7 @@ func runMerge(paths []string, out mergeOutput) error {
 		return err
 	}
 	reserveStdout(outputs)
-	if err := report.CheckSplitFormat(outputs); err != nil {
+	if err := report.CheckMergeFormat(outputs); err != nil {
 		return err
 	}
 	if err := keepInputs(paths, outputs); err != nil {

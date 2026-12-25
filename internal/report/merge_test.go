@@ -355,22 +355,40 @@ func TestMergeRefusesWhatIsNotOneWholeRun(t *testing.T) {
 	}
 }
 
-// Only Gremlins' own formats can be merged, or written without the source.
-func TestSplitRunsReportInTheFormatsOfGremlins(t *testing.T) {
-	defer viper.Reset()
-	for format, want := range map[string]string{
-		"json":     "",
-		"jsonl":    "",
-		"html":     "in the format html",
-		"elements": "in the format elements",
-		"sarif":    "in the format sarif",
+func TestSplitRunsRefuseTheFormatsTheyCannotWrite(t *testing.T) {
+	const (
+		onlyPart       = "a shard has only part of the results"
+		noReplacements = "the shards' reports don't hold the replacement of every mutant: write json, jsonl or sarif, or run without --shard"
+	)
+	for format, want := range map[string]struct{ shard, merge string }{
+		"json":  {},
+		"jsonl": {},
+		"sarif": {shard: "--output sarif=/r: " + onlyPart + ": write json, and give -o mutants.sarif to 'gremlins merge'"},
+		"html": {
+			shard: "--output html=/r: " + onlyPart + ", and 'gremlins merge' can't write html: write json, or run without --shard",
+			merge: "--output html=/r: " + noReplacements,
+		},
+		"elements": {
+			shard: "--output elements=/r: " + onlyPart + ", and 'gremlins merge' can't write elements: write json, or run without --shard",
+			merge: "--output elements=/r: " + noReplacements,
+		},
 	} {
-		err := report.CheckSplitFormat([]report.Output{{Format: "json", Path: "/r.json"}, {Format: format, Path: "/r"}})
-
-		if (err == nil) != (want == "") || (err != nil && !strings.Contains(err.Error(), want)) {
-			t.Errorf("%q: want an error with %q, got %v", format, want, err)
+		outputs := []report.Output{{Format: "json", Path: "/r.json"}, {Format: format, Path: "/r"}}
+		if got := errorText(report.CheckShardFormat(outputs)); got != want.shard {
+			t.Errorf("%s from a shard: want %q, got %q", format, want.shard, got)
+		}
+		if got := errorText(report.CheckMergeFormat(outputs)); got != want.merge {
+			t.Errorf("%s from a merge: want %q, got %q", format, want.merge, got)
 		}
 	}
+}
+
+func errorText(err error) string {
+	if err == nil {
+		return ""
+	}
+
+	return err.Error()
 }
 
 func TestMergeNamesTheMissingShards(t *testing.T) {

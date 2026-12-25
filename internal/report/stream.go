@@ -36,13 +36,28 @@ const (
 	formatSARIF    = "sarif"
 )
 
-// CheckSplitFormat fails when one of outputs is in a format the reports of a
-// split run cannot have: a merge reads only Gremlins' own, and has no source
-// code to write the others from.
-func CheckSplitFormat(outputs []Output) error {
+// CheckShardFormat fails when one of outputs is in a format a shard cannot
+// write. The formats of other tools have no place for a part of a run, which
+// they would show as a whole one.
+func CheckShardFormat(outputs []Output) error {
 	for _, o := range outputs {
+		if o.Format == formatSARIF {
+			return fmt.Errorf("--output %s: a shard has only part of the results: write json, and give -o mutants.sarif to 'gremlins merge'", o)
+		}
 		if o.showsOnlyMutants() {
-			return fmt.Errorf("--output is in the format %s: the reports of a split run, and their merge, are json or jsonl", o.Format)
+			return fmt.Errorf("--output %s: a shard has only part of the results, and 'gremlins merge' can't write %s: write json, or run without --shard", o, o.Format)
+		}
+	}
+
+	return nil
+}
+
+// CheckMergeFormat fails when one of outputs is in a format that needs more
+// than the reports of the shards hold.
+func CheckMergeFormat(outputs []Output) error {
+	for _, o := range outputs {
+		if o.Format == formatHTML || o.Format == formatElements {
+			return fmt.Errorf("--output %s: the shards' reports don't hold the replacement of every mutant: write json, jsonl or sarif, or run without --shard", o)
 		}
 	}
 
