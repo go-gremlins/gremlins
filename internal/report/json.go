@@ -90,7 +90,15 @@ func (r *reportStatus) outputShard() *internal.Shard {
 		return nil
 	}
 
-	return &internal.Shard{Index: s.Index, Count: s.Count, Digest: r.results.Digest}
+	dir := r.sarifDir()
+	survivors := map[string]any{}
+	for _, m := range r.results.Mutants {
+		if m.Status() == mutator.Lived {
+			survivors[m.ID()] = sarifResult(dir, m)
+		}
+	}
+
+	return &internal.Shard{Index: s.Index, Count: s.Count, Digest: r.results.Digest, SARIF: survivors}
 }
 
 // Stdout is the --output file that stands for standard output.

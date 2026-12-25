@@ -28,7 +28,8 @@ workers, `--silent`, the coverage profile, and where the test map and the verdic
 - a shard's unmutated tests failed, or it was interrupted;
 - the shards are not of the same run: their code, the paths they test, their `--diff`, any other setting not listed
   above, their platform, Go version, `GOFLAGS`, `CGO_ENABLED` or Gremlins version differ;
-- the shards have a setting this version of Gremlins doesn't know.
+- the shards have a setting this version of Gremlins doesn't know;
+- you asked for `sarif`, and a shard ran a Gremlins too old to put the SARIF results in its report.
 
 The code is every Go file, `go.mod`, `go.sum` and what is under `testdata`, outside hidden directories. A change to
 another file your tests read, such as an embedded template or one in a directory that a symbolic link leads to, goes
@@ -50,9 +51,10 @@ Writes the merged report to this file, or to standard output with `-`, in the fo
 [writes](unleash/index.md#output). It can't be one of the reports to merge, so keep it out of their glob. Repeat the
 flag to write several.
 
-The [format](unleash/index.md#output-format) is `json` or `jsonl`, by the file's extension or by a type before a `=`, as
-in `--output jsonl=-`. The shards' reports can be in either. The `sarif`, `html` and `elements` formats need the source
-code, which the reports don't hold, so neither a shard nor `merge` can write them.
+The [format](unleash/index.md#output-format) is `json`, `jsonl` or `sarif`, by the file's extension or by a type before a
+`=`, as in `--output jsonl=-`. The shards' reports can be `json` or `jsonl`, and hold what `merge` needs to write
+[SARIF](unleash/index.md#sarif) without a checkout. `merge` can't write `html` and `elements`: they show the replacement
+of every mutant, and the reports don't have it for the mutants that never ran.
 
 ### CI output
 
@@ -89,6 +91,9 @@ jobs:
     needs: shard
     if: always()
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - uses: actions/setup-go@v7
         with:
@@ -97,8 +102,16 @@ jobs:
         with:
           pattern: shard-*
           merge-multiple: true
-      - run: go run github.com/go-gremlins/gremlins/cmd/gremlins@latest merge shard-*.json
+      - run: go run github.com/go-gremlins/gremlins/cmd/gremlins@latest merge -o mutants.sarif shard-*.json
+      - uses: github/codeql-action/upload-sarif@v4
+        if: ${{ !cancelled() && hashFiles('mutants.sarif') != '' }}
+        with:
+          sarif_file: mutants.sarif
+          category: gremlins
 ```
+
+The last step shows the LIVED mutants as [code scanning](../ci/github-action.md#code-scanning) alerts, also when a
+threshold fails the merge. If you don't use code scanning, leave out that step, `-o mutants.sarif` and `permissions`.
 
 Make `merge` the required check, and keep its `if: always()`. Without it, GitHub skips `merge` when a shard fails and
 counts a skipped check as passed. With it, `merge` runs and fails because a report is missing.

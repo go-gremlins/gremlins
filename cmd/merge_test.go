@@ -151,13 +151,16 @@ func TestShardsMergeIntoTheWholeRun(t *testing.T) {
 		return output, err
 	}
 
-	whole, wholeErr := unleash("whole.json")
+	sarif := func(name string) string { return filepath.Join(dir, name+".sarif") }
+	whole, wholeErr := unleash("whole.json", "-o", sarif("whole"))
 	if exitCode(wholeErr) != 10 {
 		t.Fatalf("want the whole run below its threshold, got %v", wholeErr)
 	}
-	args := []string{"merge", "-o", filepath.Join(dir, "merged.json")}
+	args := []string{"merge", "-o", filepath.Join(dir, "merged.json"), "-o", sarif("merged")}
+	lines := []string{"merge", "-o", sarif("lines")}
 	for i := range 2 {
-		output, err := unleash(fmt.Sprintf("%d.json", i+1), "--shard", fmt.Sprintf("%d/2", i+1))
+		jsonl := filepath.Join(dir, fmt.Sprintf("%d.jsonl", i+1))
+		output, err := unleash(fmt.Sprintf("%d.json", i+1), "-o", jsonl, "--shard", fmt.Sprintf("%d/2", i+1))
 		if err != nil {
 			t.Fatalf("want the shard to pass, got %v", err)
 		}
@@ -168,7 +171,7 @@ func TestShardsMergeIntoTheWholeRun(t *testing.T) {
 		if r.Total == 0 {
 			t.Errorf("want shard %d/2 to hold mutants", i+1)
 		}
-		args = append(args, output)
+		args, lines = append(args, output), append(lines, jsonl)
 	}
 
 	out, err := gremlins(t, args...)
@@ -190,12 +193,35 @@ func TestShardsMergeIntoTheWholeRun(t *testing.T) {
 	if merged.Shard != nil || merged.Verdict == nil || merged.Verdict.Pass || merged.Config[configuration.UnleashShardKey] != "" {
 		t.Errorf("want a failed run that is no shard, got %+v", merged)
 	}
-	if !reflect.DeepEqual(merged.Config[configuration.UnleashOutputKey], []any{"json=" + filepath.Join(dir, "merged.json")}) {
-		t.Errorf("want the merge's own output, got %v", merged.Config[configuration.UnleashOutputKey])
+	if !reflect.DeepEqual(merged.Config[configuration.UnleashOutputKey], []any{"json=" + filepath.Join(dir, "merged.json"), "sarif=" + sarif("merged")}) {
+		t.Errorf("want the merge's own outputs, got %v", merged.Config[configuration.UnleashOutputKey])
 	}
 	if !strings.Contains(out, "LIVED CONDITIONALS_BOUNDARY at calc/calc.go:4:7") || !strings.Contains(out, "Test efficacy:") {
 		t.Errorf("want the mutants and the summary, got:\n%s", out)
 	}
+
+	if _, err := gremlins(t, lines...); exitCode(err) != 10 {
+		t.Errorf("want the merge of the JSON Lines below the threshold, got %v", err)
+	}
+	want := readFile(t, sarif("whole"))
+	if !strings.Contains(want, `"ruleId":"CONDITIONALS_BOUNDARY"`) {
+		t.Fatalf("want a survivor in the SARIF report, got %s", want)
+	}
+	for _, name := range []string{"merged", "lines"} {
+		if got := readFile(t, sarif(name)); got != want {
+			t.Errorf("%s: want the SARIF report of the whole run\n%s\ngot\n%s", name, want, got)
+		}
+	}
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path) //nolint:gosec // the test's own output
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(data)
 }
 
 // A deleted test leaves every mutant where it was, so only the hash of the code
@@ -235,8 +261,8 @@ func TestUnleashRefusesAShardNobodyCanMerge(t *testing.T) {
 	}{
 		"not a shard":   {args: []string{"--shard", "3/2", "-o", "r.json"}, want: `--shard: "3/2" is not a shard`},
 		"no report":     {args: []string{"--shard", "1/2"}, want: "--shard needs --output"},
-		"a page":        {args: []string{"--shard", "1/2", "-o", "r.html"}, want: "--output is in the format html"},
-		"one of two":    {args: []string{"--shard", "1/2", "-o", "r.json", "-o", "m.sarif"}, want: "--output is in the format sarif"},
+		"a page":        {args: []string{"--shard", "1/2", "-o", "r.html"}, want: "can't write html"},
+		"one of two":    {args: []string{"--shard", "1/2", "-o", "r.json", "-o", "m.sarif"}, want: "give -o mutants.sarif to 'gremlins merge'"},
 		"with --mutant": {args: []string{"--shard", "1/2", "-o", "r.json", "--mutant", "a.go:F:X#1"}, want: "--shard cannot split the mutants --mutant picks"},
 	}
 	for name, tt := range tests {
@@ -300,6 +326,23 @@ func TestMergeWritesItsOutputs(t *testing.T) {
 	}
 	if out, _ := gremlins(t, "merge", report, "--silent"); out != "" {
 		t.Errorf("want a silent merge, got %q", out)
+	}
+}
+
+// A workflow uploads the file it finds, so a refused merge must not leave one.
+func TestMergeWithoutASARIFResultLeavesNoReport(t *testing.T) {
+	stale := filepath.Join(t.TempDir(), "m.sarif")
+	if err := os.WriteFile(stale, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := gremlins(t, "merge", shardFile(t, ""), "-o", stale)
+
+	if err == nil || !strings.Contains(err.Error(), "no SARIF result for the LIVED mutant a.go:F:ARITHMETIC_BASE#1") {
+		t.Errorf("want the mutant named, got %v", err)
+	}
+	if _, err := os.Stat(stale); err == nil {
+		t.Error("want the earlier report removed")
 	}
 }
 
@@ -380,7 +423,7 @@ func TestMergeFails(t *testing.T) {
 	}{
 		"no report":                     {want: "requires at least 1 arg"},
 		"an unknown type":               {args: []string{report, "-o", "xml=r.json"}, want: `unknown type "xml"`},
-		"a page":                        {args: []string{report, "-o", filepath.Join(dir, "r.html")}, want: "--output is in the format html"},
+		"a page":                        {args: []string{report, "-o", filepath.Join(dir, "r.html")}, want: "don't hold the replacement of every mutant"},
 		"an output it would read":       {args: []string{report, "-o", report}, want: "is also one of the reports to merge"},
 		"a second output it would read": {args: []string{report, "-o", "new.json", "-o", report}, want: "is also one of the reports to merge"},
 		"a directory as its output":     {args: []string{report, "-o", dir}, want: "is a directory"},

@@ -56,13 +56,10 @@ func (r *reportStatus) sarifReport() sarifObject {
 	for _, mt := range mutator.Types {
 		rules = append(rules, sarifRule(mt))
 	}
-	// Code scanning reads paths from the root of the repository. Outside one,
-	// they start at the module root.
-	dir, _ := diff.RepoDir(r.results.Root)
-	dir = filepath.Join(dir, r.results.CallingDir)
+	dir := r.sarifDir()
 	// The workers finish the mutants in another order in each run.
 	mutants := slices.SortedFunc(slices.Values(r.results.Mutants), func(a, b mutator.Mutator) int { return cmp.Compare(a.ID(), b.ID()) })
-	survivors := []sarifObject{}
+	survivors := []any{}
 	for _, m := range mutants {
 		if m.Status() == mutator.Lived {
 			survivors = append(survivors, sarifResult(dir, m))
@@ -78,6 +75,15 @@ func (r *reportStatus) sarifReport() sarifObject {
 			"results":    survivors,
 		}},
 	}
+}
+
+// sarifDir is the directory the mutants' file names are relative to. Code
+// scanning reads paths from the root of the repository. Outside one, they start
+// at the module root.
+func (r *reportStatus) sarifDir() string {
+	dir, _ := diff.RepoDir(r.results.Root)
+
+	return filepath.Join(dir, r.results.CallingDir)
 }
 
 func sarifRule(mt mutator.Type) sarifObject {
@@ -97,7 +103,11 @@ func sarifRule(mt mutator.Type) sarifObject {
 	}
 }
 
-func sarifResult(dir string, m mutator.Mutator) sarifObject {
+// sarifResult is m as the SARIF report writes it.
+func sarifResult(dir string, m mutator.Mutator) any {
+	if r, ok := m.(reportedMutant); ok {
+		return r.sarif
+	}
 	change := m.Change()
 	// An offset is the one in the file, whatever a //line directive says.
 	start := elementsPosition(change.Source, m.Position().Offset)
