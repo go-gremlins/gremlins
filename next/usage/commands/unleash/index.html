@@ -2596,7 +2596,8 @@ whole module in <a href="#integration-mode">integration mode</a>.</p>
 <h3 id="coverage-profile">Coverage profile<a class="headerlink" href="#coverage-profile" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--coverage-profile</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
 <p>Reuses a pre-computed Go coverage profile instead of gathering coverage.</p>
-<p>Gremlins normally starts by running the whole test suite to find out which code
+<p>Gremlins normally starts by running the whole test suite (with <a href="#diff"><code>--diff</code></a>, that of the
+changed packages) to find out which code
 is covered, since there is no point mutating code no test exercises. A caller
 that has just run that suite itself — a CI pipeline with its own coverage gate,
 for instance — is paying for it twice, and on a large suite the coverage run can
@@ -2761,8 +2762,14 @@ covered by tests.</p>
   If <code>jj</code> isn't on the <code>PATH</code>, a colocated repository falls back to git.</li>
 <li>Outside any git or jj repository, the run stops with an error.</li>
 </ul>
+<p>The coverage run takes only the tests of the packages where a Go file changed, tests and deleted files included, and with
+<a href="#cross-package"><code>--cross-package</code></a> those of the packages that depend on them. A failing test anywhere else doesn't stop
+the run. All the tests run with <a href="#cover-packages"><code>--coverpkg</code></a> or a <code>-coverpkg</code> in <code>GOFLAGS</code>, in
+<a href="#integration-mode">integration mode</a> and with <a href="#coverage-profile-out"><code>--coverage-profile-out</code></a>.</p>
 <p>If the changes touch no mutant, for example a change to docs or tests only, no mutant is tested: the run says so
-and exits with code 0, whatever the thresholds. Mutants of the changes that are not covered still fail
+and exits with code 0, whatever the thresholds. No test runs either when the changes leave no package with tests to run,
+so the summary says <code>Baseline: not verified</code>. That is so for changes to docs, to files under <code>testdata</code>, to packages
+without tests, or that only delete a package. Mutants of the changes that are not covered still fail
 <code>--threshold-mutant-coverage</code>.</p>
 <p>If the diff changes Go files but none of them is a file the run walks, for example because the paths do not meet,
 the run lists them and exits with code 20. With an empty <code>--fail-on</code>, a <code>--diff</code> run can pass while its changed
@@ -3139,7 +3146,8 @@ finishes. See <a href="#output-format">Output format</a>.</p>
 <li>Whether the unmutated tests passed: <code>passed</code>, <code>failed</code>, or <code>not_verified</code> when nothing showed them passing, with
     the reason in <code>reason</code>. <code>failed</code> also covers a package or a test that doesn't build. <code>reason</code> then names the first
     ten that failed, tests as <code>&lt;import path&gt;.&lt;test name&gt;</code>. Such a run stops there: its report holds no mutants, and its
-    <code>verdict</code> doesn't pass. <code>baseline_verified</code> is true only for <code>passed</code>. See <a href="#coverage-profile">Coverage profile</a>.</li>
+    <code>verdict</code> doesn't pass. <code>baseline_verified</code> is true only for <code>passed</code>. See <a href="#coverage-profile">Coverage profile</a>.
+    With <a href="#diff"><code>--diff</code></a>, it covers only the tests that run took: usually those of the changed packages.</li>
 <li>How long, in seconds, the tests of each package are allowed, from the package's own time in the coverage run. A
     mutant whose tests span several packages gets the longest of theirs, and one with a package that has no time of
     its own gets <code>timeout</code>. Packages with no tests are left out: they run none. <code>timeout_used</code> can be shorter: under
@@ -3578,7 +3586,9 @@ example:</p>
 timeout is then raised to at least 60 seconds, since a mutant in a fast suite
 can still wait on a fixed delay, such as a <code>time.After</code>, before a test fails it.
 It is never longer than the whole run's timeout, which can bring it below 60
-seconds. So a package's time only shortens the timeout of a mutant in a package
+seconds, except when the coverage run of a <a href="#diff"><code>--diff</code></a> run takes only
+some packages' tests: then the whole run's timeout has the same floor.
+So a package's time only shortens the timeout of a mutant in a package
 much faster than the whole suite. For example, with a coverage run of 10
 minutes, whose timeout is 50 minutes:</p>
 <ul>

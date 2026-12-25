@@ -2073,6 +2073,10 @@ release. A run that uses it prints a warning on the standard error that names th
   is <code>ERRORED</code> on every run, so a healthy project can exit 12 each time: put <code>//nomutant</code> on that line, or give a list
   without <code>errored</code>. Timed-out mutants still don't fail the run. To go back, pass <code>--fail-on=</code> or set
   <code>unleash.fail-on: ""</code> in the <a href="../usage/configuration/">configuration</a>. A list you already set is unaffected.</li>
+<li><strong>The coverage run of a <a href="../usage/commands/unleash/#diff"><code>--diff</code></a> run takes only the changed packages' tests</strong>,
+  instead of every test in the module, so a failing test elsewhere no longer stops it with exit code 1. A CI job that
+  relied on <code>--diff</code> to catch failing tests now passes: run <code>go test ./...</code> as a step of its own. When the changes leave
+  no test to run, as a docs change does, <code>baseline_verified</code> is now <code>false</code>, where it used to be <code>true</code>.</li>
 </ul>
 <h3 id="your-scores-may-change">Your scores may change<a class="headerlink" href="#your-scores-may-change" title="Permanent link">&para;</a></h3>
 <ul>
