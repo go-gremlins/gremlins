@@ -18,6 +18,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -104,7 +105,7 @@ func New(mod gomodule.GoModule, codeData CodeData, jDealer ExecutorDealer, opts 
 		codeData:      codeData,
 		fs:            os.DirFS(dir),
 		logger:        report.NewLogger(),
-		build:         buildContext(tags),
+		build:         buildContext(cmp.Or(tags, goFlagsTags(dir))),
 		viability:     types,
 		excludedCalls: newCallExcluder(codeData.ExcludedCalls, types),
 		progress:      noProgress{},

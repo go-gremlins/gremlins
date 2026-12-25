@@ -917,16 +917,21 @@ func TestSkipsFilesTheBuildExcludes(t *testing.T) {
 	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
 
 	testCases := map[string]struct {
-		tags string
-		want []string
+		tags    string
+		goFlags string
+		want    []string
 	}{
-		"no_tags":   {want: []string{"built.go", "constrained_this.go", "thisos_" + runtime.GOOS + ".go"}},
-		"with_tags": {tags: "other,gremlinstag", want: []string{"built.go", "constrained_this.go", "tagged.go", "thisos_" + runtime.GOOS + ".go"}},
+		"no_tags":                      {want: []string{"built.go", "constrained_this.go", "thisos_" + runtime.GOOS + ".go"}},
+		"with_tags":                    {tags: "other,gremlinstag", want: []string{"built.go", "constrained_this.go", "tagged.go", "thisos_" + runtime.GOOS + ".go"}},
+		"tags from GOFLAGS":            {goFlags: "-tags=other,gremlinstag", want: []string{"built.go", "constrained_this.go", "tagged.go", "thisos_" + runtime.GOOS + ".go"}},
+		"the last tags of GOFLAGS win": {goFlags: "-tags=gremlinstag --tags=other", want: []string{"built.go", "constrained_this.go", "thisos_" + runtime.GOOS + ".go"}},
+		"--tags wins over GOFLAGS":     {tags: "other", goFlags: "-tags=gremlinstag", want: []string{"built.go", "constrained_this.go", "thisos_" + runtime.GOOS + ".go"}},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			viperSet(map[string]any{configuration.UnleashDryRunKey: true, configuration.UnleashTagsKey: tc.tags})
 			defer viperReset()
+			t.Setenv("GOFLAGS", tc.goFlags)
 			mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(sys))
 			res := mut.Run(context.Background())
 

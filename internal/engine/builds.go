@@ -19,17 +19,43 @@ package engine
 import (
 	"go/build"
 	"io"
+	"os/exec"
 	pathpkg "path"
 	"strings"
+
+	"github.com/go-gremlins/gremlins/internal/log"
 )
 
 // buildContext is go/build's default context (GOOS, GOARCH, cgo) plus the
-// run's comma-separated --tags.
+// run's comma-separated build tags.
 func buildContext(tags string) build.Context {
 	ctx := build.Default
 	ctx.BuildTags = strings.FieldsFunc(tags, func(r rune) bool { return r == ',' || r == ' ' })
 
 	return ctx
+}
+
+// goFlagsTags returns the -tags that GOFLAGS sets for the module at dir, which
+// the go command uses when the run passes none. It asks the go command, since
+// go env -w can set GOFLAGS too.
+func goFlagsTags(dir string) string {
+	cmd := exec.Command("go", "env", "GOFLAGS")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		log.Errorf("cannot read GOFLAGS, using only the tags of --tags: %v\n", err)
+
+		return ""
+	}
+	var tags string
+	for _, m := range goFlagsEntry.FindAllStringSubmatch(string(out), -1) {
+		// The last one wins, as in the go command.
+		if name, value, _ := strings.Cut(strings.TrimLeft(m[1]+m[2]+m[3], "-"), "="); name == "tags" {
+			tags = value
+		}
+	}
+
+	return tags
 }
 
 // builds reports whether the go command compiles path (slash-separated, in
