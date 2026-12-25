@@ -346,6 +346,33 @@ func TestMergeWithoutASARIFResultLeavesNoReport(t *testing.T) {
 	}
 }
 
+func TestARefusedMergeLeavesNoEarlierReport(t *testing.T) {
+	merged := shardFile(t, "")
+	for name, tt := range map[string]struct{ output, want string }{
+		"a page":                  {output: filepath.Join(t.TempDir(), "m.html"), want: "don't hold the replacement of every mutant"},
+		"an output it would read": {output: merged, want: "is also one of the reports to merge"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stale := filepath.Join(t.TempDir(), "m.sarif")
+			if err := os.WriteFile(stale, []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			_, err := gremlins(t, "merge", merged, "-o", stale, "-o", tt.output)
+
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("want %q, got %v", tt.want, err)
+			}
+			if _, err := os.Stat(stale); err == nil {
+				t.Error("want the earlier report removed")
+			}
+			if _, err := os.Stat(merged); err != nil {
+				t.Errorf("want the report to merge kept, got %v", err)
+			}
+		})
+	}
+}
+
 func TestMergeWritesSeveralOutputs(t *testing.T) {
 	dir := t.TempDir()
 	outputs := []string{filepath.Join(dir, "m.json"), filepath.Join(dir, "m.jsonl")}
