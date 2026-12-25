@@ -759,7 +759,7 @@ func TestDiffPackages(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if diff := cmp.Diff(tc.want, diffPackages(tc.mod, tc.diff, graph)); diff != "" {
+			if diff := cmp.Diff(tc.want, diffPackages(tc.mod, tc.diff.ChangedGoFiles(), graph)); diff != "" {
 				t.Errorf("diffPackages mismatch (-want +got):\n%s", diff)
 			}
 		})

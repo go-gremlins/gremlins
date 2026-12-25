@@ -604,7 +604,8 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		return report.Results{}, err
 	}
 	if fDiff != nil {
-		covOpts = append(covOpts, coverage.WithMapPackages(diffPackages(mod, fDiff, graph)...))
+		covOpts = append(covOpts, coverage.WithMapPackages(diffPackages(mod, fDiff.ChangedGoFiles(), graph)...),
+			coverage.WithCoverageOf(diffPackages(mod, fDiff.TouchedGoFiles(), graph)...))
 	}
 	c := coverage.New(workDir, mod, covOpts...)
 
@@ -648,6 +649,9 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 	p := report.NewProgress(time.Now)
 	opts = append(opts, engine.WithTestRunProgress(p), engine.WithPackageElapsed(cProfile.PackageElapsed))
 	engineOpts = append(engineOpts, engine.WithProgress(p))
+	if cProfile.Partial {
+		opts = append(opts, engine.WithPartialCoverage())
+	}
 	jDealer := engine.NewExecutorDealer(ctx, mod, wdDealer, cProfile.Elapsed, opts...)
 
 	codeData := engine.CodeData{
@@ -732,14 +736,14 @@ func dependents(mod gomodule.GoModule) (*deps.Graph, error) {
 	return graph, nil
 }
 
-// diffPackages are the packages a --diff run can hold mutants in: those of the
-// changed files under the run's targets, and with --cross-package their
-// dependents, whose tests selection also reads. A file's import path is its
-// directory under the module, as the engine derives it. A directory go list
-// skips, such as testdata, is never mapped whatever this returns.
-func diffPackages(mod gomodule.GoModule, changes diff.Diff, graph *deps.Graph) []string {
+// diffPackages are the packages of the files under the run's targets, which a
+// --diff names, and with --cross-package their dependents, whose tests
+// selection also reads. A file's import path is its directory under the module,
+// as the engine derives it. A directory go list skips, such as testdata, is
+// never mapped whatever this returns.
+func diffPackages(mod gomodule.GoModule, files []string, graph *deps.Graph) []string {
 	var pkgs []string
-	for _, file := range changes.ChangedGoFiles() {
+	for _, file := range files {
 		file = filepath.ToSlash(file)
 		if strings.HasPrefix(file, "../") || !mod.Covers(file) {
 			continue
