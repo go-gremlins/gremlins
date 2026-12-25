@@ -795,8 +795,8 @@ gremlins unleash --invert-loop-control=false
 
 :material-flag: `--flip-booleans` · :material-sign-direction: Default: `false`
 
-Enables/disables the FLIP BOOLEANS mutant type, which turns a `true` literal into `false` and
-the other way round. Literals in `const` declarations are not mutated.
+Enables/disables the [FLIP BOOLEANS](../../mutations/flip_booleans.md) mutant type, which turns a `true`
+literal into `false` and the other way round. Literals in `const` declarations are not mutated.
 
 ```shell
 gremlins unleash --flip-booleans

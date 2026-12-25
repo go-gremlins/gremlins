@@ -35,3 +35,9 @@ func TestSign(t *testing.T) {
 		t.Fatalf("got %s, %s, %d, %d", n, k, q, v)
 	}
 }
+
+func TestDefaults(t *testing.T) {
+	if !Defaults().Strict {
+		t.Fatal("not strict")
+	}
+}

@@ -358,6 +358,13 @@ func (p *preparer) sites(lp *packages.Package, idx []int) []Site {
 				pos, tok = n.TokPos, n.Tok
 			case *ast.BranchStmt:
 				pos, tok = n.TokPos, n.Tok
+			case *ast.Ident:
+				// FLIP_BOOLEANS: a true or false has no operator, and its site's
+				// token is token.ILLEGAL, as the engine reads it.
+				if !boolLiteral(n) {
+					return true
+				}
+				pos, tok = n.NamePos, token.ILLEGAL
 			default:
 				return true
 			}

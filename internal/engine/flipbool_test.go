@@ -33,7 +33,7 @@ func TestFlipBooleans(t *testing.T) {
 
 	const fixture = "testdata/fixtures/flipbool_go"
 	viperSet(map[string]any{
-		configuration.UnleashDryRunKey:                            true,
+		configuration.UnleashDryRunKey:                           true,
 		configuration.MutantTypeEnabledKey(mutator.FlipBooleans): true,
 	})
 	defer viperReset()

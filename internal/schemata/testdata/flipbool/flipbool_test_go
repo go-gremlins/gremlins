@@ -1,0 +1,13 @@
+package flipbool
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestPrint(t *testing.T) {
+	fmt.Printf("Either: %v\n", []bool{Either(true, false), Either(false, true)})
+	fmt.Printf("Named: %v\n", []Flag{Named(true), Named(false)})
+	fmt.Printf("Not: %v\n", Not(true))
+	fmt.Printf("Defaults: %v\n", Defaults(2))
+}

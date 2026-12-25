@@ -69,7 +69,7 @@ func NewTokenNode(n ast.Node) (*NodeToken, bool) {
 		unary = true
 	case *ast.Ident:
 		// An identifier the parser resolved to a declaration shadows the predeclared one.
-		if n.Obj != nil || (n.Name != "true" && n.Name != "false") {
+		if n.Obj != nil || (n.Name != trueName && n.Name != falseName) {
 			return &NodeToken{}, false
 		}
 

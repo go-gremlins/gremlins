@@ -353,13 +353,19 @@ func (m *TokenMutator) print() []byte {
 	return w.Bytes()
 }
 
+// The names of the predeclared boolean constants, which FLIP_BOOLEANS swaps.
+const (
+	trueName  = "true"
+	falseName = "false"
+)
+
 // flipped is the boolean literal that is not name.
 func flipped(name string) string {
-	if name == "true" {
-		return "false"
+	if name == trueName {
+		return falseName
 	}
 
-	return "true"
+	return trueName
 }
 
 // writeOverlay writes into dir the go command overlay file that replaces

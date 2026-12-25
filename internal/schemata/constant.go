@@ -93,10 +93,14 @@ func GroupConstantSites(info *types.Info, files []*ast.File, sites []Site) []Sit
 }
 
 // outermostConstant returns the largest constant expression that the operator
-// expression n is, or is part of, or nil.
+// expression n, or the true or false n, is, or is part of, or nil.
 func (r *rewriter) outermostConstant(n ast.Node) ast.Expr {
-	switch n.(type) {
+	switch n := n.(type) {
 	case *ast.BinaryExpr, *ast.UnaryExpr:
+	case *ast.Ident:
+		if !boolLiteral(n) {
+			return nil
+		}
 	default:
 		return nil
 	}
@@ -184,6 +188,10 @@ func constMutants(s Site) ([]constMutant, error) {
 				return nil, fmt.Errorf("%w: mutant ID %d, but IDs start at 1", ErrUnsupported, mu.ID)
 			}
 			to, ok := constMutation(mu.Type, m.Tok)
+			if id, isIdent := m.Node.(*ast.Ident); isIdent {
+				// FLIP_BOOLEANS has no operator: mutatedOperation flips the name.
+				ok = mu.Type == mutator.FlipBooleans && boolLiteral(id)
+			}
 			if !ok {
 				return nil, fmt.Errorf("%w: no form for %s at %s", ErrUnsupported, mu.Type, m.Tok)
 			}
@@ -196,8 +204,11 @@ func constMutants(s Site) ([]constMutant, error) {
 
 // mutatedOperation is the text of n, a unary or binary expression, with the
 // operator to. The parentheses keep the operands n has, as the printer of the
-// per-mutant runner's file does.
+// per-mutant runner's file does. A true or false n is the other one.
 func mutatedOperation(n ast.Node, to token.Token, inner func(ast.Node) string) string {
+	if id, ok := n.(*ast.Ident); ok {
+		return flippedBool(id.Name)
+	}
 	if u, ok := n.(*ast.UnaryExpr); ok {
 		return "(" + to.String() + "(" + inner(u.X) + "))"
 	}
@@ -254,4 +265,38 @@ func (r *rewriter) constantType(c ast.Expr) (string, error) {
 	}
 
 	return r.typeName(t, c.Pos())
+}
+
+// boolLiteral reports whether id is spelled true or false. Whether it is the
+// predeclared constant is the engine's to tell: a site is one it mutated.
+func boolLiteral(id *ast.Ident) bool {
+	return id.Name == trueName || id.Name == falseName
+}
+
+// The names of the predeclared boolean constants, which FLIP_BOOLEANS swaps.
+const (
+	trueName  = "true"
+	falseName = "false"
+)
+
+// flippedBool is the boolean literal that is not name.
+func flippedBool(name string) string {
+	if name == trueName {
+		return falseName
+	}
+
+	return trueName
+}
+
+// flipBoolean rewrites a FLIP_BOOLEANS site that GroupConstantSites did not
+// gather, as the constant it is.
+func (r *rewriter) flipBoolean(s Site, id *ast.Ident, inner func(ast.Node) string) (string, error) {
+	if c := r.outermostConstant(id); c != id {
+		return "", fmt.Errorf("%w: %s inside a constant expression", ErrUnsupported, id.Name)
+	}
+	if where := r.compileTime(id); where != "" {
+		return "", fmt.Errorf("%w: %s in %s", ErrUnsupported, id.Name, where)
+	}
+
+	return r.constant(Site{Node: id, Tok: token.ILLEGAL, Muts: s.Muts, Members: []Site{s}}, inner)
 }

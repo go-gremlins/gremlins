@@ -121,6 +121,9 @@ func (r *rewriter) rewrite(s Site, inner func(ast.Node) string) (string, error) 
 	if len(s.Members) > 0 {
 		return r.constant(s, inner)
 	}
+	if id, ok := s.Node.(*ast.Ident); ok {
+		return r.flipBoolean(s, id, inner)
+	}
 	if r.inConstant(s.Node) {
 		return "", fmt.Errorf("%w: %s inside a constant expression", ErrUnsupported, s.Tok)
 	}
