@@ -47,15 +47,12 @@ shard allowed, and `config`, `environment` and `test_map` are those of the first
 :material-flag: `--output`/`-o` · :material-sign-direction: Default: empty
 
 Writes the merged report to this file, or to standard output with `-`, in the format an unsplit run
-[writes](unleash/index.md#output). It can't be one of the reports to merge, so keep it out of their glob.
+[writes](unleash/index.md#output). It can't be one of the reports to merge, so keep it out of their glob. Repeat the
+flag to write several.
 
-### Output format
-
-:material-flag: `--output-format` · :material-sign-direction: Default: empty - by the extension of `--output`
-
-The format of `--output`, `json` or `jsonl`, as for [`unleash`](unleash/index.md#output-format). The shards' reports
-can be in either. The `sarif`, `html` and `elements` formats need the source code, which the reports don't hold, so
-neither a shard nor `merge` can write them.
+The [format](unleash/index.md#output-format) is `json` or `jsonl`, by the file's extension or by a type before a `=`, as
+in `--output jsonl=-`. The shards' reports can be in either. The `sarif`, `html` and `elements` formats need the source
+code, which the reports don't hold, so neither a shard nor `merge` can write them.
 
 ### CI output
 

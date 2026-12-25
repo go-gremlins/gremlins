@@ -100,7 +100,7 @@ func splitRun(i, n int) report.Results {
 func writeReport(t *testing.T, results report.Results, name string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), name)
-	stream := openStream(t, path, "")
+	stream := openStream(t, path)
 	for _, m := range results.Mutants {
 		stream.Mutant(m)
 	}
@@ -350,17 +350,13 @@ func TestMergeRefusesWhatIsNotOneWholeRun(t *testing.T) {
 func TestSplitRunsReportInTheFormatsOfGremlins(t *testing.T) {
 	defer viper.Reset()
 	for format, want := range map[string]string{
-		"":         "",
 		"json":     "",
 		"jsonl":    "",
 		"html":     "in the format html",
 		"elements": "in the format elements",
 		"sarif":    "in the format sarif",
-		"xml":      "unknown format",
 	} {
-		viper.Set(configuration.UnleashOutputFormatKey, format)
-
-		err := report.CheckSplitFormat()
+		err := report.CheckSplitFormat([]report.Output{{Format: "json", Path: "/r.json"}, {Format: format, Path: "/r"}})
 
 		if (err == nil) != (want == "") || (err != nil && !strings.Contains(err.Error(), want)) {
 			t.Errorf("%q: want an error with %q, got %v", format, want, err)
@@ -382,7 +378,7 @@ func TestMergeNamesTheMissingShards(t *testing.T) {
 func TestMergeRefusesShardsWithOtherSettings(t *testing.T) {
 	defer viper.Reset()
 	machine := []string{
-		configuration.GremlinsSilentKey, configuration.UnleashOutputKey, configuration.UnleashOutputFormatKey,
+		configuration.GremlinsSilentKey, configuration.UnleashOutputKey,
 		configuration.UnleashCIOutputKey, configuration.UnleashCoverageProfileKey, configuration.UnleashCoverageElapsedKey,
 		configuration.UnleashCoverageProfileOutKey, configuration.UnleashWorkersKey, configuration.UnleashTestMapDirKey,
 		configuration.UnleashTestMapWorkersKey, configuration.UnleashCacheDirKey, configuration.UnleashShardKey,

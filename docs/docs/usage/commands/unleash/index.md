@@ -260,8 +260,9 @@ report=/path/to/report.json
 `mutants-total` counts every mutant, whatever its status, and the other
 `mutants-*` keys, one per status, add up to it.
 
-`report` is written only when [`--output`](#output) is set, and holds the
-absolute path of that file. The lines are written even when a threshold fails
+`report` is the absolute path of the [`--output`](#output) file. With several,
+it is the first in `json` or `jsonl`, or the first of all when none is. It is
+left out when no report goes to a file. The lines are written even when a threshold fails
 the run, but not when Gremlins fails before reporting or when no mutant is in
 scope. `--output` and `--silent` work as they do without this flag.
 
@@ -848,11 +849,23 @@ gremlins unleash --output - | jq '.files[].mutations[] | select(.status == "LIVE
 
 To write to a file that is itself named `-`, give it a path: `--output ./-`.
 
-A file whose name ends in `.html` gets a [page to open in a browser](#html), one whose name ends in `.sarif` gets a
-[SARIF report](#sarif), and one whose name ends in `.jsonl` gets [JSON Lines](#json-lines), one line per mutant as it
-finishes. See [Output format](#output-format).
+To write several reports in one run, repeat the flag:
 
-The output file in JSON format and has the following structure:
+```shell
+gremlins unleash -o report.json -o mutants.sarif -o elements=mutation.json
+```
+
+The file's extension picks the [format](#output-format), or a type before a `=` names it, as in `elements=mutation.json`.
+Only one report can go to standard output, and two can't go to the same file. To write to a file
+with a `=` in its name, give it a path: `--output ./a=b.json`.
+
+If one report can't be written, the others still are, and the run exits 1. The `verdict` in those is still the one of the
+mutants and can say `"pass": true`, so rely on the [exit code](#exit-codes).
+
+In the [configuration file](../../configuration.md), `unleash.output` takes one value or a list. The flag replaces that
+list, so `--output=` writes no report. The `GREMLINS_UNLEASH_OUTPUT` variable holds one output only.
+
+The JSON report has the following structure:
 
 [//]: # (@formatter:off)
 
@@ -1013,8 +1026,10 @@ The output file in JSON format and has the following structure:
     because the unmutated tests failed. A run removes the report an earlier run left at the same path before it checks
     its settings, so a missing report always means a failure. So does a [JSON Lines](#output-format) report without its
     final `run` line: that run didn't finish. Only a command line or a configuration file Gremlins cannot read stops it
-    sooner, with exit code 1. A directory as `--output` stops the run before it starts; a link or a device such as
-    `/dev/stdout` is written through and never removed.
+    sooner, with exit code 1 and the old reports left in place. An unknown `--output` type and two outputs with the same
+    file count as such. A directory as `--output` stops the run before it starts; a link or a device such as
+    `/dev/stdout` is written through and never removed. When one of several reports can't be written, the run exits 1,
+    but the verdict in the others is still the one of the mutants and can say `"pass": true`.
 15. The longest any mutant's tests were allowed, in seconds: the whole run's timeout. A mutant whose packages
     all have their own time from the coverage run gets a shorter one, in `timeout_used`. See
     [Timeout coefficient](#timeout-coefficient).
@@ -1064,12 +1079,10 @@ The output file in JSON format and has the following structure:
 
 ### Output format
 
-:material-flag: `--output-format` · :material-sign-direction: Default: empty - by the extension of `--output`
+The type before the `=` in [`--output`](#output) names the format of the report, as in `--output json=report.txt`.
+Without a type the file's extension selects it, and standard output gets `json`.
 
-The format of the [`--output`](#output) report. Without this flag the file's extension selects it, and standard output
-gets `json`.
-
-| Format     | Extension       | What it is                                                                   |
+| Type       | Extension       | What it is                                                                   |
 |------------|-----------------|------------------------------------------------------------------------------|
 | `json`     | any other       | The report described in [Output](#output)                                    |
 | `jsonl`    | `.jsonl`        | The same report as [JSON Lines](#json-lines), written while the run goes on  |
@@ -1083,7 +1096,7 @@ With `jsonl`, Gremlins writes one line for each mutant as soon as it has its fin
 act on the first survivors while the run goes on:
 
 ```shell
-gremlins unleash --output - --output-format jsonl | jq -c 'select(.status == "LIVED") | {id, original, mutated}'
+gremlins unleash --output jsonl=- | jq -c 'select(.status == "LIVED") | {id, original, mutated}'
 ```
 
 Each line is a JSON object whose `event` says what it holds:
@@ -1144,7 +1157,7 @@ both out. Its colors change at 60 and 80, whatever the thresholds of the run.
 #### mutation-testing-elements
 
 ```shell
-gremlins unleash --output mutation.json --output-format elements
+gremlins unleash --output elements=mutation.json
 ```
 
 The data behind the HTML page, in the
@@ -1282,7 +1295,8 @@ edit moves only the mutants whose ID it changes.
 A shard sees too few mutants to be judged, so it exits 0 whatever its scores and the statuses in
 [`--fail-on`](#fail-on). Once every shard is done, [`gremlins merge`](../merge.md) combines their reports into the
 report of the whole run, checks the thresholds the shards were given and exits with the run's code. A shard therefore
-needs [`--output`](#output), except in a [dry run](#dry-run). It can't be combined with [`--mutant`](#mutant).
+needs [`--output`](#output), except in a [dry run](#dry-run), and can write only `json` and `jsonl`. It can't be
+combined with [`--mutant`](#mutant).
 
 `--shard` is a flag only: the configuration file and the environment can't set it, because a run that is always a shard
 would always pass.

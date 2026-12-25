@@ -102,11 +102,20 @@ func readReport(t *testing.T, path string) judgedReport {
 // logged.
 func gremlins(t *testing.T, args ...string) (string, error) {
 	t.Helper()
+
+	// Away from this module's own configuration file.
+	return gremlinsIn(t, t.TempDir(), args...)
+}
+
+// gremlinsIn runs the command in dir, whose .gremlins.yaml it reads. A test
+// must not pass --config: cobra keeps the hook that reads the file, so every
+// later command of the test binary exits once the file is gone.
+func gremlinsIn(t *testing.T, dir string, args ...string) (string, error) {
+	t.Helper()
 	viper.Reset()
 	t.Cleanup(viper.Reset)
-	// Away from this module's own configuration file. Gathering coverage
-	// changes directory too, which the test's end undoes.
-	t.Chdir(t.TempDir())
+	// Gathering coverage changes directory too, which the test's end undoes.
+	t.Chdir(dir)
 	out := &bytes.Buffer{}
 	log.Init(out, out)
 	defer log.Reset()
@@ -181,7 +190,7 @@ func TestShardsMergeIntoTheWholeRun(t *testing.T) {
 	if merged.Shard != nil || merged.Verdict == nil || merged.Verdict.Pass || merged.Config[configuration.UnleashShardKey] != "" {
 		t.Errorf("want a failed run that is no shard, got %+v", merged)
 	}
-	if merged.Config[configuration.UnleashOutputKey] != filepath.Join(dir, "merged.json") {
+	if !reflect.DeepEqual(merged.Config[configuration.UnleashOutputKey], []any{"json=" + filepath.Join(dir, "merged.json")}) {
 		t.Errorf("want the merge's own output, got %v", merged.Config[configuration.UnleashOutputKey])
 	}
 	if !strings.Contains(out, "LIVED CONDITIONALS_BOUNDARY at calc/calc.go:4:7") || !strings.Contains(out, "Test efficacy:") {
@@ -227,6 +236,7 @@ func TestUnleashRefusesAShardNobodyCanMerge(t *testing.T) {
 		"not a shard":   {args: []string{"--shard", "3/2", "-o", "r.json"}, want: `--shard: "3/2" is not a shard`},
 		"no report":     {args: []string{"--shard", "1/2"}, want: "--shard needs --output"},
 		"a page":        {args: []string{"--shard", "1/2", "-o", "r.html"}, want: "--output is in the format html"},
+		"one of two":    {args: []string{"--shard", "1/2", "-o", "r.json", "-o", "m.sarif"}, want: "--output is in the format sarif"},
 		"with --mutant": {args: []string{"--shard", "1/2", "-o", "r.json", "--mutant", "a.go:F:X#1"}, want: "--shard cannot split the mutants --mutant picks"},
 	}
 	for name, tt := range tests {
@@ -265,7 +275,7 @@ func shardFile(t *testing.T, settings string) string {
 }
 
 func TestMergeWritesItsOutputs(t *testing.T) {
-	report := shardFile(t, `"unleash.output": "/nowhere/1.json", "unleash.output-format": "json", "unleash.ci-output": "/nowhere/ci", "silent": true`)
+	report := shardFile(t, `"unleash.output": ["json=/nowhere/1.json"], "unleash.ci-output": "/nowhere/ci", "silent": true`)
 	dir := t.TempDir()
 	jsonl, ci := filepath.Join(dir, "merged.jsonl"), filepath.Join(dir, "ci")
 
@@ -293,14 +303,31 @@ func TestMergeWritesItsOutputs(t *testing.T) {
 	}
 }
 
+func TestMergeWritesSeveralOutputs(t *testing.T) {
+	dir := t.TempDir()
+	outputs := []string{filepath.Join(dir, "m.json"), filepath.Join(dir, "m.jsonl")}
+
+	if _, err := gremlins(t, "merge", shardFile(t, ""), "-o", outputs[0], "-o", outputs[1]); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range outputs {
+		data, err := os.ReadFile(path) //nolint:gosec // the test's own output
+		if err != nil || !strings.Contains(string(data), "a.go:F:ARITHMETIC_BASE#1") {
+			t.Errorf("want the mutant in %s, got %v and %q", path, err, data)
+		}
+	}
+}
+
 func TestMergeKeepsStdoutForTheReport(t *testing.T) {
 	report := shardFile(t, "")
+	t.Chdir(t.TempDir())
 	viper.Reset()
 	t.Cleanup(viper.Reset)
 	out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
 	log.Init(out, errOut)
 	defer log.Reset()
-	if err := runMerge([]string{report}, mergeOutput{output: "-", format: "json"}); err != nil {
+	if err := runMerge([]string{report}, mergeOutput{outputs: []string{"m.json", "-"}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -351,13 +378,14 @@ func TestMergeFails(t *testing.T) {
 		want string
 		args []string
 	}{
-		"no report":                    {want: "requires at least 1 arg"},
-		"an unknown format":            {args: []string{report, "--output-format", "xml"}, want: "--output-format"},
-		"a page":                       {args: []string{report, "-o", filepath.Join(dir, "r.html")}, want: "--output is in the format html"},
-		"an output it would read":      {args: []string{report, "-o", report}, want: "is also one of the reports to merge"},
-		"a directory as its output":    {args: []string{report, "-o", dir}, want: "is a directory"},
-		"a report it cannot read":      {args: []string{filepath.Join(dir, "missing.json"), "-o", stale}, want: "missing.json"},
-		"a setting that means nothing": {args: []string{report}, want: "--fail-on: unknown status"},
+		"no report":                     {want: "requires at least 1 arg"},
+		"an unknown type":               {args: []string{report, "-o", "xml=r.json"}, want: `unknown type "xml"`},
+		"a page":                        {args: []string{report, "-o", filepath.Join(dir, "r.html")}, want: "--output is in the format html"},
+		"an output it would read":       {args: []string{report, "-o", report}, want: "is also one of the reports to merge"},
+		"a second output it would read": {args: []string{report, "-o", "new.json", "-o", report}, want: "is also one of the reports to merge"},
+		"a directory as its output":     {args: []string{report, "-o", dir}, want: "is a directory"},
+		"a report it cannot read":       {args: []string{filepath.Join(dir, "missing.json"), "-o", stale}, want: "missing.json"},
+		"a setting that means nothing":  {args: []string{report}, want: "--fail-on: unknown status"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

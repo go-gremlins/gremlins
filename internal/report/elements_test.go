@@ -38,8 +38,7 @@ import (
 
 func elementsJSON(t *testing.T, results report.Results) internal.ElementsReport {
 	t.Helper()
-	viper.Set(configuration.UnleashOutputKey, report.Stdout)
-	viper.Set(configuration.UnleashOutputFormatKey, "elements")
+	viper.Set(configuration.UnleashOutputKey, "elements=-")
 	out := &bytes.Buffer{}
 	defer report.SetStdout(out)()
 	if _, err := doLogged(t, results); err != nil {
@@ -184,8 +183,7 @@ func TestNoReportThatCannotSayWhyItIsEmpty(t *testing.T) {
 	defer viper.Reset()
 	cause := errors.New("exit status 1")
 	for _, format := range []string{"elements", "html", "sarif"} {
-		viper.Set(configuration.UnleashOutputKey, report.Stdout)
-		viper.Set(configuration.UnleashOutputFormatKey, format)
+		viper.Set(configuration.UnleashOutputKey, format+"=-")
 		out := &bytes.Buffer{}
 		restore := report.SetStdout(out)
 		err := report.BaselineFailed(report.Results{}, cause)

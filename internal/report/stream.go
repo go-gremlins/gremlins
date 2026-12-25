@@ -18,12 +18,11 @@ package report
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 
-	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 	"github.com/go-gremlins/gremlins/internal/report/internal"
 )
@@ -37,73 +36,58 @@ const (
 	formatSARIF    = "sarif"
 )
 
-// CheckSplitFormat fails when --output is in a format the reports of a split run
-// cannot have: a merge reads only Gremlins' own, and has no source code to
-// write the others from.
-func CheckSplitFormat() error {
-	format, err := OutputFormat()
-	if err != nil {
-		return err
-	}
-	if showsOnlyMutants() {
-		return fmt.Errorf("--output is in the format %s: the reports of a split run, and their merge, are json or jsonl", format)
+// CheckSplitFormat fails when one of outputs is in a format the reports of a
+// split run cannot have: a merge reads only Gremlins' own, and has no source
+// code to write the others from.
+func CheckSplitFormat(outputs []Output) error {
+	for _, o := range outputs {
+		if o.showsOnlyMutants() {
+			return fmt.Errorf("--output is in the format %s: the reports of a split run, and their merge, are json or jsonl", o.Format)
+		}
 	}
 
 	return nil
 }
 
-// OutputFormat returns the format --output is written in: --output-format, or
-// without it the one the file's extension names, JSON for any other.
-func OutputFormat() (string, error) {
-	switch f := configuration.Get[string](configuration.UnleashOutputFormatKey); f {
-	case formatJSON, formatJSONL, formatElements, formatHTML, formatSARIF:
-		return f, nil
-	case "":
-		switch filepath.Ext(configuration.Get[string](configuration.UnleashOutputKey)) {
-		case ".jsonl":
-			return formatJSONL, nil
-		case ".html", ".htm":
-			return formatHTML, nil
-		case ".sarif":
-			return formatSARIF, nil
-		default:
-			return formatJSON, nil
-		}
-	default:
-		return "", fmt.Errorf("--output-format: unknown format %q, want json, jsonl, elements, html or sarif", f)
-	}
-}
-
-// Stream writes a JSON Lines report: a line for each mutant as it gets its
+// Stream writes the JSON Lines reports: a line for each mutant as it gets its
 // final status, then one for the run. A nil Stream writes nothing.
 //
-// It opens its file for the first line, so that a run that fails before it has
+// It opens its files for the first line, so that a run that fails before it has
 // one leaves no report.
 type Stream struct {
+	files []*streamFile
+}
+
+// streamFile is one of the outputs of a Stream. An error ends it, and leaves
+// the others going.
+type streamFile struct {
 	open func() (io.WriteCloser, error)
 	w    io.WriteCloser
 	err  error
 }
 
-// NewStream returns the Stream that writes --output, nil when the run writes no
-// JSON Lines report.
-func NewStream() (*Stream, error) {
-	format, err := OutputFormat()
-	if err != nil {
-		return nil, err
+// NewStream returns the Stream that writes the JSON Lines reports among
+// outputs, nil when there are none.
+func NewStream(outputs []Output) *Stream {
+	var files []*streamFile
+	for _, o := range outputs {
+		if o.Format == formatJSONL {
+			files = append(files, &streamFile{open: o.open})
+		}
 	}
-	output := configuration.Get[string](configuration.UnleashOutputKey)
-	if output == "" || format != formatJSONL {
-		return nil, nil
-	}
-	if output == Stdout {
-		return &Stream{open: func() (io.WriteCloser, error) { return unclosed{stdout}, nil }}, nil
+	if files == nil {
+		return nil
 	}
 
-	return &Stream{open: func() (io.WriteCloser, error) {
-		//nolint:gosec // output path is from configuration, not arbitrary user input
-		return os.Create(output)
-	}}, nil
+	return &Stream{files: files}
+}
+
+func (o Output) open() (io.WriteCloser, error) {
+	if o.Path == Stdout {
+		return unclosed{stdout}, nil
+	}
+
+	return os.Create(o.Path)
 }
 
 // unclosed is a writer whose Close leaves it open.
@@ -111,8 +95,8 @@ type unclosed struct{ io.Writer }
 
 func (unclosed) Close() error { return nil }
 
-// Mutant writes m's line. An error ends the stream and is returned by the
-// run's report.
+// Mutant writes m's line. An error ends the report it happened in and is
+// returned by the run's report.
 func (s *Stream) Mutant(m mutator.Mutator) {
 	if s == nil {
 		return
@@ -124,44 +108,60 @@ func (s *Stream) Mutant(m mutator.Mutator) {
 	})
 }
 
-// Close closes the file of a run that ends without its report, if the Stream
-// has opened it.
+// Close closes the files of a run that ends without its report, those that the
+// Stream has opened.
 func (s *Stream) Close() error {
-	if s == nil || s.w == nil {
+	if s == nil {
 		return nil
 	}
+	var errs []error
+	for _, f := range s.files {
+		if f.w != nil {
+			errs = append(errs, f.w.Close())
+		}
+	}
 
-	return s.w.Close()
+	return errors.Join(errs...)
 }
 
-// finish writes the run's line and closes the file, since a failed write may
-// only show then. It returns the first error of the stream.
+// finish writes the run's line and closes the files, since a failed write may
+// only show then. It returns the first error of each file.
 func (s *Stream) finish(result internal.OutputResult) error {
 	s.write(internal.RunLine{Event: internal.EventRun, OutputResult: result})
-	if s.err == nil {
-		s.err = s.w.Close()
-	}
-	if s.err != nil {
-		return fmt.Errorf("impossible to write the --output report: %w", s.err)
+	var errs []error
+	for _, f := range s.files {
+		if f.err == nil {
+			f.err = f.w.Close()
+		}
+		if f.err != nil {
+			errs = append(errs, fmt.Errorf("impossible to write the --output report: %w", f.err))
+		}
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
 
 func (s *Stream) write(line any) {
-	if s.err != nil {
+	data, _ := json.Marshal(line)
+	data = append(data, '\n')
+	for _, f := range s.files {
+		f.write(data)
+	}
+}
+
+// write takes a whole line, so that a reader never sees half of one.
+func (f *streamFile) write(line []byte) {
+	if f.err != nil {
 		return
 	}
-	if s.w == nil {
-		w, err := s.open()
+	if f.w == nil {
+		w, err := f.open()
 		if err != nil {
-			s.err = err
+			f.err = err
 
 			return
 		}
-		s.w = w
+		f.w = w
 	}
-	data, _ := json.Marshal(line)
-	// One write for the whole line, so that a reader never sees half of one.
-	_, s.err = s.w.Write(append(data, '\n'))
+	_, f.err = f.w.Write(line)
 }

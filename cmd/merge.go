@@ -24,7 +24,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
-	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/report"
 )
 
@@ -33,9 +32,8 @@ const mergeName = "merge"
 // mergeOutput is where the merged report goes. The flags are not bound to the
 // configuration, which already binds those of unleash to the same keys.
 type mergeOutput struct {
-	output   string
-	format   string
 	ciOutput string
+	outputs  []string
 }
 
 func newMergeCmd() *cobra.Command {
@@ -57,27 +55,27 @@ func newMergeCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, args []string) error { return runMerge(args, out) },
 	}
 	fs := cmd.Flags()
-	fs.StringVarP(&out.output, paramOutput, "o", "", "set the output file for the merged report, - for stdout")
-	fs.StringVar(&out.format, paramOutputFormat, "", "the format of --output, allowed values - 'json', 'jsonl'; empty means by the file's extension, json for any but .jsonl")
+	fs.StringArrayVarP(&out.outputs, paramOutput, "o", nil, "write the merged report to this file, or to standard output with -; repeat the flag for several; type=file names the format, allowed types - 'json', 'jsonl'")
 	fs.StringVar(&out.ciOutput, paramCIOutput, "", "append the results as key=value lines to this file")
 
 	return cmd
 }
 
 func runMerge(paths []string, out mergeOutput) error {
-	configuration.Set(configuration.UnleashOutputKey, out.output)
-	configuration.Set(configuration.UnleashOutputFormatKey, out.format)
+	configuration.Set(configuration.UnleashOutputKey, out.outputs)
 	configuration.Set(configuration.UnleashCIOutputKey, out.ciOutput)
-	if out.output == report.Stdout {
-		log.InfoToErr()
-	}
-	if err := report.CheckSplitFormat(); err != nil {
+	outputs, err := report.Outputs()
+	if err != nil {
 		return err
 	}
-	if err := keepInputs(paths, out.output); err != nil {
+	reserveStdout(outputs)
+	if err := report.CheckSplitFormat(outputs); err != nil {
 		return err
 	}
-	if err := clearOutput(); err != nil {
+	if err := keepInputs(paths, outputs); err != nil {
+		return err
+	}
+	if _, err := clearOutputs(); err != nil {
 		return err
 	}
 	if err := resolveCIOutput(); err != nil {
@@ -91,7 +89,6 @@ func runMerge(paths []string, out mergeOutput) error {
 	for _, k := range []string{
 		configuration.GremlinsSilentKey,
 		configuration.UnleashOutputKey,
-		configuration.UnleashOutputFormatKey,
 		configuration.UnleashCIOutputKey,
 	} {
 		settings[k] = configuration.Get[any](k)
@@ -99,10 +96,7 @@ func runMerge(paths []string, out mergeOutput) error {
 	settings[configuration.UnleashShardKey] = ""
 	configuration.Replace(settings)
 
-	stream, err := report.NewStream()
-	if err != nil {
-		return err
-	}
+	stream := report.NewStream(outputs)
 	defer func() { _ = stream.Close() }()
 	results.Stream = stream
 	logger := report.NewLogger()
@@ -116,12 +110,14 @@ func runMerge(paths []string, out mergeOutput) error {
 
 // keepInputs refuses an --output that is one of the reports to merge, which
 // would be removed before it is read. A glob can pick up an earlier merge.
-func keepInputs(paths []string, output string) error {
-	// A file that is not there is the same as no other.
-	target, _ := os.Stat(output)
-	for _, p := range paths {
-		if info, _ := os.Stat(p); os.SameFile(info, target) {
-			return fmt.Errorf("--%s %s is also one of the reports to merge", paramOutput, output)
+func keepInputs(paths []string, outputs []report.Output) error {
+	for _, o := range outputs {
+		// A file that is not there is the same as no other.
+		target, _ := os.Stat(o.Path)
+		for _, p := range paths {
+			if info, _ := os.Stat(p); os.SameFile(info, target) {
+				return fmt.Errorf("--%s %s is also one of the reports to merge", paramOutput, o.Path)
+			}
 		}
 	}
 

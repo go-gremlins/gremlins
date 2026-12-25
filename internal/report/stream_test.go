@@ -35,57 +35,16 @@ import (
 	"github.com/go-gremlins/gremlins/internal/report/internal"
 )
 
-func TestOutputFormat(t *testing.T) {
-	tests := []struct {
-		name, output, format, want, wantErr string
-	}{
-		{name: "JSON by default", output: "report.json", want: "json"},
-		{name: "any other extension is JSON", output: "report.out", want: "json"},
-		{name: "stdout is JSON", output: report.Stdout, want: "json"},
-		{name: "the extension selects JSON Lines", output: "dir/report.jsonl", want: "jsonl"},
-		{name: "the flag selects JSON Lines on stdout", output: report.Stdout, format: "jsonl", want: "jsonl"},
-		{name: "the flag wins over the extension", output: "report.jsonl", format: "json", want: "json"},
-		{name: "the extension selects HTML", output: "report.html", want: "html"},
-		{name: "so does its short form", output: "report.htm", want: "html"},
-		{name: "the flag selects HTML", output: report.Stdout, format: "html", want: "html"},
-		{name: "the extension selects SARIF", output: "report.sarif", want: "sarif"},
-		{name: "the flag selects SARIF", output: report.Stdout, format: "sarif", want: "sarif"},
-		{name: "the flag selects mutation-testing-elements", output: "report.json", format: "elements", want: "elements"},
-		{name: "an unknown format", output: "report.json", format: "xml", wantErr: `--output-format: unknown format "xml", want json, jsonl, elements, html or sarif`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			defer viper.Reset()
-			viper.Set(configuration.UnleashOutputKey, tt.output)
-			viper.Set(configuration.UnleashOutputFormatKey, tt.format)
-
-			got, err := report.OutputFormat()
-
-			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("want an error with %q, got %v", tt.wantErr, err)
-				}
-
-				return
-			}
-			if err != nil || got != tt.want {
-				t.Errorf("want %s, got %s and %v", tt.want, got, err)
-			}
-		})
-	}
-}
-
-func openStream(t *testing.T, output, format string) *report.Stream {
+func openStream(t *testing.T, values ...string) *report.Stream {
 	t.Helper()
 	t.Chdir(t.TempDir()) // for a relative output, which a broken Stream may write
-	viper.Set(configuration.UnleashOutputKey, output)
-	viper.Set(configuration.UnleashOutputFormatKey, format)
-	s, err := report.NewStream()
+	viper.Set(configuration.UnleashOutputKey, values)
+	outputs, err := report.Outputs()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	return s
+	return report.NewStream(outputs)
 }
 
 // lines decodes each line on its own, as a reader of JSON Lines does.
@@ -112,7 +71,7 @@ func TestStreamWritesEachMutantAsItFinishesAndThenTheRun(t *testing.T) {
 	defer viper.Reset()
 	out := &bytes.Buffer{}
 	defer report.SetStdout(out)()
-	stream := openStream(t, report.Stdout, "jsonl")
+	stream := openStream(t, "jsonl=-")
 	killed := stubMutant{id: "a.go:F:CONDITIONALS_NEGATION#1", status: mutator.Killed, mutantType: mutator.ConditionalsNegation, position: newPosition("a.go", 10, 3)}
 	lived := stubMutant{id: "b.go:G:ARITHMETIC_BASE#1", status: mutator.Lived, mutantType: mutator.ArithmeticBase, position: newPosition("b.go", 20, 8)}
 
@@ -159,7 +118,7 @@ func TestStreamToAFileReplacesWhatItHeld(t *testing.T) {
 	if err := os.WriteFile(output, []byte("an older and much longer report\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	stream := openStream(t, output, "")
+	stream := openStream(t, output)
 	stream.Mutant(stubMutant{status: mutator.Lived, position: fakePosition})
 	if _, err := doLogged(t, report.Results{Stream: stream}); err != nil {
 		t.Fatal(err)
@@ -179,10 +138,10 @@ func TestStreamToAFileReplacesWhatItHeld(t *testing.T) {
 
 func TestStreamIsOnlyForJSONLines(t *testing.T) {
 	defer viper.Reset()
-	for _, tt := range []struct{ output, format string }{{"", "jsonl"}, {"report.json", ""}, {report.Stdout, "json"}} {
-		s := openStream(t, tt.output, tt.format)
+	for _, output := range []string{"", "report.json", "json=-", "json=report.jsonl"} {
+		s := openStream(t, output)
 		if s != nil {
-			t.Errorf("%+v: want no stream", tt)
+			t.Errorf("%s: want no stream", output)
 		}
 		// A run without one calls it all the same.
 		s.Mutant(stubMutant{})
@@ -197,7 +156,7 @@ func TestStreamIsOnlyForJSONLines(t *testing.T) {
 func TestStreamOpensItsFileForTheFirstLine(t *testing.T) {
 	defer viper.Reset()
 	output := filepath.Join(t.TempDir(), "report.jsonl")
-	stream := openStream(t, output, "")
+	stream := openStream(t, output)
 
 	if err := stream.Close(); err != nil {
 		t.Errorf("want nothing to close yet, got %v", err)
@@ -216,7 +175,7 @@ func TestStreamOpensItsFileForTheFirstLine(t *testing.T) {
 
 func TestStreamFailsTheRunWhenItsFileCannotBeOpened(t *testing.T) {
 	defer viper.Reset()
-	stream := openStream(t, filepath.Join(t.TempDir(), "no", "report.jsonl"), "")
+	stream := openStream(t, filepath.Join(t.TempDir(), "no", "report.jsonl"))
 	stream.Mutant(stubMutant{status: mutator.Lived, position: fakePosition})
 
 	if _, err := doLogged(t, report.Results{Stream: stream}); !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "--output") {
@@ -224,15 +183,6 @@ func TestStreamFailsTheRunWhenItsFileCannotBeOpened(t *testing.T) {
 	}
 	if err := stream.Close(); err != nil {
 		t.Errorf("want nothing to close, got %v", err)
-	}
-}
-
-func TestNewStreamRefusesAnUnknownFormat(t *testing.T) {
-	defer viper.Reset()
-	viper.Set(configuration.UnleashOutputKey, "report.jsonl")
-	viper.Set(configuration.UnleashOutputFormatKey, "xml")
-	if _, err := report.NewStream(); err == nil || !strings.Contains(err.Error(), "--output-format") {
-		t.Errorf("want the format refused, got %v", err)
 	}
 }
 
@@ -256,7 +206,7 @@ func TestStreamFailsTheRunWhenALineCannotBeWritten(t *testing.T) {
 	defer viper.Reset()
 	out := &failOnce{}
 	defer report.SetStdout(out)()
-	stream := openStream(t, report.Stdout, "jsonl")
+	stream := openStream(t, "jsonl=-")
 	stream.Mutant(stubMutant{status: mutator.Lived, position: fakePosition})
 
 	_, err := doLogged(t, report.Results{Stream: stream})
@@ -266,6 +216,61 @@ func TestStreamFailsTheRunWhenALineCannotBeWritten(t *testing.T) {
 	}
 	if out.Len() != 0 {
 		t.Errorf("want nothing after the line that failed, got %s", out)
+	}
+}
+
+func TestStreamWritesEveryJSONLinesOutput(t *testing.T) {
+	defer viper.Reset()
+	stream := openStream(t, "a.jsonl", "r.json", "b.jsonl")
+	read := func(name string) string {
+		data, err := os.ReadFile(name) //nolint:gosec // the test's own output
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return string(data)
+	}
+
+	stream.Mutant(stubMutant{status: mutator.Lived, position: fakePosition})
+	for _, name := range []string{"a.jsonl", "b.jsonl"} {
+		if got := lines(t, read(name)); len(got) != 1 {
+			t.Errorf("%s: want the mutant written before the run ends, got %d lines", name, len(got))
+		}
+	}
+	if _, err := doLogged(t, report.Results{Stream: stream}); err != nil {
+		t.Fatal(err)
+	}
+
+	got := lines(t, read("a.jsonl"))
+	if len(got) != 2 || got[1]["event"] != "run" {
+		t.Errorf("want the mutant and the run, got %v", got)
+	}
+	if diff := cmp.Diff(read("a.jsonl"), read("b.jsonl")); diff != "" {
+		t.Error(diff)
+	}
+}
+
+type closableBuffer struct{ bytes.Buffer }
+
+func (*closableBuffer) Close() error { return nil }
+
+type closableFailure struct{ failingWriter }
+
+func (closableFailure) Close() error { return nil }
+
+func TestStreamKeepsWritingWhenOneOutputFails(t *testing.T) {
+	defer viper.Reset()
+	good := &closableBuffer{}
+	stream := report.NewStreamTo(closableFailure{}, good)
+	stream.Mutant(stubMutant{status: mutator.Lived, position: fakePosition})
+
+	_, err := doLogged(t, report.Results{Stream: stream})
+
+	if err == nil || !strings.Contains(err.Error(), "closed pipe") {
+		t.Errorf("want the write error, got %v", err)
+	}
+	if got := lines(t, good.String()); len(got) != 2 || got[1]["event"] != "run" {
+		t.Errorf("want the other output whole, got %v", got)
 	}
 }
 

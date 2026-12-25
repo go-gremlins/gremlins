@@ -130,7 +130,7 @@ jobs:
       # --schemata is passed here and not set in .gremlins.yaml, which would turn
       # it on for both runs of compare-runners.
       - name: Run Gremlins
-        run: '"$RUNNER_TEMP/gremlins" unleash --silent --schemata --output "$RUNNER_TEMP/elements.json" --output-format elements'
+        run: '"$RUNNER_TEMP/gremlins" unleash --silent --schemata --output "elements=$RUNNER_TEMP/elements.json"'
         env:
           GREMLINS_UNLEASH_TEST_MAP_DIR: ${{ runner.temp }}/gremlins-cache
       # The README badge reads its score from here. A run that fails its

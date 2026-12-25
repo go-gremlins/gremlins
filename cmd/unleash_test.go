@@ -184,8 +184,8 @@ func unleashFlagCases() []unleashFlagCase {
 		{
 			name:      "output",
 			shorthand: "o",
-			flagType:  "string",
-			defValue:  "",
+			flagType:  "stringArray",
+			defValue:  "[]",
 		},
 		{
 			name:     "remove-self-assignments",
@@ -1379,15 +1379,15 @@ func TestUnleashResolvesCIOutputLikeOutput(t *testing.T) {
 	for _, path := range []string{filepath.FromSlash("sub/../out.txt"), filepath.FromSlash("out.txt/")} {
 		viper.Set(configuration.UnleashOutputKey, path)
 		viper.Set(configuration.UnleashCIOutputKey, path)
-		if err := clearOutput(); err != nil {
+		if _, err := clearOutputs(); err != nil {
 			t.Fatal(err)
 		}
 		if err := resolveCIOutput(); err != nil {
 			t.Fatal(err)
 		}
 		want := filepath.Join(dir, "out.txt")
-		if got := configuration.Get[string](configuration.UnleashOutputKey); got != want {
-			t.Errorf("--output %s: want %s, got %s", path, want, got)
+		if got := configuration.Get[[]string](configuration.UnleashOutputKey); !slices.Equal(got, []string{"json=" + want}) {
+			t.Errorf("--output %s: want json=%s, got %s", path, want, got)
 		}
 		if got := configuration.Get[string](configuration.UnleashCIOutputKey); got != want {
 			t.Errorf("--ci-output %s: want %s, got %s", path, want, got)
@@ -1415,8 +1415,9 @@ func TestUnleashRemovesAStaleReportBeforeItRuns(t *testing.T) {
 		t.Errorf("want the stale report removed, got %v", err)
 	}
 	// The coverage run changes directory, so the path is made absolute first.
-	if got := configuration.Get[string](configuration.UnleashOutputKey); got != filepath.Join(dir, "report.json") {
-		t.Errorf("want --output resolved to %s, got %s", filepath.Join(dir, "report.json"), got)
+	want := []string{"json=" + filepath.Join(dir, "report.json")}
+	if got := configuration.Get[[]string](configuration.UnleashOutputKey); !slices.Equal(got, want) {
+		t.Errorf("want --output resolved to %s, got %s", want, got)
 	}
 }
 
@@ -1455,6 +1456,95 @@ func TestUnleashRemovesAStaleReportOnAnInvalidSetting(t *testing.T) {
 	}
 }
 
+// A command line Gremlins cannot read is no run, so it costs no report.
+func TestUnleashChecksEveryOutputBeforeTouchingAny(t *testing.T) {
+	old := filepath.Join(t.TempDir(), "r.json")
+	if err := os.WriteFile(old, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := gremlins(t, "unleash", "-o", old, "-o", "srif=x")
+
+	if err == nil || !strings.Contains(err.Error(), `unknown type "srif"`) {
+		t.Errorf("want the type refused, got %v", err)
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Errorf("want the old report kept, got %v", err)
+	}
+}
+
+func TestUnleashRemovesEveryOldReport(t *testing.T) {
+	defer viper.Reset()
+	t.Chdir(t.TempDir())
+	for _, name := range []string{"a.json", "b.sarif"} {
+		if err := os.WriteFile(name, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir("d", 0o750); err != nil {
+		t.Fatal(err)
+	}
+	viper.Set(configuration.UnleashOutputKey, []string{"a.json", "d", "b.sarif"})
+
+	if _, err := clearOutputs(); err == nil || !strings.Contains(err.Error(), "is a directory") {
+		t.Errorf("want the directory refused, got %v", err)
+	}
+
+	for _, name := range []string{"a.json", "b.sarif"} {
+		if _, err := os.Stat(name); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("want the old %s removed, got %v", name, err)
+		}
+	}
+}
+
+func TestOutputFlagReplacesTheConfiguredList(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		args, want []string
+	}{
+		{name: "no flag", want: []string{"cfg.json", "cfg.sarif"}},
+		{name: "an empty flag", args: []string{"--output="}},
+		{name: "a file with a comma", args: []string{"-o", "a,b.json"}, want: []string{"a,b.json"}},
+		// SARIF from the configuration would be refused for a shard.
+		{name: "a shard", args: []string{"--shard", "1/2", "-o", "s.json"}, want: []string{"s.json"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			config := []byte("unleash:\n  output: [cfg.json, cfg.sarif]\n")
+			if err := os.WriteFile(filepath.Join(dir, ".gremlins.yaml"), config, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			_, err := gremlinsIn(t, dir, append([]string{"unleash", t.TempDir()}, tt.args...)...)
+			if err == nil || !strings.Contains(err.Error(), "not in a Go module") {
+				t.Fatalf("want the outputs accepted, got %v", err)
+			}
+
+			outputs, err := report.Outputs()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, o := range outputs {
+				got = append(got, filepath.Base(o.Path))
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("want %q, got %q", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestOnlyOtherOutputsOutliveStdout(t *testing.T) {
+	stdout, file := report.Output{Format: "jsonl", Path: report.Stdout}, report.Output{Format: "json", Path: "/r.json"}
+	if outliveStdout([]report.Output{stdout}) {
+		t.Error("want a closed stdout to end a run with no other output")
+	}
+	if !outliveStdout([]report.Output{stdout, file}) {
+		t.Error("want the file written after stdout closes")
+	}
+}
+
 // Standard output has no file to remove.
 func TestUnleashLeavesStdoutOutputAlone(t *testing.T) {
 	defer viper.Reset()
@@ -1464,8 +1554,8 @@ func TestUnleashLeavesStdoutOutputAlone(t *testing.T) {
 
 	_ = runUnleash(context.Background())(nil, []string{t.TempDir()})
 
-	if got := configuration.Get[string](configuration.UnleashOutputKey); got != report.Stdout {
-		t.Errorf("want --output left as %q, got %q", report.Stdout, got)
+	if got := configuration.Get[[]string](configuration.UnleashOutputKey); !slices.Equal(got, []string{"json=-"}) {
+		t.Errorf("want --output left on stdout, got %q", got)
 	}
 }
 
@@ -1556,7 +1646,7 @@ func TestUnleashKeepsALinkGivenAsOutput(t *testing.T) {
 	}
 	viper.Set(configuration.UnleashOutputKey, "report.json")
 
-	if err := clearOutput(); err != nil {
+	if _, err := clearOutputs(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1580,7 +1670,7 @@ func TestUnleashStopsWhenItCannotReadOutput(t *testing.T) {
 	}
 	viper.Set(configuration.UnleashOutputKey, filepath.Join("file", "report.json"))
 
-	err := clearOutput()
+	_, err := clearOutputs()
 	if err == nil || !strings.Contains(err.Error(), "cannot read --output") {
 		t.Errorf("want an error reading --output, got %v", err)
 	}
@@ -1589,11 +1679,16 @@ func TestUnleashStopsWhenItCannotReadOutput(t *testing.T) {
 // A report in a directory that doesn't exist yet would fail only once every
 // mutant has run, so the directory is made first.
 func TestUnleashMakesTheDirectoryOfItsOutputs(t *testing.T) {
+	resolveOutput := func() error {
+		_, err := clearOutputs()
+
+		return err
+	}
 	tests := map[string]struct {
 		resolve func() error
 		key     string
 	}{
-		"output":               {resolve: clearOutput, key: configuration.UnleashOutputKey},
+		"output":               {resolve: resolveOutput, key: configuration.UnleashOutputKey},
 		"ci-output":            {resolve: resolveCIOutput, key: configuration.UnleashCIOutputKey},
 		"coverage-profile-out": {resolve: resolveCoverageProfileOut, key: configuration.UnleashCoverageProfileOutKey},
 	}
