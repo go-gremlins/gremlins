@@ -35,14 +35,15 @@ type spanMutation struct {
 // spanMutations returns the span mutants node holds.
 func spanMutations(node ast.Node) []spanMutation {
 	if d, ok := node.(*ast.DeferStmt); ok {
-		// From the defer keyword to the deferred call: dropping that stretch
-		// runs the call where it is written instead of when the function
-		// returns. A deferred func literal becomes an immediate call of the
-		// literal, so a recover inside it catches nothing.
+		// The defer keyword alone: dropping it runs the call where it is
+		// written instead of when the function returns, and whatever stood
+		// between the keyword and the call (a space, a comment) stays. A
+		// deferred func literal becomes an immediate call of the literal,
+		// so a recover inside it catches nothing.
 		return []spanMutation{{
 			mt:    mutator.RemoveDefer,
 			start: d.Defer,
-			end:   d.Call.Pos(),
+			end:   d.Defer + token.Pos(len(token.DEFER.String())),
 			text:  "",
 		}}
 	}

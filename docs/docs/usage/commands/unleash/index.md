@@ -30,13 +30,14 @@ only count as not covered. To test such a file, run Gremlins where it is built, 
 ## Exit codes
 
 Every exit code `unleash` uses. Scripts and agents can rely on them: a code keeps its meaning across releases.
+See [What stays stable](../../../stability.md#exit-codes).
 
 | Code | Meaning                                                                                                                  |
 |------|--------------------------------------------------------------------------------------------------------------------------|
 | 0    | The run passed, or no mutant was in scope (the report says nothing was tested); with `--mutant`, every mutant was KILLED |
 | 1    | Gremlins could not run (see below)                                                                                       |
 | 10   | Test efficacy is below `--threshold-efficacy`, or a package's is below its threshold                                     |
-| 11   | Mutator coverage is below `--threshold-mcover`, or a package's is below its threshold                                    |
+| 11   | Mutator coverage is below `--threshold-mutant-coverage`, or a package's is below its threshold                           |
 | 12   | A mutant ended in a status listed in `--fail-on`                                                                         |
 | 13   | `--mutant`: a mutant LIVED                                                                                               |
 | 14   | `--mutant`: a mutant is NOT COVERED                                                                                      |
@@ -47,6 +48,7 @@ Every exit code `unleash` uses. Scripts and agents can rely on them: a code keep
 | 19   | Mutants were run, but every one ended `TIMED OUT`, `RUN TIMED OUT`, `ERRORED`, `NOT VIABLE` or `FLAKY`: the tests judged none of them |
 | 20   | `--diff` changed Go files, but none of them is a file the run walked; the files are listed                               |
 | 21   | `--mutant`: a mutant is FLAKY                                                                                            |
+| 22   | `--mutant`: a mutant is EQUIVALENT, so no test can kill it                                                               |
 | 130  | The run was interrupted by SIGINT or SIGTERM before it finished                                                          |
 
 `gremlins unleash --help` lists the same codes, for the version installed.
@@ -56,13 +58,17 @@ Gremlins could not run (1): an invalid flag or configuration, no Go module, a co
 
 Code 19 is returned whatever `--fail-on` says, and before a threshold failure.
 
+With [`--shard`](#shard), codes 10, 11, 12 and 19 come from [`gremlins merge`](../merge.md), which judges the whole
+run; a shard that tested its share exits 0.
+
 On the first SIGINT or SIGTERM, the mutants still being tested are stopped and logged as SKIPPED, and the run exits
 130. A second signal stops Gremlins at once.
 
-With [`--mutant`](#mutant), the code comes from the selected mutants (0, 13 to 18, or 21) rather than from the
+With [`--mutant`](#mutant), the code comes from the selected mutants (0, 13 to 18, 21, or 22) rather than from the
 thresholds, `--fail-on` or code 19. When they end differently, it is that of the most urgent status: ERRORED (17),
-FLAKY (21), TIMED OUT or RUN TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13). A mutant with no verdict comes before
-one that needs a test.
+FLAKY (21), TIMED OUT or RUN TIMED OUT (15), NOT VIABLE (16), SKIPPED (18), NOT COVERED (14), LIVED (13),
+EQUIVALENT (22). A mutant with no verdict comes before one that needs a test, and that one before a mutant no test can
+kill.
 
 ## Mutant IDs
 
@@ -77,7 +83,8 @@ declared name for a package-level `var`, `const` or `type`); the mutant type; an
 type in that function in source order. The ID stays the same across runs, whatever directory Gremlins is run from,
 and across edits outside the function, including ones that move its lines. It changes when the file is renamed or
 moved, when the function or its receiver type is renamed, or when a mutant of the same type is added or removed
-earlier in the same function.
+earlier in the same function. An upgrade of Gremlins can also change it: see
+[What stays stable](../../../stability.md#mutant-ids).
 
 ## Why a mutant is NOT COVERED
 
@@ -100,7 +107,10 @@ mutants, and writes it as `coverage_reason` in the [JSON output](#output):
   clause or the default shows that `b+1` was evaluated. A test that reaches one fixes it, or give the expression a
   case of its own.
 
-A NOT COVERED mutant with no reason needs a test that runs its line.
+A NOT COVERED mutant with no reason needs a test that runs its line. With [`--schemata`](#schemata), one whose `reason`
+is `not_reached` is in a block the coverage run did run, but its own code didn't run: a condition such as the `a` of
+`a && b+1 > 0` stopped before it, or the tests that run it weren't the ones picked for the mutant. See
+[A mutant the tests never reach](schemata.md#a-mutant-the-tests-never-reach).
 
 ## Flags
 
@@ -125,7 +135,7 @@ derived from the content of everything the verdict depends on. A later run over 
 reuses the verdict instead of running the mutant's tests again.
 
 To set the directory without this flag, use `unleash.cache-dir` in the configuration file or
-`GREMLINS_UNLEASH_CACHE_DIR`. The [test-selection map](#test-selection) has its own settings.
+`GREMLINS_UNLEASH_CACHE_DIR`. The test map has its own setting, [`--test-map-dir`](#test-map-dir).
 
 The key holds the Gremlins binary, the Go toolchain and its build environment, every variable of
 the environment but `PWD`, `OLDPWD`, `SHLVL`, `_`, `GOTMPDIR` and those
@@ -140,13 +150,14 @@ embed, and `go.mod`, `go.sum`, `vendor/modules.txt` and any `go.work`.
 The test binary also runs with `-test.testlogfile`, the log `go test` keeps for its own result
 cache, and `-test.memprofile`, which the binary writes only once that log is complete. The entry
 records a digest of every file the tests opened or looked at, a missing one included, and of every
-variable they read; a lookup misses when any of them differs. A file outside the module that the
-tests opened by its absolute path ties the entry to the checkout that kept it, and nothing is kept
-when one of the files changed after the tests started. A verdict is kept only from a test binary
-that completed its log. `LIVED` is kept from a `go test` that passed, as `go test`'s own cache
-keeps passing runs. A `KILLED` could come from one flaky failure, and would then be served until
-something in the key changed, so it is kept only under [`--confirm-kills`](#confirm-kills), once
-every rerun killed it too; without that flag a killed mutant is tested again on every run.
+variable they read; a lookup misses when any of them differs, except a variable the key leaves out.
+A file outside the module that the tests opened by its absolute path ties the entry to the checkout
+that kept it, and nothing is kept when one of the files changed after the tests started. A verdict
+is kept only from a test binary that completed its log. `LIVED` is kept from a `go test` that
+passed, as `go test`'s own cache keeps passing runs. A `KILLED` could come from one flaky failure,
+and would then be served until something in the key changed, so it is kept only under
+[`--confirm-kills`](#confirm-kills), once every rerun killed it too; without that flag a killed
+mutant is tested again on every run.
 
 What an initialiser or a `TestMain` reads before the tests start leaves no trace in the log. A file
 it reads outside the package directories of the closure, such as `../testdata/shared.json`, is
@@ -162,6 +173,23 @@ gremlins unleash --cache-dir="$HOME/.cache/gremlins"
 ```
 
 [//]: # (@formatter:off)
+!!! tip
+    When you run Gremlins again and again on your machine, for example while you write tests for `LIVED` mutants, add
+    [`--confirm-kills`](#confirm-kills) so that kills are kept too:
+
+    ```shell
+    gremlins unleash --cache-dir="$HOME/.cache/gremlins" --confirm-kills=1
+    ```
+
+    The first run is slower, because it tests every kill twice. A later one tests again only the mutants of the packages
+    you changed and of those that depend on them, and the mutants whose verdict is never kept, such as timed-out ones.
+    Without `--confirm-kills` only `LIVED` verdicts are kept, which saves little when your tests kill most mutants.
+
+    A variable that differs from one terminal to the next, such as `TERM_SESSION_ID`, makes every lookup miss: name it
+    in [`--cache-env-ignore`](#cache-env-ignore).
+[//]: # (@formatter:on)
+
+[//]: # (@formatter:off)
 !!! note
     The timeout is not part of the key, so a kept verdict is the one reached under the run that
     kept it. The cache is not used in [integration mode](#integration-mode), nor for a mutant
@@ -173,10 +201,11 @@ gremlins unleash --cache-dir="$HOME/.cache/gremlins"
 
 :material-flag: `--cache-env-ignore` · :material-sign-direction: Default: `""`
 
-A comma-separated list of environment variables left out of every cache key, each a name or a
-prefix ending in `*`. Because the key holds the whole environment, a variable that changes on
+A comma-separated list of environment variables left out of every cache key and lookup, each a name
+or a prefix ending in `*`. Because the key holds the whole environment, a variable that changes on
 every run, such as a CI job's identifier, makes every lookup miss until it is listed here. List
-only variables nothing reads before a test starts: a test's own reads are still recorded.
+only variables that can't change a verdict: a kept one is served whatever their values, even when a
+test reads them.
 
 ```shell
 gremlins unleash --cache-dir="$HOME/.cache/gremlins" --cache-env-ignore="GITHUB_RUN_*,CI_JOB_ID"
@@ -207,7 +236,8 @@ it to expose the results as step outputs:
 gremlins unleash --ci-output "$GITHUB_OUTPUT"
 ```
 
-The file is appended to, never truncated, and gets lines like these:
+Relative paths start in the directory where you run Gremlins, and the file's
+directory is made if it doesn't exist. The file is appended to, never truncated, and gets lines like these:
 
 ```
 test-efficacy=85.71
@@ -221,6 +251,7 @@ mutants-timed-out=0
 mutants-run-timed-out=0
 mutants-errored=0
 mutants-flaky=0
+mutants-equivalent=0
 mutants-skipped=0
 mutants-runnable=0
 report=/path/to/report.json
@@ -233,6 +264,11 @@ report=/path/to/report.json
 absolute path of that file. The lines are written even when a threshold fails
 the run, but not when Gremlins fails before reporting or when no mutant is in
 scope. `--output` and `--silent` work as they do without this flag.
+
+With [`--shard`](#shard), the scores and counts are those of that share alone.
+gremlins-action always passes this flag, so the outputs of a sharded step are
+partial too: for those of the whole run, pass `--ci-output` to
+[`gremlins merge`](../merge.md#ci-output).
 
 The key names are stable: new keys may be added, but none is renamed or removed.
 
@@ -267,11 +303,11 @@ having caught the mutant. With this flag a mutant stays KILLED only if every
 rerun kills it too. If a rerun passes, the mutant is `FLAKY`, which counts
 toward neither test efficacy nor mutator coverage; if a rerun reaches no
 verdict, the mutant takes that rerun's status (`TIMED OUT` or `ERRORED`). The
-log names the rerun either way. Pair it with `--fail-on flaky` so a flaky kill
-fails the run. It costs up to this many more test runs per killed mutant.
+log names the rerun either way. A flaky kill fails the run by default: see
+[`--fail-on`](#fail-on). It costs up to this many more test runs per killed mutant.
 
 ```shell
-gremlins unleash --confirm-kills=2 --fail-on=flaky
+gremlins unleash --confirm-kills=2
 ```
 
 ### Cover packages
@@ -279,7 +315,8 @@ gremlins unleash --confirm-kills=2 --fail-on=flaky
 :material-flag: `--coverpkg` · :material-sign-direction: Default: empty
 
 Apply coverage analysis in each test to packages matching the patterns.
-The default is for each test to analyze only the package being tested.
+The default is for each test to analyze only the package being tested, or the
+whole module in [integration mode](#integration-mode).
 
 ```shell
 gremlins unleash --coverpkg "./internal/...,./pkg/..."
@@ -291,15 +328,16 @@ gremlins unleash --coverpkg "./internal/...,./pkg/..."
 
 Reuses a pre-computed Go coverage profile instead of gathering coverage.
 
-Gremlins normally starts by running the whole test suite to find out which code
+Gremlins normally starts by running the whole test suite (with [`--diff`](#diff), that of the
+changed packages) to find out which code
 is covered, since there is no point mutating code no test exercises. A caller
 that has just run that suite itself — a CI pipeline with its own coverage gate,
 for instance — is paying for it twice, and on a large suite the coverage run can
 cost more than the mutation testing that follows it.
 
-The coverage run is also the baseline check: if the unmutated tests fail, the
-run stops. Reusing a profile skips that run, so Gremlins checks the profile
-instead:
+The coverage run is also the baseline check: if the unmutated tests fail or
+don't build, the run stops. Reusing a profile skips that run, so Gremlins
+checks the profile instead:
 
 - A profile saved by [`--coverage-profile-out`](#coverage-profile-out) carries a
   fingerprint of the tree and settings of the green run that produced it. It is
@@ -318,6 +356,9 @@ go test ./... -coverprofile coverage.out -count=1
 gremlins unleash --coverage-profile coverage.out --coverage-elapsed 2m42s
 ```
 
+For [integration mode](#integration-mode), add `-coverpkg ./...` to that `go test`. Without it the profile counts each
+package's own tests alone, and Gremlins doesn't warn that code only other packages' tests run is `NOT COVERED`.
+
 ### Coverage profile out
 
 :material-flag: `--coverage-profile-out` · :material-sign-direction: Default: empty
@@ -326,7 +367,8 @@ Saves the coverage profile of a green coverage run at this path, with a
 fingerprint next to it (`<path>.gremlins.json`) that records the tree, the
 settings, the run's duration and each package's test time. A later run passes
 the same path to `--coverage-profile` to skip the coverage run with a verified
-baseline. A run whose tests fail saves nothing.
+baseline. A run whose tests fail saves nothing. The file's directory is made if
+it doesn't exist.
 
 ```shell
 gremlins unleash --coverage-profile-out coverage.out ./internal/engine
@@ -379,15 +421,48 @@ gremlins unleash --cross-package
     or keep [`--test-selection`](#test-selection) on (the default), whose map sees those lines.
 [//]: # (@formatter:on)
 
+### Detect equivalent
+
+:material-flag: `--detect-equivalent` · :material-sign-direction: Default: `false`
+
+Some mutants can't change what the code does, so no test can ever kill them: `x * 1` turned into `x / 1` is still `x`.
+They end up `LIVED`, pull test efficacy down and can fail a threshold that no test would fix.
+
+With this flag, Gremlins compiles the package of each `LIVED` mutant once more, with the mutant and without running
+anything, and compares the result with the compiled original. If the compiler made the same code of both, the mutant is
+reported as `EQUIVALENT`. It is left out of test efficacy. It still counts as covered in mutator coverage, so
+the flag never lowers that score.
+
+```shell
+gremlins unleash --detect-equivalent
+```
+
+An `EQUIVALENT` mutant is certain, for the platform and the build tags of the run. A `LIVED` one is not certain to need
+a test: the compiler finds only some equivalent mutants, since two pieces of code can differ and still always do the
+same. In `if a > b { return a }; return b`, turning `>` into `>=` changes nothing, but it does change the comparison the
+compiler writes. Silence such a mutant with a [`//nomutant`](../../nomutant-directive.md) directive.
+
+A few mutants are never checked, and stay `LIVED`, because the compiled package doesn't show all they do: those in a
+generic function or a method of a generic type, which the compiler turns into code only where it is used, and those
+outside a declared function's body, such as in a constant that only other packages read.
+
+It costs one compile of a package per `LIVED` mutant, plus one per package that has any. The tests don't run again. If a
+compile fails, the log says so and the mutant stays `LIVED`. When the original of a package fails to compile three
+times, Gremlins stops trying, and every mutant left in that package stays `LIVED`.
+
 ### Exclude files
 
 :material-flag: `--exclude-files/-E` · :material-sign-direction: Default: empty
 
 Allows to exclude generated or not important files.
 
-If a file path matches a regular expression, it is skipped from execution and threshold calculation.
+If a file's path matches a regular expression, it is skipped from execution and threshold calculation. The path starts
+at the module root, with `/` between directories, whichever packages the run is given. The file names in the console and
+in the report start at the directory the run is given instead, so take the path from a mutant's ID, which has all of it.
 
-The default is to skip only test files.
+Whatever this flag says, Gremlins never mutates test files, `vendor` directories, directories whose names start with `.`
+or `_`, nested modules, and files the `go` command does not build here. It leaves out `testdata` directories too, unless
+the run is given a directory inside one. By default it mutates everything else, generated code included.
 
 ```shell
 gremlins unleash --exclude-files "_(gen|wrap).go"
@@ -398,6 +473,44 @@ You can provide a few rules. File is skipped if matches any regexp.
 ```shell
 gremlins unleash -E "_(gen|wrap).go$" -E "^(generate|wrap)/" -E "internal/super_old/"
 ```
+
+### Exclude calls
+
+:material-flag: `--exclude-calls` · :material-sign-direction: Default: empty
+
+Skips the mutants inside the arguments of calls to the given functions. It is meant for logging and debugging calls,
+whose arguments are rarely worth a test.
+
+```shell
+gremlins unleash --exclude-calls 'log.*,log/slog.*,fmt.Print*'
+```
+
+```go
+slog.Info("done", "left", total-done) // the subtraction is SKIPPED
+logger.Info("done", "left", total-done) // SKIPPED too, when logger is a *slog.Logger
+```
+
+A pattern is the package's import path, a dot, and the name of a function or of a type and its method. Each `*` in the
+name stands for any text. Separate several patterns with commas, or repeat the flag; in the configuration file,
+`unleash.exclude-calls` is a list.
+
+| Pattern | Calls it matches |
+|---|---|
+| `log.*` | Every function of `log`, and every method of its types, such as `(*log.Logger).Printf` |
+| `log/slog.Logger.*` | The methods of `slog.Logger`, whatever the variable is called |
+| `fmt.Print*` | `fmt.Print`, `fmt.Printf` and `fmt.Println` |
+| `example.com/app/internal/debug.Dump` | One function of your own |
+
+- The function is found from the types, so an import alias, a dot import or an embedded logger doesn't matter. A
+  method called through an interface is matched under the interface, not under the type behind it. A call through a
+  local variable or a struct field that holds a function is not matched, nor is a method of an interface without a
+  name, such as `interface{ Trace(int) }`.
+- Everything between the call's parentheses is skipped, including nested calls, except the bodies of function literals:
+  a mutant there is skipped only when a matching call inside the body holds it. The code around the call, such as an
+  `if` that guards it, is not skipped either.
+- The mutants are reported as `SKIPPED`, with the reason `excluded_call` in the [JSON report](#output), so they count
+  in neither the test efficacy nor the mutator coverage. To skip a single place, use a
+  [`//nomutant` directive](../../nomutant-directive.md).
 
 ### Diff
 
@@ -416,13 +529,20 @@ How the base is read depends on the repository:
   If `jj` isn't on the `PATH`, a colocated repository falls back to git.
 - Outside any git or jj repository, the run stops with an error.
 
+The coverage run takes only the tests of the packages where a Go file changed, tests and deleted files included, and with
+[`--cross-package`](#cross-package) those of the packages that depend on them. A failing test anywhere else doesn't stop
+the run. All the tests run with [`--coverpkg`](#cover-packages) or a `-coverpkg` in `GOFLAGS`, in
+[integration mode](#integration-mode) and with [`--coverage-profile-out`](#coverage-profile-out).
+
 If the changes touch no mutant, for example a change to docs or tests only, no mutant is tested: the run says so
-and exits with code 0, whatever the thresholds. Mutants of the changes that are not covered still fail
-`--threshold-mcover`.
+and exits with code 0, whatever the thresholds. No test runs either when the changes leave no package with tests to run,
+so the summary says `Baseline: not verified`. That is so for changes to docs, to files under `testdata`, to packages
+without tests, or that only delete a package. Mutants of the changes that are not covered still fail
+`--threshold-mutant-coverage`.
 
 If the diff changes Go files but none of them is a file the run walks, for example because the paths do not meet,
-the run lists them and exits with code 20. Without `--fail-on`, a `--diff` run can pass while its changed mutants
-time out or error, so Gremlins warns about it.
+the run lists them and exits with code 20. With an empty `--fail-on`, a `--diff` run can pass while its changed
+mutants time out or error, so Gremlins warns about it.
 
 #### Branch merge base
 
@@ -455,7 +575,9 @@ gremlins unleash --diff "main@origin"
 
 :material-flag:`--dry-run`/`-d` · :material-sign-direction: Default: false
 
-Just performs the analysis but not the mutation testing.
+Lists the mutants without testing them. The tests still run once, to gather the coverage that tells `RUNNABLE` mutants
+from `NOT COVERED` ones, and again to build the [test map](#test-selection) when it isn't cached. Reuse a
+[`--coverage-profile`](#coverage-profile) to skip the coverage run.
 
 ```shell
 gremlins unleash --dry-run
@@ -463,12 +585,14 @@ gremlins unleash --dry-run
 
 ### Statuses output
 
-:material-flag: `--output-statuses`/`-S` · :material-sign-direction: Default: empty - show all
+:material-flag: `--output-statuses` · :material-sign-direction: Default: empty - show all
 
-Filters stdout to print only statuses from flag. Useful to filter important findings in big project output.
-Alternative to `gremlins r | grep LIVED` configured from file.
+The short form `-S` is [deprecated](../../../upgrading.md#deprecated-names) and works until 2.0.
 
-Flag do not change json file and stats report content.
+Prints only the mutants with these statuses, one [letter](#filter-letters) each. Use it to see the important findings
+of a big project. The [`--output`](#output) report and the summary still count every mutant.
+
+Any other letter stops the run before it starts, with exit code 1.
 
 ### Examples
 
@@ -485,10 +609,10 @@ Output
    NOT COVERED CONDITIONALS_BOUNDARY at aFolder/aFile.go:12:3
 ```
 
-#### Filter out out `SKIPPED`, `KILLED`.
+#### Filter out `SKIPPED` and `KILLED`
 
 ```shell
-gremlins unleash --S lctv
+gremlins unleash --output-statuses lctv
 ```
 
 Output
@@ -511,6 +635,7 @@ Output
 - `r` - RUNNABLE
 - `e` - ERRORED
 - `f` - FLAKY
+- `q` - EQUIVALENT
 
 ### Diff statuses output
 
@@ -518,7 +643,8 @@ Output
 
 Prints a unified diff of the original vs mutated code snippet for mutants whose status matches
 the filter. Only `l` (LIVED) and `k` (KILLED) are accepted — other statuses are not valid because
-diffs are only meaningful for mutants that were actually executed and had their source changed.
+diffs are only meaningful for mutants that were actually executed and had their source changed. Any other
+letter stops the run before it starts, with exit code 1.
 
 This flag works in combination with `--output-statuses`: a mutant that is hidden by
 `--output-statuses` will produce no output at all — no status line and no diff.
@@ -552,18 +678,28 @@ gremlins unleash --output-diff-statuses lk
 
 ### Fail on
 
-:material-flag: `--fail-on` · :material-sign-direction: Default: empty
+:material-flag: `--fail-on` · :material-sign-direction: Default: `errored,flaky`
 
 A comma-separated list of statuses that fail the run with exit code 12 when
 any mutant ends in one of them, even if the thresholds are met. The allowed
 values are `timed-out` (TIMED OUT or RUN TIMED OUT), `errored` and `flaky`. None of them counts toward test
-efficacy or mutator coverage, so without this flag a run can pass with
+efficacy or mutator coverage, so a run whose list leaves one out can pass with
 mutants the tests never judged. A threshold failure (exit code 10 or 11) is
 reported first.
 
+By default a mutant whose run broke (`ERRORED`) or whose kill did not repeat (`FLAKY`, only with
+[`--confirm-kills`](#confirm-kills)) fails the run, and a timed-out one does not: a mutant that loops forever
+times out in a healthy run too. With [`--test-memory-limit`](#test-memory-limit), a healthy run can have `ERRORED`
+mutants as well: one that loops forever and allocates on every pass goes over the limit each time. Suppress it with a
+[`//nomutant` directive](../../nomutant-directive.md) on its line, or leave `errored` out of the list. The list you give
+replaces the default one, so name every status that should fail the run:
+
 ```shell
-gremlins unleash --fail-on=timed-out,errored
+gremlins unleash --fail-on=timed-out,errored,flaky
 ```
+
+To let no status fail the run, pass an empty list with `--fail-on=` or set `unleash.fail-on: ""` in the
+[configuration](../../configuration.md). An empty `GREMLINS_UNLEASH_FAIL_ON` counts as not set.
 
 ### Increment decrement
 
@@ -591,6 +727,12 @@ example if you are analysing integration or E2E tests. In this scenario, you can
 However, you should be aware that integration mode is generally much slower, and you can also get
 slightly different results depending on your test suite.
 
+The coverage run then counts the whole module too, so code in a function that only another package's tests run is
+covered and its mutants are tested. A mutant in a package-level `const` or `var` can still be `NOT COVERED` when its
+package has no tests, even if another package's test would kill it: Go's coverage profile has no blocks there. See
+[Why a mutant is NOT COVERED](#why-a-mutant-is-not-covered). Set [`--coverpkg`](#cover-packages) to count fewer
+packages.
+
 ```shell
 gremlins unleash --integration
 ```
@@ -607,22 +749,24 @@ gremlins unleash --invert-assignments
 
 ### Invert bitwise
 
-:material-flag: `--invert-bitwise` · :material-sign-direction: Default: `false`
+:material-flag: `--invert-bitwise` · :material-sign-direction: Default: `true`
 
 Enables/disables the [INVERT BITWISE](../../mutations/invert_bitwise.md) mutant type.
 
 ```shell
-gremlins unleash --invert-bitwise
+gremlins unleash --invert-bitwise=false
 ```
 
 ### Invert bitwise assignments
 
-:material-flag: `--invert-bwassign` · :material-sign-direction: Default: `true`
+:material-flag: `--invert-bitwise-assignments` · :material-sign-direction: Default: `true`
 
-Enables/disables the [INVERT BWASSIGN](../../mutations/invert_bitwise_assignments.md) mutant type.
+Formerly `--invert-bwassign`, which is [deprecated](../../../upgrading.md#deprecated-names) and works until 2.0.
+
+Enables/disables the [INVERT BITWISE ASSIGNMENTS](../../mutations/invert_bitwise_assignments.md) mutant type.
 
 ```shell
-gremlins unleash --invert-bwassign
+gremlins unleash --invert-bitwise-assignments=false
 ```
 
 ### Invert logical operators
@@ -637,12 +781,14 @@ gremlins unleash --invert_logical
 
 ### Invert loop control
 
-:material-flag: `--invert-loopctrl` · :material-sign-direction: Default: `false`
+:material-flag: `--invert-loop-control` · :material-sign-direction: Default: `true`
 
-Enables/disables the [INVERT LOOP](../../mutations/invert_loop.md) mutant type.
+Formerly `--invert-loopctrl`, which is [deprecated](../../../upgrading.md#deprecated-names) and works until 2.0.
+
+Enables/disables the [INVERT LOOP CONTROL](../../mutations/invert_loop.md) mutant type.
 
 ```shell
-gremlins unleash --invert-loopctrl
+gremlins unleash --invert-loop-control=false
 ```
 
 ### Invert negatives
@@ -653,26 +799,6 @@ Enables/disables the [INVERT NEGATIVES](../../mutations/invert_negatives.md) mut
 
 ```shell
 gremlins unleash --invert_negatives=false
-```
-
-### Map workers
-
-:material-flag: `--map-workers` · :material-sign-direction: Default: `0` (half the CPUs)
-
-How many of a package's tests the [test-selection](#test-selection) map runs at once, each in
-its own process. `0` means half the CPUs, at least one; `1` maps one test at a time.
-
-Above one, each mapping run passes `-test.v` so that Gremlins can see a skip. A test that fails
-or skips beside others is run again alone, and that run is the one the map keeps, so tests that
-share a port, a database or a file in the module cannot change the map by running side by side;
-they only cost a second run. If a test still fails alone, its package runs its whole suite for
-every mutant, as it does with one worker.
-
-Lower it when the tests are heavy enough that several at once would exhaust memory or a shared
-service:
-
-```shell
-gremlins unleash --map-workers=1
 ```
 
 ### Mutant
@@ -693,7 +819,7 @@ Without a [coverage profile](#coverage-profile), the summary says `Baseline: not
 `"baseline_verified": false`. A KILLED mutant alone cannot tell you whether the unmutated tests passed.
 
 The status of each mutant is printed, and `--output` writes the usual JSON report. The exit code is 0 when every
-mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, see [Exit codes](#exit-codes)).
+mutant is KILLED, and otherwise names the most urgent status among them (13 to 18, or 21, see [Exit codes](#exit-codes)).
 
 Thresholds and `--fail-on` do not apply. An ID that matches no mutant, or a prefix that matches several, is an error
 that names the candidates, so a stale ID never passes by testing nothing. IDs change when the code they name changes
@@ -707,7 +833,7 @@ gremlins unleash --mutant 'internal/cli/cli.go:parseArgs:CONDITIONALS_BOUNDARY#2
 
 :material-flag: `--output`/`-o` · :material-sign-direction: Default: empty
 
-When set, Gremlins will write the give output file with machine readable results.
+Writes the results to this file, in a machine readable format. Its directory is made if it doesn't exist.
 
 ```shell
 gremlins unleash --output=output.json
@@ -721,6 +847,10 @@ gremlins unleash --output - | jq '.files[].mutations[] | select(.status == "LIVE
 ```
 
 To write to a file that is itself named `-`, give it a path: `--output ./-`.
+
+A file whose name ends in `.html` gets a [page to open in a browser](#html), one whose name ends in `.sarif` gets a
+[SARIF report](#sarif), and one whose name ends in `.jsonl` gets [JSON Lines](#json-lines), one line per mutant as it
+finishes. See [Output format](#output-format).
 
 The output file in JSON format and has the following structure:
 
@@ -746,10 +876,13 @@ The output file in JSON format and has the following structure:
   "mutants_run_timed_out": 0,
   "mutants_errored": 0,
   "mutants_flaky": 0,
+  "mutants_equivalent": 0,
   "mutants_skipped": 0,
   "mutants_runnable": 0,
   "elapsed_time": 123.456,
   "baseline_verified": true,
+  "baseline": {"status": "passed"},
+  //(22)
   //(6)
   "verdict": {
     "pass": false,
@@ -761,6 +894,12 @@ The output file in JSON format and has the following structure:
   //(14)
   "timeout": 12.5,
   //(15)
+  "package_timeouts": {"github.com/go-gremlins/gremlins": 12.5},
+  //(23)
+  "shard": {"index": 2, "count": 5, "digest": "9f86d081884c7d65..."},
+  //(24)
+  "environment": {"os": "linux", "arch": "amd64", "go": "go1.27.5", "gremlins": "v0.11.0", "goflags": "", "cgo_enabled": "1"},
+  //(25)
   "diff": {
     "base": "origin/main",
     "files": [
@@ -845,8 +984,9 @@ The output file in JSON format and has the following structure:
 
 [//]: # (@formatter:on)
 
-1. The version of this format. Fields may be added within a version; it changes only when a field is removed or
-   changes meaning.
+1. The version of this format. It works like a major version number: it goes up only when a field is removed, renamed
+   or changes meaning, or when an existing value is removed or renamed. A minor release of Gremlins can add fields and
+   values without changing it. See [What stays stable](../../../stability.md#json-report).
 2. This is a percentage expressed as floating point number.
 3. This is a percentage expressed as floating point number.
 4. Every mutant in `files`, whatever its status. The `mutants_*` status counts add up to it.
@@ -858,7 +998,8 @@ The output file in JSON format and has the following structure:
 10. `original` and `mutated` are the lines the mutant rewrites, before and after. They are set only for mutants that
     were run, so not for NOT COVERED, SKIPPED or dry-run ones.
 11. The tests run against the mutant when [`--test-selection`](#test-selection) narrowed them; for a LIVED mutant,
-    the tests that reached it and still passed. Absent when the package's whole suite ran.
+    the tests that reached it and still passed. Absent when the package's whole suite ran, and on an EQUIVALENT
+    mutant, which no test can kill.
 12. On a NOT COVERED mutant whose line the coverage profile can't show as run, why, and whether a test or a code
     change fixes it; see [Why a mutant is NOT COVERED](#why-a-mutant-is-not-covered). Absent otherwise.
 13. On a KILLED mutant, the top-level tests that failed against it, as `<import path>.<test name>`. Tests run with
@@ -866,12 +1007,14 @@ The output file in JSON format and has the following structure:
     as a test binary that crashed before a test failed, or a kill served from a cache entry written before this field.
 14. Whether the run passes, and if not the exit code it ends with and why. For a [`--mutant`](#mutant) run that is the
     mutants' own verdict, as the process exits. `tested` counts every mutant that is neither NOT COVERED nor SKIPPED,
-    including one whose status came from the [verdict cache](#cache-dir); `matched_files` the changed Go files the
-    run walked under `--diff`, and otherwise the files with a mutant. The report is written for every run that ends
-    with a verdict, including one with no mutants in scope and a `--diff` that matched no file. A run removes the
-    report an earlier run left at the same path before it starts, so a missing report always means a failure. A
-    directory as `--output` stops the run before it starts; a link or a device such as `/dev/stdout` is written
-    through and never removed.
+    including one whose status came from the [verdict cache](#cache-dir); `matched_files` the changed Go files the run
+    walked under `--diff`, and otherwise the files with a mutant. The report is written for every run that ends with a
+    verdict, including one with no mutants in scope and a `--diff` that matched no file, and for one that stopped
+    because the unmutated tests failed. A run removes the report an earlier run left at the same path before it checks
+    its settings, so a missing report always means a failure. So does a [JSON Lines](#output-format) report without its
+    final `run` line: that run didn't finish. Only a command line or a configuration file Gremlins cannot read stops it
+    sooner, with exit code 1. A directory as `--output` stops the run before it starts; a link or a device such as
+    `/dev/stdout` is written through and never removed.
 15. The longest any mutant's tests were allowed, in seconds: the whole run's timeout. A mutant whose packages
     all have their own time from the coverage run gets a shorter one, in `timeout_used`. See
     [Timeout coefficient](#timeout-coefficient).
@@ -889,16 +1032,147 @@ The output file in JSON format and has the following structure:
     `start_failed` for a TIMED OUT, RUN TIMED OUT or ERRORED mutant; `apply_failed` for one that could not be written; `build_failed`
     for NOT VIABLE; `suppressed` for one a
     [`//nomutant`](../../nomutant-directive.md) directive SKIPPED, with the directive's note in `reason_detail`;
+    `excluded_call` for one SKIPPED by [`--exclude-calls`](#exclude-calls), with the function in `reason_detail`;
     `not_in_diff` for one SKIPPED because `--diff` did not change its line; `cached` for one whose status came from
-    the [verdict cache](#cache-dir), with no run to time.
-    `reason_detail` otherwise holds the signal, the memory used, the error or the first line of go's output.
+    the [verdict cache](#cache-dir), with no run to time; `not_reached` for one whose tests ran with
+    [`--schemata`](#schemata) and never reached its code: NOT COVERED when they passed, ERRORED when they failed.
+    `reason_detail` otherwise holds the signal, the memory used, the error, the tests that failed or the first line
+    of go's output.
 21. Present only when the status comes from a second run, after the first
     timed out. See [Retry timed out](#retry-timed-out).
+22. Whether the unmutated tests passed: `passed`, `failed`, or `not_verified` when nothing showed them passing, with
+    the reason in `reason`. `failed` also covers a package or a test that doesn't build. `reason` then names the first
+    ten that failed, tests as `<import path>.<test name>`. Such a run stops there: its report holds no mutants, and its
+    `verdict` doesn't pass. `baseline_verified` is true only for `passed`. See [Coverage profile](#coverage-profile).
+    With [`--diff`](#diff), it covers only the tests that run took: usually those of the changed packages.
+23. How long, in seconds, the tests of each package are allowed, from the package's own time in the coverage run. A
+    mutant whose tests span several packages gets the longest of theirs, and one with a package that has no time of
+    its own gets `timeout`. Packages with no tests are left out: they run none. `timeout_used` can be shorter: under
+    [`--test-selection`](#test-selection) it follows the tests selected, and [`--retry-timed-out`](#retry-timed-out)
+    shortens the first run. Absent when one fixed timeout holds for every mutant, which `timeout` then gives: with
+    `--mutant` and in [integration mode](#integration-mode).
+24. Only with [`--shard`](#shard): the share of the mutants this report holds. `digest` covers the module's code and
+    the mutants of every shard, so shards of the same run have the same one. A shard isn't judged, so its report has no
+    `verdict`, unless the shard itself failed: that of the [merged report](../merge.md) is the run's.
+25. What the run tested with: the platform, the Go version, `GOFLAGS` and `CGO_ENABLED`, as `go env` gives them in the
+    module, and the version of Gremlins, `(devel)` for a build that recorded none.
 
 [//]: # (@formatter:off)
 !!! warning
     The JSON output file is not _pretty printed_; it is optimised for machine reading.
 [//]: # (@formatter:on)
+
+### Output format
+
+:material-flag: `--output-format` · :material-sign-direction: Default: empty - by the extension of `--output`
+
+The format of the [`--output`](#output) report. Without this flag the file's extension selects it, and standard output
+gets `json`.
+
+| Format     | Extension       | What it is                                                                   |
+|------------|-----------------|------------------------------------------------------------------------------|
+| `json`     | any other       | The report described in [Output](#output)                                    |
+| `jsonl`    | `.jsonl`        | The same report as [JSON Lines](#json-lines), written while the run goes on  |
+| `sarif`    | `.sarif`        | The LIVED mutants as [SARIF 2.1.0](#sarif), for code scanning                |
+| `html`     | `.html`, `.htm` | A [page](#html) that shows each mutant in the source                         |
+| `elements` | none            | The [JSON format](#mutation-testing-elements) of Stryker and its dashboard   |
+
+#### JSON Lines
+
+With `jsonl`, Gremlins writes one line for each mutant as soon as it has its final status, so a script or an agent can
+act on the first survivors while the run goes on:
+
+```shell
+gremlins unleash --output - --output-format jsonl | jq -c 'select(.status == "LIVED") | {id, original, mutated}'
+```
+
+Each line is a JSON object whose `event` says what it holds:
+
+```json
+{"event":"mutant","file_name":"myFile.go","id":"myFile.go:parseArgs:CONDITIONALS_NEGATION#1","status":"LIVED"}
+{"event":"run","schema_version":1,"mutants_total":1,"mutants_lived":1,"verdict":{"pass":true,"tested":1}}
+```
+
+- `mutant`: the fields of an entry of `mutations`, with the `file_name` of the file that holds it. Mutants come in the
+  order they finish.
+- `run`: the last line, with every other field of the report but `files`.
+
+The examples above leave out most fields. A file whose last line is not a `run` isn't a finished run: it was
+interrupted or it failed, so don't read the mutants it holds as the whole result.
+
+#### SARIF
+
+```shell
+gremlins unleash --diff origin/main --output mutants.sarif
+```
+
+One result per LIVED mutant, here only those on a changed line, for tools such as GitHub code scanning. The rule is the
+mutator, with a link to its page in these docs, and the message names the operator before and after. File paths start at
+the root of the git or jj repository, or at the module root outside one. Columns count UTF-16 code units. The
+[mutant ID](#mutant-ids) is the `primaryLocationLineHash` in `partialFingerprints`.
+
+The report leaves out every other mutant, such as those that are NOT COVERED, TIMED OUT, ERRORED or FLAKY, and the
+verdict of the run. A [dry run](#dry-run) writes an empty list of results, the same as a run with no survivors, so rely
+on the [exit code](#exit-codes) to know whether a run passed, and don't upload the report of a dry run.
+
+To show the mutants in GitHub code scanning, see [Code scanning](../../ci/github-action.md#code-scanning). Before you
+upload a report from a workflow of your own:
+
+- No file is written when the unmutated tests fail, or when [`--diff`](#diff) changed Go files and none of them is in
+  the run. Upload only when the file exists.
+- A [`--mutant`](#mutant) run reports only the mutants you picked. Don't upload it: code scanning can take the missing
+  ones as fixed and close their alerts.
+- GitHub's upload action logs a warning about an "inconsistent fingerprint value" for each mutant, because the
+  fingerprint is the mutant ID and not the action's own hash of the line. You can ignore it.
+
+#### HTML
+
+```shell
+gremlins unleash --output report.html
+```
+
+The page lists the files with their scores, and shows each mutant in its source, with the code it put there and the
+tests that ran against it. It is one file that needs no network, so it can be kept as a CI artifact. It holds the
+source of every file with a mutant, and the run's settings, such as the path given to [`--output`](#output): share it
+as you would share the code.
+
+The page is the viewer of [mutation-testing-elements](https://github.com/stryker-mutator/mutation-testing-elements),
+which other mutation testing tools use too, and its scores are that project's, not Gremlins'. Its _mutation score_ counts
+a timed-out mutant as detected and a NOT COVERED one as undetected, while [test efficacy](#threshold-efficacy) leaves
+both out. Its colors change at 60 and 80, whatever the thresholds of the run.
+
+#### mutation-testing-elements
+
+```shell
+gremlins unleash --output mutation.json --output-format elements
+```
+
+The data behind the HTML page, in the
+[JSON format](https://github.com/stryker-mutator/mutation-testing-elements/tree/master/packages/report-schema) that
+Stryker and other tools share, for whatever reads it, such as the Stryker dashboard. The statuses map as follows; the
+reason of a mutant, where it has one, is in `statusReason`:
+
+| Gremlins                     | mutation-testing-elements                                                      |
+|------------------------------|--------------------------------------------------------------------------------|
+| `KILLED`                     | `Killed`                                                                       |
+| `LIVED`                      | `Survived`                                                                     |
+| `NOT COVERED`                | `NoCoverage`                                                                   |
+| `TIMED OUT`, `RUN TIMED OUT` | `Timeout`                                                                      |
+| `NOT VIABLE`                 | `CompileError`                                                                 |
+| `ERRORED`, `FLAKY`           | `RuntimeError`, which the score leaves out; `statusReason` starts with `FLAKY` |
+| `SKIPPED`                    | `Ignored`                                                                      |
+| `EQUIVALENT`                 | `Ignored`, which the score leaves out; `statusReason` starts with `EQUIVALENT` |
+| `RUNNABLE`                   | `Pending`                                                                      |
+
+`coveredBy` holds the tests that [`--test-selection`](#test-selection) ran against the mutant, and `testFiles` groups
+the tests by package, under a name such as `example.com/pkg/*_test.go`, since Gremlins doesn't know the file of each.
+`config` holds the run's settings.
+
+A mutant is shown in the file it changes, even where a `//line` directive makes `json` and `jsonl` name another one. Its
+`replacement` includes the parentheses Gremlins adds to keep the grouping, so `a || b || c` can become `(a || b) && c`.
+
+Unlike `json` and `jsonl`, `sarif`, `html` and `elements` can't say why a run tested nothing. They write no report when
+the unmutated tests fail, or when [`--diff`](#diff) changed Go files and none of them is in the run.
 
 ### Remove self-assignments
 
@@ -946,6 +1220,86 @@ twice, so each one costs a second timeout.
 gremlins unleash --retry-timed-out
 ```
 
+### Schemata
+
+:material-flag: `--schemata` · :material-sign-direction: Default: `false`
+
+Without this flag, every mutant's test run builds the package's tests again,
+with that one mutant in them. With it, Gremlins rewrites each mutated package
+once, so that every mutant is in the code behind a switch, builds each test
+binary once, and runs that binary once per mutant with only that mutant
+switched on. On a module whose tests take long to build, most of a run's time
+goes away.
+[Mutant schemata](schemata.md) explains the technique, the sites it can't
+place yet and how its results compare with the per-mutant runner.
+
+The binaries run in the module's own package directories, as `go test` runs
+them, so tests that read their testdata see what they always see. A mutant's
+status comes from its tests, as without the flag: `KILLED` when one fails,
+`LIVED` when they all pass. If the mutant's code never ran, a pass is
+`NOT COVERED` and a failure `ERRORED`: see
+[A mutant the tests never reach](schemata.md#a-mutant-the-tests-never-reach).
+At the end of the run the log says how many mutants ran against the schema
+build and how many fell back to a build of their own.
+
+Before any mutant runs, each binary runs once with no mutant switched on,
+with every test the run's mutants select in its package, within the bound a
+mutant's run of them gets. A mutant the rewrite cannot place, whose package
+does not build rewritten, or that selects a package whose binary fails that
+first run (a failing test, a panic, a crash, too slow or too much memory)
+is tested as without this flag, one `go test` of its own; the log says why.
+The flag has no effect in [integration mode](#integration-mode) or a dry run,
+and the [verdict cache](#cache-dir) serves only the mutants tested without
+it. The one build has its own bound,
+[`--schemata-build-timeout`](#schemata-build-timeout).
+
+A mutant is switched on through the `GREMLINS_MUTANT` environment variable,
+so a test that starts a copy of its own binary, or a program built from the
+module, with an environment of its own runs that copy without the mutant.
+
+```shell
+gremlins unleash --schemata
+```
+
+### Schemata build timeout
+
+:material-flag: `--schemata-build-timeout` · :material-sign-direction: Default: `0s`
+
+With [`--schemata`](#schemata), every test binary is built once, before any
+mutant runs. This bounds that build. `0s` gives it
+[`--compile-allowance`](#compile-allowance) for each package it builds, and
+never less than 10 minutes. A package whose build the bound cuts off is
+built once more, with half as many builds at a time and a fresh bound; if
+that is cut off too, its mutants are tested as without `--schemata`.
+
+```shell
+gremlins unleash --schemata --schemata-build-timeout=20m
+```
+
+### Shard
+
+:material-flag: `--shard` · :material-sign-direction: Default: empty
+
+Tests only one share of the mutants, written `i/n`, so that `n` machines or CI jobs split a run too long for one:
+
+```shell
+gremlins unleash --shard 2/5 --output shard-2.json
+```
+
+The share comes from a hash of each [mutant's ID](#mutant-ids), so every machine splits the run the same way, and an
+edit moves only the mutants whose ID it changes.
+
+A shard sees too few mutants to be judged, so it exits 0 whatever its scores and the statuses in
+[`--fail-on`](#fail-on). Once every shard is done, [`gremlins merge`](../merge.md) combines their reports into the
+report of the whole run, checks the thresholds the shards were given and exits with the run's code. A shard therefore
+needs [`--output`](#output), except in a [dry run](#dry-run). It can't be combined with [`--mutant`](#mutant).
+
+`--shard` is a flag only: the configuration file and the environment can't set it, because a run that is always a shard
+would always pass.
+
+Each shard gathers coverage and builds the test map for itself. See
+[Gather coverage once](../merge.md#gather-coverage-once) to spare it that.
+
 ### Tags
 
 :material-flag: `--tags`/`-t` · :material-sign-direction: Default: empty
@@ -966,9 +1320,55 @@ gremlins unleash --tags "tag1,tag2"
 [//]: # (@formatter:on)
 
 This flag overrides the number of CPUs the Go test tool will utilize. By default, Gremlins doesn't set this value.
+A negative value is rejected.
 
 ```shell
 gremlins unleash --test-cpu=1
+```
+
+### Test map dir
+
+:material-flag: `--test-map-dir` · :material-sign-direction: Default: `""` (the user cache directory)
+
+The test map records which of your tests execute which lines, so that [`--test-selection`](#test-selection) can pick
+the tests to run for each mutant.
+
+This flag names the directory Gremlins keeps the map **under**, not the map's own directory: the files go in
+`gremlins/testmap` inside it. With `--test-map-dir=/var/cache`, they are in `/var/cache/gremlins/testmap`. By default
+that directory is the user cache directory, such as `~/.cache` on Linux.
+
+Set it to keep the map in a fixed place, for example to save and restore it in CI:
+
+```shell
+gremlins unleash --test-map-dir="$RUNNER_TEMP/gremlins-cache"
+```
+
+To set it without this flag, use `unleash.test-map-dir` in the configuration file or `GREMLINS_UNLEASH_TEST_MAP_DIR`.
+It does not turn on the verdict cache, which is [`--cache-dir`](#cache-dir).
+
+The top-level key `cache-dir` and the variable `GREMLINS_CACHE_DIR` are
+[deprecated](../../../upgrading.md#deprecated-names) and work until 2.0.
+
+### Test map workers
+
+:material-flag: `--test-map-workers` · :material-sign-direction: Default: `0` (half the CPUs)
+
+Formerly `--map-workers`, which is [deprecated](../../../upgrading.md#deprecated-names) and works until 2.0.
+
+How many of a package's tests the [test map](#test-map-dir) runs at once, each in
+its own process. `0` means half the CPUs, at least one; `1` maps one test at a time.
+
+Above one, each mapping run passes `-test.v` so that Gremlins can see a skip. A test that fails
+or skips beside others is run again alone, and that run is the one the map keeps, so tests that
+share a port, a database or a file in the module cannot change the map by running side by side;
+they only cost a second run. If a test still fails alone, its package runs its whole suite for
+every mutant, as it does with one worker.
+
+Lower it when the tests are heavy enough that several at once would exhaust memory or a shared
+service:
+
+```shell
+gremlins unleash --test-map-workers=1
 ```
 
 ### Test memory limit
@@ -984,7 +1384,9 @@ process group, which is `go test`, the compiler and linker it starts, and the
 test binary, a few times a second. Once that is over the limit, Gremlins ends
 the group, logs the position, the limit and what it measured, and reports the
 mutant as `ERRORED`: the run reached no verdict, so it counts toward neither
-test efficacy nor mutator coverage.
+test efficacy nor mutator coverage. Such a mutant goes over the limit on every
+run, and `ERRORED` fails the run by default: see [`--fail-on`](#fail-on) for
+the way out.
 
 The value is a number of bytes with an optional `M` (MiB) or `G` (GiB)
 suffix, such as `2G` or `2500M`. Empty or `0` means no limit. A malformed
@@ -1016,9 +1418,10 @@ pattern. When a mutant survives, the report names the tests that ran against it:
 
 Go's coverage profile does not record which test executed a block, so Gremlins builds a map
 first: it compiles each package's test binary once and runs each test on its own with coverage.
-The map is cached under `gremlins/testmap` in the user cache directory. To put that subdirectory
-under a fixed path (for example, in CI), set the top-level `cache-dir` in the configuration file
-or `GREMLINS_CACHE_DIR`. Neither setting enables [verdict caching](#cache-dir).
+This is the test map: "test" here means your tests, while in `--test-cpu` and `--test-memory-limit`
+it means the process that runs them. The map is cached under `gremlins/testmap` in the user cache
+directory, or in the one [`--test-map-dir`](#test-map-dir) names, and
+[`--test-map-workers`](#test-map-workers) sets how many tests run at once to build it.
 The map keeps one file per package of each module checkout, so a run scoped to one package keeps
 the rest of the map. A package is re-mapped only when what its test binary is built from or a file
 under its `testdata` directory
@@ -1063,8 +1466,8 @@ The two flags compose:
 
 With `--cross-package` the map covers the whole module, since a test that reaches the mutant can
 be anywhere; without it, only the scanned packages are mapped. With `--diff` the map covers only
-the packages of the changed files, which are the only ones that hold mutants, and with
-`--cross-package` their dependents, whose tests can be selected for them.
+the packages of the changed files under the run's targets, which are the only ones that hold
+mutants, and with `--cross-package` their dependents, whose tests can be selected for them.
 
 [//]: # (@formatter:off)
 !!! note
@@ -1083,8 +1486,8 @@ When set, it makes Gremlins exit with an error (code 10) if the _test efficacy_
 is below the threshold. The threshold is satisfied when the actual efficacy is
 greater than or equal to the configured value (so `--threshold-efficacy 100`
 is met when every reached mutant is killed). By default it is zero, which
-means Gremlins never exits with an error. A run with no killed or lived mutant
-has no efficacy and does not fail this threshold.
+means no efficacy fails the run. A run with no killed or lived mutant
+has no efficacy and does not fail this threshold. The value must be between 0 and 100.
 
 The _test efficacy_ is calculated as `KILLED / (KILLED + LIVED)` and assesses how effective are the tests.
 
@@ -1092,21 +1495,35 @@ The _test efficacy_ is calculated as `KILLED / (KILLED + LIVED)` and assesses ho
 gremlins unleash --threshold-efficacy 80
 ```
 
+### Threshold min mutants
+
+:material-flag: `--threshold-min-mutants` · :material-sign-direction: Default: 0
+
+How many mutants (KILLED, LIVED, EQUIVALENT or NOT COVERED) a package listed under `unleash.threshold.packages` needs before its
+own thresholds hold. It has no effect on the thresholds of the run as a whole. By default it is zero, which holds every
+listed package. See [Package thresholds](../../configuration.md#package-thresholds).
+
+```shell
+gremlins unleash --diff origin/main --threshold-min-mutants 5
+```
+
 ### Threshold mutant coverage
 
-:material-flag: `--threshold-mcover` · :material-sign-direction: Default: 0
+:material-flag: `--threshold-mutant-coverage` · :material-sign-direction: Default: 0
+
+Formerly `--threshold-mcover`, which is [deprecated](../../../upgrading.md#deprecated-names) and works until 2.0.
 
 When set, it makes Gremlins exit with an error (code 11) if the
 _mutant coverage_ is below the threshold. The threshold is satisfied when the
 actual coverage is greater than or equal to the configured value. By default
-it is zero, which means Gremlins never exits with an error. A run with no
-killed, lived or not covered mutant does not fail this threshold.
+it is zero, which means no coverage fails the run. A run with no
+killed, lived, equivalent or not covered mutant does not fail this threshold. The value must be between 0 and 100.
 
 The _mutant coverage_ is calculated as `(KILLED + LIVED) / (KILLED + LIVED + NOT_COVERED)` and assesses how many mutants
-are covered by tests.
+are covered by tests. With [`--detect-equivalent`](#detect-equivalent), an EQUIVALENT mutant counts as a LIVED one does here.
 
 ```shell
-gremlins unleash --threshold-mcover 80
+gremlins unleash --threshold-mutant-coverage 80
 ```
 
 Both thresholds can also be set for single packages in the configuration
@@ -1140,7 +1557,9 @@ Each mutant then gets a timeout from its own package's time instead, as
 timeout is then raised to at least 60 seconds, since a mutant in a fast suite
 can still wait on a fixed delay, such as a `time.After`, before a test fails it.
 It is never longer than the whole run's timeout, which can bring it below 60
-seconds. So a package's time only shortens the timeout of a mutant in a package
+seconds, except when the coverage run of a [`--diff`](#diff) run takes only
+some packages' tests: then the whole run's timeout has the same floor.
+So a package's time only shortens the timeout of a mutant in a package
 much faster than the whole suite. For example, with a coverage run of 10
 minutes, whose timeout is 50 minutes:
 
@@ -1299,7 +1718,8 @@ CPU cores available.
 
 By default, Gremlins uses one worker for each CPU core, and in _integration mode_ half as many.
 
-The `--workers` flag allows to override the number of CPUs to use (`0` means use the default).
+The `--workers` flag allows to override the number of CPUs to use (`0` means use the default, a negative value is
+rejected).
 
 ```shell
 gremlins unleash --workers=4

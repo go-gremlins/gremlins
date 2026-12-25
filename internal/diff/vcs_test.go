@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -60,6 +61,40 @@ func TestFindRepo_NoRepository(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), "there is none above "+dir) {
 		t.Errorf("want the no-repository error, got %v", err)
+	}
+}
+
+func TestRepoDir(t *testing.T) {
+	root := t.TempDir()
+	mkdirs(t, root, ".git", "services/api")
+	for _, want := range []string{".", filepath.Join("services", "api")} {
+		if got, err := RepoDir(filepath.Join(root, want)); err != nil || got != want {
+			t.Errorf("want %s, got %s and %v", want, got, err)
+		}
+	}
+	if _, err := RepoDir(t.TempDir()); err == nil || !strings.Contains(err.Error(), "there is none above") {
+		t.Errorf("want the no-repository error, got %v", err)
+	}
+}
+
+func TestRepoDirOfAMissingDirectory(t *testing.T) {
+	if _, err := RepoDir(filepath.Join(t.TempDir(), "missing")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("want the error of a missing directory, got %v", err)
+	}
+}
+
+func TestRepoDirThroughASymlinkFromOutsideTheRepository(t *testing.T) {
+	root := t.TempDir()
+	mkdirs(t, root, ".git", "services/api")
+	link := filepath.Join(t.TempDir(), "api")
+	if err := os.Symlink(filepath.Join(root, "services", "api"), link); err != nil {
+		t.Skipf("cannot make a symbolic link: %v", err)
+	}
+
+	got, err := RepoDir(link)
+
+	if want := filepath.Join("services", "api"); err != nil || got != want {
+		t.Errorf("want %s, got %s and %v", want, got, err)
 	}
 }
 

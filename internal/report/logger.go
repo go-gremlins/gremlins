@@ -3,6 +3,7 @@ package report
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/log"
@@ -13,7 +14,7 @@ import (
 type Filter = map[mutator.Status]struct{}
 
 // ErrInvalidFilter is returned when an invalid status filter string is provided.
-var ErrInvalidFilter = errors.New("invalid statuses filter, only 'lctkvsref' letters allowed")
+var ErrInvalidFilter = errors.New("invalid statuses filter, only 'lctkvsrefq' letters allowed")
 
 // ErrInvalidDiffFilter is returned when an invalid diff status filter string is provided.
 var ErrInvalidDiffFilter = errors.New("invalid statuses diff, only 'lk' letters allowed")
@@ -22,6 +23,19 @@ var ErrInvalidDiffFilter = errors.New("invalid statuses diff, only 'lk' letters 
 type MutantLogger struct {
 	Filter
 	DiffFilter Filter
+}
+
+// CheckStatusFilters returns an error if --output-statuses or
+// --output-diff-statuses has a letter that means no status.
+func CheckStatusFilters() error {
+	if _, err := ParseFilter(configuration.Get[string](configuration.UnleashOutputStatusesKey)); err != nil {
+		return fmt.Errorf("--output-statuses: %w", err)
+	}
+	if _, err := ParseDiffFilter(configuration.Get[string](configuration.UnleashOutputDiffStatusesKey)); err != nil {
+		return fmt.Errorf("--output-diff-statuses: %w", err)
+	}
+
+	return nil
 }
 
 // NewLogger creates a new MutantLogger with filters from configuration.
@@ -60,7 +74,7 @@ func (l MutantLogger) Mutant(m mutator.Mutator) {
 }
 
 // ParseFilter parses a status filter string into a Filter map.
-// Valid characters are 'lctkvsref' representing different mutation statuses.
+// Valid characters are 'lctkvsrefq' representing different mutation statuses.
 func ParseFilter(s string) (Filter, error) {
 	if s == "" {
 		return nil, nil
@@ -89,6 +103,8 @@ func ParseFilter(s string) (Filter, error) {
 			result[mutator.Errored] = struct{}{}
 		case 'f':
 			result[mutator.Flaky] = struct{}{}
+		case 'q':
+			result[mutator.Equivalent] = struct{}{}
 		default:
 			return nil, ErrInvalidFilter
 		}

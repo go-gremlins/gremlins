@@ -6,25 +6,26 @@
   "properties": {
     "silent": {
       "title": "Silent mode",
-      "description": "All the STDOUT output is suppressed",
+      "description": "Print only errors and a progress line, both on stderr",
       "type": "boolean",
       "default": false
     },
     "cache-dir": {
-      "title": "Cache directory",
-      "description": "Where Gremlins keeps its caches, instead of the user cache directory. Can be set with GREMLINS_CACHE_DIR",
+      "title": "Cache directory (deprecated)",
+      "description": "Deprecated, works until 2.0: use unleash.test-map-dir",
       "type": "string",
       "default": "",
       "examples": [
         "/var/cache/gremlins"
-      ]
+      ],
+      "deprecated": true
     },
     "unleash": {
       "type": "object",
       "properties": {
         "dry-run": {
           "title": "Dry-run mode",
-          "description": "Searches for mutants but doesn't execute the tests",
+          "description": "List the mutants without testing them; the tests still run to gather the coverage, unless a coverage profile is given, and to build the test map, unless it is cached",
           "type": "boolean",
           "default": false
         },
@@ -39,7 +40,7 @@
         },
         "coverpkg": {
           "title": "Cover packages",
-          "description": "Apply coverage analysis in each test to packages matching the patterns",
+          "description": "Apply coverage analysis in each test to packages matching the patterns; empty means the tested package, or the whole module with integration",
           "type": "string",
           "default": "",
           "examples": [
@@ -82,6 +83,20 @@
             "output.json"
           ]
         },
+        "output-format": {
+          "title": "Output format",
+          "description": "The format of the output file: json, jsonl for one line per mutant as it finishes, elements for the mutation-testing-elements JSON that Stryker uses, html for a page to open in a browser, or sarif for the LIVED mutants as SARIF 2.1.0; empty means by the file's extension, .jsonl, .html or .sarif, json for any other",
+          "type": "string",
+          "default": "",
+          "enum": [
+            "",
+            "json",
+            "jsonl",
+            "elements",
+            "html",
+            "sarif"
+          ]
+        },
         "cache-dir": {
           "title": "Cache dir",
           "description": "A directory outside the module in which each mutant's verdict is kept and reused while nothing it depends on changes; empty means no cache",
@@ -99,7 +114,7 @@
         },
         "cache-env-ignore": {
           "title": "Cache env ignore",
-          "description": "A comma-separated list of environment variables, by name or by a prefix ending in '*', left out of every verdict cache key",
+          "description": "A comma-separated list of environment variables, by name or by a prefix ending in '*', left out of every verdict cache key and lookup",
           "type": "string",
           "default": "",
           "examples": [
@@ -115,12 +130,29 @@
             "gremlins-output.txt"
           ]
         },
-        "map-workers": {
-          "title": "Map workers",
-          "description": "How many of a package's tests the test-selection map runs at once; 0 means half the CPUs",
+        "test-map-dir": {
+          "title": "Test map dir",
+          "description": "The directory the test map is kept under, in gremlins/testmap; empty means the user cache directory",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "/var/cache"
+          ]
+        },
+        "test-map-workers": {
+          "title": "Test map workers",
+          "description": "How many of a package's tests the test map runs at once; 0 means half the CPUs",
           "type": "integer",
           "default": 0,
           "minimum": 0
+        },
+        "map-workers": {
+          "title": "Map workers (deprecated)",
+          "description": "Deprecated, works until 2.0: use unleash.test-map-workers",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "deprecated": true
         },
         "threshold": {
           "title": "Thresholds",
@@ -218,7 +250,7 @@
         },
         "diff": {
           "title": "Diff",
-          "description": "Tests only the mutants in code changed against this git branch or commit",
+          "description": "Tests only the mutants in code changed against this git ref, or jj revision in a jj repository",
           "type": "string",
           "default": "",
           "examples": [
@@ -227,7 +259,7 @@
         },
         "output-statuses": {
           "title": "Output statuses",
-          "description": "Prints only mutants with these statuses, from the letters 'lctkvsre'",
+          "description": "Prints only mutants with these statuses, from the letters 'lctkvsrefq'; any other letter stops the run",
           "type": "string",
           "default": "",
           "examples": [
@@ -236,7 +268,7 @@
         },
         "output-diff-statuses": {
           "title": "Output diff statuses",
-          "description": "Prints a diff for mutants with these statuses, from the letters 'lk'",
+          "description": "Prints a diff for mutants with these statuses, from the letters 'lk'; any other letter stops the run",
           "type": "string",
           "default": "",
           "examples": [
@@ -294,6 +326,21 @@
           "type": "boolean",
           "default": false
         },
+        "schemata": {
+          "title": "Schemata",
+          "description": "Builds every mutant into one set of test binaries, switched on one at a time at run time, instead of building the tests once per mutant",
+          "type": "boolean",
+          "default": false
+        },
+        "schemata-build-timeout": {
+          "title": "Schemata build timeout",
+          "description": "With schemata, the bound on building every test binary once; 0s means compile-allowance for each package built, at least 10 minutes",
+          "type": "string",
+          "default": "0s",
+          "examples": [
+            "20m"
+          ]
+        },
         "test-memory-limit": {
           "title": "Test memory limit",
           "description": "The cap on each mutant's test memory, in bytes with an optional M or G suffix",
@@ -305,11 +352,11 @@
         },
         "fail-on": {
           "title": "Fail on",
-          "description": "A comma-separated list of statuses that fail the run, from 'timed-out', 'errored' and 'flaky'",
+          "description": "A comma-separated list of statuses that fail the run, from 'timed-out', 'errored' and 'flaky'; empty means none",
           "type": "string",
-          "default": "",
+          "default": "errored,flaky",
           "examples": [
-            "timed-out,errored"
+            "timed-out,errored,flaky"
           ]
         },
         "confirm-kills": {
@@ -318,6 +365,12 @@
           "type": "integer",
           "default": 0,
           "minimum": 0
+        },
+        "detect-equivalent": {
+          "title": "Detect equivalent",
+          "description": "Compiles each LIVED mutant once more, and reports it as EQUIVALENT, left out of test efficacy, when the compiler makes the same code of it as of the original",
+          "type": "boolean",
+          "default": false
         },
         "cross-package": {
           "title": "Cross package",
@@ -333,12 +386,27 @@
         },
         "exclude-files": {
           "title": "Exclude files",
-          "description": "File path regular expressions to leave out of the run",
+          "description": "Regular expressions of the files to leave out of the run, matched against the path from the module root",
           "type": "array",
           "items": {
             "type": "string"
           },
           "default": []
+        },
+        "exclude-calls": {
+          "title": "Exclude calls",
+          "description": "Functions, by import path and name with '*' as a wildcard; mutants inside the arguments of calls to them are SKIPPED",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "examples": [
+            [
+              "log.*",
+              "log/slog.*"
+            ]
+          ]
         }
       },
       "additionalProperties": false
@@ -422,8 +490,8 @@
           },
           "additionalProperties": false
         },
-        "invert-loopctrl": {
-          "title": "The invert-loopctrl Schema",
+        "invert-loop-control": {
+          "title": "The invert-loop-control Schema",
           "type": "object",
           "required": [
             "enabled"
@@ -436,6 +504,22 @@
             }
           },
           "additionalProperties": false
+        },
+        "invert-loopctrl": {
+          "title": "The invert-loopctrl Schema (deprecated)",
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "title": "The enabled Schema",
+              "type": "boolean",
+              "default": false,
+              "description": "Deprecated, works until 2.0: use mutants.invert-loop-control.enabled",
+              "deprecated": true
+            }
+          },
+          "additionalProperties": false,
+          "description": "Deprecated, works until 2.0: use mutants.invert-loop-control.enabled",
+          "deprecated": true
         },
         "invert-assignments": {
           "title": "The invert-assignments Schema",
@@ -467,8 +551,8 @@
           },
           "additionalProperties": false
         },
-        "invert-bwassign": {
-          "title": "The invert-bwassign Schema",
+        "invert-bitwise-assignments": {
+          "title": "The invert-bitwise-assignments Schema",
           "type": "object",
           "required": [
             "enabled"
@@ -481,6 +565,22 @@
             }
           },
           "additionalProperties": false
+        },
+        "invert-bwassign": {
+          "title": "The invert-bwassign Schema (deprecated)",
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "title": "The enabled Schema",
+              "type": "boolean",
+              "default": true,
+              "description": "Deprecated, works until 2.0: use mutants.invert-bitwise-assignments.enabled",
+              "deprecated": true
+            }
+          },
+          "additionalProperties": false,
+          "description": "Deprecated, works until 2.0: use mutants.invert-bitwise-assignments.enabled",
+          "deprecated": true
         },
         "remove-self-assignments": {
           "title": "The remove-self-assignments Schema",

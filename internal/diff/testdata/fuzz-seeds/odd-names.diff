@@ -1,0 +1,23 @@
+diff --git a/sp ace.go b/sp ace.go
+index 422c2b7..7be73ce 100644
+--- a/sp ace.go	
++++ b/sp ace.go	
+@@ -1,2 +1,3 @@
+ a
+-b
++B
++c
+diff --git "a/tab\tq\"uote.go" "b/tab\tq\"uote.go"
+index 587be6b..b77b4eb 100644
+--- "a/tab\tq\"uote.go"
++++ "b/tab\tq\"uote.go"
+@@ -1 +1,2 @@
+ x
++y
+diff --git "a/\303\274n\303\257.go" "b/\303\274n\303\257.go"
+index c600332..d0bfd01 100644
+--- "a/\303\274n\303\257.go"
++++ "b/\303\274n\303\257.go"
+@@ -1 +1,2 @@
+ é
++z

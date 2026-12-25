@@ -1,0 +1,43 @@
+package every
+
+import "testing"
+
+func TestOps(t *testing.T) {
+	if s, b := Ops(1, 2, true, true, []int{1, 0, 1}); s != 1 || !b {
+		t.Fatalf("got %d, %v", s, b)
+	}
+	if s, b := Ops(3, 2, true, false, nil); s != 10 || b {
+		t.Fatalf("got %d, %v", s, b)
+	}
+}
+
+func TestDeferred(t *testing.T) {
+	if Deferred([]int{1, 2, 3}) != 4 {
+		t.Fatal("wrong deferred result")
+	}
+}
+
+func TestClamp(t *testing.T) {
+	if Clamp(0) != 0 || Clamp(20) != 10 {
+		t.Fatal("wrong clamp")
+	}
+}
+
+func TestSum(t *testing.T) {
+	if Sum(4) != 6 {
+		t.Fatal("wrong sum")
+	}
+}
+
+// TestScaled leaves the comparison unchecked, so its mutants live.
+func TestScaled(t *testing.T) {
+	if n, m, _ := Scaled(255); n != 13 || m != 7 {
+		t.Fatalf("got %d, %d", n, m)
+	}
+}
+
+func TestSign(t *testing.T) {
+	if n, k, q, v := Sign(-1, [4]int{7}); n != "neg" || k != "neg" || q != 0 || v != 7 {
+		t.Fatalf("got %s, %s, %d, %d", n, k, q, v)
+	}
+}

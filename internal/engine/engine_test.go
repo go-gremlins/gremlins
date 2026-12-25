@@ -38,6 +38,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/coverage"
 	"github.com/go-gremlins/gremlins/internal/diff"
 	"github.com/go-gremlins/gremlins/internal/engine"
+	"github.com/go-gremlins/gremlins/internal/exclusion"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -242,17 +243,17 @@ var mutationsTests = []mutationsTest{
 		mutStatus:  mutator.NotCovered,
 	},
 	{
-		name:       "it recognizes INVERT_LOOPCTRL with CONTINUE",
+		name:       "it recognizes INVERT_LOOP_CONTROL with CONTINUE",
 		fixture:    "testdata/fixtures/loop_continue_go",
-		mutantType: mutator.InvertLoopCtrl,
+		mutantType: mutator.InvertLoopControl,
 		token:      token.CONTINUE,
 		covResult:  notCoveredPosition("testdata/fixtures/loop_continue_go"),
 		mutStatus:  mutator.NotCovered,
 	},
 	{
-		name:       "it recognizes INVERT_LOOPCTRL with BREAK",
+		name:       "it recognizes INVERT_LOOP_CONTROL with BREAK",
 		fixture:    "testdata/fixtures/loop_break_go",
-		mutantType: mutator.InvertLoopCtrl,
+		mutantType: mutator.InvertLoopControl,
 		token:      token.BREAK,
 		covResult:  notCoveredPosition("testdata/fixtures/loop_break_go"),
 		mutStatus:  mutator.NotCovered,
@@ -436,9 +437,9 @@ var mutationsTests = []mutationsTest{
 		covResult:  notCoveredPosition("testdata/fixtures/and_not_assign_go"),
 		mutStatus:  mutator.NotCovered,
 	},
-	// INVERT_BWASSIGN
+	// INVERT_BITWISE_ASSIGNMENTS
 	{
-		name:       "it recognizes INVERT_BWASSIGN with AND_ASSIGN",
+		name:       "it recognizes INVERT_BITWISE_ASSIGNMENTS with AND_ASSIGN",
 		fixture:    "testdata/fixtures/and_assign_go",
 		mutantType: mutator.InvertBitwiseAssignments,
 		token:      token.AND_ASSIGN,
@@ -446,7 +447,7 @@ var mutationsTests = []mutationsTest{
 		mutStatus:  mutator.NotCovered,
 	},
 	{
-		name:       "it recognizes INVERT_BWASSIGN with OR_ASSIGN",
+		name:       "it recognizes INVERT_BITWISE_ASSIGNMENTS with OR_ASSIGN",
 		fixture:    "testdata/fixtures/or_assign_go",
 		mutantType: mutator.InvertBitwiseAssignments,
 		token:      token.OR_ASSIGN,
@@ -454,7 +455,7 @@ var mutationsTests = []mutationsTest{
 		mutStatus:  mutator.NotCovered,
 	},
 	{
-		name:       "it recognizes INVERT_BWASSIGN with XOR_ASSIGN",
+		name:       "it recognizes INVERT_BITWISE_ASSIGNMENTS with XOR_ASSIGN",
 		fixture:    "testdata/fixtures/xor_assign_go",
 		mutantType: mutator.InvertBitwiseAssignments,
 		token:      token.XOR_ASSIGN,
@@ -462,7 +463,7 @@ var mutationsTests = []mutationsTest{
 		mutStatus:  mutator.NotCovered,
 	},
 	{
-		name:       "it recognizes INVERT_BWASSIGN with AND_NOT_ASSIGN",
+		name:       "it recognizes INVERT_BITWISE_ASSIGNMENTS with AND_NOT_ASSIGN",
 		fixture:    "testdata/fixtures/and_not_assign_go",
 		mutantType: mutator.InvertBitwiseAssignments,
 		token:      token.AND_NOT_ASSIGN,
@@ -470,7 +471,7 @@ var mutationsTests = []mutationsTest{
 		mutStatus:  mutator.NotCovered,
 	},
 	{
-		name:       "it recognizes INVERT_BWASSIGN with SHL_ASSIGN",
+		name:       "it recognizes INVERT_BITWISE_ASSIGNMENTS with SHL_ASSIGN",
 		fixture:    "testdata/fixtures/shl_assign_go",
 		mutantType: mutator.InvertBitwiseAssignments,
 		token:      token.SHL_ASSIGN,
@@ -478,7 +479,7 @@ var mutationsTests = []mutationsTest{
 		mutStatus:  mutator.NotCovered,
 	},
 	{
-		name:       "it recognizes INVERT_BWASSIGN with SHR_ASSIGN",
+		name:       "it recognizes INVERT_BITWISE_ASSIGNMENTS with SHR_ASSIGN",
 		fixture:    "testdata/fixtures/shr_assign_go",
 		mutantType: mutator.InvertBitwiseAssignments,
 		token:      token.SHR_ASSIGN,
@@ -503,9 +504,9 @@ var mutationsTests = []mutationsTest{
 	},
 }
 
-// The report names a mutant's package from its file name, which is relative
-// to the folder the run started in.
-func TestRunReportsTheFolderItStartedIn(t *testing.T) {
+// A mutant's file name is relative to the folder the run started in; its
+// package is not.
+func TestMutantPackageHasTheFolderTheRunStartedIn(t *testing.T) {
 	viperSet(map[string]any{configuration.UnleashDryRunKey: true})
 	defer viperReset()
 	mapFS, mod, c := loadFixture("testdata/fixtures/geq_go", "internal/billing")
@@ -513,8 +514,13 @@ func TestRunReportsTheFolderItStartedIn(t *testing.T) {
 
 	mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), engine.WithDirFs(mapFS))
 	res := mut.Run(context.Background())
-	if res.CallingDir != "internal/billing" {
-		t.Errorf("want the calling dir internal/billing, got %q", res.CallingDir)
+	if len(res.Mutants) == 0 {
+		t.Fatal("want mutants")
+	}
+	for _, m := range res.Mutants {
+		if want := mod.Name + "/internal/billing"; m.Pkg() != want {
+			t.Errorf("want %s in package %s, got %s", m.ID(), want, m.Pkg())
+		}
 	}
 }
 
@@ -536,6 +542,9 @@ func TestMutations(t *testing.T) {
 
 			if res.Module != expectedModule {
 				t.Errorf("expected module to be %q, got %q", expectedModule, res.Module)
+			}
+			if res.Root != mod.Root {
+				t.Errorf("expected root to be %q, got %q", mod.Root, res.Root)
 			}
 
 			if tc.token == token.ILLEGAL {
@@ -718,9 +727,8 @@ func TestWalksNormalDirs(t *testing.T) {
 
 func TestDoesNotPanicOnUnparseableFile(t *testing.T) {
 	t.Parallel()
-	// A file that opens but cannot be read makes go/parser return a nil AST.
-	// Run must skip it instead of dereferencing the nil file (regression test
-	// for SIGSEGV in runOnFile).
+	// Run must skip a file that opens but cannot be read (regression test for
+	// SIGSEGV in runOnFile).
 	sys := unreadableFS{
 		MapFS:   fstest.MapFS{"broken.go": {Data: []byte("package main\n")}},
 		failing: "broken.go",
@@ -742,7 +750,7 @@ func TestDoesNotPanicOnUnparseableFile(t *testing.T) {
 }
 
 // unreadableFS wraps a MapFS but returns a file that errors on Read for the
-// named path, simulating a file go/parser cannot turn into an AST.
+// named path.
 type unreadableFS struct {
 	fstest.MapFS
 	failing string
@@ -925,6 +933,48 @@ func TestSkipsFilesTheBuildExcludes(t *testing.T) {
 			var got []string
 			for _, m := range res.Mutants {
 				if name := m.Position().Filename; !slices.Contains(got, name) {
+					got = append(got, name)
+				}
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("mutated files = %s, want %s", strings.Join(got, ", "), strings.Join(tc.want, ", "))
+			}
+		})
+	}
+}
+
+// TestExcludesFilesByModulePath requires an --exclude-files rule to match the
+// path from the module root, whichever package the run is given.
+func TestExcludesFilesByModulePath(t *testing.T) {
+	file, err := os.ReadFile("testdata/fixtures/geq_go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "internal/db"}
+	sys := fstest.MapFS{"repo.go": {Data: file}, "gen/query.go": {Data: file}}
+
+	testCases := map[string]struct {
+		rule string
+		want []string
+	}{
+		"module_path":       {rule: "^internal/db/gen/", want: []string{"internal/db/repo.go"}},
+		"path_from_package": {rule: "^gen/", want: []string{"internal/db/gen/query.go", "internal/db/repo.go"}},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			viperSet(map[string]any{configuration.UnleashDryRunKey: true, configuration.UnleashExcludeFiles: []string{tc.rule}})
+			defer viperReset()
+			rules, err := exclusion.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			mut := engine.New(mod, engine.CodeData{Exclusion: rules}, newJobDealerStub(t), engine.WithDirFs(sys))
+			res := mut.Run(context.Background())
+
+			var got []string
+			for _, m := range res.Mutants {
+				if name, _, _ := strings.Cut(m.ID(), ":"); !slices.Contains(got, name) {
 					got = append(got, name)
 				}
 			}

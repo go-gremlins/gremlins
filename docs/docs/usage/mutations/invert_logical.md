@@ -2,7 +2,7 @@
 title: Invert logical
 ---
 
-# Invert logical operators <small>:material-sign-direction: default</small>
+# Invert logical operators <small>:material-sign-direction: default</small> <small>[:material-layers-triple: schemata](../commands/unleash/schemata.md#sites-the-rewrite-cant-place-yet)</small> <small>[:material-numeric-1-box-multiple: per-mutant](../commands/unleash/schemata.md#which-mutants-run-against-the-build)</small>
 
 _Invert logical operators_ will perform inversions on logical operators.
 

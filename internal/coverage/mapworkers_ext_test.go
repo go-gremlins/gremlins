@@ -50,20 +50,20 @@ const (
 // least one: a test that fails or skips beside others is re-run alone, so
 // running them side by side cannot change the map.
 func TestMapWorkersDefaultsToHalfTheCPUs(t *testing.T) {
-	t.Cleanup(func() { viper.Set(configuration.UnleashMapWorkersKey, nil) })
+	t.Cleanup(func() { viper.Set(configuration.UnleashTestMapWorkersKey, nil) })
 	want := max(runtime.NumCPU()/2, 1)
 	for _, n := range []any{nil, 0} {
-		viper.Set(configuration.UnleashMapWorkersKey, n)
+		viper.Set(configuration.UnleashTestMapWorkersKey, n)
 		c := coverage.NewWithCmd(exec.Command, t.TempDir(), gomodule.GoModule{})
 		if got := coverage.MapWorkersOf(c); got != want {
-			t.Errorf("map-workers %v: want %d, got %d", n, want, got)
+			t.Errorf("test-map-workers %v: want %d, got %d", n, want, got)
 		}
 	}
 }
 
 func TestMapWorkersIsReadFromTheConfiguration(t *testing.T) {
-	t.Cleanup(func() { viper.Set(configuration.UnleashMapWorkersKey, nil) })
-	viper.Set(configuration.UnleashMapWorkersKey, 4)
+	t.Cleanup(func() { viper.Set(configuration.UnleashTestMapWorkersKey, nil) })
+	viper.Set(configuration.UnleashTestMapWorkersKey, 4)
 	c := coverage.NewWithCmd(exec.Command, t.TempDir(), gomodule.GoModule{})
 	if got := coverage.MapWorkersOf(c); got != 4 {
 		t.Errorf("want 4, got %d", got)
@@ -72,11 +72,11 @@ func TestMapWorkersIsReadFromTheConfiguration(t *testing.T) {
 
 // Below zero is one, never "as many as there are tests".
 func TestMapWorkersBelowZeroIsOne(t *testing.T) {
-	t.Cleanup(func() { viper.Set(configuration.UnleashMapWorkersKey, nil) })
-	viper.Set(configuration.UnleashMapWorkersKey, -3)
+	t.Cleanup(func() { viper.Set(configuration.UnleashTestMapWorkersKey, nil) })
+	viper.Set(configuration.UnleashTestMapWorkersKey, -3)
 	c := coverage.NewWithCmd(exec.Command, t.TempDir(), gomodule.GoModule{})
 	if got := coverage.MapWorkersOf(c); got != 1 {
-		t.Errorf("map-workers -3: want 1, got %d", got)
+		t.Errorf("test-map-workers -3: want 1, got %d", got)
 	}
 	for _, n := range []int{0, -3} {
 		c = coverage.NewWithCmd(exec.Command, t.TempDir(), gomodule.GoModule{}, coverage.WithMapWorkers(n))
@@ -104,12 +104,13 @@ func logLines(t *testing.T, path string) []string {
 	return lines
 }
 
-func countLines(t *testing.T, logPath, prefix, name string) int {
+// countRuns is how many times the helper process ran the test name.
+func countRuns(t *testing.T, logPath, name string) int {
 	t.Helper()
 
 	n := 0
 	for _, l := range logLines(t, logPath) {
-		if l == prefix+" "+name {
+		if l == "run "+name {
 			n++
 		}
 	}
@@ -239,7 +240,7 @@ func TestAFailureBesideOtherTestsIsRerunAlone(t *testing.T) {
 	if !tm.Mapped(rootPkg) {
 		t.Fatal("want the package mapped from the alone re-run")
 	}
-	if n := countLines(t, logPath, "run", rangeAscending); n != 2 {
+	if n := countRuns(t, logPath, rangeAscending); n != 2 {
 		t.Errorf("want %s run twice, got %d", rangeAscending, n)
 	}
 	if got := tm.Len(); got != 3 {
@@ -254,7 +255,7 @@ func TestOneMapWorkerDoesNotRerunAFailure(t *testing.T) {
 	if tm.Mapped(rootPkg) {
 		t.Error("want the package unmapped")
 	}
-	if n := countLines(t, logPath, "run", rangeAscending); n != 1 {
+	if n := countRuns(t, logPath, rangeAscending); n != 1 {
 		t.Errorf("want one run, got %d", n)
 	}
 }
@@ -275,7 +276,7 @@ func TestAFailureThatRepeatsAloneLeavesThePackageUnmapped(t *testing.T) {
 func TestASkipBesideOtherTestsIsRerunAlone(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "invocations")
 	tm := buildMapEnv(t, helperProcess, logPath, []string{skipOnceEnv + "=" + rangeDescending}, coverage.WithMapWorkers(2))
-	if n := countLines(t, logPath, "run", rangeDescending); n != 2 {
+	if n := countRuns(t, logPath, rangeDescending); n != 2 {
 		t.Errorf("want %s run twice, got %d", rangeDescending, n)
 	}
 	pos := token.Position{Filename: "vm/vm.go", Line: clampedLine, Column: 3}
@@ -289,7 +290,7 @@ func TestASkipBesideOtherTestsIsRerunAlone(t *testing.T) {
 func TestOneMapWorkerKeepsASkip(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "invocations")
 	buildMapEnv(t, helperProcess, logPath, []string{skipOnceEnv + "=" + rangeDescending}, coverage.WithMapWorkers(1))
-	if n := countLines(t, logPath, "run", rangeDescending); n != 1 {
+	if n := countRuns(t, logPath, rangeDescending); n != 1 {
 		t.Errorf("want one run, got %d", n)
 	}
 }
@@ -305,7 +306,7 @@ func TestNoMoreRerunsOnceThePackageIsLost(t *testing.T) {
 	}
 	// TestRangeAscending fails alone too; TestRangeExtra, listed after it, is
 	// then not re-run.
-	if n := countLines(t, logPath, "run", rangeExtra); n != 1 {
+	if n := countRuns(t, logPath, rangeExtra); n != 1 {
 		t.Errorf("want %s run once, got %d", rangeExtra, n)
 	}
 }

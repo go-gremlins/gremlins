@@ -35,15 +35,12 @@ import (
 )
 
 // This is the list of the keys available in config files and as flags.
-// cache-dir is the exception: it is set from the config file or GREMLINS_CACHE_DIR, and has no flag.
 const (
-	GremlinsSilentKey = "silent"
-	// GremlinsCacheDirKey is where Gremlins keeps its caches, instead of the
-	// user cache directory. Viper reads it from GREMLINS_CACHE_DIR as well.
-	GremlinsCacheDirKey          = "cache-dir"
+	GremlinsSilentKey            = "silent"
 	UnleashDryRunKey             = "unleash.dry-run"
 	UnleashOutputStatusesKey     = "unleash.output-statuses"
 	UnleashOutputKey             = "unleash.output"
+	UnleashOutputFormatKey       = "unleash.output-format"
 	UnleashCIOutputKey           = "unleash.ci-output"
 	UnleashTagsKey               = "unleash.tags"
 	UnleashCoverPkgKey           = "unleash.coverpkg"
@@ -60,15 +57,24 @@ const (
 	UnleashTimeoutMaxKey = "unleash.timeout-max"
 	// UnleashCompileAllowanceKey is the time a mutant's test command may take
 	// over its run bound, to build the tests.
-	UnleashCompileAllowanceKey   = "unleash.compile-allowance"
-	UnleashRetryTimedOutKey      = "unleash.retry-timed-out"
-	UnleashIntegrationMode       = "unleash.integration"
-	UnleashCrossPackageKey       = "unleash.cross-package"
-	UnleashTestSelectionKey      = "unleash.test-selection"
-	UnleashMapWorkersKey         = "unleash.map-workers"
+	UnleashCompileAllowanceKey = "unleash.compile-allowance"
+	UnleashRetryTimedOutKey    = "unleash.retry-timed-out"
+	// UnleashSchemataKey runs the mutants against one schema build.
+	UnleashSchemataKey = "unleash.schemata"
+	// UnleashSchemataBuildTimeoutKey bounds a --schemata run's one build.
+	UnleashSchemataBuildTimeoutKey = "unleash.schemata-build-timeout"
+	UnleashIntegrationMode         = "unleash.integration"
+	UnleashCrossPackageKey         = "unleash.cross-package"
+	UnleashTestSelectionKey        = "unleash.test-selection"
+	// UnleashTestMapDirKey is the directory the test map is kept under, in
+	// gremlins/testmap, instead of the user cache directory.
+	UnleashTestMapDirKey         = "unleash.test-map-dir"
+	UnleashTestMapWorkersKey     = "unleash.test-map-workers"
 	UnleashFailOnKey             = "unleash.fail-on"
 	UnleashConfirmKillsKey       = "unleash.confirm-kills"
+	UnleashDetectEquivalentKey   = "unleash.detect-equivalent"
 	UnleashExcludeFiles          = "unleash.exclude-files"
+	UnleashExcludeCalls          = "unleash.exclude-calls"
 	UnleashDiffRef               = "unleash.diff"
 	UnleashThresholdEfficacyKey  = "unleash.threshold.efficacy"
 	UnleashThresholdMCoverageKey = "unleash.threshold.mutant-coverage"
@@ -79,6 +85,7 @@ const (
 	UnleashThresholdMinMutantsKey = "unleash.threshold.min-mutants"
 	UnleashOutputDiffStatusesKey  = "unleash.output-diff-statuses"
 	UnleashMutantKey              = "unleash.mutant"
+	UnleashShardKey               = "unleash.shard"
 	UnleashCacheDirKey            = "unleash.cache-dir"
 	UnleashCacheSaltKey           = "unleash.cache-salt"
 	UnleashCacheEnvIgnoreKey      = "unleash.cache-env-ignore"
@@ -93,10 +100,13 @@ const (
 	windowsOs = "windows"
 )
 
+// envKeyReplacer turns a key into the rest of its variable's name.
+var envKeyReplacer = strings.NewReplacer(".", "_", "-", "_")
+
 // Init initializes the viper configuration for Gremlins.
 //
 // It sets the configuration file name as .gremlins.yaml, adds the passed paths as ConfigPaths
-// AutomaticEnv configuration having GREMLINS as prefix.
+// and binds each setting to its environment variable, having GREMLINS as prefix.
 // The environment variables take precedence over the configuration file and must be set in the
 // format:
 //
@@ -104,21 +114,45 @@ const (
 //
 // It returns an error when the config file it reads cannot be parsed or sets a
 // key Gremlins does not know; the error names the file and each unknown key.
+//
+// A deprecated key or variable sets the one that replaced it, and
+// DeprecationWarnings reports it.
 func Init(cPaths []string) error {
-	replacer := strings.NewReplacer(".", "_", "-", "_")
-	viper.SetEnvKeyReplacer(replacer)
+	if err := initViper(cPaths); err != nil {
+		return err
+	}
+	path := viper.ConfigFileUsed()
+	if err := checkConfigFile(path, renamedSettings, removedKeys); err != nil {
+		return err
+	}
+	warnings, err := applyRenamed(renamedSettings, path)
+	if err != nil {
+		return err
+	}
+	mutex.Lock()
+	defer mutex.Unlock()
+	deprecationWarnings = warnings
+
+	return nil
+}
+
+// initViper points viper at the environment and at the config file, and reads
+// the file.
+func initViper(cPaths []string) error {
+	viper.SetEnvKeyReplacer(envKeyReplacer)
 	viper.SetEnvPrefix(gremlinsEnvVarPrefix)
-	viper.AutomaticEnv()
+	if err := bindEnv(); err != nil {
+		return err
+	}
 	viper.SetConfigName(gremlinsCfgName)
 	viper.SetConfigType("yaml")
 
 	if isSpecificFile(cPaths) {
 		viper.SetConfigFile(cPaths[0])
-		err := viper.ReadInConfig()
-		if err != nil {
-			return err
-		}
-	} else if arePathsNotSet(cPaths) {
+
+		return viper.ReadInConfig()
+	}
+	if arePathsNotSet(cPaths) {
 		cPaths = defaultConfigPaths()
 	}
 
@@ -128,7 +162,23 @@ func Init(cPaths []string) error {
 
 	_ = viper.ReadInConfig() // ignoring error if file not present
 
-	return checkConfigFile(viper.ConfigFileUsed())
+	return nil
+}
+
+// bindEnv lets every setting be given by its own variable. viper.AutomaticEnv
+// would do it too, but there a variable named after a section, such as
+// GREMLINS_UNLEASH, hides all of the section's settings.
+func bindEnv() error {
+	// --mutant is a flag only, so it is not a key a config file may hold. --shard
+	// is not bound either: a shard exits 0 whatever its scores, so a variable left
+	// set would keep a CI job green.
+	for _, k := range append(knownKeys(), UnleashMutantKey) {
+		if err := viper.BindEnv(k); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // MutantTypeEnabledKey returns the configuration key for a mutant.
@@ -139,11 +189,13 @@ func Init(cPaths []string) error {
 //	 		mutant-name:
 //	 			enabled: [bool]
 func MutantTypeEnabledKey(mt mutator.Type) string {
-	m := mt.String()
-	m = strings.ReplaceAll(m, "_", "-")
-	m = strings.ToLower(m)
+	return fmt.Sprintf("mutants.%s.enabled", TypeConfigName(mt.String()))
+}
 
-	return fmt.Sprintf("mutants.%s.enabled", m)
+// TypeConfigName is the name of a mutator type in config keys and flags, such
+// as "arithmetic-base" for ARITHMETIC_BASE.
+func TypeConfigName(name string) string {
+	return strings.ToLower(strings.ReplaceAll(name, "_", "-"))
 }
 
 func isSpecificFile(cPaths []string) bool {
@@ -281,12 +333,23 @@ func Effective() map[string]any {
 	defer mutex.RUnlock()
 
 	settings := map[string]any{}
-	// --mutant is a flag only, so it is not a key a config file may hold.
-	for _, k := range append(knownKeys(), UnleashMutantKey) {
+	// --mutant and --shard are flags only, so no config file may hold them.
+	for _, k := range append(knownKeys(), UnleashMutantKey, UnleashShardKey) {
 		settings[k] = viper.Get(k)
 	}
 
 	return settings
+}
+
+// Replace makes settings, as Effective returned them, the whole configuration:
+// flags, the config file and the environment no longer count.
+func Replace(settings map[string]any) {
+	Reset()
+	for k, v := range settings {
+		if v != nil {
+			Set(k, v)
+		}
+	}
 }
 
 // Reset is used mainly for testing purposes, in order to clean up the Viper
@@ -295,4 +358,5 @@ func Reset() {
 	mutex.Lock()
 	defer mutex.Unlock()
 	viper.Reset()
+	deprecationWarnings = nil
 }

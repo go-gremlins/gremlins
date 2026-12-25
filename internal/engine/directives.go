@@ -17,11 +17,14 @@
 package engine
 
 import (
+	"fmt"
 	"go/ast"
 	"go/token"
 	"strings"
+	"sync"
 	"unicode"
 
+	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
@@ -65,12 +68,6 @@ type directiveIndex struct {
 	fileScopes []directiveScope
 	byLine     map[int]directiveScope
 	blocks     []blockDirective
-}
-
-func (idx *directiveIndex) isSuppressed(pos token.Position, mt mutator.Type) bool {
-	_, ok := idx.suppression(pos, mt)
-
-	return ok
 }
 
 // suppression returns the note of the directive that suppresses the pair, if any.
@@ -192,6 +189,13 @@ func parseDirective(set *token.FileSet, c *ast.Comment) (directiveScope, bool) {
 		}
 		mt, ok := mutatorTypeByConfigKey(name)
 		if !ok {
+			mt, ok = mutatorTypeByOldConfigKey(name)
+			if ok {
+				warnOnce(configuration.DeprecationWarning(name,
+					fmt.Sprintf(" in the //nomutant directive at %s", pos), configuration.TypeConfigName(mt.String()), false))
+			}
+		}
+		if !ok {
 			log.Errorf("ignoring unknown mutator type %q in //nomutant directive at %s\n", name, pos)
 
 			continue
@@ -241,7 +245,7 @@ func splitTypeListAndReason(rest string) (string, string) {
 // to its mutator.Type.
 func mutatorTypeByConfigKey(name string) (mutator.Type, bool) {
 	for _, mt := range mutator.Types {
-		if configKeyForType(mt) == name {
+		if configuration.TypeConfigName(mt.String()) == name {
 			return mt, true
 		}
 	}
@@ -249,10 +253,27 @@ func mutatorTypeByConfigKey(name string) (mutator.Type, bool) {
 	return 0, false
 }
 
-func configKeyForType(mt mutator.Type) string {
-	s := strings.ReplaceAll(mt.String(), "_", "-")
+// warned holds the warnings already logged: a run can read a file more than
+// once, as --mutant does to find its mutants.
+var warned sync.Map
 
-	return strings.ToLower(s)
+// warnOnce logs warning unless it was logged before.
+func warnOnce(warning string) {
+	if _, seen := warned.LoadOrStore(warning, struct{}{}); !seen {
+		log.Warnf("%s\n", warning)
+	}
+}
+
+// mutatorTypeByOldConfigKey maps the old name of a mutator type, such as
+// "invert-bwassign", to the type.
+func mutatorTypeByOldConfigKey(name string) (mutator.Type, bool) {
+	for _, r := range mutator.RenamedTypes {
+		if configuration.TypeConfigName(r.Old) == name {
+			return r.Type, true
+		}
+	}
+
+	return 0, false
 }
 
 // collectTokenLines returns the lines on which a node starts or ends, so a

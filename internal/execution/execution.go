@@ -54,6 +54,8 @@ func (e ErrorType) String() string {
 		return "the diff matched no file"
 	case MutantFlaky:
 		return "a mutant's kill did not repeat"
+	case MutantEquivalent:
+		return "a mutant is equivalent to the original"
 	}
 	panic("this should not happen")
 }
@@ -94,6 +96,10 @@ const (
 
 	// MutantFlaky is raised when a mutant selected with --mutant is FLAKY.
 	MutantFlaky
+
+	// MutantEquivalent is raised when a mutant selected with --mutant is
+	// EQUIVALENT.
+	MutantEquivalent
 )
 
 var errorMapping = map[ErrorType]int{
@@ -109,12 +115,13 @@ var errorMapping = map[ErrorType]int{
 	NoVerdict:               19,
 	DiffMatchedNoFile:       20,
 	MutantFlaky:             21,
+	MutantEquivalent:        22,
 }
 
 // meanings say what each exit code tells a script or an agent, for --help.
 var meanings = map[ErrorType]string{
 	EfficacyThreshold:       "test efficacy is below --threshold-efficacy, or a package's is below its threshold",
-	MutantCoverageThreshold: "mutator coverage is below --threshold-mcover, or a package's is below its threshold",
+	MutantCoverageThreshold: "mutator coverage is below --threshold-mutant-coverage, or a package's is below its threshold",
 	FailOnStatus:            "a mutant ended in a status listed in --fail-on",
 	MutantLived:             "--mutant: a mutant LIVED",
 	MutantNotCovered:        "--mutant: a mutant is NOT COVERED",
@@ -125,6 +132,7 @@ var meanings = map[ErrorType]string{
 	NoVerdict:               "mutants were run, but every one ended TIMED OUT, RUN TIMED OUT, ERRORED, NOT VIABLE or FLAKY",
 	DiffMatchedNoFile:       "--diff changed Go files, but none of them is a file the run walked",
 	MutantFlaky:             "--mutant: a mutant is FLAKY",
+	MutantEquivalent:        "--mutant: a mutant is EQUIVALENT, so no test can kill it",
 }
 
 // Explain lists the exit codes of the error types with their meaning, one

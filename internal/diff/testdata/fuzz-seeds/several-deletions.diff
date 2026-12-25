@@ -1,0 +1,44 @@
+diff --git a/.gremlins.yaml b/.gremlins.yaml
+new file mode 100644
+index 00000000..de0618b8
+--- /dev/null
++++ b/.gremlins.yaml
+@@ -0,0 +1,4 @@
++unleash:
++  threshold:
++    efficacy: 83
++    mutant-coverage: 84
+\ No newline at end of file
+diff --git a/Makefile b/Makefile
+index eab92162..5b5e5ddb 100644
+--- a/Makefile
++++ b/Makefile
+@@ -28,7 +28,7 @@ test:
+ cover: ${COVER_OUT}
+ 
+ ${COVER_OUT}:
+-	${GO_TEST} -race -cover -coverprofile ${COVER_OUT} ./...
++	${GO_TEST} -race -covermode=atomic -cover -coverprofile ${COVER_OUT} ./...
+ 
+ .PHONY: lint
+ lint:
+diff --git a/cmd/testdata/config1/.gremlins.yaml b/cmd/testdata/config1/.gremlins.yaml
+deleted file mode 100644
+index eb4a60cf..00000000
+--- a/cmd/testdata/config1/.gremlins.yaml
++++ /dev/null
+@@ -1,3 +0,0 @@
+-unleash:
+-  dry-run: true
+-  tags: tag1,tag2,tag3
+\ No newline at end of file
+diff --git a/cmd/testdata/config2/.gremlins.yaml b/cmd/testdata/config2/.gremlins.yaml
+deleted file mode 100644
+index bb6d794d..00000000
+--- a/cmd/testdata/config2/.gremlins.yaml
++++ /dev/null
+@@ -1,3 +0,0 @@
+-unleash:
+-  dry-run: true
+-  tags: tag1.2,tag2.2,tag3.2
+\ No newline at end of file

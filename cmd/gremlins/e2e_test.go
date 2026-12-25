@@ -30,7 +30,21 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/go-gremlins/gremlins/internal/mutator"
 )
+
+// equivalentStatuses are the mutants of the equivalent fixture with
+// --detect-equivalent: only the one whose own code says all it does is
+// EQUIVALENT.
+var equivalentStatuses = []string{
+	"scale.go:5:11 ARITHMETIC_BASE EQUIVALENT",
+	"scale.go:10:11 ARITHMETIC_BASE LIVED",
+	"scale.go:15:11 ARITHMETIC_BASE LIVED",
+	"opaque/opaque.go:6:16 ARITHMETIC_BASE LIVED",
+	"opaque/opaque.go:10:11 ARITHMETIC_BASE LIVED",
+	"opaque/opaque.go:18:13 ARITHMETIC_BASE LIVED",
+}
 
 // TestUnleashEndToEnd builds the gremlins binary and runs it on the fixture
 // modules in testdata, checking every mutant's status and the exit code.
@@ -44,6 +58,7 @@ func TestUnleashEndToEnd(t *testing.T) {
 		name     string
 		fixture  string
 		pkg      string // relative to the module root; empty means "."
+		wantLog  string // a line the log must hold, when set
 		args     []string
 		want     []string
 		wantExit int
@@ -51,7 +66,7 @@ func TestUnleashEndToEnd(t *testing.T) {
 		{
 			name:    "statuses and mutant coverage threshold",
 			fixture: "basic",
-			args:    []string{"--threshold-mcover", "100"},
+			args:    []string{"--threshold-mutant-coverage", "100"},
 			want: []string{
 				"calc.go:5:7 CONDITIONALS_BOUNDARY LIVED",
 				"calc.go:5:7 CONDITIONALS_NEGATION KILLED",
@@ -82,7 +97,7 @@ func TestUnleashEndToEnd(t *testing.T) {
 		{
 			name:     "integration mode runs every package's tests",
 			fixture:  "crosspkg",
-			args:     []string{"--coverpkg", "./...", "--integration"},
+			args:     []string{"--integration"},
 			want:     []string{"inner/inner.go:5:11 ARITHMETIC_BASE KILLED"},
 			wantExit: 0,
 		},
@@ -113,6 +128,54 @@ func TestUnleashEndToEnd(t *testing.T) {
 			wantExit: 19,
 		},
 		{
+			name:    "schemata judges the mutants as go test does",
+			fixture: "basic",
+			args:    []string{"--schemata", "--threshold-mcover", "100"},
+			want: []string{
+				"calc.go:5:7 CONDITIONALS_BOUNDARY LIVED",
+				"calc.go:5:7 CONDITIONALS_NEGATION KILLED",
+				"calc.go:14:11 ARITHMETIC_BASE NOT COVERED",
+				"calc.go:19:11 ARITHMETIC_BASE SKIPPED",
+				// The binary runs in the package's directory, so testdata is there.
+				"greet/greet.go:8:11 CONDITIONALS_NEGATION KILLED",
+				"greet/greet.go:9:5 REMOVE_SELF_ASSIGNMENTS KILLED",
+			},
+			wantLog:  "Schemata: 4 mutant(s) ran against the schema build, 0 fell back to one build each",
+			wantExit: 11,
+		},
+		{
+			name:     "schemata runs the dependent packages' binaries with cross-package",
+			fixture:  "crosspkg",
+			args:     []string{"--schemata", "--coverpkg", "./...", "--cross-package", "--threshold-efficacy", "100"},
+			want:     []string{"inner/inner.go:5:11 ARITHMETIC_BASE KILLED"},
+			wantLog:  "Schemata: 1 mutant(s) ran against the schema build, 0 fell back to one build each",
+			wantExit: 0,
+		},
+		{
+			name:     "schemata has no effect in integration mode",
+			fixture:  "crosspkg",
+			args:     []string{"--schemata", "--coverpkg", "./...", "--integration"},
+			want:     []string{"inner/inner.go:5:11 ARITHMETIC_BASE KILLED"},
+			wantLog:  "schemata has no effect in integration mode",
+			wantExit: 0,
+		},
+		{
+			name:     "schemata builds nothing in a dry run",
+			fixture:  "crosspkg",
+			args:     []string{"--schemata", "--coverpkg", "./...", "--dry-run"},
+			want:     []string{"inner/inner.go:5:11 ARITHMETIC_BASE RUNNABLE"},
+			wantLog:  "schemata has no effect in a dry run: nothing is built",
+			wantExit: 0,
+		},
+		{
+			name:     "a schema binary runs past its timeout",
+			fixture:  "timeout",
+			args:     []string{"--schemata", "--timeout-coefficient", "1", "--conditionals-negation=false", "--fail-on", "timed-out"},
+			want:     []string{"drain.go:6:4 INCREMENT_DECREMENT RUN TIMED OUT"},
+			wantLog:  "Schemata: 1 mutant(s) ran against the schema build, 0 fell back to one build each",
+			wantExit: 19,
+		},
+		{
 			name:     "a kill that does not repeat is booked without confirm-kills",
 			fixture:  "flaky",
 			want:     []string{"flaky.go:4:35 ARITHMETIC_BASE KILLED", "flaky.go:7:35 ARITHMETIC_BASE KILLED"},
@@ -121,9 +184,38 @@ func TestUnleashEndToEnd(t *testing.T) {
 		{
 			name:     "confirm-kills reports a kill that does not repeat as flaky",
 			fixture:  "flaky",
-			args:     []string{"--confirm-kills", "2", "--fail-on", "flaky"},
+			args:     []string{"--confirm-kills", "2"},
 			want:     []string{"flaky.go:4:35 ARITHMETIC_BASE FLAKY", "flaky.go:7:35 ARITHMETIC_BASE KILLED"},
 			wantExit: 12,
+		},
+		{
+			name:     "an empty fail-on lets a flaky mutant pass",
+			fixture:  "flaky",
+			args:     []string{"--confirm-kills", "2", "--fail-on="},
+			want:     []string{"flaky.go:4:35 ARITHMETIC_BASE FLAKY", "flaky.go:7:35 ARITHMETIC_BASE KILLED"},
+			wantExit: 0,
+		},
+		{
+			name:     "detect-equivalent leaves the mutants that change no code out of efficacy",
+			fixture:  "equivalent",
+			args:     []string{"--detect-equivalent"},
+			want:     equivalentStatuses,
+			wantLog:  "Killed: 0, Lived: 5, Not covered: 0",
+			wantExit: 0,
+		},
+		{
+			name:     "detect-equivalent checks the mutants of a schema build",
+			fixture:  "equivalent",
+			args:     []string{"--detect-equivalent", "--schemata"},
+			want:     equivalentStatuses,
+			wantExit: 0,
+		},
+		{
+			name:     "a selected mutant that is equivalent is no kill",
+			fixture:  "equivalent",
+			args:     []string{"--detect-equivalent", "--mutant", "scale.go:Same:ARITHMETIC_BASE#1"},
+			want:     []string{"scale.go:5:11 ARITHMETIC_BASE EQUIVALENT"},
+			wantExit: 22,
 		},
 	}
 
@@ -141,7 +233,7 @@ func TestUnleashEndToEnd(t *testing.T) {
 			cmd := exec.Command(gremlinsBin, append(args, pkg)...) //nolint:gosec // the binary this test built
 			cmd.Dir = mod
 			// The flaky fixture's test fails only until this file exists.
-			cmd.Env = append(os.Environ(), "FLAKY_MARKER="+filepath.Join(t.TempDir(), "failed-once"))
+			cmd.Env = append(fixtureEnv(), "FLAKY_MARKER="+filepath.Join(t.TempDir(), "failed-once"))
 			var log bytes.Buffer
 			cmd.Stdout = &log
 			cmd.Stderr = &log
@@ -152,6 +244,9 @@ func TestUnleashEndToEnd(t *testing.T) {
 				exit = exitErr.ExitCode()
 			} else if err != nil {
 				t.Fatalf("running gremlins: %v", err)
+			}
+			if tc.wantLog != "" && !strings.Contains(log.String(), tc.wantLog) {
+				t.Errorf("log lacks %q:\n%s", tc.wantLog, log.String())
 			}
 			if exit != tc.wantExit {
 				t.Errorf("exit code %d, want %d\n%s", exit, tc.wantExit, log.String())
@@ -166,6 +261,258 @@ func TestUnleashEndToEnd(t *testing.T) {
 
 			assertSameTree(t, filepath.Join("testdata", tc.fixture), mod)
 		})
+	}
+}
+
+// TestFailOnWithoutTheFlag checks the exit code when --fail-on isn't passed: an
+// ERRORED mutant fails the run, and an empty list in the configuration lets a
+// FLAKY one pass.
+func TestFailOnWithoutTheFlag(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds gremlins and runs it on fixture modules")
+	}
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, fixture, config, status string
+		args                          []string
+		wantExit                      int
+	}{
+		{name: "the default", fixture: "every", args: []string{"--schemata"}, status: " ERRORED", wantExit: 12},
+		{
+			name: "an empty list in the configuration", fixture: "flaky", args: []string{"--confirm-kills", "2"},
+			config: "unleash:\n  fail-on: \"\"\n", status: " FLAKY", wantExit: 0,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			config := filepath.Join(dir, "gremlins.yaml")
+			if err := os.WriteFile(config, []byte(tc.config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out := filepath.Join(dir, "results.json")
+			args := append([]string{"unleash", "--workers", "2", "--config", config, "--output", out}, tc.args...)
+			cmd := exec.Command(gremlinsBin, append(args, ".")...) //nolint:gosec // the binary this test built
+			cmd.Dir = copyFixture(t, tc.fixture)
+			cmd.Env = append(fixtureEnv(), "FLAKY_MARKER="+filepath.Join(dir, "failed-once"))
+			log, _ := cmd.CombinedOutput()
+
+			if exit := cmd.ProcessState.ExitCode(); exit != tc.wantExit {
+				t.Errorf("exit code %d, want %d\n%s", exit, tc.wantExit, log)
+			}
+			if got := mutantStatuses(t, out); !slices.ContainsFunc(got, func(m string) bool { return strings.HasSuffix(m, tc.status) }) {
+				t.Errorf("no mutant is%s: %q", tc.status, got)
+			}
+		})
+	}
+}
+
+// With coverage on, the go command builds the original of an overlaid file, and
+// every mutant would live. GOFLAGS can turn it on for the runs of the mutants.
+func TestUnleashWithCoverageInGOFLAGS(t *testing.T) {
+	want := []string{"greet.go:8:11 CONDITIONALS_NEGATION KILLED", "greet.go:9:5 REMOVE_SELF_ASSIGNMENTS KILLED"}
+	for name, goflags := range map[string]string{
+		"cover":        "-cover",
+		"covermode":    "-covermode=atomic",
+		"coverpkg":     "-coverpkg=./...",
+		"coverprofile": "-coverprofile=" + filepath.Join(t.TempDir(), "cover.out"),
+	} {
+		for _, runner := range []string{"--schemata=false", "--schemata"} {
+			t.Run(name+runner, func(t *testing.T) {
+				t.Parallel()
+				out := filepath.Join(t.TempDir(), "results.json")
+				cmd := exec.Command(gremlinsBin, "unleash", "--workers", "2", "--output", out, runner, "./greet") //nolint:gosec // the binary this test built
+				cmd.Dir = copyFixture(t, "basic")
+				cmd.Env = append(fixtureEnv(), "GOFLAGS="+goflags)
+				log, err := cmd.CombinedOutput()
+				if err != nil {
+					t.Fatalf("running gremlins: %v\n%s", err, log)
+				}
+				// A schema build that fails leaves its mutants to the other runner.
+				if runner == "--schemata" && !strings.Contains(string(log), "2 mutants placed, 0 netted") {
+					t.Errorf("the schema build doesn't hold both mutants:\n%s", log)
+				}
+				got := mutantStatuses(t, out)
+				slices.Sort(got)
+				if !slices.Equal(got, want) {
+					t.Errorf("mutants:\n got %q\nwant %q", got, want)
+				}
+			})
+		}
+	}
+}
+
+// Both runners leave out the tests that GOFLAGS leaves out, here the only one
+// that kills the mutant, and run the one that its -tags brings in.
+func TestUnleashWithTestFlagsInGOFLAGS(t *testing.T) {
+	for goflags, status := range map[string]string{
+		"":                    "KILLED",
+		"-short":              "LIVED",
+		"-skip=TestSlow":      "LIVED",
+		"-short -tags=tagged": "KILLED",
+	} {
+		for _, runner := range []string{"--schemata=false", "--schemata"} {
+			t.Run(goflags+runner, func(t *testing.T) {
+				t.Parallel()
+				out := filepath.Join(t.TempDir(), "results.json")
+				cmd := exec.Command(gremlinsBin, "unleash", "--output", out, runner, ".") //nolint:gosec // the binary this test built
+				cmd.Dir = copyFixture(t, "testflags")
+				cmd.Env = append(fixtureEnv(), "GOFLAGS="+goflags)
+				log, err := cmd.CombinedOutput()
+				if err != nil {
+					t.Fatalf("running gremlins: %v\n%s", err, log)
+				}
+				if runner == "--schemata" && !strings.Contains(string(log), "1 mutant(s) ran against the schema build") {
+					t.Errorf("the mutant didn't run against the schema build:\n%s", log)
+				}
+				if got, want := mutantStatuses(t, out), []string{"sum.go:5:11 ARITHMETIC_BASE " + status}; !slices.Equal(got, want) {
+					t.Errorf("mutants:\n got %q\nwant %q", got, want)
+				}
+			})
+		}
+	}
+}
+
+func TestDetectEquivalentWithCoverageInGOFLAGS(t *testing.T) {
+	t.Parallel()
+	out := filepath.Join(t.TempDir(), "results.json")
+	cmd := exec.Command(gremlinsBin, "unleash", "--workers", "2", "--output", out, "--detect-equivalent", ".") //nolint:gosec // the binary this test built
+	cmd.Dir = copyFixture(t, "equivalent")
+	cmd.Env = append(fixtureEnv(), "GOFLAGS=-cover")
+	if log, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("running gremlins: %v\n%s", err, log)
+	}
+	got := mutantStatuses(t, out)
+	slices.Sort(got)
+	if !slices.Equal(got, slices.Sorted(slices.Values(equivalentStatuses))) {
+		t.Errorf("mutants:\n got %q\nwant %q", got, equivalentStatuses)
+	}
+}
+
+// TestSchemataMatchesTheDefaultRunner runs a fixture with a site for every
+// mutator through both runners and wants the same status at every position,
+// but for the mutants a schemata run never reaches.
+func TestSchemataMatchesTheDefaultRunner(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds gremlins and runs it on a fixture module")
+	}
+	t.Parallel()
+	run := func(extra ...string) ([]string, string) {
+		mod := copyFixture(t, "every")
+		out := filepath.Join(t.TempDir(), "results.json")
+		args := append([]string{"unleash", "--workers", "2", "--test-selection", "--output", out, "--invert-bitwise", "--invert-loop-control", "--remove-defer",
+			// The fixture has a mutant that --schemata reports as ERRORED.
+			"--fail-on="}, extra...)
+		cmd := exec.Command(gremlinsBin, append(args, ".")...) //nolint:gosec // the binary this test built
+		cmd.Dir = mod
+		cmd.Env = fixtureEnv()
+		var log bytes.Buffer
+		cmd.Stdout = &log
+		cmd.Stderr = &log
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("running gremlins %q: %v\n%s", extra, err, log.String())
+		}
+		got := mutantStatuses(t, out)
+		slices.Sort(got)
+
+		return got, log.String()
+	}
+	want, _ := run()
+	got, log := run("--schemata")
+
+	// Package unreached's tests don't run its mutants' code in the schema
+	// build, so --schemata says so; every other status is the same.
+	reached := slices.Clone(want)
+	for i, m := range want {
+		if strings.HasPrefix(m, "unreached/") {
+			reached[i] = strings.NewReplacer(" LIVED", " NOT COVERED", " KILLED", " ERRORED").Replace(m)
+		}
+	}
+	slices.Sort(reached)
+	for _, status := range []string{" LIVED", " KILLED"} {
+		if !slices.ContainsFunc(want, func(m string) bool { return strings.HasPrefix(m, "unreached/") && strings.HasSuffix(m, status) }) {
+			t.Errorf("no mutant of unreached is%s with the per-mutant runner: %q", status, want)
+		}
+	}
+	if !slices.Equal(got, reached) {
+		t.Errorf("--schemata judged\n%q\nwant\n%q", got, reached)
+	}
+	for _, mt := range mutator.Types {
+		if !slices.ContainsFunc(want, func(m string) bool { return strings.Contains(m, " "+mt.String()+" ") }) {
+			t.Errorf("the fixture has no %s mutant: %q", mt, want)
+		}
+	}
+	for _, status := range []string{" KILLED", " LIVED", " NOT COVERED", " NOT VIABLE", " RUN TIMED OUT"} {
+		if !slices.ContainsFunc(want, func(m string) bool { return strings.HasSuffix(m, status) }) {
+			t.Errorf("no mutant is%s: %q", status, want)
+		}
+	}
+	// Package red's null run fails against the schema build, though each of
+	// its two mutants selects only one test: both run on the default runner. So
+	// does each mutant that doesn't compile.
+	tested, fellBack := len(want)-2, 2
+	for _, m := range want {
+		if strings.HasSuffix(m, " NOT COVERED") {
+			tested--
+		}
+		if strings.HasSuffix(m, " NOT VIABLE") {
+			tested--
+			fellBack++
+		}
+		// REMOVE_DEFER has no schemata form, so its mutants fall back too.
+		if strings.Contains(m, " REMOVE_DEFER ") {
+			tested--
+			fellBack++
+		}
+	}
+	if line := fmt.Sprintf("Schemata: %d mutant(s) ran against the schema build, %d fell back", tested, fellBack); !strings.Contains(log, line) {
+		t.Errorf("log lacks %q:\n%s", line, log)
+	}
+}
+
+// fixtureToolchainVar names a Go toolchain, such as go1.26.12, to test the
+// fixture modules with. Gremlins itself is still built with the toolchain
+// running these tests. CI sets it to the previous Go release.
+const fixtureToolchainVar = "E2E_FIXTURE_GOTOOLCHAIN"
+
+// fixtureEnv is the environment gremlins runs in on a fixture module.
+func fixtureEnv() []string {
+	env := os.Environ()
+	if tc := os.Getenv(fixtureToolchainVar); tc != "" {
+		env = append(env, "GOTOOLCHAIN="+tc)
+	}
+
+	return env
+}
+
+// TestFixtureToolchain fails if the toolchain asked for is not the one the
+// fixtures get, so the CI job for it can't pass on another.
+func TestFixtureToolchain(t *testing.T) {
+	want := os.Getenv(fixtureToolchainVar)
+	if want == "" {
+		t.Skip(fixtureToolchainVar + " is not set")
+	}
+	t.Parallel()
+	mods, err := filepath.Glob(filepath.Join("testdata", "*", "go.mod"))
+	if err != nil || len(mods) == 0 {
+		t.Fatalf("no fixture modules: %v", err)
+	}
+	for _, mod := range mods {
+		fixture := filepath.Base(filepath.Dir(mod))
+		cmd := exec.Command("go", "env", "GOVERSION")
+		cmd.Dir = copyFixture(t, fixture)
+		cmd.Env = fixtureEnv()
+		// Not CombinedOutput: go reports a toolchain download on stderr.
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("go env in %s: %v\n%s", fixture, err, stderr.String())
+		}
+		if got := strings.TrimSpace(string(out)); got != want {
+			t.Errorf("fixture %s is tested with %s, want %s", fixture, got, want)
+		}
 	}
 }
 

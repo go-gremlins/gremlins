@@ -76,9 +76,9 @@ func TestSpanMutationsFindEveryDefer(t *testing.T) {
 		if span.text != "" {
 			t.Errorf("span %d: want empty replacement, got %q", i, span.text)
 		}
-		if span.start != defers[i].Defer || span.end != defers[i].Call.Pos() {
-			t.Errorf("span %d: want %d..%d (defer keyword to call), got %d..%d",
-				i, defers[i].Defer, defers[i].Call.Pos(), span.start, span.end)
+		if span.start != defers[i].Defer || span.end != defers[i].Defer+token.Pos(len(token.DEFER.String())) {
+			t.Errorf("span %d: want %d..%d (the defer keyword), got %d..%d",
+				i, defers[i].Defer, defers[i].Defer+token.Pos(len(token.DEFER.String())), span.start, span.end)
 		}
 	}
 }

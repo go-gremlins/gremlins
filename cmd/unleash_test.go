@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"go/token"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -48,25 +49,9 @@ import (
 	"github.com/go-gremlins/gremlins/internal/report"
 )
 
-func TestUnleash(t *testing.T) {
-	c, err := newUnleashCmd(context.Background())
-	if err != nil {
-		t.Fatal("newUnleashCmd should no fail")
-	}
-	cmd := c.cmd
-
-	if cmd.Name() != "unleash" {
-		t.Errorf("expected 'unleash', got %q", cmd.Name())
-	}
-
-	flags := cmd.Flags()
-
-	testCases := []struct {
-		name      string
-		shorthand string
-		flagType  string
-		defValue  string
-	}{
+// unleashFlagCases is each flag unleash registers, with its type and default.
+func unleashFlagCases() []unleashFlagCase {
+	return []unleashFlagCase{
 		{
 			name:     "arithmetic-base",
 			flagType: "bool",
@@ -123,6 +108,11 @@ func TestUnleash(t *testing.T) {
 			defValue: "false",
 		},
 		{
+			name:     "detect-equivalent",
+			flagType: "bool",
+			defValue: "false",
+		},
+		{
 			name:      "diff",
 			shorthand: "D",
 			flagType:  "string",
@@ -135,6 +125,11 @@ func TestUnleash(t *testing.T) {
 			defValue:  "false",
 		},
 		{
+			name:     "exclude-calls",
+			flagType: "stringArray",
+			defValue: "[]",
+		},
+		{
 			name:     "mutant",
 			flagType: "string",
 			defValue: "",
@@ -143,6 +138,11 @@ func TestUnleash(t *testing.T) {
 			name:     "increment-decrement",
 			flagType: "bool",
 			defValue: "true",
+		},
+		{
+			name:     "fail-on",
+			flagType: "string",
+			defValue: "errored,flaky",
 		},
 		{
 			name:      "integration",
@@ -158,10 +158,10 @@ func TestUnleash(t *testing.T) {
 		{
 			name:     "invert-bitwise",
 			flagType: "bool",
-			defValue: "false",
+			defValue: "true",
 		},
 		{
-			name:     "invert-bwassign",
+			name:     "invert-bitwise-assignments",
 			flagType: "bool",
 			defValue: "true",
 		},
@@ -172,19 +172,14 @@ func TestUnleash(t *testing.T) {
 			defValue: "true",
 		},
 		{
-			name:     "invert-loopctrl",
+			name:     "invert-loop-control",
 			flagType: "bool",
-			defValue: "false",
+			defValue: "true",
 		},
 		{
 			name:     "invert-negatives",
 			flagType: "bool",
 			defValue: "true",
-		},
-		{
-			name:     "map-workers",
-			flagType: "int",
-			defValue: "0",
 		},
 		{
 			name:      "output",
@@ -196,6 +191,11 @@ func TestUnleash(t *testing.T) {
 			name:     "remove-self-assignments",
 			flagType: "bool",
 			defValue: "true",
+		},
+		{
+			name:     "shard",
+			flagType: "string",
+			defValue: "",
 		},
 		{
 			name:     "retry-timed-out",
@@ -214,12 +214,27 @@ func TestUnleash(t *testing.T) {
 			defValue: "0",
 		},
 		{
+			name:     "test-map-dir",
+			flagType: "string",
+			defValue: "",
+		},
+		{
+			name:     "test-map-workers",
+			flagType: "int",
+			defValue: "0",
+		},
+		{
 			name:     "threshold-efficacy",
 			flagType: "float64",
 			defValue: "0",
 		},
 		{
-			name:     "threshold-mcover",
+			name:     "threshold-min-mutants",
+			flagType: "int",
+			defValue: "0",
+		},
+		{
+			name:     "threshold-mutant-coverage",
 			flagType: "float64",
 			defValue: "0",
 		},
@@ -249,11 +264,40 @@ func TestUnleash(t *testing.T) {
 			defValue: "2m0s",
 		},
 		{
+			name:     "schemata-build-timeout",
+			flagType: "duration",
+			defValue: "0s",
+		},
+		{
 			name:     "workers",
 			flagType: "int",
 			defValue: "0",
 		},
 	}
+}
+
+// unleashFlagCase is one flag TestUnleash checks.
+type unleashFlagCase struct {
+	name      string
+	shorthand string
+	flagType  string
+	defValue  string
+}
+
+func TestUnleash(t *testing.T) {
+	c, err := newUnleashCmd(context.Background())
+	if err != nil {
+		t.Fatal("newUnleashCmd should no fail")
+	}
+	cmd := c.cmd
+
+	if cmd.Name() != "unleash" {
+		t.Errorf("expected 'unleash', got %q", cmd.Name())
+	}
+
+	flags := cmd.Flags()
+
+	testCases := unleashFlagCases()
 
 	for _, tc := range testCases {
 		tc := tc
@@ -287,7 +331,7 @@ func TestUnleash(t *testing.T) {
 		if mtf.Value.Type() != "bool" {
 			t.Errorf("expected %q to be a %q, got %q", s, "bool", mtf.Value.Type())
 		}
-		wantDef := fmt.Sprintf("%v", configuration.IsDefaultEnabled(mt))
+		wantDef := fmt.Sprintf("%v", mt.EnabledByDefault())
 		if mtf.DefValue != wantDef {
 			t.Errorf("expected %q have default %q, got %q", s, wantDef, mtf.DefValue)
 		}
@@ -341,14 +385,14 @@ func TestUnleashLogsToStderrWhenTheReportGoesToStdout(t *testing.T) {
 	}
 }
 
-func TestUnleashWarnsOfADiffWithoutFailOn(t *testing.T) {
+func TestUnleashWarnsOfADiffWithAnEmptyFailOn(t *testing.T) {
 	for name, tc := range map[string]struct {
 		diff, failOn string
 		want         int
 	}{
-		"diff_without_fail_on": {diff: "main", want: 1},
-		"diff_with_fail_on":    {diff: "main", failOn: "timed-out"},
-		"no_diff":              {},
+		"diff_with_an_empty_fail_on": {diff: "main", want: 1},
+		"diff_with_fail_on":          {diff: "main", failOn: "timed-out"},
+		"no_diff":                    {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			viper.Set(configuration.UnleashDiffRef, tc.diff)
@@ -361,7 +405,7 @@ func TestUnleashWarnsOfADiffWithoutFailOn(t *testing.T) {
 			// Not a module, so the run stops right after its checks.
 			_ = runUnleash(context.Background())(nil, []string{t.TempDir()})
 
-			if said := strings.Count(out.String(), "--diff without --fail-on"); said != tc.want {
+			if said := strings.Count(out.String(), "--diff with an empty --fail-on"); said != tc.want {
 				t.Errorf("warned %d times, want %d:\n%s", said, tc.want, out.String())
 			}
 		})
@@ -374,7 +418,7 @@ func TestUnleashFlagsPropagateToConfiguration(t *testing.T) {
 		t.Fatal("newUnleashCmd should not fail")
 	}
 	c.cmd.RunE = func(_ *cobra.Command, _ []string) error { return nil }
-	c.cmd.SetArgs([]string{"--threshold-efficacy", "50", "--threshold-mcover", "25", "--workers", "4", "--timeout-min", "90s", "--cross-package"})
+	c.cmd.SetArgs([]string{"--threshold-efficacy", "50", "--threshold-mutant-coverage", "25", "--workers", "4", "--timeout-min", "90s", "--cross-package"})
 	if err := c.cmd.Execute(); err != nil {
 		t.Fatal("Execute should not fail")
 	}
@@ -463,9 +507,28 @@ func TestUnleashRejectsAnUnknownFailOnValue(t *testing.T) {
 	viper.Set(configuration.UnleashFailOnKey, "errored,lived")
 	defer viper.Reset()
 
-	err := runUnleash(context.Background())(nil, nil)
+	err := runUnleash(context.Background())(nil, []string{t.TempDir()})
 	if err == nil || !strings.Contains(err.Error(), "fail-on") {
 		t.Errorf("expected a fail-on error, got %v", err)
+	}
+}
+
+// A filter that means nothing stops the run, naming the setting to correct.
+func TestUnleashRejectsUnknownStatusLetters(t *testing.T) {
+	tests := map[string]struct{ key, value, want string }{
+		"output-statuses":      {key: configuration.UnleashOutputStatusesKey, value: "lz", want: "--output-statuses: "},
+		"output-diff-statuses": {key: configuration.UnleashOutputDiffStatusesKey, value: "lc", want: "--output-diff-statuses: "},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			defer viper.Reset()
+			viper.Set(tt.key, tt.value)
+
+			err := runUnleash(context.Background())(nil, []string{t.TempDir()})
+			if err == nil || !strings.HasPrefix(err.Error(), tt.want) {
+				t.Errorf("want an error starting with %q, got %v", tt.want, err)
+			}
+		})
 	}
 }
 
@@ -473,9 +536,28 @@ func TestUnleashRejectsANegativeConfirmKills(t *testing.T) {
 	viper.Set(configuration.UnleashConfirmKillsKey, -1)
 	defer viper.Reset()
 
-	err := runUnleash(context.Background())(nil, nil)
+	err := runUnleash(context.Background())(nil, []string{t.TempDir()})
 	if err == nil || !strings.Contains(err.Error(), "confirm-kills") {
 		t.Errorf("expected a confirm-kills error, got %v", err)
+	}
+}
+
+func TestUnleashRejectsANegativeWorkersOrTestCPU(t *testing.T) {
+	for name, tc := range map[string]struct {
+		key, want string
+	}{
+		"workers":  {key: configuration.UnleashWorkersKey, want: "--workers"},
+		"test-cpu": {key: configuration.UnleashTestCPUKey, want: "--test-cpu"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			viper.Set(tc.key, -1)
+			defer viper.Reset()
+
+			err := runUnleash(context.Background())(nil, []string{t.TempDir()})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("expected a %s error, got %v", tc.want, err)
+			}
+		})
 	}
 }
 
@@ -539,6 +621,16 @@ func TestUnleashRejectsACompileAllowanceWithoutAUnit(t *testing.T) {
 	err := runUnleash(context.Background())(nil, []string{t.TempDir()})
 	if err == nil || !strings.Contains(err.Error(), "compile-allowance") {
 		t.Errorf("expected a compile-allowance error, got %v", err)
+	}
+}
+
+func TestUnleashRejectsASchemataBuildTimeoutWithoutAUnit(t *testing.T) {
+	viper.Set(configuration.UnleashSchemataBuildTimeoutKey, 30)
+	defer viper.Reset()
+
+	err := runUnleash(context.Background())(nil, []string{t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "schemata-build-timeout") {
+		t.Errorf("expected a schemata-build-timeout error, got %v", err)
 	}
 }
 
@@ -667,7 +759,7 @@ func TestDiffPackages(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if diff := cmp.Diff(tc.want, diffPackages(tc.mod, tc.diff, graph)); diff != "" {
+			if diff := cmp.Diff(tc.want, diffPackages(tc.mod, tc.diff.ChangedGoFiles(), graph)); diff != "" {
 				t.Errorf("diffPackages mismatch (-want +got):\n%s", diff)
 			}
 		})
@@ -924,6 +1016,52 @@ func TestRunTestsTheModulesMutants(t *testing.T) {
 	}
 }
 
+// The flag reaches the engine: the logged sum is SKIPPED, the returned one tested.
+func TestExcludeCallsSkipsMutantsInTheRun(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod":       "module example.com/calc\n\ngo 1.21\n",
+		"calc.go":      "package calc\n\nimport \"log\"\n\nfunc Add(a, b int) int {\n\tlog.Println(a + b)\n\n\treturn a + b\n}\n",
+		"calc_test.go": "package calc\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(1, 2) != 3 {\n\t\tt.Fatal(\"Add\")\n\t}\n}\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(root)
+	c, err := newUnleashCmd(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer viper.Reset()
+	if err := c.cmd.ParseFlags([]string{"--workers", "1", "--exclude-calls", "fmt.*,log.*"}); err != nil {
+		t.Fatal(err)
+	}
+	mod, err := gomodule.Init(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	results, err := run(context.Background(), mod, t.TempDir(), mutantSelection{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := map[int]mutator.Status{}
+	for _, m := range results.Mutants {
+		got[m.Position().Line] = m.Status()
+	}
+	if diff := cmp.Diff(map[int]mutator.Status{6: mutator.Skipped, 8: mutator.Killed}, got); diff != "" {
+		t.Errorf("statuses by line mismatch (-want +got):\n%s", diff)
+	}
+
+	viper.Set(configuration.UnleashExcludeCalls, []string{"log"})
+	if _, err := run(context.Background(), mod, t.TempDir(), mutantSelection{}); err == nil || !strings.Contains(err.Error(), "exclude-calls") {
+		t.Errorf("want an exclude-calls error, got %v", err)
+	}
+}
+
 func TestUnleashTakesSeveralTargets(t *testing.T) {
 	c, err := newUnleashCmd(context.Background())
 	if err != nil {
@@ -965,7 +1103,7 @@ func TestUnleashRejectsAPackageThresholdThatMatchesNoPackage(t *testing.T) {
 }
 
 // flagOnlyKeys are bound to a flag on purpose without a config file key.
-var flagOnlyKeys = []string{configuration.UnleashMutantKey}
+var flagOnlyKeys = []string{configuration.UnleashMutantKey, configuration.UnleashShardKey}
 
 // A setting that has a flag must be accepted in a config file too, unless it
 // is one of flagOnlyKeys.
@@ -1107,7 +1245,7 @@ func TestTestMapCacheDir(t *testing.T) {
 
 	t.Run("the configured cache directory", func(t *testing.T) {
 		dir := t.TempDir()
-		viper.Set(configuration.GremlinsCacheDirKey, dir)
+		viper.Set(configuration.UnleashTestMapDirKey, dir)
 		defer viper.Reset()
 
 		got, err := testMapCacheDir()
@@ -1119,7 +1257,7 @@ func TestTestMapCacheDir(t *testing.T) {
 	t.Run("a relative cache directory is made absolute", func(t *testing.T) {
 		root := t.TempDir()
 		t.Chdir(root)
-		viper.Set(configuration.GremlinsCacheDirKey, "cache")
+		viper.Set(configuration.UnleashTestMapDirKey, "cache")
 		defer viper.Reset()
 
 		got, err := testMapCacheDir()
@@ -1154,7 +1292,7 @@ func TestRunCreatesTheTestMapCacheDirBeforeTheTests(t *testing.T) {
 		}
 	}
 	t.Chdir(root)
-	viper.Set(configuration.GremlinsCacheDirKey, cache)
+	viper.Set(configuration.UnleashTestMapDirKey, cache)
 	viper.Set(configuration.UnleashWorkersKey, 1)
 	viper.Set(configuration.MutantTypeEnabledKey(mutator.ArithmeticBase), true)
 	defer viper.Reset()
@@ -1209,6 +1347,54 @@ func TestUnleashHelpListsTheExitCodes(t *testing.T) {
 	}
 }
 
+func TestUnleashWritesCIOutputInTheCallingDirectory(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go tool")
+	}
+	dir := filepath.Join(rerunModule(t), "other")
+	t.Chdir(dir)
+	viper.Set(configuration.UnleashCIOutputKey, "ci.out")
+	viper.Set(configuration.MutantTypeEnabledKey(mutator.ConditionalsNegation), true)
+	defer viper.Reset()
+
+	if err := runUnleash(context.Background())(nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	data, err := fs.ReadFile(os.DirFS(dir), "ci.out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "mutants-total=") {
+		t.Errorf("want the mutant count in ci.out, got %s", data)
+	}
+}
+
+// --ci-output resolves a relative path the same way as --output, so the two
+// agree on a path with .. or a trailing separator.
+func TestUnleashResolvesCIOutputLikeOutput(t *testing.T) {
+	defer viper.Reset()
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	for _, path := range []string{filepath.FromSlash("sub/../out.txt"), filepath.FromSlash("out.txt/")} {
+		viper.Set(configuration.UnleashOutputKey, path)
+		viper.Set(configuration.UnleashCIOutputKey, path)
+		if err := clearOutput(); err != nil {
+			t.Fatal(err)
+		}
+		if err := resolveCIOutput(); err != nil {
+			t.Fatal(err)
+		}
+		want := filepath.Join(dir, "out.txt")
+		if got := configuration.Get[string](configuration.UnleashOutputKey); got != want {
+			t.Errorf("--output %s: want %s, got %s", path, want, got)
+		}
+		if got := configuration.Get[string](configuration.UnleashCIOutputKey); got != want {
+			t.Errorf("--ci-output %s: want %s, got %s", path, want, got)
+		}
+	}
+}
+
 // A run that fails before it reports removes the report an earlier run left,
 // so a stale "pass": true cannot outlive it.
 func TestUnleashRemovesAStaleReportBeforeItRuns(t *testing.T) {
@@ -1231,6 +1417,41 @@ func TestUnleashRemovesAStaleReportBeforeItRuns(t *testing.T) {
 	// The coverage run changes directory, so the path is made absolute first.
 	if got := configuration.Get[string](configuration.UnleashOutputKey); got != filepath.Join(dir, "report.json") {
 		t.Errorf("want --output resolved to %s, got %s", filepath.Join(dir, "report.json"), got)
+	}
+}
+
+// A setting the run refuses is a failure like any other: the old report goes.
+func TestUnleashRemovesAStaleReportOnAnInvalidSetting(t *testing.T) {
+	settings := map[string]any{
+		configuration.UnleashTimeoutMinKey:           "soon",
+		configuration.UnleashCompileAllowanceKey:     "soon",
+		configuration.UnleashSchemataBuildTimeoutKey: "soon",
+		configuration.UnleashFailOnKey:               "lived",
+		configuration.UnleashConfirmKillsKey:         -1,
+		configuration.UnleashWorkersKey:              -1,
+		configuration.UnleashTestCPUKey:              -1,
+		configuration.UnleashTestMemoryLimitKey:      "lots",
+		configuration.UnleashOutputStatusesKey:       "lz",
+		configuration.UnleashOutputDiffStatusesKey:   "lc",
+	}
+	for key, value := range settings {
+		t.Run(key, func(t *testing.T) {
+			defer viper.Reset()
+			output := filepath.Join(t.TempDir(), "report.json")
+			if err := os.WriteFile(output, []byte(`{"verdict":{"pass":true}}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			viper.Set(configuration.UnleashOutputKey, output)
+			viper.Set(key, value)
+
+			if err := runUnleash(context.Background())(nil, []string{t.TempDir()}); err == nil || strings.Contains(err.Error(), "not in a Go module") {
+				t.Fatalf("want the run to refuse %s: %v, got %v", key, value, err)
+			}
+
+			if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("want the stale report removed, got %v", err)
+			}
+		})
 	}
 }
 
@@ -1297,6 +1518,30 @@ func TestUnleashRefusesADirectoryAsOutput(t *testing.T) {
 	}
 }
 
+// A directory given as --ci-output is refused before the run too.
+func TestUnleashRefusesADirectoryAsCIOutput(t *testing.T) {
+	defer viper.Reset()
+	dir := t.TempDir()
+	viper.Set(configuration.UnleashCIOutputKey, dir)
+
+	err := runUnleash(context.Background())(nil, []string{dir})
+	if err == nil || !strings.Contains(err.Error(), "--ci-output "+dir+" is a directory") {
+		t.Errorf("want an error saying --ci-output is a directory, got %v", err)
+	}
+}
+
+// A directory given as --coverage-profile-out is refused before the coverage run.
+func TestUnleashRefusesADirectoryAsCoverageProfileOut(t *testing.T) {
+	defer viper.Reset()
+	dir := t.TempDir()
+	viper.Set(configuration.UnleashCoverageProfileOutKey, dir)
+
+	err := runUnleash(context.Background())(nil, []string{dir})
+	if err == nil || !strings.Contains(err.Error(), "--coverage-profile-out "+dir+" is a directory") {
+		t.Errorf("want an error saying --coverage-profile-out is a directory, got %v", err)
+	}
+}
+
 // A link given as --output is written through, as before, so neither the link
 // nor what it points at is removed.
 func TestUnleashKeepsALinkGivenAsOutput(t *testing.T) {
@@ -1338,6 +1583,93 @@ func TestUnleashStopsWhenItCannotReadOutput(t *testing.T) {
 	err := clearOutput()
 	if err == nil || !strings.Contains(err.Error(), "cannot read --output") {
 		t.Errorf("want an error reading --output, got %v", err)
+	}
+}
+
+// A report in a directory that doesn't exist yet would fail only once every
+// mutant has run, so the directory is made first.
+func TestUnleashMakesTheDirectoryOfItsOutputs(t *testing.T) {
+	tests := map[string]struct {
+		resolve func() error
+		key     string
+	}{
+		"output":               {resolve: clearOutput, key: configuration.UnleashOutputKey},
+		"ci-output":            {resolve: resolveCIOutput, key: configuration.UnleashCIOutputKey},
+		"coverage-profile-out": {resolve: resolveCoverageProfileOut, key: configuration.UnleashCoverageProfileOutKey},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			defer viper.Reset()
+			dir := t.TempDir()
+			t.Chdir(dir)
+			viper.Set(tt.key, filepath.Join("new", "deep", "report"))
+
+			if err := tt.resolve(); err != nil {
+				t.Fatal(err)
+			}
+
+			if info, err := os.Stat(filepath.Join(dir, "new", "deep")); err != nil || !info.IsDir() {
+				t.Errorf("want the directory made, got %v", err)
+			}
+		})
+	}
+}
+
+// The null device exists, but on Windows the directory in its absolute path
+// cannot be made.
+func TestUnleashTakesTheNullDeviceAsCIOutput(t *testing.T) {
+	defer viper.Reset()
+	viper.Set(configuration.UnleashCIOutputKey, os.DevNull)
+
+	if err := resolveCIOutput(); err != nil {
+		t.Errorf("want %s taken, got %v", os.DevNull, err)
+	}
+}
+
+// --ci-output under a path that cannot be read stops the run.
+func TestUnleashStopsWhenItCannotReadCIOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows reports a file used as a directory as not existing")
+	}
+	defer viper.Reset()
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile("file", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	viper.Set(configuration.UnleashCIOutputKey, filepath.Join("file", "ci"))
+
+	err := resolveCIOutput()
+	if err == nil || !strings.Contains(err.Error(), "cannot read --ci-output") {
+		t.Errorf("want an error reading --ci-output, got %v", err)
+	}
+}
+
+// A directory that cannot be made stops the run before it starts.
+func TestUnleashStopsWhenItCannotMakeAnOutputDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a directory nothing can be written in")
+	}
+	tests := map[string]struct{ key, want string }{
+		"output":               {key: configuration.UnleashOutputKey, want: "cannot make the directory of --output"},
+		"ci-output":            {key: configuration.UnleashCIOutputKey, want: "cannot make the directory of --ci-output"},
+		"coverage-profile-out": {key: configuration.UnleashCoverageProfileOutKey, want: "cannot make the directory of --coverage-profile-out"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			defer viper.Reset()
+			dir := t.TempDir()
+			t.Chdir(dir)
+			if err := os.Mkdir("locked", 0o500); err != nil {
+				t.Fatal(err)
+			}
+			viper.Set(tt.key, filepath.Join("locked", "new", "report"))
+
+			err := runUnleash(context.Background())(nil, []string{dir})
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("want %q, got %v", tt.want, err)
+			}
+		})
 	}
 }
 

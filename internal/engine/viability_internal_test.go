@@ -132,6 +132,8 @@ func TestTypeViabilityKeepsTheCheckedPackageAndItsAncestors(t *testing.T) {
 		{"a/b", []string{"a", "a/b"}},
 		{"a", []string{"a", "a/b"}},
 		{"c", []string{"c"}},
+		{"a/b", []string{"a/b"}},
+		{"a", []string{"a"}},
 	} {
 		base := filepath.Base(step.pkg)
 		plus := token.Position{Filename: filepath.Join(root, step.pkg, base+".go"), Line: 4, Column: 11}
@@ -178,7 +180,7 @@ func TestOnlyAMutationThatCanFailIsChecked(t *testing.T) {
 	}{
 		{mutator.ArithmeticBase, token.ADD, true},
 		{mutator.InvertAssignments, token.ADD_ASSIGN, true},
-		{mutator.InvertLoopCtrl, token.BREAK, true},
+		{mutator.InvertLoopControl, token.BREAK, true},
 		{mutator.InvertBitwise, token.SHL, true},
 		{mutator.InvertBitwise, token.SHR, true},
 		{mutator.InvertBitwise, token.AND, false},

@@ -19,12 +19,14 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"go/ast"
 	"go/build"
 	"go/parser"
 	"go/token"
-	"io"
+	"hash"
 	"io/fs"
 	"os"
 	pathpkg "path"
@@ -40,6 +42,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/exclusion"
 	"github.com/go-gremlins/gremlins/internal/mutator"
 	"github.com/go-gremlins/gremlins/internal/report"
+	"github.com/go-gremlins/gremlins/internal/shard"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
@@ -63,14 +66,25 @@ type Engine struct {
 	mutantIDs []string
 	// viability, when set, drops the mutants the compiler would reject.
 	viability Viability
-	progress  Progress
+	// excludedCalls finds the mutants inside calls --exclude-calls names.
+	excludedCalls *callExcluder
+	progress      Progress
+	// judged, when set, is called with each mutant once it has its final status.
+	judged func(mutator.Mutator)
+	// shard is the share of the mutants the run tests.
+	shard shard.Shard
+	// tree is the hash of the module's code, which the digest covers.
+	tree string
+	// listed hashes tree and every mutant the walk found, whatever its shard.
+	listed hash.Hash
 }
 
 // CodeData is used to check if the mutant should be executed.
 type CodeData struct {
-	Cov       coverage.Profile
-	Diff      diff.Diff
-	Exclusion exclusion.Rules
+	Cov           coverage.Profile
+	Diff          diff.Diff
+	Exclusion     exclusion.Rules
+	ExcludedCalls exclusion.Calls
 }
 
 // Option for the Engine initialization.
@@ -83,15 +97,17 @@ type Option func(m Engine) Engine
 func New(mod gomodule.GoModule, codeData CodeData, jDealer ExecutorDealer, opts ...Option) Engine {
 	dir := filepath.Join(mod.Root, mod.CallingDir)
 	tags := configuration.Get[string](configuration.UnleashTagsKey)
+	types := NewTypeViability(dir, tags)
 	mut := Engine{
-		module:    mod,
-		jDealer:   jDealer,
-		codeData:  codeData,
-		fs:        os.DirFS(dir),
-		logger:    report.NewLogger(),
-		build:     buildContext(tags),
-		viability: NewTypeViability(dir, tags),
-		progress:  noProgress{},
+		module:        mod,
+		jDealer:       jDealer,
+		codeData:      codeData,
+		fs:            os.DirFS(dir),
+		logger:        report.NewLogger(),
+		build:         buildContext(tags),
+		viability:     types,
+		excludedCalls: newCallExcluder(codeData.ExcludedCalls, types),
+		progress:      noProgress{},
 	}
 	for _, opt := range opts {
 		mut = opt(mut)
@@ -132,6 +148,26 @@ func WithViability(v Viability) Option {
 func WithProgress(p Progress) Option {
 	return func(m Engine) Engine {
 		m.progress = p
+
+		return m
+	}
+}
+
+// WithJudged calls f with every mutant of the run, one at a time, as each gets
+// its final status.
+func WithJudged(f func(mutator.Mutator)) Option {
+	return func(m Engine) Engine {
+		m.judged = f
+
+		return m
+	}
+}
+
+// WithShard restricts the run to the mutants of s. tree is the hash of the
+// module's code, which the shards of a run share.
+func WithShard(s shard.Shard, tree string) Option {
+	return func(m Engine) Engine {
+		m.shard, m.tree = s, tree
 
 		return m
 	}
@@ -181,10 +217,12 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 	case w := <-walked:
 		res.DiffUnmatched, res.WalkErr = mu.diffUnmatched(w.files), w.err
 		res.DiffFiles = mu.diffFiles(w.files)
+		res.Digest = hex.EncodeToString(mu.listed.Sum(nil))
 	default: // cancelled before the walk finished
 	}
 	res.Elapsed = time.Since(start)
 	res.Module = mu.module.Name
+	res.Root = mu.module.Root
 	res.CallingDir = mu.module.CallingDir
 
 	return res
@@ -194,6 +232,8 @@ func (mu *Engine) Run(ctx context.Context) report.Results {
 // files it walked. A directory it can't read is logged and passed over; the
 // root failing is returned, since then nothing was looked at.
 func (mu *Engine) walk() (map[string]bool, error) {
+	mu.listed = sha256.New()
+	_, _ = fmt.Fprintln(mu.listed, mu.tree)
 	walked := map[string]bool{}
 	err := fs.WalkDir(mu.fs, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -212,12 +252,13 @@ func (mu *Engine) walk() (map[string]bool, error) {
 			walked[path] = true
 		}
 
-		if isGoCode && mu.module.Covers(path) && !mu.codeData.Exclusion.IsFileExcluded(path) && mu.builds(path) {
+		if isGoCode && mu.module.Covers(path) && !mu.excluded(path) && mu.builds(path) {
 			mu.runOnFile(path)
 		}
 
 		return nil
 	})
+	mu.excludedCalls.warnUnmatched()
 
 	return walked, err
 }
@@ -270,28 +311,10 @@ func (mu *Engine) diffFiles(walked map[string]bool) []report.DiffFile {
 	return files
 }
 
-// buildContext is go/build's default context (GOOS, GOARCH, cgo) plus the
-// run's comma-separated --tags.
-func buildContext(tags string) build.Context {
-	ctx := build.Default
-	ctx.BuildTags = strings.FieldsFunc(tags, func(r rune) bool { return r == ',' || r == ' ' })
-
-	return ctx
-}
-
-// builds reports whether the go command compiles path (slash-separated, in
-// the engine's fs.FS) on this platform with the run's tags. A file whose
-// header cannot be read is kept.
-func (mu *Engine) builds(path string) bool {
-	ctx := mu.build
-	ctx.JoinPath = pathpkg.Join
-	ctx.OpenFile = func(p string) (io.ReadCloser, error) { return mu.fs.Open(p) }
-	ok, err := ctx.MatchFile(pathpkg.Dir(path), pathpkg.Base(path))
-	if err != nil {
-		return true
-	}
-
-	return ok
+// excluded matches the path from the module root, so an --exclude-files rule
+// means the same whichever packages the run is given.
+func (mu *Engine) excluded(path string) bool {
+	return mu.codeData.Exclusion.IsFileExcluded(pathpkg.Join(filepath.ToSlash(mu.module.CallingDir), path))
 }
 
 func (mu *Engine) runOnFile(fileName string) {
@@ -301,22 +324,16 @@ func (mu *Engine) runOnFile(fileName string) {
 	}) {
 		return
 	}
-	src, err := mu.fs.Open(fileName)
+	src, err := fs.ReadFile(mu.fs, fileName)
 	if err != nil {
-		log.Errorf("could not open %s, skipping: %v\n", fileName, err)
+		log.Errorf("could not read %s, skipping: %v\n", fileName, err)
 
 		return
 	}
 	set := token.NewFileSet()
-	file, err := parser.ParseFile(set, fileName, src, parser.ParseComments)
-	_ = src.Close()
-	if file == nil {
-		// ParseFile returns a partial AST for recoverable syntax errors; a nil
-		// file means the source was too broken to produce anything.
-		log.Errorf("could not parse %s, skipping: %v\n", fileName, err)
-
-		return
-	}
+	// Given the source, ParseFile always returns an AST, a partial one for a
+	// file with syntax errors.
+	file, _ := parser.ParseFile(set, fileName, src, parser.ParseComments)
 
 	evaluated := append(evaluatedCases(set, file, mu.codeData.Cov), funcLitGaps(set, file, mu.codeData.Cov)...)
 	// Package-level declarations run when the package is initialised, before any of its tests.
@@ -326,6 +343,7 @@ func (mu *Engine) runOnFile(fileName string) {
 	reasons := coverageReasons(set, file, mu.codeData.Cov)
 	directives := buildDirectiveIndex(set, file)
 	ids := newMutantIDs(idPath)
+	calls := mu.excludedCalls.callsIn(file)
 
 	skip := map[ast.Node]bool{}
 	for _, scope := range declScopes(file) {
@@ -341,13 +359,13 @@ func (mu *Engine) runOnFile(fileName string) {
 				skip[b] = true
 			}
 			for _, span := range spanMutations(node) {
-				mu.findSpanMutation(fileName, set, file, span, evaluated, reasons, directives, ids)
+				mu.findSpanMutation(fileName, src, set, file, span, evaluated, reasons, directives, calls, ids)
 			}
 			n, ok := NewTokenNode(node)
 			if !ok {
 				return true
 			}
-			mu.findMutations(fileName, set, file, n, evaluated, reasons, directives, ids)
+			mu.findMutations(fileName, src, set, file, n, evaluated, reasons, directives, calls, ids)
 
 			return true
 		})
@@ -373,48 +391,7 @@ func (mu *Engine) packageTested(fileName string) bool {
 	return false
 }
 
-// typeSetExprs returns the expressions under node that denote type sets: the embedded elements of
-// an interface and the constraints of type parameters. In them `|` is a type union, never a value
-// operator, so mutating it can only produce a mutant that does not compile.
-func typeSetExprs(node ast.Node) []ast.Expr {
-	switch n := node.(type) {
-	case *ast.InterfaceType:
-		return embeddedTypes(n.Methods)
-	case *ast.FuncType:
-		return fieldTypes(n.TypeParams)
-	case *ast.TypeSpec:
-		return fieldTypes(n.TypeParams)
-	default:
-		return nil
-	}
-}
-
-// embeddedTypes skips named fields, which in an interface are methods whose signatures may hold
-// real constant expressions.
-func embeddedTypes(fields *ast.FieldList) []ast.Expr {
-	var types []ast.Expr
-	for _, f := range fields.List {
-		if len(f.Names) == 0 {
-			types = append(types, f.Type)
-		}
-	}
-
-	return types
-}
-
-func fieldTypes(fields *ast.FieldList) []ast.Expr {
-	if fields == nil {
-		return nil
-	}
-	types := make([]ast.Expr, 0, len(fields.List))
-	for _, f := range fields.List {
-		types = append(types, f.Type)
-	}
-
-	return types
-}
-
-func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.File, node *NodeToken, evaluated []span, reasons []reasonSpan, directives *directiveIndex, ids *mutantIDs) {
+func (mu *Engine) findMutations(fileName string, src []byte, set *token.FileSet, file *ast.File, node *NodeToken, evaluated []span, reasons []reasonSpan, directives *directiveIndex, calls []callArgs, ids *mutantIDs) {
 	mutantTypes, ok := MutantTypesFor(node)
 	if !ok {
 		return
@@ -429,8 +406,9 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 			continue
 		}
 		tm := NewTokenMutant(pkg, set, file, node)
+		tm.SetSource(src)
 		tm.SetType(mt)
-		mu.emit(tm, evaluated, reasons, directives, ids, func(status mutator.Status) bool {
+		mu.emit(tm, set, evaluated, reasons, directives, calls, ids, func(status mutator.Status) bool {
 			return mu.viable(status, pos, tok, mt)
 		})
 	}
@@ -439,25 +417,30 @@ func (mu *Engine) findMutations(fileName string, set *token.FileSet, file *ast.F
 // findSpanMutation sends the span mutant, when its type is enabled. Dropping
 // a defer keyword always compiles where the deferred call did, so there is
 // no viability check to ask.
-func (mu *Engine) findSpanMutation(fileName string, set *token.FileSet, file *ast.File, span spanMutation, evaluated []span, reasons []reasonSpan, directives *directiveIndex, ids *mutantIDs) {
+func (mu *Engine) findSpanMutation(fileName string, src []byte, set *token.FileSet, file *ast.File, span spanMutation, evaluated []span, reasons []reasonSpan, directives *directiveIndex, calls []callArgs, ids *mutantIDs) {
 	if !configuration.Get[bool](configuration.MutantTypeEnabledKey(span.mt)) {
 		return
 	}
 	tm := newSpanMutant(mu.pkgName(fileName), set, file, span)
-	mu.emit(tm, evaluated, reasons, directives, ids, func(mutator.Status) bool {
+	tm.SetSource(src)
+	mu.emit(tm, set, evaluated, reasons, directives, calls, ids, func(mutator.Status) bool {
 		return true
 	})
 }
 
 // emit gives tm its ID and status and sends it, unless the run selected other
-// IDs or viable rejects it.
-func (mu *Engine) emit(tm *TokenMutator, evaluated []span, reasons []reasonSpan, directives *directiveIndex, ids *mutantIDs, viable func(mutator.Status) bool) {
+// IDs, the shard holds it not, or viable rejects it.
+func (mu *Engine) emit(tm *TokenMutator, set *token.FileSet, evaluated []span, reasons []reasonSpan, directives *directiveIndex, calls []callArgs, ids *mutantIDs, viable func(mutator.Status) bool) {
 	tm.SetID(ids.next(tm.Type()))
 	tm.SetFunction(ids.decl)
 	if len(mu.mutantIDs) > 0 && !slices.Contains(mu.mutantIDs, tm.ID()) {
 		return
 	}
 	pos := tm.Position()
+	_, _ = fmt.Fprintf(mu.listed, "%s %s\n", tm.ID(), pos)
+	if !mu.shard.Holds(tm.ID()) {
+		return
+	}
 	if note, ok := directives.suppression(pos, tm.Type()); ok {
 		tm.SetStatus(mutator.Skipped)
 		tm.SetOutcome(mutator.Outcome{Reason: mutator.ReasonSuppressed, Detail: note})
@@ -471,6 +454,13 @@ func (mu *Engine) emit(tm *TokenMutator, evaluated []span, reasons []reasonSpan,
 	}
 	if !viable(tm.Status()) {
 		return
+	}
+	// Asked after viability, so that text joined in a log call lists no SKIPPED mutants.
+	if tm.Status() != mutator.Skipped {
+		if name, ok := mu.excludedCalls.excluded(set, calls, tm.Pos()); ok {
+			tm.SetStatus(mutator.Skipped)
+			tm.SetOutcome(mutator.Outcome{Reason: mutator.ReasonExcludedCall, Detail: name})
+		}
 	}
 	if tm.Status() == mutator.NotCovered {
 		tm.SetCoverageReason(coverageReason(reasons, tm.Pos()))
@@ -498,7 +488,7 @@ func (mu *Engine) viable(status mutator.Status, pos token.Position, tok token.To
 // Every other mutation swaps an operator for one defined on the same operands.
 func mayNotCompile(mt mutator.Type, tok token.Token) bool {
 	switch mt {
-	case mutator.ArithmeticBase, mutator.InvertAssignments, mutator.InvertLoopCtrl:
+	case mutator.ArithmeticBase, mutator.InvertAssignments, mutator.InvertLoopControl:
 		return true
 	case mutator.InvertBitwise:
 		return tok == token.SHL || tok == token.SHR
@@ -562,6 +552,18 @@ var _ firstRunShortener = (*MutantExecutorDealer)(nil)
 const poolName = "mutator"
 
 func (mu *Engine) executeTests(ctx context.Context) report.Results {
+	queue := mu.walkAhead()
+	newExecutor := mu.jDealer.NewExecutor
+	s, ok := mu.jDealer.(schemaDealer)
+	if ok && s.schemataOn() {
+		// The schema build needs every mutant before any of them runs.
+		all, done := queue.drain(ctx)
+		if !done {
+			return results(nil)
+		}
+		newExecutor = s.schemaExecutors(ctx, all)
+		queue = closedQueue(all)
+	}
 	pool := workerpool.Initialize(poolName)
 	pool.Start()
 
@@ -576,23 +578,22 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 	var mutants []mutator.Mutator
 	outCh := make(chan mutator.Mutator)
 	wg := &sync.WaitGroup{}
-	queue := mu.walkAhead()
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		for {
 			mut, more := queue.pop()
 			if !more {
-				break
+				return
 			}
 			ok := checkDone(ctx)
 			if !ok {
 				pool.Stop()
 
-				break
+				return
 			}
 			wg.Add(1)
-			pool.AppendExecutor(mu.jDealer.NewExecutor(mut, outCh, wg))
+			pool.AppendExecutor(newExecutor(mut, outCh, wg))
 		}
 	}()
 
@@ -608,11 +609,15 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 
 			continue
 		}
-		mu.progress.Judged(m)
-		mu.logger.Mutant(m)
+		mu.report(ctx, m)
 		mutants = append(mutants, m)
 	}
-	mu.retryAlone(ctx, timedOut)
+	mu.retryAlone(ctx, timedOut, newExecutor)
+	if ok {
+		if line := s.schemaSummary(); line != "" {
+			log.Infoln(line)
+		}
+	}
 
 	res := results(append(mutants, timedOut...))
 	res.Workers = pool.ActiveWorkers()
@@ -623,7 +628,7 @@ func (mu *Engine) executeTests(ctx context.Context) report.Results {
 // retryAlone runs each TIMED OUT or RUN TIMED OUT mutant once more, one at a
 // time, now that no other mutant is running, and keeps that run's verdict. An
 // interrupted run keeps the first.
-func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator) {
+func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator, newExecutor newExecutorFunc) {
 	if len(timedOut) == 0 {
 		return
 	}
@@ -636,7 +641,7 @@ func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator) {
 			out := make(chan mutator.Mutator, 1)
 			wg := &sync.WaitGroup{}
 			wg.Add(1)
-			mu.jDealer.NewExecutor(m, out, wg).Start(worker)
+			newExecutor(m, out, wg).Start(worker)
 			if m.Status() == mutator.Skipped {
 				m.SetStatus(first)
 				m.SetOutcome(firstOutcome)
@@ -644,8 +649,17 @@ func (mu *Engine) retryAlone(ctx context.Context, timedOut []mutator.Mutator) {
 				m.SetRetried(true)
 			}
 		}
-		mu.progress.Judged(m)
-		mu.logger.Mutant(m)
+		mu.report(ctx, m)
+	}
+}
+
+// report tells whoever follows the run that m has its final status. Once ctx is
+// done that may not be so: a mutant cut short comes back as SKIPPED.
+func (mu *Engine) report(ctx context.Context, m mutator.Mutator) {
+	mu.progress.Judged(m)
+	mu.logger.Mutant(m)
+	if mu.judged != nil && ctx.Err() == nil {
+		mu.judged(m)
 	}
 }
 
@@ -685,6 +699,30 @@ func (q *mutantQueue) close() {
 	q.closed = true
 	q.cond.L.Unlock()
 	q.cond.Signal()
+}
+
+// closedQueue is a closed queue holding mutants, in order.
+func closedQueue(mutants []mutator.Mutator) *mutantQueue {
+	return &mutantQueue{cond: sync.NewCond(&sync.Mutex{}), mutants: mutants, closed: true}
+}
+
+// drain waits for every mutant of the queue, and reports false, without
+// waiting for the rest, if ctx ends first: the walk does not watch ctx.
+func (q *mutantQueue) drain(ctx context.Context) ([]mutator.Mutator, bool) {
+	done := make(chan []mutator.Mutator, 1)
+	go func() {
+		var all []mutator.Mutator
+		for m, more := q.pop(); more; m, more = q.pop() {
+			all = append(all, m)
+		}
+		done <- all
+	}()
+	select {
+	case all := <-done:
+		return all, true
+	case <-ctx.Done():
+		return nil, false
+	}
 }
 
 // pop waits for the next mutant; false means the queue is closed and empty.

@@ -25,10 +25,21 @@ builds:
 archives:
   # gremlins-action downloads the tar.gz on every OS, Windows included.
   - formats: [tar.gz]
+    # The binary holds the report viewer, whose licenses ask to come with it.
+    files: &archive-files
+      - LICENSE*
+      - README*
+      - src: internal/report/viewer/LICENSE
+        dst: third_party/mutation-testing-elements
+        strip_parent: true
+      - src: internal/report/viewer/THIRD_PARTY_NOTICES
+        dst: third_party/mutation-testing-elements
+        strip_parent: true
   # winget and Scoop can't install tar.gz, and Scoop wants a single archive
   # per arch, so the Windows zips get an archive of their own.
   - id: windows-zip
     formats: [zip]
+    files: *archive-files
     format_overrides:
       - goos: linux
         formats: [none]
@@ -97,6 +108,10 @@ homebrew_casks:
           on_macos do
             run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/gremlins"]
           end
+# One SPDX file per archive, made by Syft. The checksums list them, so the
+# signature below covers them too.
+sboms:
+  - artifacts: archive
 checksum:
   name_template: 'checksums.txt'
 # Keyless: cosign signs with the release workflow's GitHub OIDC identity, so

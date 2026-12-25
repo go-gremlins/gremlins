@@ -21,7 +21,7 @@ The configuration file can be placed in (in order of precedence)
 
 1. `./.gremlins.yaml` (the current directory)
 2. The module root
-3. `/etc/gremlins/.gremlins.yaml`
+3. `/etc/gremlins/.gremlins.yaml` (not on Windows)
 4. `$XDG_CONFIG_HOME/gremlins/.gremlins.yaml`
 5. `$HOME/.gremlins.yaml`
 
@@ -44,16 +44,18 @@ gremlins unleash --config=myConfig.yaml
 Here is a complete configuration file with all the properties set to their
 defaults. A key that is not in it, such as a misspelled one, is an error:
 Gremlins names every unknown key and, when a known key is close, suggests it.
-A config file that is not valid YAML is an error too.
+A config file that is not valid YAML is an error too. A renamed key keeps
+working for a while, with a warning: see
+[Deprecated names](../upgrading.md#deprecated-names).
 
 ```yaml
 silent: false
-cache-dir: "" #(15)
 unleash:
   integration: false
   dry-run: false
   tags: ""
   output: ""
+  output-format: ""
   ci-output: ""
   diff: ""
   output-statuses: ""
@@ -71,19 +73,24 @@ unleash:
   timeout-max: 0s #(9)
   compile-allowance: 2m0s #(10)
   retry-timed-out: false #(14)
+  schemata: false #(16)
+  schemata-build-timeout: 0s #(17)
   test-memory-limit: ""
-  map-workers: 0 #(8)
+  test-map-dir: "" #(15)
+  test-map-workers: 0 #(8)
   cache-dir: "" #(13)
   cache-salt: ""
   cache-env-ignore: ""
-  fail-on: "" #(7)
+  fail-on: "errored,flaky" #(7)
   confirm-kills: 0 #(12)
+  detect-equivalent: false #(19)
   threshold: #(5)
     efficacy: 0
     mutant-coverage: 0
     min-mutants: 0
     packages: {} #(11)
   exclude-files: [] #(6)
+  exclude-calls: [] #(18)
 
 mutants:
   arithmetic-base:
@@ -97,15 +104,15 @@ mutants:
   invert-assignments:
     enabled: true
   invert-bitwise:
-    enabled: false
-  invert-bwassign:
+    enabled: true
+  invert-bitwise-assignments:
     enabled: true
   invert-negatives:
     enabled: true
   invert-logical:
     enabled: true
-  invert-loopctrl:
-    enabled: false
+  invert-loop-control:
+    enabled: true
   remove-self-assignments:
     enabled: true
   remove-defer:
@@ -118,15 +125,18 @@ mutants:
 3. By default `0`, which means a default coefficient of `5` will be enforced.
 4. By default `0s`, which means no floor. A value needs a unit, such as `30s`.
 5. Thresholds are set by default to `0`, which means they are not enforced.
+   A value must be between 0 and 100.
 6. Excluded files are set by default to empty list, which means no files
-   skipped except tests. To suppress mutations at a finer granularity
-   (single statement, block, or file) without editing the configuration,
+   skipped except those Gremlins [never mutates](commands/unleash/index.md#exclude-files).
+   To suppress mutations at a finer granularity (single statement, block, or file) without editing the configuration,
    see the [`//nomutant` directive](nomutant-directive.md).
-7. By default empty, which means no status fails the run by itself. Allowed
-   values are `timed-out`, `errored` and `flaky`, comma-separated.
+7. By default `errored,flaky`: a mutant that ends in either status fails the
+   run. Allowed values are `timed-out`, `errored` and `flaky`, comma-separated.
+   `""` means no status fails the run by itself.
 8. By default `0`: the test map of `test-selection` runs half as many of a
    package's tests at once as there are CPUs, at least one. `1` runs them one
-   at a time. See [Map workers](commands/unleash/index.md#map-workers).
+   at a time. See [Test map workers](commands/unleash/index.md#test-map-workers).
+   Formerly `map-workers`, which is deprecated and works until 2.0.
 9. By default `0s`, which means no ceiling. A value needs a unit, such as `2m`.
 10. By default `2m0s`: how long building a mutant's tests may take on top of
     its timeout. `0s` uses the default.
@@ -138,9 +148,22 @@ mutants:
 14. By default `false`. Set to `true` to run a mutant that times out once
     more, alone, before it is reported.
 15. By default empty, which means the user cache directory (`os.UserCacheDir`, such as `~/.cache`
-    on Linux). Set it, or the `GREMLINS_CACHE_DIR` environment variable, to keep the test map in one
-    fixed place, for example to save and restore it in CI. This is the test map cache; `unleash.cache-dir`
-    is the separate mutant verdict cache.
+    on Linux). Set it to keep the test map in one fixed place, for example to save and restore it in CI.
+    The map goes in `gremlins/testmap` under this directory. `unleash.cache-dir` is the separate mutant
+    verdict cache. See [Test map dir](commands/unleash/index.md#test-map-dir). Formerly the top-level `cache-dir`,
+    set by `GREMLINS_CACHE_DIR`; both are deprecated and work until 2.0.
+16. By default `false`. Set to `true` to build every mutant into one set of
+    test binaries. See the
+    [`unleash` command](commands/unleash/index.md#schemata).
+17. By default `0s`: with `schemata`, the one build may take
+    `compile-allowance` for each package it builds, and at least 10 minutes.
+    See the [`unleash` command](commands/unleash/index.md#schemata-build-timeout).
+18. By default empty. List functions, such as `log.*` and `log/slog.*`, to skip the
+    mutants inside the arguments of calls to them. See the
+    [`unleash` command](commands/unleash/index.md#exclude-calls).
+19. By default `false`. Set to `true` to report the `LIVED` mutants that compile
+    to the same code as the original as `EQUIVALENT`, left out of test efficacy.
+    See the [`unleash` command](commands/unleash/index.md#detect-equivalent).
 
 For further information check the specific command documentation.
 
@@ -189,9 +212,10 @@ unleash:
   moved package cannot drop its threshold. A run that does not reach a key's
   packages, such as `gremlins unleash ./cmd` or a `--diff` run, skips it.
 - With `--diff`, a package may have a mutant or two in the run, so one LIVED
-  mutant reads as 0% or 50%. `min-mutants` holds a package to its thresholds
-  only when it has at least that many mutants (KILLED, LIVED or NOT COVERED);
-  by default `0`, every package is held.
+  mutant reads as 0% or 50%. `min-mutants`, or
+  `--threshold-min-mutants`, holds a package to its thresholds
+  only when it has at least that many mutants (KILLED, LIVED, EQUIVALENT or
+  NOT COVERED); by default `0`, every package is held.
 
 The keys are matched without regard to case, as the configuration file does
 not keep it.
@@ -212,5 +236,5 @@ mutants:
 Can be set with:
 
 ```shell
-export GREMLINS_MUTANTS_ARITHMETIC_BASE=true
+export GREMLINS_MUTANTS_ARITHMETIC_BASE_ENABLED=true
 ```

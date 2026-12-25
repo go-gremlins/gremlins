@@ -47,6 +47,7 @@ type siteKind int
 const (
 	kindBinary    siteKind = iota // helper(ids..., l, r) vs l tok r
 	kindUnary                     // helper(ids..., x) vs tok x
+	kindConst                     // Const(id, l tok r, l mutated r) vs l tok r
 	kindXor                       // Xor(id, l tok r) vs l tok r
 	kindIncDec                    // IncDec(id, &v, inc) vs v tok
 	kindIncDecMap                 // IncDecMap(id, m, k, inc) vs m[k] tok, m a map[string]int or, if named, a myMap
@@ -123,6 +124,10 @@ func helperSites() []site {
 	sites = append(sites,
 		site{helper: "NEG", kind: kindUnary, tok: token.SUB, operands: "unI", muts: neg, zero: true},
 		site{helper: "POS", kind: kindUnary, tok: token.ADD, operands: "unI", muts: ab, zero: true})
+	for _, ops := range []string{"ordI", "ordF", "ordN", "addU"} {
+		sites = append(sites, site{helper: "Const", kind: kindConst, tok: token.ADD, operands: ops, muts: ab})
+	}
+	sites = append(sites, site{helper: "Const", kind: kindConst, tok: token.ADD, operands: "ordI", muts: ab, zero: true})
 	cn := []mutator.Type{mutator.ConditionalsNegation}
 	for _, tok := range []token.Token{token.EQL, token.NEQ} {
 		for _, ops := range []string{"ordI", "ordF"} {
@@ -210,6 +215,11 @@ func fixtureMain(t *testing.T, sites []site) (string, [][]int) {
 			for _, tk := range toks {
 				exprs = append(exprs, fmt.Sprintf("p[0] %s p[1]", tk))
 			}
+		case kindConst:
+			exprs = append(exprs, fmt.Sprintf("%s(%s, p[0] %s p[1], p[0] %s p[1])", h, idArgs, toks[0], toks[1]))
+			for _, tk := range toks {
+				exprs = append(exprs, fmt.Sprintf("p[0] %s p[1]", tk))
+			}
 		case kindXor:
 			wrap := func(e string) string {
 				if s.wrap == "" {
@@ -252,33 +262,12 @@ func fixtureMain(t *testing.T, sites []site) (string, [][]int) {
 	return b.String(), ids
 }
 
-// writeModule creates a throwaway module holding files and returns its dir.
-func writeModule(t *testing.T, files map[string][]byte) string {
-	t.Helper()
-	dir := t.TempDir()
-	if _, ok := files["go.mod"]; !ok {
-		files["go.mod"] = []byte("module fixture\n\ngo 1.22\n")
-	}
-	for name, content := range files {
-		path := filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, content, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	return dir
-}
-
 // goCmd runs the go tool in dir with a clean module environment.
-func goCmd(t *testing.T, dir string, env []string, args ...string) ([]byte, error) {
+func goCmd(t *testing.T, dir string, args ...string) ([]byte, error) {
 	t.Helper()
 	cmd := exec.Command("go", args...) //nolint:gosec // G204: the args are this test's own literals
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=", "GREMLINS_MUTANT=")
-	cmd.Env = append(cmd.Env, env...)
 
 	return cmd.CombinedOutput()
 }
@@ -286,7 +275,8 @@ func goCmd(t *testing.T, dir string, env []string, args ...string) ([]byte, erro
 // TestHelpersMatchTokenMutations runs every helper with its mutant inactive,
 // absent (id 0, with GREMLINS_MUTANT unset, empty and "0") and active,
 // and requires the result to equal the original operator, or -- for exactly
-// the active id -- the operator engine.TokenMutation rewrites it to.
+// the active id -- the operator engine.TokenMutation rewrites it to. The run
+// must report its mutant reached exactly when one is active.
 func TestHelpersMatchTokenMutations(t *testing.T) {
 	skipBuilds(t)
 	t.Parallel()
@@ -312,7 +302,7 @@ func TestHelpersMatchTokenMutations(t *testing.T) {
 	// With the platform's suffix: Windows runs a program named without an
 	// extension only as name.exe, which go build -o does not add.
 	bin := filepath.Join(dir, "fixture"+exeSuffix())
-	if out, err := goCmd(t, dir, nil, "build", "-o", bin, "."); err != nil {
+	if out, err := goCmd(t, dir, "build", "-o", bin, "."); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 	maxID := 0
@@ -334,11 +324,16 @@ func TestHelpersMatchTokenMutations(t *testing.T) {
 			if env != "" {
 				cmd.Env = append(cmd.Env, "GREMLINS_MUTANT"+env)
 			}
+			reach := filepath.Join(t.TempDir(), "reached")
+			cmd.Env = append(cmd.Env, "GREMLINS_REACHED="+reach)
 			out, err := cmd.Output()
 			if err != nil {
 				t.Fatalf("run: %v", err)
 			}
 			checkLines(t, sites, ids, active, out)
+			if _, err := os.Stat(reach); (err == nil) != (active != 0) {
+				t.Errorf("reach file: %v, with mutant %d active", err, active)
+			}
 		})
 	}
 }
@@ -354,7 +349,7 @@ func TestActivePanicsOnAValueThatIsNoMutantID(t *testing.T) {
 	main := "package main\n\nfunc main() { println(" + testPrefix + "Xor(1, true)) }\n"
 	dir := writeModule(t, map[string][]byte{"main.go": []byte(main), "helpers.go": helperFile(t, h, "main", testPrefix)})
 	bin := filepath.Join(dir, "fixture"+exeSuffix())
-	if out, err := goCmd(t, dir, nil, "build", "-o", bin, "."); err != nil {
+	if out, err := goCmd(t, dir, "build", "-o", bin, "."); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 	for _, v := range []string{"x1", "7\n", "-1"} {
@@ -367,9 +362,44 @@ func TestActivePanicsOnAValueThatIsNoMutantID(t *testing.T) {
 	}
 }
 
-// withoutMutant is the environment with any GREMLINS_MUTANT left out.
+// TestReachedSaysWhenItCannotRecord runs an active mutant whose reach file
+// can't be created, with os.Stderr taken by the program as a test may do.
+func TestReachedSaysWhenItCannotRecord(t *testing.T) {
+	skipBuilds(t)
+	t.Parallel()
+	h := &schemata.HelperSet{}
+	h.Use("Xor")
+	main := "package main\n\nimport \"os\"\n\nfunc main() {\n\tprintln(\"unfinished\")\n\tos.Stderr = nil\n\t" +
+		testPrefix + "Xor(1, true)\n\t" + testPrefix + "Xor(1, true)\n}\n"
+	dir := writeModule(t, map[string][]byte{"main.go": []byte(main), "helpers.go": helperFile(t, h, "main", testPrefix)})
+	bin := filepath.Join(dir, "fixture"+exeSuffix())
+	if out, err := goCmd(t, dir, "build", "-o", bin, "."); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	for name, tc := range map[string]struct {
+		id, reach string
+		want      int
+	}{
+		"a missing directory": {id: "1", reach: filepath.Join(dir, "missing", "reached"), want: 1},
+		"another mutant":      {id: "2", reach: filepath.Join(dir, "missing", "reached")},
+		"a place for it":      {id: "1", reach: filepath.Join(dir, "reached")},
+		"nothing to record":   {id: "1"},
+	} {
+		cmd := exec.Command(bin) //nolint:gosec // G204: the binary this test just built
+		cmd.Env = append(withoutMutant(), "GREMLINS_MUTANT="+tc.id, "GREMLINS_REACHED="+tc.reach)
+		out, err := cmd.CombinedOutput()
+		if got := strings.Count(string(out), "\n"+schemata.ReachNotRecorded); err != nil || got != tc.want {
+			t.Errorf("%s: %d lines say so, want %d (%v)\n%s", name, got, tc.want, err, out)
+		}
+	}
+}
+
+// withoutMutant is the environment with any GREMLINS_MUTANT and
+// GREMLINS_REACHED left out.
 func withoutMutant() []string {
-	return slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GREMLINS_MUTANT=") })
+	return slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		return strings.HasPrefix(kv, "GREMLINS_MUTANT=") || strings.HasPrefix(kv, "GREMLINS_REACHED=")
+	})
 }
 
 func checkLines(t *testing.T, sites []site, ids [][]int, active int, out []byte) {
@@ -466,7 +496,7 @@ func TestHelperFileCompilesWithOnlyUsedHelpers(t *testing.T) {
 				files["user.go"] = []byte(tc.user)
 			}
 			dir := writeModule(t, files)
-			if out, err := goCmd(t, dir, nil, "vet", "."); err != nil {
+			if out, err := goCmd(t, dir, "vet", "."); err != nil {
 				t.Errorf("go vet: %v\n%s\n%s", err, out, src)
 			}
 		})
@@ -487,6 +517,10 @@ func escapeFixture(set string) string {
 		h := testPrefix + name
 		ids := strings.Repeat("0, ", assignIDCount(name))
 		switch {
+		case name == "Const":
+			call("_ = %s(0, n, n)", h)
+			call("_ = %s(0, f, f)", h)
+			call("_ = %s(0, s, s)", h)
 		case name == "Xor":
 			call("_ = %s(0, n < 1)", h)
 		case slices.Contains([]string{"LSS", "LEQ", "GTR", "GEQ"}, name):
@@ -586,7 +620,7 @@ func TestHelpersDoNotEscape(t *testing.T) {
 				"main.go":    []byte(escapeFixture(set)),
 				"helpers.go": helpers,
 			})
-			out, err := goCmd(t, dir, nil, "build", "-gcflags=-m=1", "-o", filepath.Join(dir, "fixture"), ".")
+			out, err := goCmd(t, dir, "build", "-gcflags=-m=1", "-o", filepath.Join(dir, "fixture"), ".")
 			if err != nil {
 				t.Fatalf("build: %v\n%s\n%s", err, out, escapeFixture(set))
 			}
@@ -595,7 +629,7 @@ func TestHelpersDoNotEscape(t *testing.T) {
 			}
 			// Active runs once, at init: its panic on a bad value may allocate.
 			first, last := declLines(t, helpers, testPrefix+"Active")
-			got := slices.DeleteFunc(allocations(string(out), "helpers.go", "main.go"), func(line string) bool {
+			got := slices.DeleteFunc(allocations(string(out)), func(line string) bool {
 				_, rest, ok := strings.Cut(line, "helpers.go:")
 				n, err := strconv.Atoi(strings.SplitN(rest, ":", 2)[0])
 
@@ -603,6 +637,47 @@ func TestHelpersDoNotEscape(t *testing.T) {
 			})
 			if len(got) > 0 {
 				t.Errorf("helper allocations:\n%s", strings.Join(got, "\n"))
+			}
+		})
+	}
+}
+
+// TestHelpersInline requires the compiler to inline every helper of an
+// expression or statement: a call per comparison slows down every loop of the
+// tests, with or without a mutant switched on. The op= helpers on a map are
+// left out: next to the map access a call costs little.
+func TestHelpersInline(t *testing.T) {
+	skipBuilds(t)
+	t.Parallel()
+	for set, names := range escapeSets {
+		t.Run(set, func(t *testing.T) {
+			t.Parallel()
+			h := &schemata.HelperSet{}
+			for _, n := range names {
+				h.Use(n)
+			}
+			dir := writeModule(t, map[string][]byte{
+				"main.go":    []byte(escapeFixture(set)),
+				"helpers.go": helperFile(t, h, "main", testPrefix),
+			})
+			out, err := goCmd(t, dir, "build", "-gcflags=-m=2", "-o", filepath.Join(dir, "fixture"), ".")
+			if err != nil {
+				t.Fatalf("build: %v\n%s", err, out)
+			}
+			for _, n := range names {
+				if strings.HasSuffix(n, "AssignMap") {
+					continue
+				}
+				// The calls go to the instantiation by shape.
+				fn := "inline " + testPrefix + n + "[go.shape"
+				if !bytes.Contains(out, []byte("can "+fn)) {
+					t.Errorf("%s is never inlined", n)
+				}
+				for line := range strings.Lines(string(out)) {
+					if strings.Contains(line, "cannot "+fn) {
+						t.Error(strings.TrimSpace(line))
+					}
+				}
 			}
 		})
 	}
@@ -637,11 +712,11 @@ func TestEscapeCheckSeesAnAllocation(t *testing.T) {
 	helpers := "package main\n\nfunc " + testPrefix + "Leak(x int) *int { return &x }\n"
 	main := "package main\n\nimport \"os\"\n\nvar sink *int\n\nfunc main() { sink = " + testPrefix + "Leak(len(os.Args)) }\n"
 	dir := writeModule(t, map[string][]byte{"main.go": []byte(main), "helpers.go": []byte(helpers)})
-	out, err := goCmd(t, dir, nil, "build", "-gcflags=-m=1", "-o", filepath.Join(dir, "fixture"), ".")
+	out, err := goCmd(t, dir, "build", "-gcflags=-m=1", "-o", filepath.Join(dir, "fixture"), ".")
 	if err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
-	got := allocations(string(out), "helpers.go", "main.go")
+	got := allocations(string(out))
 	if len(got) == 0 || !strings.Contains(got[0], "helpers.go") || !strings.Contains(got[0], "moved to heap: x") {
 		t.Errorf("allocations = %q, want the moved parameter x first, in helpers.go\n%s", got, out)
 	}
@@ -658,11 +733,11 @@ func TestEscapeCheckSeesALeakedPointer(t *testing.T) {
 	helpers := "package main\n\nvar " + testPrefix + "Sink *int\n\nfunc " + testPrefix + "LeakPtr(id int, p *int) { " + testPrefix + "Sink = p }\n"
 	main := "package main\n\nimport \"os\"\n\nfunc main() {\n\tn := len(os.Args)\n\t" + testPrefix + "LeakPtr(0, &n)\n}\n"
 	dir := writeModule(t, map[string][]byte{"main.go": []byte(main), "helpers.go": []byte(helpers)})
-	out, err := goCmd(t, dir, nil, "build", "-gcflags=-m=1", "-o", filepath.Join(dir, "fixture"), ".")
+	out, err := goCmd(t, dir, "build", "-gcflags=-m=1", "-o", filepath.Join(dir, "fixture"), ".")
 	if err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
-	got := strings.Join(allocations(string(out), "helpers.go", "main.go"), "\n")
+	got := strings.Join(allocations(string(out)), "\n")
 	for _, want := range []string{"helpers.go", "leaking param: p", "main.go", "moved to heap: n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("flagged lines lack %q:\n%s\nfull output:\n%s", want, got, out)

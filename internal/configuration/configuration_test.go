@@ -528,35 +528,240 @@ func TestEffectiveListsEveryKnownKey(t *testing.T) {
 	}
 }
 
-func TestCacheDirFromEnv(t *testing.T) {
-	t.Cleanup(viper.Reset)
-	dir := filepath.Join(t.TempDir(), "gremlins-cache")
-	t.Setenv("GREMLINS_CACHE_DIR", dir)
-
-	if err := Init([]string{t.TempDir()}); err != nil {
-		t.Fatal(err)
+// Each renamed setting reads its old key and its old variable, and says so.
+func TestRenamedSettingsReadTheirOldNames(t *testing.T) {
+	testCases := []struct {
+		want        any
+		get         func(string) any
+		oldKey      string
+		newKey      string
+		file        string
+		oldVariable string
+		newVariable string
+		value       string
+	}{
+		{
+			oldKey: "cache-dir", newKey: "unleash.test-map-dir", file: "cache-dir: /maps\n",
+			oldVariable: "GREMLINS_CACHE_DIR", newVariable: "GREMLINS_UNLEASH_TEST_MAP_DIR",
+			value: "/maps", get: func(k string) any { return Get[string](k) }, want: "/maps",
+		},
+		{
+			oldKey: "unleash.map-workers", newKey: "unleash.test-map-workers", file: "unleash:\n  map-workers: 3\n",
+			oldVariable: "GREMLINS_UNLEASH_MAP_WORKERS", newVariable: "GREMLINS_UNLEASH_TEST_MAP_WORKERS",
+			value: "3", get: func(k string) any { return Get[int](k) }, want: 3,
+		},
+		{
+			oldKey: "mutants.invert-loopctrl.enabled", newKey: "mutants.invert-loop-control.enabled",
+			file:        "mutants:\n  invert-loopctrl:\n    enabled: true\n",
+			oldVariable: "GREMLINS_MUTANTS_INVERT_LOOPCTRL_ENABLED", newVariable: "GREMLINS_MUTANTS_INVERT_LOOP_CONTROL_ENABLED",
+			value: "true", get: func(k string) any { return Get[bool](k) }, want: true,
+		},
+		{
+			oldKey: "mutants.invert-bwassign.enabled", newKey: "mutants.invert-bitwise-assignments.enabled",
+			file:        "mutants:\n  invert-bwassign:\n    enabled: false\n",
+			oldVariable: "GREMLINS_MUTANTS_INVERT_BWASSIGN_ENABLED", newVariable: "GREMLINS_MUTANTS_INVERT_BITWISE_ASSIGNMENTS_ENABLED",
+			value: "false", get: func(k string) any { return Get[bool](k) }, want: false,
+		},
 	}
+	for _, tc := range testCases {
+		check := func(t *testing.T, cfgDir, oldName, newName string) {
+			t.Helper()
+			if err := Init([]string{cfgDir}); err != nil {
+				t.Fatal(err)
+			}
+			if got := tc.get(tc.newKey); got != tc.want {
+				t.Errorf("want %s %v, got %v", tc.newKey, tc.want, got)
+			}
+			warnings := DeprecationWarnings()
+			if len(warnings) != 1 || !strings.Contains(warnings[0], oldName) || !strings.Contains(warnings[0], "use "+newName) {
+				t.Errorf("want one warning to use %s instead of %s, got %q", newName, oldName, warnings)
+			}
+		}
+		// Whoever runs the tests may have set either. Viper ignores an empty one.
+		clearVariables := func(t *testing.T) {
+			t.Helper()
+			t.Cleanup(Reset)
+			for _, c := range testCases {
+				t.Setenv(c.oldVariable, "")
+				t.Setenv(c.newVariable, "")
+			}
+		}
+		t.Run(tc.oldKey+" in the config file", func(t *testing.T) {
+			clearVariables(t)
+			cfgDir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(cfgDir, ".gremlins.yaml"), []byte(tc.file), 0o600); err != nil {
+				t.Fatal(err)
+			}
 
-	if got := Get[string](GremlinsCacheDirKey); got != dir {
-		t.Errorf("want cache dir %q from GREMLINS_CACHE_DIR, got %q", dir, got)
+			check(t, cfgDir, tc.oldKey, tc.newKey)
+		})
+		t.Run(tc.oldVariable, func(t *testing.T) {
+			clearVariables(t)
+			t.Setenv(tc.oldVariable, tc.value)
+
+			check(t, t.TempDir(), tc.oldVariable, tc.newVariable)
+		})
 	}
 }
 
-func TestCacheDirFromConfigFile(t *testing.T) {
+// cache-dir moved from the top level into the unleash section, so check that
+// the new name still wins there when both are set.
+func TestTestMapDirWinsOverItsOldName(t *testing.T) {
+	testCases := []struct {
+		variables map[string]string
+		name      string
+		file      string
+		warning   string
+	}{
+		{
+			name:    "both keys in the config file",
+			file:    "cache-dir: /old\nunleash:\n  test-map-dir: /new\n",
+			warning: "is deprecated, use unleash.test-map-dir (ignored: unleash.test-map-dir is set too)",
+		},
+		{
+			name:      "both variables",
+			variables: map[string]string{"GREMLINS_CACHE_DIR": "/old", "GREMLINS_UNLEASH_TEST_MAP_DIR": "/new"},
+			warning: "GREMLINS_CACHE_DIR is deprecated, use GREMLINS_UNLEASH_TEST_MAP_DIR " +
+				"(ignored: GREMLINS_UNLEASH_TEST_MAP_DIR is set too)",
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Cleanup(Reset)
+			// Whoever runs the tests may have set either. Viper ignores an empty one.
+			for _, v := range []string{"GREMLINS_CACHE_DIR", "GREMLINS_UNLEASH_TEST_MAP_DIR"} {
+				t.Setenv(v, tc.variables[v])
+			}
+			cfgDir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(cfgDir, ".gremlins.yaml"), []byte(tc.file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := Init([]string{cfgDir}); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := Get[string](UnleashTestMapDirKey); got != "/new" {
+				t.Errorf("want the new name to win with /new, got %q", got)
+			}
+			warnings := DeprecationWarnings()
+			if len(warnings) != 1 || !strings.Contains(warnings[0], tc.warning) {
+				t.Errorf("want one warning with %q, got %q", tc.warning, warnings)
+			}
+		})
+	}
+}
+
+// A variable named after a section sets nothing, so it must not hide the
+// section's settings from the config file or their defaults.
+func TestSectionVariableHidesNoSetting(t *testing.T) {
+	arithmeticBase := MutantTypeEnabledKey(mutator.ArithmeticBase)
+	for _, name := range []string{
+		"GREMLINS_MUTANTS",
+		"GREMLINS_MUTANTS_ARITHMETIC_BASE",
+		"GREMLINS_UNLEASH",
+		"GREMLINS_UNLEASH_THRESHOLD",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Cleanup(viper.Reset)
+			t.Setenv(name, "true")
+			viper.SetDefault(arithmeticBase, true)
+			cfgDir := t.TempDir()
+			cfg := []byte("unleash:\n  threshold:\n    efficacy: 80\n")
+			if err := os.WriteFile(filepath.Join(cfgDir, ".gremlins.yaml"), cfg, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := Init([]string{cfgDir}); err != nil {
+				t.Fatal(err)
+			}
+
+			if !Get[bool](arithmeticBase) {
+				t.Errorf("want %s left at its default, true", arithmeticBase)
+			}
+			if got := Get[float64](UnleashThresholdEfficacyKey); got != 80 {
+				t.Errorf("want the efficacy threshold of the config file, 80, got %v", got)
+			}
+		})
+	}
+}
+
+// Every setting can be given by the variable named after its key.
+func TestEverySettingReadsItsVariable(t *testing.T) {
+	for _, k := range append(knownKeys(), UnleashMutantKey) {
+		t.Run(k, func(t *testing.T) {
+			t.Cleanup(viper.Reset)
+			name := "GREMLINS_" + strings.ToUpper(strings.NewReplacer(".", "_", "-", "_").Replace(k))
+			t.Setenv(name, "from-env")
+
+			if err := Init([]string{t.TempDir()}); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := Get[any](k); got != "from-env" {
+				t.Errorf("want %s read from %s, got %v", k, name, got)
+			}
+		})
+	}
+}
+
+// A shard passes whatever its scores, so one that a file or a variable could
+// set would keep every later run green.
+func TestShardIsAFlagOnly(t *testing.T) {
 	t.Cleanup(viper.Reset)
-	// The environment wins over the file, so one set by whoever runs the tests
-	// would hide the file's value. Viper ignores an empty variable.
-	t.Setenv("GREMLINS_CACHE_DIR", "")
-	cfgDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(cfgDir, ".gremlins.yaml"), []byte("cache-dir: /from/file\n"), 0o600); err != nil {
+	t.Setenv("GREMLINS_UNLEASH_SHARD", "1/2")
+	if err := Init([]string{t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
-
-	if err := Init([]string{cfgDir}); err != nil {
-		t.Fatalf("cache-dir must be a known key: %v", err)
+	if IsSet(UnleashShardKey) {
+		t.Errorf("want the variable to set no shard, got %v", Get[any](UnleashShardKey))
 	}
 
-	if got := Get[string](GremlinsCacheDirKey); got != "/from/file" {
-		t.Errorf("want cache dir from the config file, got %q", got)
+	path := filepath.Join(t.TempDir(), ".gremlins.yaml")
+	if err := os.WriteFile(path, []byte("unleash:\n  shard: 1/2\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	if err := Init([]string{path}); err == nil || !strings.Contains(err.Error(), `"unleash.shard"`) {
+		t.Errorf("want the configuration file refused, got %v", err)
+	}
+}
+
+// A merge judges by the settings of the shards, whatever is set where it runs.
+func TestReplaceLeavesNothingElseSet(t *testing.T) {
+	t.Cleanup(viper.Reset)
+	t.Setenv("GREMLINS_UNLEASH_FAIL_ON", "errored")
+	if err := Init([]string{t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	Set(UnleashTagsKey, "old")
+
+	Replace(map[string]any{UnleashThresholdEfficacyKey: 80.0, UnleashThresholdPackagesKey: nil})
+
+	if got := Get[float64](UnleashThresholdEfficacyKey); got != 80 {
+		t.Errorf("want the new value, 80, got %v", got)
+	}
+	for _, k := range []string{UnleashFailOnKey, UnleashTagsKey, UnleashThresholdPackagesKey} {
+		if IsSet(k) {
+			t.Errorf("want %s unset, got %v", k, Get[any](k))
+		}
+	}
+}
+
+// The variable the docs give as an example must set a setting.
+func TestDocsVariableExampleSetsASetting(t *testing.T) {
+	page, err := os.ReadFile("../../docs/docs/usage/configuration.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, after, ok := strings.Cut(string(page), "export GREMLINS_")
+	if !ok {
+		t.Fatal("no variable example in the configuration docs")
+	}
+	name, _, _ := strings.Cut(after, "=")
+	for _, k := range knownKeys() {
+		if strings.ToUpper(strings.NewReplacer(".", "_", "-", "_").Replace(k)) == name {
+			return
+		}
+	}
+	t.Errorf("GREMLINS_%s sets no setting", name)
 }

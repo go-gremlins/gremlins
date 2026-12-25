@@ -2,9 +2,14 @@
 title: Invert loop
 ---
 
-# Invert loop control
+# Invert loop control <small>:material-sign-direction: default</small> <small>[:material-layers-triple: schemata](../commands/unleash/schemata.md#sites-the-rewrite-cant-place-yet)</small> <small>[:material-numeric-1-box-multiple: per-mutant](../commands/unleash/schemata.md#which-mutants-run-against-the-build)</small>
 
 _Invert loop control_ will perform inversions on control operations, which means a `continue` will become a `break`.
+
+It is `INVERT_LOOP_CONTROL` in the [JSON report](../commands/unleash/index.md#output) and in mutant IDs,
+and `invert-loop-control` in flags, config keys and [`//nomutant`](../nomutant-directive.md) directives.
+Its old names, `INVERT_LOOPCTRL` and `invert-loopctrl`, are [deprecated](../../upgrading.md#deprecated-names): they
+still work in flags, config keys, directives and `--mutant` until 2.0.
 
 ## Mutation table
 

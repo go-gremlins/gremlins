@@ -43,6 +43,12 @@ version in a comment so Dependabot can update it:
 
 The action verifies every Gremlins archive it downloads against the
 release's `checksums.txt` and fails the step if the SHA-256 does not match.
+From Gremlins 0.9.2, it also checks that `checksums.txt` was signed by the
+Gremlins release workflow, and fails the step if the signature is missing or
+wrong. This needs Sigstore's public keys, from `tuf-repo-cdn.sigstore.dev`: if
+the runner can't fetch them, the action logs a warning and relies on the
+checksum alone. Behind a proxy, set `NODE_USE_ENV_PROXY: 1` in the step's `env`
+so that the keys are fetched through `HTTPS_PROXY`.
 
 ## Use the version pinned by your module
 
@@ -60,13 +66,13 @@ run that version without the action. After checking out the code and setting up 
 | `version`[^1] | `string` | `latest`       | Gremlins version to use       |
 | `args`        | `string` |                | Flags for `gremlins unleash`  |
 | `workdir`     | `string` | `.`            | Working dir, relative to root |
-| `token`[^2]   | `string` | `github.token` | Token for the GitHub API      |
+| `token`[^2]   | `string` |                | Deprecated, ignored           |
 | `cache`       | `bool`   | `false`        | Cache the test map[^3]        |
 
 [^1]: Can be `latest`, a fixed version like `v0.1.2` or `0.1.2`, or a semver range like `~0.2`, which resolves to
     the newest matching release (e.g. `v0.2.2`).
-[^2]: Used to look up Gremlins releases. Authenticated requests avoid the low rate limit GitHub applies to anonymous
-    API calls.
+[^2]: The action resolves and downloads Gremlins from github.com without a token, on GitHub Enterprise too. Runners need
+    to reach `github.com` and `release-assets.githubusercontent.com`.
 [^3]: See [Caching the test map](#caching-the-test-map).
 
 ## Outputs
@@ -89,9 +95,10 @@ run.
 | `mutants-run-timed-out` | Run timed out mutants                       |
 | `mutants-errored`       | Errored mutants                             |
 | `mutants-flaky`         | Flaky mutants                               |
+| `mutants-equivalent`    | Equivalent mutants                          |
 | `mutants-skipped`       | Skipped mutants                             |
 | `mutants-runnable`      | Runnable mutants (dry run)                  |
-| `report`                | Absolute path of the `--output` JSON report |
+| `report`                | Absolute path of the `--output` report      |
 
 [^4]: The per-status outputs add up to `mutants-total`.
 
@@ -132,6 +139,45 @@ jobs:
           args: --diff "origin/${{ github.base_ref }}"
 ```
 
+## Code scanning
+
+To see the `LIVED` mutants as code scanning alerts, write a [SARIF report](../commands/unleash/index.md#sarif) and
+upload it. The run on `main` covers the whole module, and a pull request only what it changes:
+
+```yaml
+name: gremlins
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  gremlins:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - uses: go-gremlins/gremlins-action@v2
+        with:
+          args: --output mutants.sarif ${{ github.base_ref && format('--diff "origin/{0}"', github.base_ref) }}
+      - uses: github/codeql-action/upload-sarif@v4
+        if: ${{ !cancelled() && hashFiles('mutants.sarif') != '' }}
+        with:
+          sarif_file: mutants.sarif
+          category: gremlins
+```
+
+The `if` uploads the report also when a threshold fails the step, and skips the upload when Gremlins wrote no report.
+With `workdir`, the report is in that directory, so put it in both paths, as in `test/dir/mutants.sarif`.
+
 ## Caching the test map
 
 With [`--test-selection`](../commands/unleash/index.md#test-selection) on (the default), Gremlins builds a map of
@@ -144,10 +190,17 @@ runs:
           cache: true
 ```
 
-The action restores the map before the run and saves it after, even when the run fails its thresholds. It points
-`GREMLINS_CACHE_DIR` at `$RUNNER_TEMP/gremlins-cache`, or caches your own `GREMLINS_CACHE_DIR` if the workflow sets
-it. The variable takes precedence over a `cache-dir` set in `.gremlins.yaml`, so with `cache: true` Gremlins keeps its
-caches in the cached directory. Pull requests restore maps saved on their base branch, so runs on `main` warm the cache for every pull request.
+The action restores the map before the run and saves it after, even when the run fails its thresholds. It sets the
+variable your Gremlins version reads, `GREMLINS_UNLEASH_TEST_MAP_DIR`, to `$RUNNER_TEMP/gremlins-cache`, or caches your
+own directory if the workflow sets that variable. The variable takes precedence over an `unleash.test-map-dir` set in
+`.gremlins.yaml`, so with `cache: true` Gremlins keeps its map in the cached directory. Don't pass
+[`--test-map-dir`](../commands/unleash/index.md#test-map-dir) in `args` with `cache: true`: the flag wins over the
+variable, and the action would cache the wrong directory.
+
+If the workflow sets `GREMLINS_CACHE_DIR`, the variable's [deprecated](../../upgrading.md#deprecated-names) name, the
+action still caches that directory, and Gremlins prints a warning about it.
+
+Pull requests restore maps saved on their base branch, so runs on `main` warm the cache for every pull request.
 
 Each run saves a new cache entry, and GitHub evicts the oldest once the repository reaches its cache limit (10 GB by
 default). Only the test map is cached: the verdict cache ([`--cache-dir`](../commands/unleash/index.md#cache-dir))
@@ -167,7 +220,7 @@ with [`--test-memory-limit`](../commands/unleash/index.md#test-memory-limit):
 
 Gremlins ends a test run that goes over the limit and reports its mutant as `ERRORED`, then goes on with the rest.
 Choose a limit that, multiplied by the number of [workers](../commands/unleash/workers.md), fits in the runner's
-memory. To fail the step on such mutants, add `--fail-on errored` (see [Failing the build](#failing-the-build)).
+memory. Such a mutant fails the step (see [Failing the build](#failing-the-build)).
 
 ## Failing the build
 
@@ -177,18 +230,19 @@ too low, pass Gremlins' thresholds in `args`:
 ```yaml
       - uses: go-gremlins/gremlins-action@v2
         with:
-          args: --threshold-efficacy 80 --threshold-mcover 70
+          args: --threshold-efficacy 80 --threshold-mutant-coverage 70
 ```
 
 Gremlins exits with an error when test efficacy or mutant coverage (in percent) is below the given value.
 
-Timed out and errored mutants count toward neither, so a run can pass with mutants the tests never judged. To fail on
-them too, use [`--fail-on`](../commands/unleash/index.md#fail-on):
+Errored, flaky and timed out mutants count toward neither. Errored and flaky ones fail the step by default. Timed out
+ones do not, so a run can pass with mutants the tests never judged. To fail on them too, use
+[`--fail-on`](../commands/unleash/index.md#fail-on):
 
 ```yaml
       - uses: go-gremlins/gremlins-action@v2
         with:
-          args: --fail-on timed-out,errored
+          args: --fail-on timed-out,errored,flaky
 ```
 
 The [exit code reference](../commands/unleash/index.md#exit-codes) says what each code means.

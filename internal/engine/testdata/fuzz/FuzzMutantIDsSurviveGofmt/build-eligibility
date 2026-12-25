@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("//go:build gremlins_fuzz_one gremlins_fuzz_two\n\npackage p\n\nvar x=1+2\n")

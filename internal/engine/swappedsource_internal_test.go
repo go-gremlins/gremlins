@@ -1,0 +1,89 @@
+/*
+ * Copyright 2026 The Gremlins Authors
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
+ */
+
+package engine
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/go-gremlins/gremlins/internal/mutator"
+)
+
+// swappedSourceHeader turns a swappedSourceCases expression into a file.
+const swappedSourceHeader = "package p\n\nvar _ = "
+
+// swappedSourceCases also seed the fuzz targets.
+var swappedSourceCases = []struct {
+	name   string
+	expr   string
+	lastOp string
+	mt     mutator.Type
+	want   string
+}{
+	{"lower precedence wraps the expression", "a + b & c", "&", mutator.InvertBitwise, "a + (b | c)"},
+	{
+		"higher precedence wraps the left operand", "n > 0 || n > 100 || n >= 200 || n <= 300", "||", mutator.InvertLogical,
+		"(n > 0 || n > 100 || n >= 200) && n <= 300",
+	},
+	{"binary operator is not glued to a unary one", "a+-b", "+", mutator.ArithmeticBase, "a- -b"},
+	{"unary operator is not glued to a binary one", "a+-b", "-", mutator.InvertNegatives, "a+ +b"},
+	{"parenthesized operand is not wrapped again", "(a + b) & c", "&", mutator.InvertBitwise, "((a + b) | c)"},
+	{"wraps under a comparison", "x == b & c", "&", mutator.InvertBitwise, "x == (b | c)"},
+	{"left operand that binds as tightly is not wrapped", "a*b | c", "|", mutator.InvertBitwise, "a*b & c"},
+	{"operator is not glued to a plus right after it", "a-+b", "-", mutator.ArithmeticBase, "a+ +b"},
+	{"closes the left operand before the token", "a+b|c", "|", mutator.InvertBitwise, "(a+b)&c"},
+	{"wraps the right operand of equal precedence", "a || b && c", "||", mutator.InvertLogical, "a && (b && c)"},
+	{"keeps the line break", "a &&\n\tb || c", "&&", mutator.InvertLogical, "(a ||\n\tb) || c"},
+}
+
+func TestSwappedSourceIsTheTestedProgram(t *testing.T) {
+	for _, tc := range swappedSourceCases {
+		t.Run(tc.name, func(t *testing.T) {
+			src := []byte(swappedSourceHeader + tc.expr + "\n")
+			m := mutantAt(t, src, tc.mt, len(swappedSourceHeader)+strings.LastIndex(tc.expr, tc.lastOp))
+
+			shown := m.swappedSource(src)
+
+			if want := swappedSourceHeader + tc.want + "\n"; string(shown) != want {
+				t.Errorf("want %q, got %q", want, shown)
+			}
+			sameProgram(t, shown, m.mutatedFile())
+			// The mutant never ran, as under --schemata.
+			m.SetSource(src)
+			c := m.Change()
+			if got := string(src[:c.From]) + c.Text + string(src[c.To:]); got != string(shown) {
+				t.Errorf("want the change to give %q, got %q", shown, got)
+			}
+		})
+	}
+}
+
+func mutantAt(t *testing.T, src []byte, mt mutator.Type, offset int) *TokenMutator {
+	t.Helper()
+	mutants, ok := discoverMutants(t, src)
+	if !ok {
+		t.Fatalf("%q does not parse", src)
+	}
+	for _, m := range mutants {
+		if m.Type() == mt && m.Position().Offset == offset {
+			return m
+		}
+	}
+	t.Fatalf("no %s mutant at offset %d", mt, offset)
+
+	return nil
+}

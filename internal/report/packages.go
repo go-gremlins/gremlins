@@ -112,7 +112,7 @@ func parseFloor(key string, v any) (packageFloor, error) {
 		if err != nil {
 			return f, fmt.Errorf("%s: %q is not a number", k, fmt.Sprint(val))
 		}
-		if n < 0 || n > 100 {
+		if !inPercentRange(n) {
 			return f, fmt.Errorf("%s: %v is not between 0 and 100", k, val)
 		}
 		if k == efficacyKey {
@@ -123,6 +123,38 @@ func parseFloor(key string, v any) (packageFloor, error) {
 	}
 
 	return f, nil
+}
+
+// inPercentRange is written positively so NaN, for which every comparison is
+// false, is out of range.
+func inPercentRange(n float64) bool { return n >= 0 && n <= 100 }
+
+// runThresholds reads the run-wide thresholds, failing on a value that is not
+// a number between 0 and 100. An unset one is 0, which no score is below.
+func runThresholds() (float64, float64, error) {
+	efficacy, err := runThreshold(configuration.UnleashThresholdEfficacyKey)
+	if err != nil {
+		return 0, 0, err
+	}
+	coverage, err := runThreshold(configuration.UnleashThresholdMCoverageKey)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	return efficacy, coverage, nil
+}
+
+func runThreshold(key string) (float64, error) {
+	v := configuration.Get[any](key)
+	n, err := cast.ToFloat64E(v)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %q is not a number", key, fmt.Sprint(v))
+	}
+	if !inPercentRange(n) {
+		return 0, fmt.Errorf("%s: %v is not between 0 and 100", key, v)
+	}
+
+	return n, nil
 }
 
 func minMutants() (int, error) {
@@ -138,10 +170,13 @@ func minMutants() (int, error) {
 	return n, nil
 }
 
-// CheckPackageThresholds reads the per-package thresholds and fails when one
-// is invalid or a key matches no package of the module at root. A run that
+// CheckThresholds reads the run-wide and per-package thresholds and fails when
+// one is invalid or a key matches no package of the module at root. A run that
 // does not reach a key's packages only skips it, so the whole module is read.
-func CheckPackageThresholds(module, root string) error {
+func CheckThresholds(module, root string) error {
+	if _, _, err := runThresholds(); err != nil {
+		return err
+	}
 	if _, err := minMutants(); err != nil {
 		return err
 	}
@@ -227,6 +262,7 @@ type packageScore struct {
 	pkg        string
 	killed     int
 	lived      int
+	equivalent int
 	notCovered int
 }
 
@@ -236,6 +272,8 @@ func (s *packageScore) count(st mutator.Status) {
 		s.killed++
 	case mutator.Lived:
 		s.lived++
+	case mutator.Equivalent:
+		s.equivalent++
 	case mutator.NotCovered:
 		s.notCovered++
 	case mutator.Runnable, mutator.Skipped, mutator.NotViable, mutator.TimedOut, mutator.RunTimedOut, mutator.Errored, mutator.Flaky:
@@ -245,12 +283,12 @@ func (s *packageScore) count(st mutator.Status) {
 
 // scorePackages groups the mutants by package, keeping the packages a key
 // matches, each with its most specific key, sorted by import path. A mutant's
-// file name is relative to callingDir, the folder the run started in.
-func scorePackages(module, callingDir string, mutants []mutator.Mutator, floors []packageFloor) []*packageScore {
+// file name is no help: a //line directive can change it.
+func scorePackages(mutants []mutator.Mutator, floors []packageFloor) []*packageScore {
 	byPkg := map[string]*packageScore{}
 	var scores []*packageScore
 	for _, m := range mutants {
-		pkg := importPath(module, path.Join(filepath.ToSlash(callingDir), path.Dir(filepath.ToSlash(m.Position().Filename))))
+		pkg := m.Pkg()
 		s, ok := byPkg[pkg]
 		if !ok {
 			f, found := matchFloor(pkg, floors)
@@ -300,8 +338,11 @@ type packageMiss struct {
 func assessPackages(scores []*packageScore, et, ct float64, minimum int) []packageMiss {
 	var misses []packageMiss
 	for _, s := range scores {
-		tested, inScope := s.killed+s.lived, s.killed+s.lived+s.notCovered
-		eff, cov := ratio(s.killed, tested), ratio(tested, inScope)
+		tested := s.killed + s.lived
+		// An EQUIVALENT mutant was covered, though no test could have killed it.
+		covered := tested + s.equivalent
+		inScope := covered + s.notCovered
+		eff, cov := ratio(s.killed, tested), ratio(covered, inScope)
 		line := fmt.Sprintf("%s: efficacy %s, mutator coverage %s", s.pkg, eff, cov)
 		if inScope < minimum {
 			log.Infof("%s, not held: fewer than %d mutants\n", line, minimum)
@@ -319,7 +360,7 @@ func assessPackages(scores []*packageScore, et, ct float64, minimum int) []packa
 		if below(s.killed, tested, pe) {
 			misses = append(misses, packageMiss{efficacy: true, line: fmt.Sprintf("%s: efficacy %s is below %.2f%%", s.pkg, eff, pe)})
 		}
-		if below(tested, inScope, pc) {
+		if below(covered, inScope, pc) {
 			misses = append(misses, packageMiss{line: fmt.Sprintf("%s: mutator coverage %s is below %.2f%%", s.pkg, cov, pc)})
 		}
 	}

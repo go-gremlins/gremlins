@@ -80,6 +80,11 @@ func TestStatusString(t *testing.T) {
 			expected:       "FLAKY",
 			mutationStatus: mutator.Flaky,
 		},
+		{
+			name:           "Equivalent",
+			expected:       "EQUIVALENT",
+			mutationStatus: mutator.Equivalent,
+		},
 	}
 	for _, tc := range testCases {
 		tc := tc
@@ -93,7 +98,7 @@ func TestStatusString(t *testing.T) {
 
 // Every status is listed, so readers that enumerate them miss none.
 func TestStatusesListsEveryStatus(t *testing.T) {
-	if got, want := len(mutator.Statuses), int(mutator.Flaky)+1; got != want {
+	if got, want := len(mutator.Statuses), int(mutator.Equivalent)+1; got != want {
 		t.Errorf("want %d statuses, got %d", want, got)
 	}
 	for i, s := range mutator.Statuses {
@@ -140,9 +145,9 @@ func TestTypeString(t *testing.T) {
 			mutantType: mutator.ArithmeticBase,
 		},
 		{
-			name:       "INVERT_LOOPCTRL",
-			expected:   "INVERT_LOOPCTRL",
-			mutantType: mutator.InvertLoopCtrl,
+			name:       "INVERT_LOOP_CONTROL",
+			expected:   "INVERT_LOOP_CONTROL",
+			mutantType: mutator.InvertLoopControl,
 		},
 		{
 			name:       "INVERT_ASSIGNMENTS",
@@ -155,8 +160,8 @@ func TestTypeString(t *testing.T) {
 			mutantType: mutator.InvertBitwise,
 		},
 		{
-			name:       "INVERT_BWASSIGN",
-			expected:   "INVERT_BWASSIGN",
+			name:       "INVERT_BITWISE_ASSIGNMENTS",
+			expected:   "INVERT_BITWISE_ASSIGNMENTS",
 			mutantType: mutator.InvertBitwiseAssignments,
 		},
 		{
@@ -177,5 +182,25 @@ func TestTypeString(t *testing.T) {
 				t.Error(cmp.Diff(tc.mutantType.String(), tc.expected))
 			}
 		})
+	}
+}
+
+// Every type has a name and is listed once, so readers that enumerate them
+// miss none and count none twice.
+func TestEveryTypeIsDescribed(t *testing.T) {
+	for i := range mutator.Types {
+		mt := mutator.Type(i)
+		if mt.String() == "" {
+			t.Errorf("type %d has no name", i)
+		}
+		listed := 0
+		for _, l := range mutator.Types {
+			if l == mt {
+				listed++
+			}
+		}
+		if listed != 1 {
+			t.Errorf("want %s in Types once, got %d", mt, listed)
+		}
 	}
 }

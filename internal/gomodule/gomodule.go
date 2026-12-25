@@ -40,6 +40,22 @@ type GoModule struct {
 	Targets    []string
 }
 
+// PackageDir maps pkg, an import path of the module, to its directory under
+// the module root: the module path is the root's own package, and every path
+// below it a subdirectory. It reports false for an import path that is not
+// the module's.
+func (m GoModule) PackageDir(pkg string) (string, bool) {
+	if pkg == m.Name {
+		return m.Root, true
+	}
+	rel, ok := strings.CutPrefix(pkg, m.Name+"/")
+	if !ok || rel == "" {
+		return "", false
+	}
+
+	return filepath.Join(m.Root, filepath.FromSlash(rel)), true
+}
+
 // Init initializes the module the paths are in. With several paths, CallingDir
 // is the deepest directory they share and Targets are the paths below it.
 func Init(paths ...string) (GoModule, error) {

@@ -4,7 +4,106 @@ What to check when you move to a newer Gremlins, release by release. If you skip
 between the version you have and the one you install, oldest first.
 
 Each section lists changes that can break a script, a CI job or a configuration, and changes that can move your scores
-and so trip a threshold that passed before.
+and so trip a threshold that passed before. [What stays stable](stability.md) says what a release may and may not break.
+
+## Deprecated names
+
+When a flag, a configuration key or a `GREMLINS_*` variable is renamed, the old name keeps working until the next major
+release. A run that uses it prints a warning on the standard error that names the replacement:
+
+```text
+WARNING: --old-name is deprecated, use --new-name
+```
+
+- `gremlins unleash --help` lists only the new flag.
+- Flags still win over variables, and variables over the configuration file, whichever name each one uses. When both
+  names are set in the same place, the new one wins and the warning says so.
+- [`--silent`](usage/commands/index.md#silent) hides the warnings.
+- After the next major release, the old configuration key fails the run with an error that names its replacement.
+- After the next major release, an old mutator name in a `//nomutant` directive is reported as an unknown type and
+  ignored, so the mutants it suppressed are tested again, and an old `--mutant` ID matches no mutant and fails the run.
+
+These names are deprecated and work until 2.0:
+
+| | Deprecated | Use |
+|---|---|---|
+| Flag | `--threshold-mcover` | `--threshold-mutant-coverage` |
+| Flag | `--map-workers` | `--test-map-workers` |
+| Configuration key | `unleash.map-workers` | `unleash.test-map-workers` |
+| Variable | `GREMLINS_UNLEASH_MAP_WORKERS` | `GREMLINS_UNLEASH_TEST_MAP_WORKERS` |
+| Configuration key | `cache-dir` (top level) | `unleash.test-map-dir` |
+| Variable | `GREMLINS_CACHE_DIR` | `GREMLINS_UNLEASH_TEST_MAP_DIR` |
+| Short flag | `-S` | `--output-statuses` |
+| Flag | `--invert-bwassign` | `--invert-bitwise-assignments` |
+| Configuration key | `mutants.invert-bwassign.enabled` | `mutants.invert-bitwise-assignments.enabled` |
+| Variable | `GREMLINS_MUTANTS_INVERT_BWASSIGN_ENABLED` | `GREMLINS_MUTANTS_INVERT_BITWISE_ASSIGNMENTS_ENABLED` |
+| `//nomutant` directive | `invert-bwassign` | `invert-bitwise-assignments` |
+| `--mutant` ID | `INVERT_BWASSIGN` | `INVERT_BITWISE_ASSIGNMENTS` |
+| Flag | `--invert-loopctrl` | `--invert-loop-control` |
+| Configuration key | `mutants.invert-loopctrl.enabled` | `mutants.invert-loop-control.enabled` |
+| Variable | `GREMLINS_MUTANTS_INVERT_LOOPCTRL_ENABLED` | `GREMLINS_MUTANTS_INVERT_LOOP_CONTROL_ENABLED` |
+| `//nomutant` directive | `invert-loopctrl` | `invert-loop-control` |
+| `--mutant` ID | `INVERT_LOOPCTRL` | `INVERT_LOOP_CONTROL` |
+
+`unleash.cache-dir`, the verdict cache, keeps its name.
+
+## 0.11.0
+
+### Breaking changes
+
+- **Two mutators have new names in the [JSON report](usage/commands/unleash/index.md#output).** `INVERT_BWASSIGN` is
+  now `INVERT_BITWISE_ASSIGNMENTS` and `INVERT_LOOPCTRL` is now `INVERT_LOOP_CONTROL`, in each mutant's `type` and
+  `id`, in the console, and in `--ci-output`. In `mutator_statistics`, `invert_loop_ctrl` is now `invert_loop_control`.
+  A script that matches the old names must use the new ones. Their old names still work as input: see
+  [Deprecated names](#deprecated-names).
+- **[`--exclude-files`](usage/commands/unleash/index.md#exclude-files) always matches the path from the module root.**
+  It used to match the path from the directory you named or ran it in, or from the closest one that holds them all, so
+  `gremlins unleash -E "^db/gen/" ./db` excluded nothing. A pattern written for the shorter path, such as `^gen/` there,
+  must now spell out the whole one. A pattern with no `^` may now match more, because it sees the parent directories
+  too: `gremlins unleash -E "internal/" ./internal/db` used to test `db`, and now excludes every file. A run with no
+  mutants exits 0, so a CI job could pass without testing anything. Start such a pattern with `^` and the path from the
+  module root. Runs of the whole module are unaffected.
+- **An `--output` file whose name ends in `.jsonl` now holds [JSON Lines](usage/commands/unleash/index.md#output-format)**,
+  one line per mutant and a last one for the run, instead of a single JSON object. One whose name ends in `.html` or
+  `.htm` now holds a [page](usage/commands/unleash/index.md#html), and one in `.sarif` a
+  [SARIF report](usage/commands/unleash/index.md#sarif). To keep the JSON report under such a name, pass
+  `--output-format json`.
+- **A run whose unmutated tests fail now writes a report.** It used to leave none. The report has no mutants, its
+  `baseline.status` is `failed` and its `verdict` doesn't pass; the exit code is still 1. A script that took a missing
+  report to mean red tests must read `baseline.status` instead. The `sarif`, `html` and `elements` formats write none.
+- **An unknown letter in [`--output-statuses`](usage/commands/unleash/index.md#statuses-output) or
+  [`--output-diff-statuses`](usage/commands/unleash/index.md#diff-statuses-output) stops the run with exit code 1.** The
+  filter used to be ignored, with a note that `--silent` hid. The same goes for `unleash.output-statuses` and
+  `unleash.output-diff-statuses` in the configuration file.
+- **[`--fail-on`](usage/commands/unleash/index.md#fail-on) is `errored,flaky` by default.** It used to be empty. A run
+  with an `ERRORED` mutant that passed before now exits 12, unless a threshold fails first, and so does one where
+  [`--confirm-kills`](usage/commands/unleash/index.md#confirm-kills) finds a `FLAKY` one. An `ERRORED` mutant means its
+  run broke, so the tests never judged it. With `--test-memory-limit`, a mutant that loops forever and keeps allocating
+  is `ERRORED` on every run, so a healthy project can exit 12 each time: put `//nomutant` on that line, or give a list
+  without `errored`. Timed-out mutants still don't fail the run. To go back, pass `--fail-on=` or set
+  `unleash.fail-on: ""` in the [configuration](usage/configuration.md). A list you already set is unaffected.
+- **The coverage run of a [`--diff`](usage/commands/unleash/index.md#diff) run takes only the changed packages' tests**,
+  instead of every test in the module, so a failing test elsewhere no longer stops it with exit code 1. A CI job that
+  relied on `--diff` to catch failing tests now passes: run `go test ./...` as a step of its own. When the changes leave
+  no test to run, as a docs change does, `baseline_verified` is now `false`, where it used to be `true`.
+
+### Your scores may change
+
+- `invert-bitwise` and `invert-loop-control` are on by default, so every mutator now is. Turn either off with
+  `mutants.<name>.enabled: false` in the [configuration](usage/configuration.md#reference).
+- With [`--schemata`](usage/commands/unleash/index.md#schemata), some `LIVED` mutants are now `NOT COVERED` and some
+  `KILLED` ones `ERRORED`: those whose code never ran in their tests. Both have the `reason` `not_reached` in the JSON
+  report. Test efficacy and mutator coverage can move, and a run can fail on an `ERRORED` mutant where it passed: see
+  [A mutant the tests never reach](usage/commands/unleash/schemata.md#a-mutant-the-tests-never-reach).
+- A mutant in code that a `//line` directive attributes to another file, as in goyacc's output, can go from `LIVED` to
+  `KILLED`. When such a mutant was run and that file existed, its code went in the wrong file, so it was always
+  `LIVED`. With Go 1.27 most of them don't run: they are `NOT COVERED`, as before.
+- With [`--integration`](usage/commands/unleash/index.md#integration-mode), code in a function that only another package's
+  tests run is now covered, so its mutants are tested instead of `NOT COVERED`. Mutator coverage goes up, and test
+  efficacy can move either way. The run takes longer by the mutants it now tests, and the coverage run, and the timeouts
+  that come from it, can take longer too. A coverage profile saved with `--integration` and no `--coverpkg` no longer
+  matches: gather it again. To count only some packages, set
+  [`--coverpkg`](usage/commands/unleash/index.md#cover-packages).
 
 ## 0.10.0
 
@@ -20,10 +119,15 @@ and so trip a threshold that passed before.
 
 ### Other changes
 
-- **[`--map-workers`](usage/commands/unleash/index.md#map-workers) defaults to half the CPUs.** The test-selection map
-  runs that many of a package's tests at once, so a cold map builds faster. A test that fails or skips beside others is
-  run again alone, and the map keeps that run. An explicit `map-workers: 0`, which used to mean one, now means half the
-  CPUs too. Set `--map-workers=1` to map one test at a time as before.
+- **Some names changed.** The old ones still work, with a warning: see [Deprecated names](#deprecated-names). The test
+  map stays in `gremlins/testmap` under the directory you set, so a map you already cache is still used.
+- **The `config` object of the [JSON report](usage/commands/unleash/index.md#output) uses the new key names**, whichever
+  name set the value: `unleash.test-map-dir` instead of `cache-dir`, and `unleash.test-map-workers` instead of
+  `unleash.map-workers`.
+- **[`--test-map-workers`](usage/commands/unleash/index.md#test-map-workers), formerly `--map-workers`, defaults to half the
+  CPUs.** The test-selection map runs that many of a package's tests at once, so a cold map builds faster. A test that
+  fails or skips beside others is run again alone, and the map keeps that run. An explicit `0`, which used to mean one,
+  now means half the CPUs too. Set `--test-map-workers=1` to map one test at a time as before.
 
 ## 0.9.0
 
