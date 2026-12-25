@@ -2627,7 +2627,8 @@ package's own tests alone, and Gremlins doesn't warn that code only other packag
 fingerprint next to it (<code>&lt;path&gt;.gremlins.json</code>) that records the tree, the
 settings, the run's duration and each package's test time. A later run passes
 the same path to <code>--coverage-profile</code> to skip the coverage run with a verified
-baseline. A run whose tests fail saves nothing.</p>
+baseline. A run whose tests fail saves nothing. The file's directory is made if
+it doesn't exist.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--coverage-profile-out<span class="w"> </span>coverage.out<span class="w"> </span>./internal/engine
 gremlins<span class="w"> </span>unleash<span class="w"> </span>--coverage-profile<span class="w"> </span>coverage.out<span class="w"> </span>./internal/engine
 </code></pre></div>
