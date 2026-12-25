@@ -974,6 +974,69 @@ func TestGuardWorkers(t *testing.T) {
 	}
 }
 
+// TestRunIgnoresTheCoverageProfileItSaves saves the profile inside the module:
+// only what the tests write there leaves the run with one worker.
+func TestRunIgnoresTheCoverageProfileItSaves(t *testing.T) {
+	testCases := map[string]struct {
+		testBody    string
+		wantWorkers int
+		wantLog     string
+	}{
+		"tests that leave the module alone keep every worker": {
+			wantWorkers: 4,
+		},
+		"tests that write into the module still get one worker": {
+			testBody:    "if err := os.WriteFile(\"golden.txt\", nil, 0o600); err != nil {\n\t\tt.Fatal(err)\n\t}",
+			wantWorkers: 1,
+			wantLog:     "the tests wrote into the module (., golden.txt)",
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			files := map[string]string{
+				"go.mod":  "module example.com/calc\n\ngo 1.21\n",
+				"calc.go": "package calc\n\nfunc Add(a, b int) int { return a + b }\n",
+				"calc_test.go": "package calc\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nvar _ = os.Args\n\n" +
+					"func TestAdd(t *testing.T) {\n\tif Add(1, 2) != 3 {\n\t\tt.Fatal(\"Add\")\n\t}\n\t" + tc.testBody + "\n}\n",
+			}
+			for name, content := range files {
+				if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Chdir(root)
+			viper.Set(configuration.UnleashWorkersKey, 4)
+			viper.Set(configuration.UnleashCoverageProfileOutKey, filepath.Join(root, "coverage.out"))
+			viper.Set(configuration.MutantTypeEnabledKey(mutator.ArithmeticBase), true)
+			defer viper.Reset()
+			mod, err := gomodule.Init(".")
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := &bytes.Buffer{}
+			log.Init(out, out)
+			defer log.Reset()
+
+			if _, err := run(context.Background(), mod, t.TempDir(), mutantSelection{}); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := configuration.Get[int](configuration.UnleashWorkersKey); got != tc.wantWorkers {
+				t.Errorf("workers = %d, want %d; log: %q", got, tc.wantWorkers, out.String())
+			}
+			if !strings.Contains(out.String(), tc.wantLog) {
+				t.Errorf("log %q does not contain %q", out.String(), tc.wantLog)
+			}
+			for _, saved := range []string{"coverage.out", "coverage.out.gremlins.json"} {
+				if _, err := os.Stat(filepath.Join(root, saved)); err != nil {
+					t.Errorf("the profile was not saved: %v", err)
+				}
+			}
+		})
+	}
+}
+
 // TestRunTestsTheModulesMutants runs a real module through run: its one
 // mutant is killed, and the source is left as it was.
 func TestRunTestsTheModulesMutants(t *testing.T) {

@@ -640,6 +640,18 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		covOpts = append(covOpts, coverage.WithMapPackages(diffPackages(mod, fDiff.ChangedGoFiles(), graph)...),
 			coverage.WithCoverageOf(diffPackages(mod, fDiff.TouchedGoFiles(), graph)...))
 	}
+	// The workers share the module, so a suite that writes into it could
+	// collide with itself. Saving --coverage-profile-out is Gremlins writing,
+	// so it falls between two comparisons.
+	var before gomodule.Snapshot
+	var changed []string
+	covOpts = append(covOpts, coverage.WithAroundSave(func(save func() error) error {
+		changed = before.Changed(moduleSnapshot(mod.Root, workDir, cacheDir))
+		err := save()
+		before = moduleSnapshot(mod.Root, workDir, cacheDir)
+
+		return err
+	}))
 	c := coverage.New(workDir, mod, covOpts...)
 
 	exclude, err := exclusion.New()
@@ -651,9 +663,7 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		return report.Results{}, err
 	}
 
-	// The workers share the module, so a suite that writes into it could
-	// collide with itself.
-	before := moduleSnapshot(mod.Root, workDir, cacheDir)
+	before = moduleSnapshot(mod.Root, workDir, cacheDir)
 	cProfile, err := c.Run()
 	if err != nil {
 		return report.Results{}, fmt.Errorf("failed to gather coverage: %w", err)
@@ -674,7 +684,9 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		// mutants' tests reach, so each is tested.
 		covered = nil
 	}
-	guardWorkers(before.Changed(moduleSnapshot(mod.Root, workDir, cacheDir)))
+	changed = append(changed, before.Changed(moduleSnapshot(mod.Root, workDir, cacheDir))...)
+	slices.Sort(changed)
+	guardWorkers(slices.Compact(changed))
 
 	wdDealer := workdir.NewCachedDealer(workDir)
 	defer wdDealer.Clean()
