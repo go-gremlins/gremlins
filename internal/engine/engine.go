@@ -27,7 +27,6 @@ import (
 	"go/parser"
 	"go/token"
 	"hash"
-	"io"
 	"io/fs"
 	"os"
 	pathpkg "path"
@@ -312,30 +311,6 @@ func (mu *Engine) diffFiles(walked map[string]bool) []report.DiffFile {
 	return files
 }
 
-// buildContext is go/build's default context (GOOS, GOARCH, cgo) plus the
-// run's comma-separated --tags.
-func buildContext(tags string) build.Context {
-	ctx := build.Default
-	ctx.BuildTags = strings.FieldsFunc(tags, func(r rune) bool { return r == ',' || r == ' ' })
-
-	return ctx
-}
-
-// builds reports whether the go command compiles path (slash-separated, in
-// the engine's fs.FS) on this platform with the run's tags. A file whose
-// header cannot be read is kept.
-func (mu *Engine) builds(path string) bool {
-	ctx := mu.build
-	ctx.JoinPath = pathpkg.Join
-	ctx.OpenFile = func(p string) (io.ReadCloser, error) { return mu.fs.Open(p) }
-	ok, err := ctx.MatchFile(pathpkg.Dir(path), pathpkg.Base(path))
-	if err != nil {
-		return true
-	}
-
-	return ok
-}
-
 // excluded matches the path from the module root, so an --exclude-files rule
 // means the same whichever packages the run is given.
 func (mu *Engine) excluded(path string) bool {
@@ -411,47 +386,6 @@ func (mu *Engine) packageTested(fileName string) bool {
 	}
 
 	return false
-}
-
-// typeSetExprs returns the expressions under node that denote type sets: the embedded elements of
-// an interface and the constraints of type parameters. In them `|` is a type union, never a value
-// operator, so mutating it can only produce a mutant that does not compile.
-func typeSetExprs(node ast.Node) []ast.Expr {
-	switch n := node.(type) {
-	case *ast.InterfaceType:
-		return embeddedTypes(n.Methods)
-	case *ast.FuncType:
-		return fieldTypes(n.TypeParams)
-	case *ast.TypeSpec:
-		return fieldTypes(n.TypeParams)
-	default:
-		return nil
-	}
-}
-
-// embeddedTypes skips named fields, which in an interface are methods whose signatures may hold
-// real constant expressions.
-func embeddedTypes(fields *ast.FieldList) []ast.Expr {
-	var types []ast.Expr
-	for _, f := range fields.List {
-		if len(f.Names) == 0 {
-			types = append(types, f.Type)
-		}
-	}
-
-	return types
-}
-
-func fieldTypes(fields *ast.FieldList) []ast.Expr {
-	if fields == nil {
-		return nil
-	}
-	types := make([]ast.Expr, 0, len(fields.List))
-	for _, f := range fields.List {
-		types = append(types, f.Type)
-	}
-
-	return types
 }
 
 func (mu *Engine) findMutations(fileName string, src []byte, set *token.FileSet, file *ast.File, node *NodeToken, evaluated []span, reasons []reasonSpan, directives *directiveIndex, calls []callArgs, ids *mutantIDs) {

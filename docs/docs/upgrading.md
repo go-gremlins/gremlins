@@ -88,7 +88,11 @@ These names are deprecated and work until 2.0:
 - **The coverage run of a [`--diff`](usage/commands/unleash/index.md#diff) run takes only the changed packages' tests**,
   instead of every test in the module, so a failing test elsewhere no longer stops it with exit code 1. A CI job that
   relied on `--diff` to catch failing tests now passes: run `go test ./...` as a step of its own. When the changes leave
-  no test to run, as a docs change does, `baseline_verified` is now `false`, where it used to be `true`.
+  no test to run, as a docs change does, `baseline_verified` is now `false`, where it used to be `true`. Nothing is built
+  then either, so a changed package that has no tests and doesn't compile no longer stops the run.
+- **With [`--cross-package`](usage/commands/unleash/index.md#cross-package), a `--diff` run also takes the tests of the
+  packages that depend on the changed ones**, even outside the path you name. If one of those tests fails, the run now
+  stops with exit code 1.
 
 ### Your scores may change
 

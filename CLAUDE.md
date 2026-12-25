@@ -152,7 +152,7 @@ make clean
    (`ApplyMutation`)
 5. Count it in the report: `MutatorType` in
    `internal/report/internal/structure.go` and `outputMutatorStatistics` in
-   `internal/report/report.go`
+   `internal/report/json.go`
 6. Give it a schemata form and a fixture, or a reason to have none, as in
    "Adding a mutator" in `docs/CONTRIBUTING.md`
 
