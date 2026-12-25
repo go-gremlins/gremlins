@@ -76,9 +76,9 @@ These names are deprecated and work until 2.0:
 - **A run whose unmutated tests fail now writes a report.** It used to leave none. The report has no mutants, its
   `baseline.status` is `failed` and its `verdict` doesn't pass; the exit code is still 1. A script that took a missing
   report to mean red tests must read `baseline.status` instead. The `sarif`, `html` and `elements` formats write none.
-- **A [saved coverage profile](usage/commands/unleash/index.md#coverage-profile-out) is refused when `GOFLAGS`
-  differs**, as it already was with other `--tags`. A profile saved by an earlier version doesn't record `GOFLAGS`, so
-  it's refused too: gather it again.
+- **A [saved coverage profile](usage/commands/unleash/index.md#coverage-profile-out) is refused when the
+  build settings differ**, such as `GOFLAGS`, `CGO_ENABLED`, `GOOS`, `GOARCH` or the Go version, as it already was with
+  other `--tags`. A profile saved by an earlier version doesn't record them, so it's refused too: gather it again.
 - **An `-overlay` in `GOFLAGS` stops the run with exit code 1**, with `--dry-run` too. The mutants used to be tested
   without the overlay, so their statuses could be wrong. Remove it from `GOFLAGS` to run Gremlins.
 - **An unknown letter in [`--output-statuses`](usage/commands/unleash/index.md#statuses-output) or
