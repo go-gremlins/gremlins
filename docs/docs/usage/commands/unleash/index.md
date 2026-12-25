@@ -856,11 +856,14 @@ gremlins unleash -o report.json -o mutants.sarif -o elements=mutation.json
 ```
 
 The file's extension picks the [format](#output-format), or a type before a `=` names it, as in `elements=mutation.json`.
-Only one report can go to standard output, and two can't go to the same file. If one can't be written, the others still
-are, and the run exits 1. To write to a file with a `=` in its name, give it a path: `--output ./a=b.json`.
+Only one report can go to standard output, and two can't go to the same file. To write to a file
+with a `=` in its name, give it a path: `--output ./a=b.json`.
+
+If one report can't be written, the others still are, and the run exits 1. The `verdict` in those is still the one of the
+mutants and can say `"pass": true`, so rely on the [exit code](#exit-codes).
 
 In the [configuration file](../../configuration.md), `unleash.output` takes one value or a list. The flag replaces that
-list, so `--output=` writes no report.
+list, so `--output=` writes no report. The `GREMLINS_UNLEASH_OUTPUT` variable holds one output only.
 
 The JSON report has the following structure:
 
@@ -1022,9 +1025,11 @@ The JSON report has the following structure:
     verdict, including one with no mutants in scope and a `--diff` that matched no file, and for one that stopped
     because the unmutated tests failed. A run removes the report an earlier run left at the same path before it checks
     its settings, so a missing report always means a failure. So does a [JSON Lines](#output-format) report without its
-    final `run` line: that run didn't finish. Only a command line or a configuration file Gremlins cannot read, an unknown
-    `--output` type included, stops it sooner, with exit code 1. A directory as `--output` stops the run before it starts; a link or a device such as
-    `/dev/stdout` is written through and never removed.
+    final `run` line: that run didn't finish. Only a command line or a configuration file Gremlins cannot read stops it
+    sooner, with exit code 1 and the old reports left in place. An unknown `--output` type and two outputs with the same
+    file count as such. A directory as `--output` stops the run before it starts; a link or a device such as
+    `/dev/stdout` is written through and never removed. When one of several reports can't be written, the run exits 1,
+    but the verdict in the others is still the one of the mutants and can say `"pass": true`.
 15. The longest any mutant's tests were allowed, in seconds: the whole run's timeout. A mutant whose packages
     all have their own time from the coverage run gets a shorter one, in `timeout_used`. See
     [Timeout coefficient](#timeout-coefficient).
