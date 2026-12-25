@@ -274,7 +274,11 @@ type goEnvironment struct {
 func (c *Coverage) goEnv() (goEnvironment, bool) {
 	c.envOnce.Do(func() {
 		args := append([]string{"env", "-json", "GOROOT", "GOMODCACHE", "GOVERSION"}, buildEnvVars...)
-		out, err := c.cmdContext("go", args...).Output()
+		cmd := c.cmdContext("go", args...)
+		// A saved profile is checked before the run moves to the module root,
+		// whose go.mod can pick another toolchain.
+		cmd.Dir = c.root
+		out, err := cmd.Output()
 		vars := map[string]string{}
 		if err != nil || json.Unmarshal(out, &vars) != nil {
 			return

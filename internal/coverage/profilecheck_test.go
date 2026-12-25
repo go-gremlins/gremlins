@@ -22,6 +22,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -354,6 +355,36 @@ func TestCoverageFingerprintCoversWhatTheRunDependsOn(t *testing.T) {
 			},
 			wantErr: "fingerprint",
 		},
+		"cgo changed": {
+			change: func(t *testing.T, _, _ string) {
+				t.Helper()
+				t.Setenv("CGO_ENABLED", "0")
+			},
+			wantErr: "fingerprint",
+		},
+		"architecture changed": {
+			change: func(t *testing.T, _, _ string) {
+				t.Helper()
+				other := "amd64"
+				if runtime.GOARCH == other {
+					other = "arm64"
+				}
+				t.Setenv("GOARCH", other)
+			},
+			wantErr: "fingerprint",
+		},
+		"saved with GOFLAGS alone": {
+			change: func(t *testing.T, root, profile string) {
+				t.Helper()
+				tree, err := coverage.TreeHash(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeFile(t, profile+".gremlins.json",
+					`{"tree":"`+tree+`","settings":"tags= coverpkg= paths=./... goflags=","elapsed":"1s"}`)
+			},
+			wantErr: "fingerprint",
+		},
 		"saved by a version that did not record GOFLAGS": {
 			change: func(t *testing.T, root, profile string) {
 				t.Helper()
@@ -366,12 +397,12 @@ func TestCoverageFingerprintCoversWhatTheRunDependsOn(t *testing.T) {
 			},
 			wantErr: "fingerprint",
 		},
-		"GOFLAGS unreadable": {
+		"build settings unreadable": {
 			change: func(t *testing.T, _, _ string) {
 				t.Helper()
 				t.Setenv("PATH", "")
 			},
-			wantErr: "cannot read GOFLAGS",
+			wantErr: "cannot read the Go build settings",
 		},
 		"fingerprint unreadable": {
 			change: func(t *testing.T, _, profile string) {
@@ -383,6 +414,7 @@ func TestCoverageFingerprintCoversWhatTheRunDependsOn(t *testing.T) {
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
+			t.Setenv("CGO_ENABLED", "1")
 			root := writeModule(t)
 			t.Chdir(root)
 			mod := gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."}

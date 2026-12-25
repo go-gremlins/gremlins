@@ -67,12 +67,14 @@ func (c *Coverage) currentFingerprint() (fingerprint, error) {
 	if err != nil {
 		return fingerprint{}, fmt.Errorf("impossible to fingerprint the module: %w", err)
 	}
-	goFlags, err := c.goFlags()
-	if err != nil {
-		return fingerprint{}, err
+	env, ok := c.goEnv()
+	if !ok {
+		return fingerprint{}, errors.New("cannot read the Go build settings")
 	}
-	settings := fmt.Sprintf("tags=%s coverpkg=%s paths=%s goflags=%s",
-		c.buildTags, c.coverPkg, strings.Join(c.scanPath(), ","), goFlags)
+	// Hashed, because CGO_CFLAGS and the like can hold local paths, and a
+	// profile can be shared.
+	settings := fmt.Sprintf("tags=%s coverpkg=%s paths=%s build=%s",
+		c.buildTags, c.coverPkg, strings.Join(c.scanPath(), ","), hashOf([]byte(env.settings)))
 
 	return fingerprint{Tree: tree, Settings: settings}, nil
 }

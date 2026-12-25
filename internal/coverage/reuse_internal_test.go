@@ -182,6 +182,23 @@ func TestPrintHelper(_ *testing.T) {
 	os.Exit(0) // skipcq: RVV-A0003
 }
 
+// A saved profile is checked before Gremlins moves to the module root, whose
+// go.mod can pick another toolchain.
+func TestGoEnvReadsTheSettingsOfTheModule(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(t.TempDir())
+	var cmd *exec.Cmd
+	c := NewWithCmd(func(name string, args ...string) *exec.Cmd {
+		cmd = fakeGo("{}", "", false)(name, args...)
+
+		return cmd
+	}, t.TempDir(), gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."})
+
+	if _, ok := c.goEnv(); !ok || cmd.Dir != root {
+		t.Errorf("want go env run in %s, got %q", root, cmd.Dir)
+	}
+}
+
 func TestBuildInputsOf(t *testing.T) {
 	root := t.TempDir()
 	own := filepath.Join(root, "calc")
