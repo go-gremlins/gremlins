@@ -336,21 +336,12 @@ func (c *Coverage) coverageTargets() ([]string, bool, string) {
 	return targets, true, ""
 }
 
-// goFlagsCoverPkg reports whether GOFLAGS passes go test a -coverpkg.
+// goFlagsCoverPkg reports whether GOFLAGS, which go env -w can set too, passes
+// go test a -coverpkg.
 func (c *Coverage) goFlagsCoverPkg() bool {
-	flags, err := c.goFlags()
-
-	return err == nil && strings.Contains(flags, "-coverpkg")
-}
-
-// goFlags asks the go command for GOFLAGS, since go env -w can set it too.
-func (c *Coverage) goFlags() (string, error) {
 	out, err := c.cmdContext("go", "env", "GOFLAGS").Output()
-	if err != nil {
-		return "", fmt.Errorf("cannot read GOFLAGS: %w", err)
-	}
 
-	return strings.TrimSpace(string(out)), nil
+	return err == nil && strings.Contains(string(out), "-coverpkg")
 }
 
 // okLine is go test's line for a package whose tests passed, and its run
