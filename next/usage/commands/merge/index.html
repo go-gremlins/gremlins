@@ -1760,9 +1760,10 @@ gremlins<span class="w"> </span>unleash<span class="w"> </span>--dry-run<span cl
 gremlins<span class="w"> </span>unleash<span class="w"> </span>--shard<span class="w"> </span><span class="m">1</span>/4<span class="w"> </span>--output<span class="w"> </span>shard-1.json<span class="w"> </span>--coverage-profile<span class="w"> </span>cover/profile<span class="w"> </span>--test-map-dir<span class="w"> </span>cover/map
 </code></pre></div>
 <p>Copy the whole directory: the <a href="../unleash/#coverage-profile-out">profile</a>'s fingerprint is in a file next to it,
-and Gremlins refuses the profile if the code has changed since. The <a href="../unleash/#test-map-dir">test map</a> is reused
-only where the module is checked out at the same path, as it is on the runners of a CI system; anywhere else the shard
-builds its own. Leave the <code>cover</code> directory out of version control.</p>
+and Gremlins refuses the profile if the code has changed since, or if the build settings differ, such as the Go version,
+<code>GOFLAGS</code> or <code>CGO_ENABLED</code>. The <a href="../unleash/#test-map-dir">test map</a> is reused only where the module is checked out
+at the same path, as it is on the runners of a CI system; anywhere else the shard builds its own. Leave the <code>cover</code>
+directory out of version control.</p>
 
 
 
