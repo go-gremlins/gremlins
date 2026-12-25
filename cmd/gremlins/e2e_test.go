@@ -343,6 +343,37 @@ func TestUnleashWithCoverageInGOFLAGS(t *testing.T) {
 	}
 }
 
+// Both runners leave out the tests that GOFLAGS leaves out, here the only one
+// that kills the mutant, and run the one that its -tags brings in.
+func TestUnleashWithTestFlagsInGOFLAGS(t *testing.T) {
+	for goflags, status := range map[string]string{
+		"":                    "KILLED",
+		"-short":              "LIVED",
+		"-skip=TestSlow":      "LIVED",
+		"-short -tags=tagged": "KILLED",
+	} {
+		for _, runner := range []string{"--schemata=false", "--schemata"} {
+			t.Run(goflags+runner, func(t *testing.T) {
+				t.Parallel()
+				out := filepath.Join(t.TempDir(), "results.json")
+				cmd := exec.Command(gremlinsBin, "unleash", "--output", out, runner, ".") //nolint:gosec // the binary this test built
+				cmd.Dir = copyFixture(t, "testflags")
+				cmd.Env = append(fixtureEnv(), "GOFLAGS="+goflags)
+				log, err := cmd.CombinedOutput()
+				if err != nil {
+					t.Fatalf("running gremlins: %v\n%s", err, log)
+				}
+				if runner == "--schemata" && !strings.Contains(string(log), "1 mutant(s) ran against the schema build") {
+					t.Errorf("the mutant didn't run against the schema build:\n%s", log)
+				}
+				if got, want := mutantStatuses(t, out), []string{"sum.go:5:11 ARITHMETIC_BASE " + status}; !slices.Equal(got, want) {
+					t.Errorf("mutants:\n got %q\nwant %q", got, want)
+				}
+			})
+		}
+	}
+}
+
 func TestDetectEquivalentWithCoverageInGOFLAGS(t *testing.T) {
 	t.Parallel()
 	out := filepath.Join(t.TempDir(), "results.json")

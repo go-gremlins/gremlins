@@ -73,6 +73,10 @@ func FuzzMutantIDsSurviveGofmt(f *testing.F) {
 		if _, err := parser.ParseFile(token.NewFileSet(), "p.go", src, parser.ParseComments); err != nil {
 			t.Skip()
 		}
+		// gofmt breaks a //go:build line that holds a form feed in two.
+		if _, err := parser.ParseFile(token.NewFileSet(), "p.go", formatted, parser.ParseComments); err != nil {
+			t.Skip()
+		}
 		before := sortedUniqueIDs(t, src)
 		after := sortedUniqueIDs(t, formatted)
 		// gofmt can rewrite a malformed build constraint. The engine keeps

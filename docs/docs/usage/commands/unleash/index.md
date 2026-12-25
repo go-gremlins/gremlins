@@ -367,7 +367,8 @@ Saves the coverage profile of a green coverage run at this path, with a
 fingerprint next to it (`<path>.gremlins.json`) that records the tree, the
 settings, the run's duration and each package's test time. A later run passes
 the same path to `--coverage-profile` to skip the coverage run with a verified
-baseline. A run whose tests fail saves nothing.
+baseline. A run whose tests fail saves nothing. The file's directory is made if
+it doesn't exist.
 
 ```shell
 gremlins unleash --coverage-profile-out coverage.out ./internal/engine

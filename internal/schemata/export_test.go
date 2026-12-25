@@ -16,6 +16,12 @@
 
 package schemata
 
+import (
+	"context"
+	"go/token"
+	"time"
+)
+
 // AssignMutation exposes assignMutation, which the tests hold to the engine's table.
 var AssignMutation = assignMutation
 
@@ -48,11 +54,25 @@ var BinaryNames = binaryNames
 // BuildFunc exposes buildFunc, the seam a test builds a package through.
 type BuildFunc = buildFunc
 
-// BuildTest exposes buildTest, the build BuildAll uses.
+// BuildTest exposes buildTest, the build Prepare and BuildAll use.
 var BuildTest BuildFunc = buildTest
+
+// BuildAll is buildAll with the build Prepare uses.
+func BuildAll(ctx context.Context, modRoot, workDir, tags string, rewritten map[string]map[string][]byte,
+	testPkgs []string, timeout time.Duration,
+) (Build, map[string]error) {
+	return buildAll(ctx, modRoot, workDir, tags, rewritten, testPkgs, timeout, buildTest)
+}
 
 // BuildAllWith exposes buildAll, BuildAll with an injected build.
 var BuildAllWith = buildAll
 
 // PrepareWith exposes prepare, Prepare with an injected build.
 var PrepareWith = prepare
+
+// Render is render without the spans.
+func Render(fset *token.FileSet, file *token.File, src []byte, sites []Site, rw Rewriter) ([]byte, []SiteError) {
+	out, _, errs := render(fset, file, src, sites, rw)
+
+	return out, errs
+}

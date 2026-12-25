@@ -223,30 +223,24 @@ func multiRunFragment(startLine int, segments ...lineSegment) *gitdiff.TextFragm
 	}
 }
 
-func fragment(startLine int, adds int, del ...int) *gitdiff.TextFragment {
+func fragment(startLine, adds int) *gitdiff.TextFragment {
 	const contexts = 4
-
-	dels := adds
-	if len(del) > 0 {
-		dels = del[0]
-	}
 
 	var lines []gitdiff.Line
 
 	lines = append(lines, opLines(gitdiff.OpContext, contexts)...)
-	lines = append(lines, opLines(gitdiff.OpDelete, dels)...)
+	lines = append(lines, opLines(gitdiff.OpDelete, adds)...)
 	lines = append(lines, opLines(gitdiff.OpAdd, adds)...)
 	lines = append(lines, opLines(gitdiff.OpContext, contexts)...)
 
 	line := int64(startLine)
 	added := int64(adds)
-	deleted := int64(dels)
 
 	return &gitdiff.TextFragment{
 		OldLines:        line - 1,
 		NewPosition:     line,
 		LinesAdded:      added,
-		LinesDeleted:    deleted,
+		LinesDeleted:    added,
 		LeadingContext:  contexts,
 		TrailingContext: contexts,
 		Lines:           lines,
