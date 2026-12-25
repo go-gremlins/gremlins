@@ -347,6 +347,32 @@ func TestCoverageFingerprintCoversWhatTheRunDependsOn(t *testing.T) {
 			},
 			wantErr: "fingerprint",
 		},
+		"build tags changed in GOFLAGS": {
+			change: func(t *testing.T, _, _ string) {
+				t.Helper()
+				t.Setenv("GOFLAGS", "-tags=other")
+			},
+			wantErr: "fingerprint",
+		},
+		"saved by a version that did not record GOFLAGS": {
+			change: func(t *testing.T, root, profile string) {
+				t.Helper()
+				tree, err := coverage.TreeHash(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeFile(t, profile+".gremlins.json",
+					`{"tree":"`+tree+`","settings":"tags= coverpkg= paths=./...","elapsed":"1s"}`)
+			},
+			wantErr: "fingerprint",
+		},
+		"GOFLAGS unreadable": {
+			change: func(t *testing.T, _, _ string) {
+				t.Helper()
+				t.Setenv("PATH", "")
+			},
+			wantErr: "cannot read GOFLAGS",
+		},
 		"fingerprint unreadable": {
 			change: func(t *testing.T, _, profile string) {
 				t.Helper()
