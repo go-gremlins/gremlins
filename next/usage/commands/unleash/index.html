@@ -2404,8 +2404,8 @@ See <a href="../../../stability/#exit-codes">What stays stable</a>.</p>
 </tbody>
 </table>
 <p><code>gremlins unleash --help</code> lists the same codes, for the version installed.</p>
-<p>Gremlins could not run (1): an invalid flag or configuration, no Go module, a coverage run that failed, or a
-<code>--mutant</code> ID that matches no mutant or several.</p>
+<p>Gremlins could not run (1): an invalid flag or configuration, no Go module, an <code>-overlay</code> in <code>GOFLAGS</code>, a coverage run
+that failed, or a <code>--mutant</code> ID that matches no mutant or several.</p>
 <p>Code 19 is returned whatever <code>--fail-on</code> says, and before a threshold failure.</p>
 <p>With <a href="#shard"><code>--shard</code></a>, codes 10, 11, 12 and 19 come from <a href="../merge/"><code>gremlins merge</code></a>, which judges the whole
 run; a shard that tested its share exits 0.</p>
@@ -3524,10 +3524,9 @@ under its <code>testdata</code> directory
 changes. On an unchanged tree the map costs one <code>go env</code> and two <code>go list</code> for the run, then a
 parse of each package's files and a hash of its in-module dependencies, embedded files and
 <code>testdata</code>, with no compile and no test runs. Under <code>--cross-package</code> or <code>--coverpkg</code> each
-package is still compiled, and reused only when its test binary's build ID is unchanged. Three
-edits made in place are not seen: to the Go toolchain under the same version, to a dependency in
-the module cache (made writable with <code>-modcacherw</code>), and to the files an <code>-overlay</code> in <code>GOFLAGS</code>
-points at, since only the flag's text is hashed. Clear the map after one. When a package's
+package is still compiled, and reused only when its test binary's build ID is unchanged. Two
+edits made in place are not seen: to the Go toolchain under the same version, and to a dependency
+in the module cache (made writable with <code>-modcacherw</code>). Clear the map after one. When a package's
 own functions change, only the tests that executed a changed function, and the changed tests
 themselves, are re-mapped. Any other change re-maps the whole package: to a constant, variable,
 type, import or test helper, to a method's or init's presence, receiver or signature, to a new

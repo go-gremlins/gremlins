@@ -2073,6 +2073,8 @@ release. A run that uses it prints a warning on the standard error that names th
 <li><strong>A <a href="../usage/commands/unleash/#coverage-profile-out">saved coverage profile</a> is refused when the
   build settings differ</strong>, such as <code>GOFLAGS</code>, <code>CGO_ENABLED</code>, <code>GOOS</code>, <code>GOARCH</code> or the Go version, as it already was with
   other <code>--tags</code>. A profile saved by an earlier version doesn't record them, so it's refused too: gather it again.</li>
+<li><strong>An <code>-overlay</code> in <code>GOFLAGS</code> stops the run with exit code 1</strong>, with <code>--dry-run</code> too. The mutants used to be tested
+  without the overlay, so their statuses could be wrong. Remove it from <code>GOFLAGS</code> to run Gremlins.</li>
 <li><strong>An unknown letter in <a href="../usage/commands/unleash/#statuses-output"><code>--output-statuses</code></a> or
   <a href="../usage/commands/unleash/#diff-statuses-output"><code>--output-diff-statuses</code></a> stops the run with exit code 1.</strong> The
   filter used to be ignored, with a note that <code>--silent</code> hid. The same goes for <code>unleash.output-statuses</code> and
