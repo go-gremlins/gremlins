@@ -24,7 +24,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
-	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/report"
 )
 
@@ -69,9 +68,7 @@ func runMerge(paths []string, out mergeOutput) error {
 	if err != nil {
 		return err
 	}
-	if writesStdout(outputs) {
-		log.InfoToErr()
-	}
+	reserveStdout(outputs)
 	if err := report.CheckSplitFormat(outputs); err != nil {
 		return err
 	}

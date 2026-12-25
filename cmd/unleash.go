@@ -23,12 +23,14 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/MakeNowJust/heredoc"
@@ -189,9 +191,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if err != nil {
 			return err
 		}
-		if writesStdout(outputs) {
-			log.InfoToErr()
-		}
+		reserveStdout(outputs)
 		if err := resolveOutputs(); err != nil {
 			return err
 		}
@@ -378,10 +378,19 @@ func makeOutputDir(param, path string) error {
 	return nil
 }
 
-// writesStdout reports whether a report goes to standard output, which the
-// run's own messages must then leave alone.
-func writesStdout(outputs []report.Output) bool {
-	return slices.ContainsFunc(outputs, func(o report.Output) bool { return o.Path == report.Stdout })
+// reserveStdout keeps the run's own messages off standard output when a report
+// goes there. A reader that closes the pipe then ends the run, unless there are
+// other outputs: those are still written.
+func reserveStdout(outputs []report.Output) {
+	if !slices.ContainsFunc(outputs, func(o report.Output) bool { return o.Path == report.Stdout }) {
+		return
+	}
+	log.InfoToErr()
+	if len(outputs) > 1 {
+		// Caught, the signal becomes a write error. signal.Ignore would do that
+		// too, but the test processes would inherit it.
+		signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+	}
 }
 
 // clearOutputs returns the reports to write, once it has made --output absolute,
