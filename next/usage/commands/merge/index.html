@@ -1678,7 +1678,7 @@ workers, <code>--silent</code>, the coverage profile, and where the test map and
 <li>the shards are not of the same run: their code, the paths they test, their <code>--diff</code>, any other setting not listed
   above, their platform, Go version, <code>GOFLAGS</code>, <code>CGO_ENABLED</code> or Gremlins version differ;</li>
 <li>the shards have a setting this version of Gremlins doesn't know;</li>
-<li>you asked for <code>sarif</code>, and a shard ran a Gremlins too old to put the SARIF results in its report.</li>
+<li>you asked for <code>sarif</code>, and a shard with a LIVED mutant ran a Gremlins too old to put its SARIF result in the report.</li>
 </ul>
 <p>The code is every Go file, <code>go.mod</code>, <code>go.sum</code> and what is under <code>testdata</code>, outside hidden directories. A change to
 another file your tests read, such as an embedded template or one in a directory that a symbolic link leads to, goes
