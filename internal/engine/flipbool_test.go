@@ -18,6 +18,7 @@ package engine_test
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"testing"
 
@@ -46,10 +47,15 @@ func TestFlipBooleans(t *testing.T) {
 	res := mut.Run(context.Background())
 
 	var got []int
+	flips := map[int]string{}
 	for _, m := range res.Mutants {
 		if m.Type() == mutator.FlipBooleans {
 			got = append(got, m.Position().Line)
+			flips[m.Position().Line] = m.Change().Text
 		}
+	}
+	if wantFlips := map[int]string{18: "true", 23: "false", 27: "true"}; !maps.Equal(flips, wantFlips) {
+		t.Errorf("want flipped literals %v, got %v", wantFlips, flips)
 	}
 	slices.Sort(got)
 
