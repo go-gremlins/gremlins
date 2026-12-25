@@ -354,7 +354,14 @@ func TestCoverageFingerprintCoversWhatTheRunDependsOn(t *testing.T) {
 			},
 			wantErr: "fingerprint",
 		},
-		"saved by a version that did not record GOFLAGS": {
+		"CGO_ENABLED changed": {
+			change: func(t *testing.T, _, _ string) {
+				t.Helper()
+				t.Setenv("CGO_ENABLED", "1")
+			},
+			wantErr: "fingerprint",
+		},
+		"saved by a version that did not record the build settings": {
 			change: func(t *testing.T, root, profile string) {
 				t.Helper()
 				tree, err := coverage.TreeHash(root)
@@ -366,12 +373,12 @@ func TestCoverageFingerprintCoversWhatTheRunDependsOn(t *testing.T) {
 			},
 			wantErr: "fingerprint",
 		},
-		"GOFLAGS unreadable": {
+		"build settings unreadable": {
 			change: func(t *testing.T, _, _ string) {
 				t.Helper()
 				t.Setenv("PATH", "")
 			},
-			wantErr: "cannot read GOFLAGS",
+			wantErr: "cannot read the build settings",
 		},
 		"fingerprint unreadable": {
 			change: func(t *testing.T, _, profile string) {
@@ -383,6 +390,8 @@ func TestCoverageFingerprintCoversWhatTheRunDependsOn(t *testing.T) {
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
+			// Off, so that a case can turn it on with or without a C compiler.
+			t.Setenv("CGO_ENABLED", "0")
 			root := writeModule(t)
 			t.Chdir(root)
 			mod := gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."}
@@ -409,6 +418,33 @@ func TestCoverageFingerprintCoversWhatTheRunDependsOn(t *testing.T) {
 				t.Errorf("want an error with %q, got %v", tc.wantErr, err)
 			}
 		})
+	}
+}
+
+// Gremlins can start in another module's directory, whose go.mod can ask for
+// another Go version: the build settings are those of the module under test.
+func TestCoverageSavedProfileUsesTheBuildSettingsOfItsModule(t *testing.T) {
+	root := writeModule(t)
+	t.Chdir(root)
+	mod := gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."}
+	saved := filepath.Join(t.TempDir(), "coverage.out")
+	viper.Set(configuration.UnleashCoverageProfileOutKey, saved)
+	defer viper.Reset()
+	if _, err := coverage.New(t.TempDir(), mod).Run(); err != nil {
+		t.Fatal(err)
+	}
+	viper.Reset()
+	viper.Set(configuration.UnleashCoverageProfileKey, saved)
+
+	// go env fails here, since this Go version can't be fetched.
+	other := t.TempDir()
+	writeFile(t, filepath.Join(other, "go.mod"), "module example.org\n\ngo 1.999.0\n")
+	t.Setenv("GOTOOLCHAIN", "auto")
+	t.Setenv("GOPROXY", "off")
+	t.Chdir(other)
+
+	if _, err := coverage.New(t.TempDir(), mod).Run(); err != nil {
+		t.Errorf("want the profile accepted from another module's directory, got %v", err)
 	}
 }
 
