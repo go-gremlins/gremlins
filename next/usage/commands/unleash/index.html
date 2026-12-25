@@ -2321,7 +2321,8 @@ share one run: one coverage run, one test map and one report for all of them. Th
 <p>If the module build requires tags</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--tags<span class="w"> </span><span class="s2">"tag1,tag2"</span>
 </code></pre></div>
-<p>Gremlins mutates only the files the <code>go</code> command compiles with these tags on the current <code>GOOS</code> and <code>GOARCH</code>. A file
+<p>Gremlins mutates only the files the <code>go</code> command compiles with these tags, or with the ones in <code>GOFLAGS</code> when you give
+none, and with the <code>GOOS</code>, <code>GOARCH</code> and <code>CGO_ENABLED</code> that <code>go env</code> shows. A file
 whose <code>//go:build</code> line is false there, or whose name ends in another platform's <code>_GOOS</code> or <code>_GOARCH</code> suffix (such as
 <code>proc_windows.go</code> on Linux), is left out of the run: no test run there can reach its code, so its mutants would
 only count as not covered. To test such a file, run Gremlins where it is built, or with the tag that builds it.</p>
@@ -3439,7 +3440,7 @@ would always pass.</p>
 <a href="../merge/#gather-coverage-once">Gather coverage once</a> to spare it that.</p>
 <h3 id="tags">Tags<a class="headerlink" href="#tags" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--tags</code>/<code>-t</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: empty</p>
-<p>Sets the <code>go</code> command build tags.</p>
+<p>Sets the <code>go</code> command build tags. They replace the ones in <code>GOFLAGS</code>, which count when you leave this flag out.</p>
 <div class="highlight"><pre><span></span><code>gremlins<span class="w"> </span>unleash<span class="w"> </span>--tags<span class="w"> </span><span class="s2">"tag1,tag2"</span>
 </code></pre></div>
 <h3 id="test-cpu">Test CPU<a class="headerlink" href="#test-cpu" title="Permanent link">&para;</a></h3>

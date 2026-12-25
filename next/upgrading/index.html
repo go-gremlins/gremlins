@@ -2067,6 +2067,9 @@ release. A run that uses it prints a warning on the standard error that names th
 <li><strong>A run whose unmutated tests fail now writes a report.</strong> It used to leave none. The report has no mutants, its
   <code>baseline.status</code> is <code>failed</code> and its <code>verdict</code> doesn't pass; the exit code is still 1. A script that took a missing
   report to mean red tests must read <code>baseline.status</code> instead. The <code>sarif</code>, <code>html</code> and <code>elements</code> formats write none.</li>
+<li><strong>Gremlins now mutates the files that the build tags in <code>GOFLAGS</code> select</strong>, and follows the <code>GOOS</code>, <code>GOARCH</code> and
+  <code>CGO_ENABLED</code> set with <code>go env -w</code>. It used to follow only <code>--tags</code> and the environment, so it could mutate files that
+  weren't in the build and miss some that were. With such settings your scores can move.</li>
 <li><strong>A <a href="../usage/commands/unleash/#coverage-profile-out">saved coverage profile</a> is refused when the
   build settings differ</strong>, such as <code>GOFLAGS</code>, <code>CGO_ENABLED</code>, <code>GOOS</code>, <code>GOARCH</code> or the Go version, as it already was with
   other <code>--tags</code>. A profile saved by an earlier version doesn't record them, so it's refused too: gather it again.</li>
