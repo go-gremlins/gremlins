@@ -1115,6 +1115,16 @@ The report leaves out every other mutant, such as those that are NOT COVERED, TI
 verdict of the run. A [dry run](#dry-run) writes an empty list of results, the same as a run with no survivors, so rely
 on the [exit code](#exit-codes) to know whether a run passed, and don't upload the report of a dry run.
 
+To show the mutants in GitHub code scanning, see [Code scanning](../../ci/github-action.md#code-scanning). Before you
+upload a report from a workflow of your own:
+
+- No file is written when the unmutated tests fail, or when [`--diff`](#diff) changed Go files and none of them is in
+  the run. Upload only when the file exists.
+- A [`--mutant`](#mutant) run reports only the mutants you picked. Don't upload it: code scanning can take the missing
+  ones as fixed and close their alerts.
+- GitHub's upload action logs a warning about an "inconsistent fingerprint value" for each mutant, because the
+  fingerprint is the mutant ID and not the action's own hash of the line. You can ignore it.
+
 #### HTML
 
 ```shell
