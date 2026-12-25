@@ -507,7 +507,7 @@ func TestUnleashRejectsAnUnknownFailOnValue(t *testing.T) {
 	viper.Set(configuration.UnleashFailOnKey, "errored,lived")
 	defer viper.Reset()
 
-	err := runUnleash(context.Background())(nil, nil)
+	err := runUnleash(context.Background())(nil, []string{t.TempDir()})
 	if err == nil || !strings.Contains(err.Error(), "fail-on") {
 		t.Errorf("expected a fail-on error, got %v", err)
 	}
@@ -536,7 +536,7 @@ func TestUnleashRejectsANegativeConfirmKills(t *testing.T) {
 	viper.Set(configuration.UnleashConfirmKillsKey, -1)
 	defer viper.Reset()
 
-	err := runUnleash(context.Background())(nil, nil)
+	err := runUnleash(context.Background())(nil, []string{t.TempDir()})
 	if err == nil || !strings.Contains(err.Error(), "confirm-kills") {
 		t.Errorf("expected a confirm-kills error, got %v", err)
 	}
