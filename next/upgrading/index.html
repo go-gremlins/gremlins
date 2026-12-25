@@ -2076,7 +2076,11 @@ release. A run that uses it prints a warning on the standard error that names th
 <li><strong>The coverage run of a <a href="../usage/commands/unleash/#diff"><code>--diff</code></a> run takes only the changed packages' tests</strong>,
   instead of every test in the module, so a failing test elsewhere no longer stops it with exit code 1. A CI job that
   relied on <code>--diff</code> to catch failing tests now passes: run <code>go test ./...</code> as a step of its own. When the changes leave
-  no test to run, as a docs change does, <code>baseline_verified</code> is now <code>false</code>, where it used to be <code>true</code>.</li>
+  no test to run, as a docs change does, <code>baseline_verified</code> is now <code>false</code>, where it used to be <code>true</code>. Nothing is built
+  then either, so a changed package that has no tests and doesn't compile no longer stops the run.</li>
+<li><strong>With <a href="../usage/commands/unleash/#cross-package"><code>--cross-package</code></a>, a <code>--diff</code> run also takes the tests of the
+  packages that depend on the changed ones</strong>, even outside the path you name. If one of those tests fails, the run now
+  stops with exit code 1.</li>
 </ul>
 <h3 id="your-scores-may-change">Your scores may change<a class="headerlink" href="#your-scores-may-change" title="Permanent link">&para;</a></h3>
 <ul>
