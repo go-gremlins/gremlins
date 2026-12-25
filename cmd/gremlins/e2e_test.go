@@ -184,9 +184,16 @@ func TestUnleashEndToEnd(t *testing.T) {
 		{
 			name:     "confirm-kills reports a kill that does not repeat as flaky",
 			fixture:  "flaky",
-			args:     []string{"--confirm-kills", "2", "--fail-on", "flaky"},
+			args:     []string{"--confirm-kills", "2"},
 			want:     []string{"flaky.go:4:35 ARITHMETIC_BASE FLAKY", "flaky.go:7:35 ARITHMETIC_BASE KILLED"},
 			wantExit: 12,
+		},
+		{
+			name:     "an empty fail-on lets a flaky mutant pass",
+			fixture:  "flaky",
+			args:     []string{"--confirm-kills", "2", "--fail-on="},
+			want:     []string{"flaky.go:4:35 ARITHMETIC_BASE FLAKY", "flaky.go:7:35 ARITHMETIC_BASE KILLED"},
+			wantExit: 0,
 		},
 		{
 			name:     "detect-equivalent leaves the mutants that change no code out of efficacy",
@@ -257,6 +264,50 @@ func TestUnleashEndToEnd(t *testing.T) {
 	}
 }
 
+// TestFailOnWithoutTheFlag checks the exit code when --fail-on isn't passed: an
+// ERRORED mutant fails the run, and an empty list in the configuration lets a
+// FLAKY one pass.
+func TestFailOnWithoutTheFlag(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds gremlins and runs it on fixture modules")
+	}
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, fixture, config, status string
+		args                          []string
+		wantExit                      int
+	}{
+		{name: "the default", fixture: "every", args: []string{"--schemata"}, status: " ERRORED", wantExit: 12},
+		{
+			name: "an empty list in the configuration", fixture: "flaky", args: []string{"--confirm-kills", "2"},
+			config: "unleash:\n  fail-on: \"\"\n", status: " FLAKY", wantExit: 0,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			config := filepath.Join(dir, "gremlins.yaml")
+			if err := os.WriteFile(config, []byte(tc.config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out := filepath.Join(dir, "results.json")
+			args := append([]string{"unleash", "--workers", "2", "--config", config, "--output", out}, tc.args...)
+			cmd := exec.Command(gremlinsBin, append(args, ".")...) //nolint:gosec // the binary this test built
+			cmd.Dir = copyFixture(t, tc.fixture)
+			cmd.Env = append(fixtureEnv(), "FLAKY_MARKER="+filepath.Join(dir, "failed-once"))
+			log, _ := cmd.CombinedOutput()
+
+			if exit := cmd.ProcessState.ExitCode(); exit != tc.wantExit {
+				t.Errorf("exit code %d, want %d\n%s", exit, tc.wantExit, log)
+			}
+			if got := mutantStatuses(t, out); !slices.ContainsFunc(got, func(m string) bool { return strings.HasSuffix(m, tc.status) }) {
+				t.Errorf("no mutant is%s: %q", tc.status, got)
+			}
+		})
+	}
+}
+
 // With coverage on, the go command builds the original of an overlaid file, and
 // every mutant would live. GOFLAGS can turn it on for the runs of the mutants.
 func TestUnleashWithCoverageInGOFLAGS(t *testing.T) {
@@ -292,6 +343,37 @@ func TestUnleashWithCoverageInGOFLAGS(t *testing.T) {
 	}
 }
 
+// Both runners leave out the tests that GOFLAGS leaves out, here the only one
+// that kills the mutant, and run the one that its -tags brings in.
+func TestUnleashWithTestFlagsInGOFLAGS(t *testing.T) {
+	for goflags, status := range map[string]string{
+		"":                    "KILLED",
+		"-short":              "LIVED",
+		"-skip=TestSlow":      "LIVED",
+		"-short -tags=tagged": "KILLED",
+	} {
+		for _, runner := range []string{"--schemata=false", "--schemata"} {
+			t.Run(goflags+runner, func(t *testing.T) {
+				t.Parallel()
+				out := filepath.Join(t.TempDir(), "results.json")
+				cmd := exec.Command(gremlinsBin, "unleash", "--output", out, runner, ".") //nolint:gosec // the binary this test built
+				cmd.Dir = copyFixture(t, "testflags")
+				cmd.Env = append(fixtureEnv(), "GOFLAGS="+goflags)
+				log, err := cmd.CombinedOutput()
+				if err != nil {
+					t.Fatalf("running gremlins: %v\n%s", err, log)
+				}
+				if runner == "--schemata" && !strings.Contains(string(log), "1 mutant(s) ran against the schema build") {
+					t.Errorf("the mutant didn't run against the schema build:\n%s", log)
+				}
+				if got, want := mutantStatuses(t, out), []string{"sum.go:5:11 ARITHMETIC_BASE " + status}; !slices.Equal(got, want) {
+					t.Errorf("mutants:\n got %q\nwant %q", got, want)
+				}
+			})
+		}
+	}
+}
+
 func TestDetectEquivalentWithCoverageInGOFLAGS(t *testing.T) {
 	t.Parallel()
 	out := filepath.Join(t.TempDir(), "results.json")
@@ -319,7 +401,9 @@ func TestSchemataMatchesTheDefaultRunner(t *testing.T) {
 	run := func(extra ...string) ([]string, string) {
 		mod := copyFixture(t, "every")
 		out := filepath.Join(t.TempDir(), "results.json")
-		args := append([]string{"unleash", "--workers", "2", "--test-selection", "--output", out, "--invert-bitwise", "--invert-loop-control"}, extra...)
+		args := append([]string{"unleash", "--workers", "2", "--test-selection", "--output", out, "--invert-bitwise", "--invert-loop-control",
+			// The fixture has a mutant that --schemata reports as ERRORED.
+			"--fail-on="}, extra...)
 		cmd := exec.Command(gremlinsBin, append(args, ".")...) //nolint:gosec // the binary this test built
 		cmd.Dir = mod
 		cmd.Env = fixtureEnv()

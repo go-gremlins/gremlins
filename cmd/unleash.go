@@ -134,8 +134,8 @@ func longExplainer() string {
 		Unleash only tests covered mutants, since it doesn't make sense to test mutants 
 		that no test case is able to catch.
 
-		In 'dry-run' mode, unleash only performs the analysis of the source code, but it
-		doesn't actually perform the test.
+		In 'dry-run' mode, unleash gathers the coverage, builds the test map and lists
+		the mutants, but it doesn't test them.
 
 		Thresholds are configurable quality gates that make gremlins exit with an error 
 		if those values are not met. Efficacy is the percent of KILLED mutants over
@@ -169,7 +169,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if _, err := configuration.GetDuration(configuration.UnleashSchemataBuildTimeoutKey); err != nil {
 			return err
 		}
-		if _, err := report.FailOnStatuses(); err != nil {
+		if err := checkStatuses(); err != nil {
 			return err
 		}
 		if configuration.Get[int](configuration.UnleashConfirmKillsKey) < 0 {
@@ -192,7 +192,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if configuration.Get[string](configuration.UnleashOutputKey) == report.Stdout {
 			log.InfoToErr()
 		}
-		if err := resolveCIOutput(); err != nil {
+		if err := resolveOutputs(); err != nil {
 			return err
 		}
 		stream, err := report.NewStream()
@@ -205,7 +205,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 			log.Infof("--%s is not enforced on %s: test runs have no memory limit\n", paramTestMemoryLimit, runtime.GOOS)
 		}
 		if configuration.Get[string](configuration.UnleashDiffRef) != "" && configuration.Get[string](configuration.UnleashFailOnKey) == "" {
-			log.Infoln("Warning: --diff without --fail-on: the run can pass while changed mutants time out or error")
+			log.Infoln("Warning: --diff with an empty --fail-on: the run can pass while changed mutants time out or error")
 		}
 		if len(args) == 0 {
 			path, _ := os.Getwd()
@@ -267,6 +267,16 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 	}
 }
 
+// checkStatuses refuses a status that means nothing in the settings that list
+// them: --fail-on, --output-statuses and --output-diff-statuses.
+func checkStatuses() error {
+	if _, err := report.FailOnStatuses(); err != nil {
+		return err
+	}
+
+	return report.CheckStatusFilters()
+}
+
 // runShard reads --shard. A shard passes whatever its scores, so one whose
 // report nobody can merge is refused.
 func runShard() (shard.Shard, error) {
@@ -311,18 +321,62 @@ func warnDeprecated(fs *pflag.FlagSet, table []configuration.Renamed) {
 	}
 }
 
-// resolveCIOutput makes --ci-output absolute before the coverage run changes
-// directory, the same way clearOutput does for --output.
+// resolveOutputs checks the files the run writes besides --output, which
+// clearOutput checks.
+func resolveOutputs() error {
+	if err := resolveCIOutput(); err != nil {
+		return err
+	}
+
+	return resolveCoverageProfileOut()
+}
+
+// resolveCIOutput checks --ci-output before the run. An existing file is left
+// alone, since it is only appended to.
 func resolveCIOutput() error {
-	output := configuration.Get[string](configuration.UnleashCIOutputKey)
+	return resolveOutputFile(paramCIOutput, configuration.UnleashCIOutputKey)
+}
+
+// resolveCoverageProfileOut checks --coverage-profile-out before the coverage
+// run. An existing profile stays until a green run replaces it.
+func resolveCoverageProfileOut() error {
+	return resolveOutputFile(paramCoverageProfileOut, configuration.UnleashCoverageProfileOutKey)
+}
+
+// resolveOutputFile makes the file that the flag param names under key
+// absolute, before the coverage run changes directory. It refuses a directory,
+// and makes the one the file goes in when the file doesn't exist.
+func resolveOutputFile(param, key string) error {
+	output := configuration.Get[string](key)
 	if output == "" {
 		return nil
 	}
 	abs, err := filepath.Abs(output)
 	if err != nil {
-		return fmt.Errorf("cannot resolve --%s: %w", paramCIOutput, err)
+		return fmt.Errorf("cannot resolve --%s: %w", param, err)
 	}
-	configuration.Set(configuration.UnleashCIOutputKey, abs)
+	configuration.Set(key, abs)
+	info, err := os.Stat(abs)
+	if errors.Is(err, fs.ErrNotExist) {
+		return makeOutputDir(param, abs)
+	}
+	if err != nil {
+		return fmt.Errorf("cannot read --%s: %w", param, err)
+	}
+	if info.IsDir() {
+		return fmt.Errorf("--%s %s is a directory: name the file to write", param, abs)
+	}
+
+	return nil
+}
+
+// makeOutputDir makes the directory that holds the file of the flag param. The
+// file is written after the tests or the mutants have run, too late to find that
+// it can't be.
+func makeOutputDir(param, path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return fmt.Errorf("cannot make the directory of --%s: %w", param, err)
+	}
 
 	return nil
 }
@@ -331,7 +385,7 @@ func resolveCIOutput() error {
 // directory, and removes the report an earlier run left there. A run that
 // fails before it reports then leaves no file, rather than a stale one that
 // may say the run passed. A directory is refused before the run, since the
-// report could not be written there.
+// report could not be written there, and a missing parent directory is made.
 func clearOutput() error {
 	output := configuration.Get[string](configuration.UnleashOutputKey)
 	if output == "" || output == report.Stdout {
@@ -344,7 +398,7 @@ func clearOutput() error {
 	configuration.Set(configuration.UnleashOutputKey, abs)
 	info, err := os.Lstat(abs)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return makeOutputDir(paramOutput, abs)
 	}
 	if err != nil {
 		return fmt.Errorf("cannot read --%s: %w", paramOutput, err)
@@ -550,7 +604,8 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		return report.Results{}, err
 	}
 	if fDiff != nil {
-		covOpts = append(covOpts, coverage.WithMapPackages(diffPackages(mod, fDiff, graph)...))
+		covOpts = append(covOpts, coverage.WithMapPackages(diffPackages(mod, fDiff.ChangedGoFiles(), graph)...),
+			coverage.WithCoverageOf(diffPackages(mod, fDiff.TouchedGoFiles(), graph)...))
 	}
 	c := coverage.New(workDir, mod, covOpts...)
 
@@ -594,6 +649,9 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 	p := report.NewProgress(time.Now)
 	opts = append(opts, engine.WithTestRunProgress(p), engine.WithPackageElapsed(cProfile.PackageElapsed))
 	engineOpts = append(engineOpts, engine.WithProgress(p))
+	if cProfile.Partial {
+		opts = append(opts, engine.WithPartialCoverage())
+	}
 	jDealer := engine.NewExecutorDealer(ctx, mod, wdDealer, cProfile.Elapsed, opts...)
 
 	codeData := engine.CodeData{
@@ -678,14 +736,14 @@ func dependents(mod gomodule.GoModule) (*deps.Graph, error) {
 	return graph, nil
 }
 
-// diffPackages are the packages a --diff run can hold mutants in: those of the
-// changed files under the run's targets, and with --cross-package their
-// dependents, whose tests selection also reads. A file's import path is its
-// directory under the module, as the engine derives it. A directory go list
-// skips, such as testdata, is never mapped whatever this returns.
-func diffPackages(mod gomodule.GoModule, changes diff.Diff, graph *deps.Graph) []string {
+// diffPackages are the packages of the files under the run's targets, which a
+// --diff names, and with --cross-package their dependents, whose tests
+// selection also reads. A file's import path is its directory under the module,
+// as the engine derives it. A directory go list skips, such as testdata, is
+// never mapped whatever this returns.
+func diffPackages(mod gomodule.GoModule, files []string, graph *deps.Graph) []string {
 	var pkgs []string
-	for _, file := range changes.ChangedGoFiles() {
+	for _, file := range files {
 		file = filepath.ToSlash(file)
 		if strings.HasPrefix(file, "../") || !mod.Covers(file) {
 			continue
@@ -755,9 +813,9 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 	})
 
 	fls := []*flags.Flag{
-		{Name: paramDryRun, CfgKey: configuration.UnleashDryRunKey, Shorthand: "d", DefaultV: false, Usage: "find mutations but do not executes tests"},
-		{Name: paramOutputStatuses, CfgKey: configuration.UnleashOutputStatusesKey, DefaultV: "", Usage: "print only statuses from this flag, allowed values - 'lctkvsrefq'"},
-		{Name: paramOutputDiffStatuses, CfgKey: configuration.UnleashOutputDiffStatusesKey, DefaultV: "", Usage: "print diff for mutants with these statuses, allowed values - 'lk'"},
+		{Name: paramDryRun, CfgKey: configuration.UnleashDryRunKey, Shorthand: "d", DefaultV: false, Usage: "list the mutants without testing them; the tests still run to gather the coverage, unless --coverage-profile is given, and to build the test map, unless it is cached"},
+		{Name: paramOutputStatuses, CfgKey: configuration.UnleashOutputStatusesKey, DefaultV: "", Usage: "print only the mutants with these statuses, one letter each: l LIVED, c NOT COVERED, t TIMED OUT, k KILLED, v NOT VIABLE, s SKIPPED, r RUNNABLE, e ERRORED, f FLAKY, q EQUIVALENT; empty means all; the report always has every mutant"},
+		{Name: paramOutputDiffStatuses, CfgKey: configuration.UnleashOutputDiffStatusesKey, DefaultV: "", Usage: "print the diff of the mutants with these statuses: l LIVED, k KILLED; empty means none"},
 		{Name: paramBuildTags, CfgKey: configuration.UnleashTagsKey, Shorthand: "t", DefaultV: "", Usage: "a comma-separated list of build tags"},
 		{Name: paramCoverPackages, CfgKey: configuration.UnleashCoverPkgKey, DefaultV: "", Usage: "a comma-separated list of patterns of the packages whose code the coverage run measures in every test; empty means each test measures its own package, or the whole module with --integration"},
 		{Name: paramCoverageProfile, CfgKey: configuration.UnleashCoverageProfileKey, DefaultV: "", Usage: "reuse a pre-computed coverage profile instead of gathering coverage (requires --coverage-elapsed unless Gremlins saved it)"},
@@ -777,7 +835,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramTestCPU, CfgKey: configuration.UnleashTestCPUKey, DefaultV: 0, Usage: "the number of CPUs to allow each test run to use"},
 		{Name: paramTimeoutCoefficient, CfgKey: configuration.UnleashTimeoutCoefficientKey, DefaultV: 0, Usage: "the coefficient by which the timeout is increased"},
 		{Name: paramTestMemoryLimit, CfgKey: configuration.UnleashTestMemoryLimitKey, DefaultV: "", Usage: "cap on the resident memory of each mutant's go test and test binary, in bytes with an optional M or G suffix (e.g. 2G); a run over it is ended and the mutant is ERRORED. Not enforced on Windows; empty or 0 means no limit"},
-		{Name: paramFailOn, CfgKey: configuration.UnleashFailOnKey, DefaultV: "", Usage: "a comma-separated list of statuses that fail the run when any mutant ends in one, allowed values - 'timed-out', 'errored', 'flaky'"},
+		{Name: paramFailOn, CfgKey: configuration.UnleashFailOnKey, DefaultV: "errored,flaky", Usage: "a comma-separated list of statuses that fail the run when any mutant ends in one, allowed values - 'timed-out', 'errored', 'flaky'; empty means none"},
 		{Name: paramConfirmKills, CfgKey: configuration.UnleashConfirmKillsKey, DefaultV: 0, Usage: "run a KILLED mutant's tests this many more times; a mutant a rerun passes is FLAKY instead, and one a rerun reaches no verdict on keeps that status. 0 is off"},
 		{Name: paramDetectEquivalent, CfgKey: configuration.UnleashDetectEquivalentKey, DefaultV: false, Usage: "compile each LIVED mutant once more, and report it as EQUIVALENT, left out of test efficacy, when the compiler makes the same code of it as of the original"},
 		{Name: paramCrossPackage, CfgKey: configuration.UnleashCrossPackageKey, DefaultV: false, Usage: "also run the tests of the packages that depend on the mutated one"},
@@ -816,7 +874,7 @@ func mutantTypeFlags() []*flags.Flag {
 		fls = append(fls, &flags.Flag{
 			Name:     configuration.TypeConfigName(name),
 			CfgKey:   configuration.MutantTypeEnabledKey(mt),
-			DefaultV: configuration.IsDefaultEnabled(mt),
+			DefaultV: mt.EnabledByDefault(),
 			Usage:    fmt.Sprintf("enable %q mutants", name),
 		})
 	}

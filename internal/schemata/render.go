@@ -70,20 +70,13 @@ type siteNode struct {
 	fallback bool
 }
 
-// Render returns src, the bytes of file, with each site replaced by its rewrite.
+// render returns src, the bytes of file, with each site replaced by its rewrite.
 // No line outside a site moves; a site whose rewrite fails keeps its text and is reported.
 // A space keeps a rewrite apart from an identifier or keyword it would fuse with.
 // Each node is one site: the engine yields one mutant per type at a node
 // (-x gives ARITHMETIC_BASE and INVERT_NEGATIVES), so the caller merges them
 // into one Site's Muts, and a second Site on the same node is reported.
-func Render(fset *token.FileSet, file *token.File, src []byte, sites []Site, rw Rewriter) ([]byte, []SiteError) {
-	out, _, errs := render(fset, file, src, sites, rw)
-
-	return out, errs
-}
-
-// render is Render, also returning the rendered byte range of every placed
-// site.
+// The spans are the rendered byte range of every placed site.
 func render(fset *token.FileSet, file *token.File, src []byte, sites []Site, rw Rewriter) ([]byte, []renderedSpan, []SiteError) {
 	if file == nil || file.Size() != len(src) {
 		errs := make([]SiteError, 0, len(sites))
@@ -236,7 +229,7 @@ type renderedSpan struct {
 }
 
 // layoutSpans returns the rendered byte range of every placed site of a
-// file rendered from roots. Text outside the sites is unchanged by Render, so
+// file rendered from roots. Text outside the sites is unchanged by render, so
 // a root, or a site nested in a site whose rewrite failed (and which kept its
 // original text), lies at its original offset moved by the length change of
 // the sites before it. A site nested in a rewritten site lies wherever the

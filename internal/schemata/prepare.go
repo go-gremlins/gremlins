@@ -89,7 +89,7 @@ func NullRunFailed(reason string) bool {
 // The mutants get ids 1..N in the order runnable lists them. Mutants of one
 // package at one operator token form one Site. Each package is loaded with
 // tags and rewritten; every package testPkgs names for a package with a
-// placed site has its test binary built in workDir as BuildAll builds it,
+// placed site has its test binary built in workDir as buildAll builds it,
 // within BuildTimeout(buildTimeout, allowance, packages built) -- allowance
 // is the per-mutant compile allowance, which bounds one mutant's compile,
 // not this one build of every package. One with no test files has none,
@@ -454,7 +454,7 @@ func (p *preparer) netUnselected(need map[string][]string) {
 
 // netFailed nets every mutant whose own package, or a package need lists for
 // it, failed. The own package counts even when need does not list it:
-// BuildAll records a failure to write a package's rewritten files under that
+// buildAll records a failure to write a package's rewritten files under that
 // package, and then no binary compiles its mutants in.
 //
 // A red package (one whose tests failed with no mutant) wins over every other
@@ -507,7 +507,7 @@ func loadPackages(ctx context.Context, modRoot, tags string, patterns []string) 
 			packages.NeedTypesInfo | packages.NeedTypesSizes | packages.NeedModule | packages.NeedDeps | packages.NeedImports,
 		Context:    ctx,
 		Dir:        modRoot,
-		BuildFlags: append(NoListCoverage(), "-tags="+tags),
+		BuildFlags: append(NoListCoverage(), tagsFlag(tags)...),
 	}
 	pkgs, err := packages.Load(cfg, patterns...)
 	if err != nil {

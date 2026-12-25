@@ -144,14 +144,16 @@ make clean
 **Adding New Mutation Type:**
 
 1. Add new constant to `mutator.Type` in `internal/mutator/mutator.go`
-2. Update `Types` slice and `String()` method
+2. List it in `Types` and describe it in `typeInfos`, with its name and
+   whether it is on by default; its flag and configuration key follow
 3. Add token mappings in `internal/engine/mappings.go`
    (`TokenMutantType`)
 4. Implement mutation logic in `internal/engine/tokenmutator.go`
    (`ApplyMutation`)
-5. Add configuration key in `internal/configuration/`
-6. Update flag registration in `cmd/unleash.go`
-7. Give it a schemata form and a fixture, or a reason to have none, as in
+5. Count it in the report: `MutatorType` in
+   `internal/report/internal/structure.go` and `outputMutatorStatistics` in
+   `internal/report/report.go`
+6. Give it a schemata form and a fixture, or a reason to have none, as in
    "Adding a mutator" in `docs/CONTRIBUTING.md`
 
 ### Important Patterns

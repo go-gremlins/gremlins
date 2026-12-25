@@ -36,6 +36,10 @@ that same binary with the `GREMLINS_MUTANT` environment variable set to its
 ID. The build that used to happen per mutant now happens once per package per
 run.
 
+The binary runs the tests that `go test` would run. It gets the flags in
+`GOFLAGS` that change which tests run, or how: `-bench`, `-benchtime`, `-cpu`,
+`-parallel`, `-run`, `-short`, `-shuffle`, `-skip` and `-v`.
+
 A mutant's status comes from its tests, as with the per-mutant runner: `KILLED`
 when one of them fails, `LIVED` when they all pass. The helper also records
 that the switched-on mutant's code ran, so a run that never got there isn't
@@ -56,6 +60,10 @@ the call does what the operator did:
   `+` in `[n + 1]int`, or an index in an array or slice literal;
 - a mutant of a constant that doesn't compile, such as `1` for `-1` beside a
   `case 1`: the per-mutant runner finds it `NOT VIABLE`;
+- an `op=` mutant that doesn't compile because of its constant operand, such as
+  `a /= 0` for `a *= 0`: `NOT VIABLE` too;
+- an `op=` mutant that leaves a local variable unused, such as `n = 1` for
+  `n += 1` when nothing else reads `n`: `NOT VIABLE` too;
 - an operator in a constant shift count, such as the `-` in `x << (n - 1)`
   with `n` a constant, or in a constant converted to a type parameter;
 - an operator in a type constraint, such as the `|` in `~int | ~string`;
@@ -116,9 +124,11 @@ when it didn't:
       package is tested, though a test of another package may be what covers
       it.
     - The tests don't run the code every time.
-- **`ERRORED`**: the tests failed for some other reason, such as a flaky test,
-  so the failure says nothing about the mutant. The log names the tests that
-  failed.
+- **`ERRORED`**: the tests failed for some other reason, so the failure says
+  nothing about the mutant. The log names the tests that failed. A flaky test
+  can do this, and so can tests that share a port, a file or a database: two
+  workers run them at the same time, and they clash. If `--workers 1` makes the
+  `ERRORED` mutants go away, that is the cause.
 
 Both have `not_reached` as their `reason` in the [JSON report](index.md#output).
 A mutant with tests in several packages is `LIVED` once one package's tests
@@ -150,6 +160,8 @@ A test can also see a difference:
   a dry run.
 - The [verdict cache](index.md#cache-dir) serves only the mutants tested
   without schemata.
+- The schema build's test binaries run directly, not through the program that
+  an `-exec` in `GOFLAGS` names.
 - A test that starts a copy of its own binary, or a program built from the
   module, with an environment of its own runs that copy without the mutant, and
   the mutant's code running there isn't recorded.

@@ -18,6 +18,7 @@ package schemata_test
 
 import (
 	"context"
+	"go/token"
 	"slices"
 	"strings"
 	"testing"
@@ -67,6 +68,50 @@ func TestRewritePackageDropsWhatDoesNotCompile(t *testing.T) {
 			dropped: []string{"ARITHMETIC_BASE: invalid operation: division by zero"},
 			placed:  []string{"CONDITIONALS_BOUNDARY", "CONDITIONALS_NEGATION"},
 		},
+		"assignment_by_zero": {
+			body:    "x *= 0\nreturn x",
+			dropped: []string{"INVERT_ASSIGNMENTS: invalid operation: division by zero"},
+			placed:  []string{"REMOVE_SELF_ASSIGNMENTS"},
+		},
+		"assignment_by_zero_outside_a_block": {
+			body:    "if x *= 0; true {\n\treturn 1\n}\nreturn x",
+			dropped: []string{"INVERT_ASSIGNMENTS: invalid operation: division by zero"},
+			placed:  []string{"REMOVE_SELF_ASSIGNMENTS"},
+		},
+		"shift_count_overflows": {
+			body:    "y := int8(x)\ny <<= 128\nreturn int(y)",
+			dropped: []string{"REMOVE_SELF_ASSIGNMENTS: cannot use 128"},
+			placed:  []string{"INVERT_BITWISE_ASSIGNMENTS"},
+		},
+		"shift_count_overflows_outside_a_block": {
+			body:    "y := uint8(x)\nif y >>= 300; true {\n\treturn 1\n}\nreturn int(y)",
+			dropped: []string{"REMOVE_SELF_ASSIGNMENTS: cannot use 300"},
+			placed:  []string{"INVERT_BITWISE_ASSIGNMENTS"},
+		},
+		"unused_variable": {
+			body:    "n := 0\nn += 1\nreturn x",
+			dropped: []string{"REMOVE_SELF_ASSIGNMENTS: declared and not used: n"},
+			placed:  []string{"INVERT_ASSIGNMENTS"},
+		},
+		"unused_variable_outside_a_block": {
+			body:    "n := 0\nif (n) |= 1; true {\n\treturn 1\n}\nreturn x",
+			dropped: []string{"REMOVE_SELF_ASSIGNMENTS: declared and not used: n"},
+			placed:  []string{"INVERT_BITWISE_ASSIGNMENTS"},
+		},
+		"unused_variable_assigned_elsewhere": {
+			body:    "n := 0\nn, m := 1, 2\n(n) = m\nfor n = range x {\n}\nfor _, n = range []int{} {\n}\nn += 1\nreturn x",
+			dropped: []string{"REMOVE_SELF_ASSIGNMENTS: declared and not used: n"},
+			placed:  []string{"INVERT_ASSIGNMENTS"},
+		},
+		"unused_variable_of_a_type_switch": {
+			body:    "switch n := any(x).(type) {\ncase int:\n\tn += 1\n}\nreturn x",
+			dropped: []string{"REMOVE_SELF_ASSIGNMENTS: declared and not used"},
+			placed:  []string{"INVERT_ASSIGNMENTS"},
+		},
+		"variable_used_elsewhere": {
+			body:   "n, m, s := 0, 0, 0\nn += 1\nm += 1\nm += 1\ns += s\nreturn n",
+			placed: []string{"INVERT_ASSIGNMENTS", "REMOVE_SELF_ASSIGNMENTS", "INVERT_ASSIGNMENTS", "REMOVE_SELF_ASSIGNMENTS", "INVERT_ASSIGNMENTS", "REMOVE_SELF_ASSIGNMENTS", "INVERT_ASSIGNMENTS", "REMOVE_SELF_ASSIGNMENTS"},
+		},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
@@ -100,6 +145,28 @@ func TestRewritePackageDropsWhatDoesNotCompile(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestDropFailingChecksFew wants no check of an op= on a variable that Go lets go
+// unused, or that has another use: each check covers the whole package.
+func TestDropFailingChecksFew(t *testing.T) {
+	t.Parallel()
+	src := "package p\n\nvar g int\n\nfunc F(x int) (r int) {\n\tn := 0\n\tn += 1\n\tn += 1\n\tg += 1\n\tx += 1\n\tr += 1\n\n\treturn\n}\n"
+	files, info, err := checkPackage(token.NewFileSet(), map[string][]byte{"p.go": []byte(src)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := 0
+
+	schemata.DropFailing(info, files, discover(files[0]), func() error {
+		checks++
+
+		return nil
+	})
+
+	if checks != 0 {
+		t.Errorf("checked %d mutants, want none", checks)
 	}
 }
 
