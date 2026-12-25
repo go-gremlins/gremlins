@@ -344,8 +344,10 @@ checks the profile instead:
 - A profile saved by [`--coverage-profile-out`](#coverage-profile-out) carries a
   fingerprint of the tree and settings of the green run that produced it. It is
   refused if any Go file, `go.mod`, `go.sum` or `testdata` file has changed
-  since, or if the build tags, cover packages, paths or `GOFLAGS` differ. The
-  baseline is verified.
+  since, or if the build tags, cover packages, paths or build settings differ.
+  The build settings are the Go version and the `go env` variables that change a
+  build, such as `GOFLAGS`, `CGO_ENABLED`, `GOOS` and `GOARCH`. The baseline is
+  verified.
 - Any other profile is refused if it names a file the module does not hold, or
   a block past the end of its file. Nothing shows that the suite it came from
   passed, so the summary says `Baseline: not verified` and the JSON output has

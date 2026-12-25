@@ -79,9 +79,9 @@ These names are deprecated and work until 2.0:
 - **Gremlins now mutates the files that the build tags in `GOFLAGS` select**, and follows the `GOOS`, `GOARCH` and
   `CGO_ENABLED` set with `go env -w`. It used to follow only `--tags` and the environment, so it could mutate files that
   weren't in the build and miss some that were. With such settings your scores can move.
-- **A [saved coverage profile](usage/commands/unleash/index.md#coverage-profile-out) is refused when `GOFLAGS`
-  differs**, as it already was with other `--tags`. A profile saved by an earlier version doesn't record `GOFLAGS`, so
-  it's refused too: gather it again.
+- **A [saved coverage profile](usage/commands/unleash/index.md#coverage-profile-out) is refused when the
+  build settings differ**, such as `GOFLAGS`, `CGO_ENABLED`, `GOOS`, `GOARCH` or the Go version, as it already was with
+  other `--tags`. A profile saved by an earlier version doesn't record them, so it's refused too: gather it again.
 - **An unknown letter in [`--output-statuses`](usage/commands/unleash/index.md#statuses-output) or
   [`--output-diff-statuses`](usage/commands/unleash/index.md#diff-statuses-output) stops the run with exit code 1.** The
   filter used to be ignored, with a note that `--silent` hid. The same goes for `unleash.output-statuses` and
