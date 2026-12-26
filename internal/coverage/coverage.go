@@ -109,6 +109,7 @@ type Coverage struct {
 	// profileOut is where a green coverage run saves its profile, with a
 	// fingerprint of the tree, for a later --coverage-profile to reuse.
 	profileOut string
+	aroundSave func(save func() error) error
 	// root is the module root made absolute, for the fingerprint.
 	root string
 
@@ -204,6 +205,17 @@ func mapWorkersFrom(n int) int {
 	return max(n, 1)
 }
 
+// WithAroundSave runs f in place of the write of --coverage-profile-out, so
+// the caller can tell Gremlins' own files from the ones the tests write. f has
+// to call save.
+func WithAroundSave(f func(save func() error) error) Option {
+	return func(c *Coverage) *Coverage {
+		c.aroundSave = f
+
+		return c
+	}
+}
+
 // NewWithCmd instantiates a Coverage element given a custom execContext.
 func NewWithCmd(cmdContext execContext, workdir string, mod gomodule.GoModule, opts ...Option) *Coverage {
 	buildTags := configuration.Get[string](configuration.UnleashTagsKey)
@@ -297,7 +309,13 @@ func (c *Coverage) Run() (Result, error) {
 			len(unread), strings.Join(unread, ", "))
 	}
 	if c.profileOut != "" {
-		if err := c.saveProfile(elapsed, pkgElapsed); err != nil {
+		save := func() error { return c.saveProfile(elapsed, pkgElapsed) }
+		if c.aroundSave != nil {
+			err = c.aroundSave(save)
+		} else {
+			err = save()
+		}
+		if err != nil {
 			return Result{}, fmt.Errorf("impossible to save the coverage profile: %w", err)
 		}
 	}
