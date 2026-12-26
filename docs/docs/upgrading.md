@@ -106,7 +106,7 @@ These names are deprecated and work until 2.0:
 
 ### Your scores may change
 
-- `invert-bitwise` and `invert-loop-control` are on by default, so every mutator now is. Turn either off with
+- `invert-bitwise` and `invert-loop-control` are on by default, so every mutator now is except `flip-booleans`, which is off by default. Turn either off with
   `mutants.<name>.enabled: false` in the [configuration](usage/configuration.md#reference).
 - With [`--schemata`](usage/commands/unleash/index.md#schemata), some `LIVED` mutants are now `NOT COVERED` and some
   `KILLED` ones `ERRORED`: those whose code never ran in their tests. Both have the `reason` `not_reached` in the JSON

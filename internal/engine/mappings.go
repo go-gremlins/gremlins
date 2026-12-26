@@ -70,6 +70,9 @@ var unaryMutableOperators = map[token.Token]bool{
 
 // MutantTypesFor returns the mutator.Type set for node in the position it was read in.
 func MutantTypesFor(node *NodeToken) ([]mutator.Type, bool) {
+	if node.ident != nil {
+		return []mutator.Type{mutator.FlipBooleans}, true
+	}
 	if node.IsUnary() && !unaryMutableOperators[node.Tok()] {
 		return nil, false
 	}

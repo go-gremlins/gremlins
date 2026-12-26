@@ -67,3 +67,11 @@ func Sign(x int, a [4]int) (string, string, int, int) {
 
 	return name, map[int]string{-1: "neg", 1: "pos"}[x], x / (4 | 1), a[unit&1]
 }
+
+// Options are what Defaults sets.
+type Options struct{ Strict bool }
+
+// Defaults is a site for FLIP_BOOLEANS, which is off by default.
+func Defaults() Options {
+	return Options{Strict: true}
+}

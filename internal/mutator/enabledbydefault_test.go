@@ -73,6 +73,10 @@ func TestMutantDefaultStatus(t *testing.T) {
 			mutantType: mutator.RemoveSelfAssignments,
 			expected:   true,
 		},
+		{
+			mutantType: mutator.FlipBooleans,
+			expected:   false,
+		},
 	}
 
 	for _, tc := range testCases {

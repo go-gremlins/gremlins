@@ -29,7 +29,9 @@ type NodeToken struct {
 	tok *token.Token
 	// expr is the binary expression the token is the operator of, nil for
 	// other nodes: the shown source needs it to keep the tested grouping.
-	expr   *ast.BinaryExpr
+	expr *ast.BinaryExpr
+	// ident is the true or false the node stands for, nil for other nodes.
+	ident  *ast.Ident
 	TokPos token.Pos
 	TokEnd token.Pos
 	unary  bool
@@ -65,6 +67,18 @@ func NewTokenNode(n ast.Node) (*NodeToken, bool) {
 		tok = &n.Op
 		pos = n.OpPos
 		unary = true
+	case *ast.Ident:
+		// An identifier the parser resolved to a declaration shadows the predeclared one.
+		if n.Obj != nil || (n.Name != trueName && n.Name != falseName) {
+			return &NodeToken{}, false
+		}
+
+		return &NodeToken{
+			tok:    new(token.Token),
+			ident:  n,
+			TokPos: n.NamePos,
+			TokEnd: n.End(),
+		}, true
 	default:
 		return &NodeToken{}, false
 	}

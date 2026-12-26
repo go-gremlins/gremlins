@@ -1,0 +1,30 @@
+package flipbool
+
+const enabled = true
+
+type config struct {
+	Strict bool
+	false_ bool
+}
+
+type holder struct{ true int }
+
+func parse(s string, strict bool) bool {
+	return len(s) > 0 && strict
+}
+
+func run(h holder) bool {
+	const local = false
+	cfg := config{Strict: false}
+	_ = cfg
+	_ = h.true
+	_ = local
+
+	return parse("a", true)
+}
+
+func shadow() bool {
+	true := false
+
+	return true
+}

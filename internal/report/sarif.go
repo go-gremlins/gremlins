@@ -19,6 +19,7 @@ package report
 import (
 	"cmp"
 	"fmt"
+	"go/token"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -42,6 +43,7 @@ var sarifRules = map[mutator.Type]struct{ page, title, change string }{
 	mutator.InvertLoopControl:        {"invert_loop", "Invert loop control", "Swaps break and continue."},
 	mutator.InvertNegatives:          {"invert_negatives", "Invert negatives", "Replaces a minus sign with a plus, such as -x with +x."},
 	mutator.RemoveSelfAssignments:    {"remove_self_assignments", "Remove self-assignments", "Drops the operation from an assignment, such as += to =."},
+	mutator.FlipBooleans:             {"flip_booleans", "Flip booleans", "Swaps true and false."},
 }
 
 type sarifObject map[string]any
@@ -112,16 +114,21 @@ func sarifResult(dir string, m mutator.Mutator) any {
 	// An offset is the one in the file, whatever a //line directive says.
 	start := elementsPosition(change.Source, m.Position().Offset)
 	uri := url.URL{Path: filepath.ToSlash(filepath.Join(dir, change.File))}
+	oldText, newText := change.Old.String(), change.New.String()
+	if change.Old == token.ILLEGAL && change.From >= 0 && change.From <= change.To && change.To <= len(change.Source) {
+		// A literal has no operator: the texts come from the source and the change.
+		oldText, newText = string(change.Source[change.From:change.To]), change.Text
+	}
 
 	return sarifObject{
 		"ruleId":              m.Type().String(),
-		"message":             sarifText(fmt.Sprintf("Tests passed after changing %s to %s.", change.Old, change.New)),
+		"message":             sarifText(fmt.Sprintf("Tests passed after changing %s to %s.", oldText, newText)),
 		"partialFingerprints": sarifObject{"primaryLocationLineHash": m.ID()},
 		"locations": []sarifObject{{"physicalLocation": sarifObject{
 			"artifactLocation": sarifObject{"uri": uri.String()},
 			"region": sarifObject{
 				"startLine": start.Line, "startColumn": start.Column,
-				"endLine": start.Line, "endColumn": start.Column + len(change.Old.String()),
+				"endLine": start.Line, "endColumn": start.Column + len(oldText),
 			},
 		}}},
 	}

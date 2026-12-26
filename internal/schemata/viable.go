@@ -29,6 +29,8 @@ import (
 	"slices"
 
 	"golang.org/x/tools/go/packages"
+
+	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
 // errNotViable drops a mutant that does not compile on its own.
@@ -67,6 +69,15 @@ func dropFailing(info *types.Info, files []*ast.File, sites []Site, check func()
 	var kept []Site
 	var dropped []SiteError
 	for _, s := range sites {
+		if id, ok := s.Node.(*ast.Ident); ok {
+			s, errs := r.dropFailingFlip(s, id, check)
+			dropped = append(dropped, errs...)
+			if len(s.Muts) > 0 {
+				kept = append(kept, s)
+			}
+
+			continue
+		}
 		op := r.checkedOperator(s.Node)
 		if op == nil {
 			kept = append(kept, s)
@@ -99,6 +110,50 @@ func dropFailing(info *types.Info, files []*ast.File, sites []Site, check func()
 	}
 
 	return kept, dropped
+}
+
+// dropFailingFlip is dropFailing for a true or false: with the other one in its
+// place, a key of a map literal can repeat another, which Go refuses for
+// constants and the schema hides. Go accepts a repeated boolean case.
+func (r *rewriter) dropFailingFlip(s Site, id *ast.Ident, check func() error) (Site, []SiteError) {
+	if !boolLiteral(id) || !r.repeatable(id) {
+		return s, nil
+	}
+	var muts []Mutant
+	var dropped []SiteError
+	for _, m := range s.Muts {
+		if m.Type != mutator.FlipBooleans {
+			muts = append(muts, m)
+
+			continue
+		}
+		name := id.Name
+		id.Name = flippedBool(name)
+		err := check()
+		id.Name = name
+		if err != nil {
+			alone := Site{Node: s.Node, Tok: s.Tok, Muts: []Mutant{m}}
+			dropped = append(dropped, SiteError{Site: alone, Err: fmt.Errorf("%w: %w", errNotViable, err)})
+
+			continue
+		}
+		muts = append(muts, m)
+	}
+	s.Muts = muts
+
+	return s, dropped
+}
+
+// repeatable reports whether the constant id lies in is a key of a map literal,
+// where Go refuses a repeated constant.
+func (r *rewriter) repeatable(id *ast.Ident) bool {
+	c := r.outermostConstant(id)
+	if c == nil {
+		return false
+	}
+	kv, ok := r.nonParenParent(c).(*ast.KeyValueExpr)
+
+	return ok && ast.Unparen(kv.Key) == ast.Unparen(c) && r.mapLiteral(r.parents[kv])
 }
 
 // checkedOperator returns the operator of n when the compiler checks the value

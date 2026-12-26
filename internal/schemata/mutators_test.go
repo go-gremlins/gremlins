@@ -135,6 +135,16 @@ var fixtures = []fixture{
 		},
 	},
 	{
+		// A true or false, of bool and of a named type, and one inside a constant
+		// expression.
+		name:     "flipbool",
+		mutators: []mutator.Type{mutator.FlipBooleans},
+		mutants:  map[string]int{"Not FLIP_BOOLEANS": 1, "Named FLIP_BOOLEANS": 2},
+		prints: []string{
+			"Either: [true true]", "Named: [false true]", "Not: true", "Defaults: [true false true false]",
+		},
+	},
+	{
 		// Sites that take an untyped operand's type from their context, which the
 		// schema must not compute in int. The array length is refused.
 		name:     "untyped",
