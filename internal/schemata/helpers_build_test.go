@@ -394,6 +394,73 @@ func TestReachedSaysWhenItCannotRecord(t *testing.T) {
 	}
 }
 
+// TestHelpersRecordADifference calls each helper with one set of operands and
+// its mutant active. The reach file must stay empty exactly when the mutant
+// gives the original's result, and no program could tell the two apart.
+func TestHelpersRecordADifference(t *testing.T) {
+	skipBuilds(t)
+	t.Parallel()
+	const same, differs = false, true
+	cases := []struct {
+		call string // in a function of z = 0, one = 1, f = 0.0, nan and s = "a"
+		want bool
+	}{
+		{"LSS(1, 0, z, one)", same}, {"LSS(1, 0, one, one)", differs}, {"LSS(0, 1, z, one)", differs},
+		{"LEQ(1, 0, z, one)", same}, {"LEQ(1, 0, one, one)", differs}, {"LEQ(0, 1, nan, nan)", same},
+		{"GTR(1, 0, z, one)", same}, {"GTR(1, 0, s, s)", differs}, {"GTR(0, 1, z, one)", differs},
+		{"GEQ(1, 0, z, one)", same}, {"GEQ(1, 0, nan, nan)", same}, {"GEQ(1, 0, one, one)", differs},
+		{"ADD(1, one, z)", same}, {"ADD(1, one, one)", differs}, {"ADD(1, f, f)", differs},
+		{"SUB(1, 0, one, z)", same}, {"SUB(0, 1, one, z)", same}, {"SUB(0, 1, one, one)", differs},
+		{"MUL(1, z, one)", same}, {"MUL(1, one, 2*one)", differs}, {"MUL(1, one, z)", differs},
+		{"MUL(1, nan, nan)", differs}, {"MUL(1, one+f, one+f)", same},
+		{"QUO(1, one, one)", same}, {"QUO(1, one, z)", differs},
+		{"REM(1, z, one)", same}, {"REM(1, one, one)", differs},
+		{"NEG(1, 0, z)", same}, {"NEG(0, 1, one)", differs}, {"NEG(1, 0, f)", differs},
+		{"POS(1, z)", same}, {"POS(1, one)", differs},
+		{"AND(1, one, one)", same}, {"AND(1, one, z)", differs},
+		{"OR(1, z, z)", same}, {"XOR(1, z, z)", same}, {"ANDNOT(1, z, one)", same},
+		{"ANDNOT(1, one, one)", differs},
+		{"SHL(1, one, z)", same}, {"SHL(1, one, one)", differs}, {"SHL(1, one, -one)", differs},
+		{"SHR(1, z, one)", same}, {"SHR(1, one, one)", differs},
+		// These don't compare: the mutant is taken to make a difference.
+		{"Xor(1, z == one)", differs}, {"Const(1, z, z)", differs},
+	}
+	h := &schemata.HelperSet{}
+	var main strings.Builder
+	main.WriteString("package main\n\nimport \"os\"\n\nfunc main() {\n\tdefer func() { _ = recover() }()\n" +
+		"\tz, s := len(os.Args)-2, \"a\"\n\tone, f := z+1, float64(z)\n\tnan := f / f\n\t_, _, _, _ = one, s, f, nan\n\tswitch os.Args[1] {\n")
+	for i, c := range cases {
+		name, _, _ := strings.Cut(c.call, "(")
+		h.Use(name)
+		call := strings.ReplaceAll(c.call, "one+f", "float64(one)+f")
+		fmt.Fprintf(&main, "\tcase \"%d\":\n\t\t_ = %s%s\n", i, testPrefix, call)
+	}
+	main.WriteString("\t}\n}\n")
+	dir := writeModule(t, map[string][]byte{"main.go": []byte(main.String()), "helpers.go": helperFile(t, h, "main", testPrefix)})
+	bin := filepath.Join(dir, "fixture"+exeSuffix())
+	if out, err := goCmd(t, dir, nil, "build", "-o", bin, "."); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	for i, c := range cases {
+		t.Run(c.call, func(t *testing.T) {
+			t.Parallel()
+			reach := filepath.Join(t.TempDir(), "reached")
+			cmd := exec.Command(bin, strconv.Itoa(i)) //nolint:gosec // G204: the binary this test just built
+			cmd.Env = append(withoutMutant(), "GREMLINS_MUTANT=1", "GREMLINS_REACHED="+reach)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("run: %v\n%s", err, out)
+			}
+			info, err := os.Stat(reach)
+			if err != nil {
+				t.Fatalf("no reach recorded: %v", err)
+			}
+			if got := info.Size() > 0; got != c.want {
+				t.Errorf("recorded a difference: %t, want %t", got, c.want)
+			}
+		})
+	}
+}
+
 // withoutMutant is the environment with any GREMLINS_MUTANT and
 // GREMLINS_REACHED left out.
 func withoutMutant() []string {
