@@ -173,7 +173,13 @@ var fixtures = []fixture{
 
 // perMutantOnly holds the mutators with no schemata form, whose mutants always
 // run on the per-mutant runner, each with the reason it has none.
-var perMutantOnly = map[mutator.Type]string{}
+var perMutantOnly = map[mutator.Type]string{
+	// A span mutant: dropping defer changes when the deferred call runs, and
+	// a schemata form would have to duplicate that call in both arms and
+	// refuse it over several lines. Its mutants run on the per-mutant runner,
+	// which builds exactly the source the plain mutant writes.
+	mutator.RemoveDefer: "span mutant that changes when a deferred call runs; no schemata form",
+}
 
 // TestEveryMutatorHasAFixture requires of each mutator type a fixture for the
 // harness, which then holds its schemata form to its plain mutant, or an entry

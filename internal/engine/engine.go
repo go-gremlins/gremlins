@@ -358,6 +358,9 @@ func (mu *Engine) runOnFile(fileName string) {
 			for _, b := range tailBranches(node) {
 				skip[b] = true
 			}
+			for _, span := range spanMutations(node) {
+				mu.findSpanMutation(fileName, src, set, file, span, evaluated, reasons, directives, calls, ids)
+			}
 			n, ok := NewTokenNode(node)
 			if !ok {
 				return true
@@ -402,46 +405,68 @@ func (mu *Engine) findMutations(fileName string, src []byte, set *token.FileSet,
 		if !configuration.Get[bool](configuration.MutantTypeEnabledKey(mt)) || !node.fits(mt) {
 			continue
 		}
-		mutantType := mt
 		tm := NewTokenMutant(pkg, set, file, node)
 		tm.SetSource(src)
-		tm.SetType(mutantType)
-		tm.SetID(ids.next(mutantType))
-		tm.SetFunction(ids.decl)
-		if len(mu.mutantIDs) > 0 && !slices.Contains(mu.mutantIDs, tm.ID()) {
-			continue
-		}
-		_, _ = fmt.Fprintf(mu.listed, "%s %s\n", tm.ID(), pos)
-		if !mu.shard.Holds(tm.ID()) {
-			continue
-		}
-		if note, ok := directives.suppression(pos, mutantType); ok {
-			tm.SetStatus(mutator.Skipped)
-			tm.SetOutcome(mutator.Outcome{Reason: mutator.ReasonSuppressed, Detail: note})
-		} else {
-			// A selected mutant with no coverage to consult is tested.
-			unknown := mu.mutantIDs != nil && mu.codeData.Cov == nil
-			tm.SetStatus(mu.mutationStatus(pos, unknown || inSpans(evaluated, node.TokPos)))
-			if tm.Status() == mutator.Skipped {
-				tm.SetOutcome(mutator.Outcome{Reason: mutator.ReasonNotInDiff})
-			}
-		}
-		if !mu.viable(tm.Status(), pos, tok, mt) {
-			continue
-		}
-		// Asked after viability, so that text joined in a log call lists no SKIPPED mutants.
-		if tm.Status() != mutator.Skipped {
-			if name, ok := mu.excludedCalls.excluded(set, calls, node.TokPos); ok {
-				tm.SetStatus(mutator.Skipped)
-				tm.SetOutcome(mutator.Outcome{Reason: mutator.ReasonExcludedCall, Detail: name})
-			}
-		}
-		if tm.Status() == mutator.NotCovered {
-			tm.SetCoverageReason(coverageReason(reasons, node.TokPos))
-		}
-
-		mu.mutantStream <- tm
+		tm.SetType(mt)
+		mu.emit(tm, set, evaluated, reasons, directives, calls, ids, func(status mutator.Status) bool {
+			return mu.viable(status, pos, tok, mt)
+		})
 	}
+}
+
+// findSpanMutation sends the span mutant, when its type is enabled. Dropping
+// a defer keyword always compiles where the deferred call did, so there is
+// no viability check to ask.
+func (mu *Engine) findSpanMutation(fileName string, src []byte, set *token.FileSet, file *ast.File, span spanMutation, evaluated []span, reasons []reasonSpan, directives *directiveIndex, calls []callArgs, ids *mutantIDs) {
+	if !configuration.Get[bool](configuration.MutantTypeEnabledKey(span.mt)) {
+		return
+	}
+	tm := newSpanMutant(mu.pkgName(fileName), set, file, span)
+	tm.SetSource(src)
+	mu.emit(tm, set, evaluated, reasons, directives, calls, ids, func(mutator.Status) bool {
+		return true
+	})
+}
+
+// emit gives tm its ID and status and sends it, unless the run selected other
+// IDs, the shard holds it not, or viable rejects it.
+func (mu *Engine) emit(tm *TokenMutator, set *token.FileSet, evaluated []span, reasons []reasonSpan, directives *directiveIndex, calls []callArgs, ids *mutantIDs, viable func(mutator.Status) bool) {
+	tm.SetID(ids.next(tm.Type()))
+	tm.SetFunction(ids.decl)
+	if len(mu.mutantIDs) > 0 && !slices.Contains(mu.mutantIDs, tm.ID()) {
+		return
+	}
+	pos := tm.Position()
+	_, _ = fmt.Fprintf(mu.listed, "%s %s\n", tm.ID(), pos)
+	if !mu.shard.Holds(tm.ID()) {
+		return
+	}
+	if note, ok := directives.suppression(pos, tm.Type()); ok {
+		tm.SetStatus(mutator.Skipped)
+		tm.SetOutcome(mutator.Outcome{Reason: mutator.ReasonSuppressed, Detail: note})
+	} else {
+		// A selected mutant with no coverage to consult is tested.
+		unknown := mu.mutantIDs != nil && mu.codeData.Cov == nil
+		tm.SetStatus(mu.mutationStatus(pos, unknown || inSpans(evaluated, tm.Pos())))
+		if tm.Status() == mutator.Skipped {
+			tm.SetOutcome(mutator.Outcome{Reason: mutator.ReasonNotInDiff})
+		}
+	}
+	if !viable(tm.Status()) {
+		return
+	}
+	// Asked after viability, so that text joined in a log call lists no SKIPPED mutants.
+	if tm.Status() != mutator.Skipped {
+		if name, ok := mu.excludedCalls.excluded(set, calls, tm.Pos()); ok {
+			tm.SetStatus(mutator.Skipped)
+			tm.SetOutcome(mutator.Outcome{Reason: mutator.ReasonExcludedCall, Detail: name})
+		}
+	}
+	if tm.Status() == mutator.NotCovered {
+		tm.SetCoverageReason(coverageReason(reasons, tm.Pos()))
+	}
+
+	mu.mutantStream <- tm
 }
 
 // viable reports whether applying mt to tok at pos yields legal Go. A skipped
@@ -470,7 +495,8 @@ func mayNotCompile(mt mutator.Type, tok token.Token) bool {
 	case mutator.RemoveSelfAssignments:
 		return tok == token.SHL_ASSIGN || tok == token.SHR_ASSIGN
 	case mutator.ConditionalsBoundary, mutator.ConditionalsNegation, mutator.IncrementDecrement,
-		mutator.InvertBitwiseAssignments, mutator.InvertLogical, mutator.InvertNegatives:
+		mutator.InvertBitwiseAssignments, mutator.InvertLogical, mutator.InvertNegatives,
+		mutator.RemoveDefer:
 		return false
 	}
 

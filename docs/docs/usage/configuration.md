@@ -114,6 +114,8 @@ mutants:
     enabled: true
   remove-self-assignments:
     enabled: true
+  remove-defer:
+    enabled: false
 
 ```
 

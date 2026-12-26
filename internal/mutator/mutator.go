@@ -154,6 +154,7 @@ const (
 	InvertLoopControl
 	InvertNegatives
 	RemoveSelfAssignments
+	RemoveDefer
 )
 
 // Types allows to iterate over Type.
@@ -169,6 +170,7 @@ var Types = []Type{
 	InvertLoopControl,
 	InvertNegatives,
 	RemoveSelfAssignments,
+	RemoveDefer,
 }
 
 // typeInfo describes a Type.
@@ -189,6 +191,7 @@ var typeInfos = map[Type]typeInfo{
 	InvertLoopControl:        {name: "INVERT_LOOP_CONTROL", onByDefault: true},
 	InvertNegatives:          {name: "INVERT_NEGATIVES", onByDefault: true},
 	RemoveSelfAssignments:    {name: "REMOVE_SELF_ASSIGNMENTS", onByDefault: true},
+	RemoveDefer:              {name: "REMOVE_DEFER", onByDefault: false},
 }
 
 func (mt Type) String() string {

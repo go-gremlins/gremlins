@@ -19,6 +19,14 @@ func Ops(a, b int, ok, on bool, xs []int) (int, bool) {
 	return s + m, ok && on
 }
 
+// Deferred's deferred call adds to the result on return, so running it at
+// once, where it is written, changes what Deferred returns.
+func Deferred(xs []int) (n int) {
+	defer func() { n += len(xs) }()
+
+	return 1
+}
+
 // Clamp is tested away from its bound, so its boundary mutant lives.
 func Clamp(v int) int {
 	if v > 10 {

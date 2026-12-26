@@ -54,6 +54,9 @@ type TokenMutator struct {
 	status     mutator.Status
 	mutantType mutator.Type
 
+	// span, when set, replaces a stretch of source in place of the token.
+	span *spanMutation
+
 	origSnippet    []byte
 	mutatedSnippet []byte
 	testsRun       []string
@@ -70,6 +73,21 @@ func NewTokenMutant(pkg string, set *token.FileSet, file *ast.File, node *NodeTo
 		fs:        set,
 		file:      file,
 		tokenNode: node,
+	}
+}
+
+// newSpanMutant initialises a TokenMutator that applies span: it is reported
+// at the span's start, and its end is the span's end.
+func newSpanMutant(pkg string, set *token.FileSet, file *ast.File, span spanMutation) *TokenMutator {
+	tok := token.DEFER
+
+	return &TokenMutator{
+		pkg:        pkg,
+		fs:         set,
+		file:       file,
+		tokenNode:  &NodeToken{TokPos: span.start, TokEnd: span.end, tok: &tok},
+		span:       &span,
+		mutantType: span.mt,
 	}
 }
 
@@ -170,9 +188,14 @@ func (m *TokenMutator) Apply(dir string) (string, error) {
 	m.origSnippet = extractSnippet(orig, first, last, 3)
 	m.mutatedSnippet = extractSnippet(applyEdits(orig, edits), first, last, 3)
 
+	// A span edit leaves the rest of the source as it was.
 	payload := m.mutatedFile()
+	if m.span != nil {
+		payload = applyEdits(orig, edits)
+	}
 
 	mutated := filepath.Join(dir, filepath.Base(filename))
+	//nolint:gosec // mutated is in gremlins' own work directory, under the source file's base name
 	if err := os.WriteFile(mutated, payload, 0o600); err != nil {
 		return "", err
 	}
@@ -261,6 +284,15 @@ func isGeneric(fn *ast.FuncDecl) bool {
 // swapEdits are the edits swappedSource makes to src, in source order.
 func (m *TokenMutator) swapEdits(src []byte) []edit {
 	start, end := m.Position().Offset, m.EndPosition().Offset
+	if m.span != nil {
+		// The span is the keyword; the spaces after it go with it, so the
+		// call stands where the defer did instead of after a blank.
+		for end < len(src) && (src[end] == ' ' || src[end] == '\t') {
+			end++
+		}
+
+		return []edit{{m.span.text, start, end}}
+	}
 	mutated := tokenMutations[m.Type()][m.tokenNode.Tok()]
 	edits := append(m.regroup(mutated), edit{unglued(src, start, end, mutated.String()), start, end})
 	// A parenthesis closed right before the token goes before it.
@@ -463,6 +495,11 @@ func (m *TokenMutator) Change() mutator.Change {
 	from, to := edits[0].from, edits[len(edits)-1].to
 	mutated := applyEdits(m.source, edits)
 	tok := m.tokenNode.Tok()
+	mutatedTok := tokenMutations[m.Type()][tok]
+	if m.span != nil {
+		// The span removes the deferred call's defer keyword outright.
+		tok, mutatedTok = token.DEFER, token.ILLEGAL
+	}
 
 	return mutator.Change{
 		File:   m.sourceFile(),
@@ -471,7 +508,7 @@ func (m *TokenMutator) Change() mutator.Change {
 		To:     to,
 		Text:   string(mutated[from : len(mutated)-(len(m.source)-to)]),
 		Old:    tok,
-		New:    tokenMutations[m.Type()][tok],
+		New:    mutatedTok,
 	}
 }
 

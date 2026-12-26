@@ -42,6 +42,7 @@ var sarifRules = map[mutator.Type]struct{ page, title, change string }{
 	mutator.InvertLoopControl:        {"invert_loop", "Invert loop control", "Swaps break and continue."},
 	mutator.InvertNegatives:          {"invert_negatives", "Invert negatives", "Replaces a minus sign with a plus, such as -x with +x."},
 	mutator.RemoveSelfAssignments:    {"remove_self_assignments", "Remove self-assignments", "Drops the operation from an assignment, such as += to =."},
+	mutator.RemoveDefer:              {"remove_defer", "Remove defer", "Drops the defer keyword, so the call runs where it is written instead of when the function returns."},
 }
 
 type sarifObject map[string]any

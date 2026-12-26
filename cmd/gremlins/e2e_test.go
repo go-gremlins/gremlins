@@ -401,7 +401,7 @@ func TestSchemataMatchesTheDefaultRunner(t *testing.T) {
 	run := func(extra ...string) ([]string, string) {
 		mod := copyFixture(t, "every")
 		out := filepath.Join(t.TempDir(), "results.json")
-		args := append([]string{"unleash", "--workers", "2", "--test-selection", "--output", out, "--invert-bitwise", "--invert-loop-control",
+		args := append([]string{"unleash", "--workers", "2", "--test-selection", "--output", out, "--invert-bitwise", "--invert-loop-control", "--remove-defer",
 			// The fixture has a mutant that --schemata reports as ERRORED.
 			"--fail-on="}, extra...)
 		cmd := exec.Command(gremlinsBin, append(args, ".")...) //nolint:gosec // the binary this test built
@@ -457,6 +457,11 @@ func TestSchemataMatchesTheDefaultRunner(t *testing.T) {
 			tested--
 		}
 		if strings.HasSuffix(m, " NOT VIABLE") {
+			tested--
+			fellBack++
+		}
+		// REMOVE_DEFER has no schemata form, so its mutants fall back too.
+		if strings.Contains(m, " REMOVE_DEFER ") {
 			tested--
 			fellBack++
 		}

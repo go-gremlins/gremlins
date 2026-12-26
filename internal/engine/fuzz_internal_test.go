@@ -123,12 +123,18 @@ func sortedUniqueIDs(t *testing.T, src []byte) []string {
 // checkMutant fails t unless m's token sits where m says in src, the program m
 // tests is original with that token, and only it, turned into its mutation,
 // the source shown for m is that program, and testing m leaves the tree
-// printing as original.
+// printing as original. A span mutant's program is its swapped source: the
+// printer cannot drop a defer keyword, so mutatedFile tests nothing for it.
 func checkMutant(t *testing.T, src []byte, original string, m *TokenMutator) {
 	t.Helper()
 	tok := m.tokenNode.Tok()
 	if got := string(src[m.Position().Offset:m.EndPosition().Offset]); got != tok.String() {
 		t.Fatalf("%s mutant at %s spans %q, not %q", m.Type(), m.Position(), got, tok)
+	}
+	if m.span != nil {
+		checkSpanMutant(t, src, original, m, tok)
+
+		return
 	}
 	tested := m.mutatedFile()
 	if after := printed(m); after != original {
@@ -144,6 +150,44 @@ func checkMutant(t *testing.T, src []byte, original string, m *TokenMutator) {
 	// comma before a closing parenthesis on the same line, and the like.
 	checkOneTokenChanged(t, tokensNoParens([]byte(original)), tokensNoParens(tested), tok, tokenMutations[m.Type()][tok])
 	sameProgram(t, m.swappedSource(src), tested)
+}
+
+// checkSpanMutant fails t unless m's swapped source is src with its one
+// token, the defer keyword, dropped, parses, and testing m leaves the tree
+// printing as original.
+func checkSpanMutant(t *testing.T, src []byte, original string, m *TokenMutator, tok token.Token) {
+	t.Helper()
+	swapped := m.swappedSource(src)
+	if _, err := parser.ParseFile(token.NewFileSet(), "p.go", swapped, 0); err != nil {
+		t.Fatalf("%s mutant at %s does not parse: %v\n%s", m.Type(), m.Position(), err, swapped)
+	}
+	// The token at m's offset, and no other, is gone from the swapped source.
+	var want []token.Token
+	var s scanner.Scanner
+	fset := token.NewFileSet()
+	s.Init(fset.AddFile("p.go", -1, len(src)), src, nil, 0)
+	for {
+		pos, tk, _ := s.Scan()
+		if tk == token.EOF {
+			break
+		}
+		if fset.Position(pos).Offset == m.Position().Offset {
+			if tk != tok {
+				t.Fatalf("%s mutant at %s drops a %s, want the %s there", m.Type(), m.Position(), tk, tok)
+			}
+
+			continue
+		}
+		if tk != token.LPAREN && tk != token.RPAREN {
+			want = append(want, tk)
+		}
+	}
+	if got := tokensNoParens(swapped); !slices.Equal(got, want) {
+		t.Fatalf("%s mutant at %s: swapped source tokens %v, want %v", m.Type(), m.Position(), got, want)
+	}
+	if after := printed(m); after != original {
+		t.Fatalf("%s mutant at %s left the tree changed:\n%s", m.Type(), m.Position(), after)
+	}
 }
 
 // endsInType reports whether an operand of expr ends in a type literal, which

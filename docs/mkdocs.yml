@@ -70,6 +70,7 @@ nav:
           - usage/mutations/invert_loop.md
           - usage/mutations/invert_negatives.md
           - usage/mutations/remove_self_assignments.md
+          - usage/mutations/remove_defer.md
       - Continuous integration:
           - usage/ci/github-action.md
           - usage/ci/docker.md

@@ -11,6 +11,12 @@ func TestOps(t *testing.T) {
 	}
 }
 
+func TestDeferred(t *testing.T) {
+	if Deferred([]int{1, 2, 3}) != 4 {
+		t.Fatal("wrong deferred result")
+	}
+}
+
 func TestClamp(t *testing.T) {
 	if Clamp(0) != 0 || Clamp(20) != 10 {
 		t.Fatal("wrong clamp")

@@ -1209,6 +1209,16 @@ Enables/disables the [REMOVE_SELF ASSIGNMENTS](../../mutations/remove_self_assig
 gremlins unleash --remove-self-assignments
 ```
 
+### Remove defer
+
+:material-flag: `--remove-defer` · :material-sign-direction: Default: `false`
+
+Enables/disables the [REMOVE DEFER](../../mutations/remove_defer.md) mutant type.
+
+```shell
+gremlins unleash --remove-defer
+```
+
 ### Retry timed out
 
 :material-flag: `--retry-timed-out` · :material-sign-direction: Default: `false`
