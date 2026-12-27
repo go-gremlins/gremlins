@@ -108,6 +108,48 @@ func TestReturnBoolMutants(t *testing.T) {
 	}
 }
 
+// A returned constant leaves nothing unused when it changes, so it has no
+// second form.
+func TestReturnBoolFallback(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		expr string
+		want []string
+	}{
+		"expression":              {expr: " ok", want: []string{" true || (ok)", " false && (ok)"}},
+		"right after the keyword": {expr: "(ok)", want: []string{" true || ((ok))", " false && ((ok))"}},
+		"on two lines, with a comment": {
+			expr: " a || // c\n\t\tb", want: []string{" true || (a || // c\n\t\tb)", " false && (a || // c\n\t\tb)"},
+		},
+		"constant": {expr: " true", want: []string{""}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			const before, after = "package a\n\nfunc F() bool {\n\treturn", " // d\n}\n"
+			src := before + tc.expr + after
+			set := token.NewFileSet()
+			file, err := parser.ParseFile(set, "a.go", src, parser.ParseComments)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, sms := range StatementMutations(set.File(file.Pos()), file) {
+				for _, sm := range sms {
+					text := ""
+					if sm.Fallback != nil {
+						text = string(mutator.ApplyEdits([]byte(src), sm.Fallback))
+						text = strings.TrimSuffix(strings.TrimPrefix(text, before), after)
+					}
+					got = append(got, text)
+				}
+			}
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("fallbacks (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestStatementMutantEditsTheSourceInPlace(t *testing.T) {
 	t.Parallel()
 	const src = "package a\n\n// F says whether x is positive.\nfunc F(x int) bool {\n\treturn x > 0 // positive\n}\n"

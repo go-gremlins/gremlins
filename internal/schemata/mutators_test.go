@@ -153,6 +153,9 @@ var fixtures = []fixture{
 			"Greater RETURN_BOOL": 2, "Constant RETURN_BOOL": 2, "Bare RETURN_BOOL": 0,
 			"Clauses RETURN_BOOL": 10, "Label RETURN_BOOL": 4, "Lines RETURN_BOOL": 2, "Literal RETURN_BOOL": 2,
 			"Inside RETURN_BOOL": 4, "Named RETURN_BOOL": 2,
+			// Their plain edits don't compile.
+			"LastUse RETURN_BOOL": 2, "LastImport RETURN_BOOL": 2, "LastCall RETURN_BOOL": 2,
+			"LastLines RETURN_BOOL": 2, "LastGlued RETURN_BOOL": 2, "LastNested RETURN_BOOL": 4,
 		},
 		silent: map[string]int{
 			// Neither a == 1 nor a > 4 holds for 2.

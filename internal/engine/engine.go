@@ -416,7 +416,7 @@ func (mu *Engine) findMutations(fileName string, src []byte, set *token.FileSet,
 }
 
 // findStatementMutation sends the mutant sm makes, when its type is enabled and
-// the edits compile.
+// the edits or their fallback compile.
 func (mu *Engine) findStatementMutation(fileName string, src []byte, set *token.FileSet, file *ast.File, sm StatementMutation, evaluated []span, reasons []reasonSpan, directives *directiveIndex, calls []callArgs, ids *mutantIDs) {
 	if !configuration.Get[bool](configuration.MutantTypeEnabledKey(sm.Type)) {
 		return
@@ -424,7 +424,16 @@ func (mu *Engine) findStatementMutation(fileName string, src []byte, set *token.
 	tm := newStatementMutant(mu.pkgName(fileName), set, file, sm)
 	tm.SetSource(src)
 	mu.emit(tm, evaluated, reasons, directives, calls, ids, func(status mutator.Status) bool {
-		return !mu.judges(status) || mu.viability.ViableEdits(tm.sourceFile(), sm.Edits)
+		if sm.Fallback == nil {
+			return !mu.judges(status) || mu.viability.ViableEdits(tm.sourceFile(), sm.Edits)
+		}
+		// Asked for a mutant selected by ID too, so that it is the one its ID
+		// stands for in a full run.
+		if mu.viability != nil && status != mutator.Skipped && !mu.viability.ViableEdits(tm.sourceFile(), sm.Edits) {
+			tm.edits = sm.Fallback
+		}
+
+		return true
 	})
 }
 

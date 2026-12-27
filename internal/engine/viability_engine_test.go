@@ -20,6 +20,7 @@ import (
 	"context"
 	"go/token"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -129,5 +130,50 @@ func TestAMutationThatAlwaysCompilesIsNotAskedAboutViability(t *testing.T) {
 
 	if len(mutants) == 0 || len(via.asked) != 0 {
 		t.Errorf("want the comparison mutants kept unasked, got %d mutants, asked about %v", len(mutants), via.asked)
+	}
+}
+
+// A returned bool that is the last use of a variable or an import stays in the
+// mutant, which would not compile without it, whether the run tests every
+// mutant or one selected by ID. Elsewhere the constant stands alone.
+func TestAReturnedLastUseStaysInTheMutant(t *testing.T) {
+	const src = "package a\n\nimport \"strings\"\n\nfunc Has(m map[string]int) bool {\n\t_, ok := m[\"a\"]\n\treturn ok\n}\n\n" +
+		"func Pre(s string) bool {\n\treturn strings.HasPrefix(s, \"a\")\n}\n\nfunc Pos(n int) bool {\n\treturn n > 0\n}\n"
+	root := t.TempDir()
+	for name, content := range map[string]string{"go.mod": "module example.com/a\n\ngo 1.22\n", "a.go": src} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	viperSet(map[string]any{configuration.UnleashDryRunKey: true, configuration.MutantTypeEnabledKey(mutator.ReturnBool): true})
+	defer viperReset()
+	mod := gomodule.GoModule{Name: "example.com/a", Root: root, CallingDir: "."}
+	want := map[string]string{
+		"a.go:Has:RETURN_BOOL#1": "true || (ok)",
+		"a.go:Has:RETURN_BOOL#2": "false && (ok)",
+		"a.go:Pre:RETURN_BOOL#1": `true || (strings.HasPrefix(s, "a"))`,
+		"a.go:Pre:RETURN_BOOL#2": `false && (strings.HasPrefix(s, "a"))`,
+		"a.go:Pos:RETURN_BOOL#1": "true",
+		"a.go:Pos:RETURN_BOOL#2": "false",
+	}
+	changes := func(opts ...engine.Option) map[string]string {
+		got := map[string]string{}
+		mut := engine.New(mod, engine.CodeData{}, newJobDealerStub(t), opts...)
+		for _, m := range mut.Run(context.Background()).Mutants {
+			if m.Type() == mutator.ReturnBool {
+				got[m.ID()] = m.Change().Text
+			}
+		}
+
+		return got
+	}
+
+	if d := cmp.Diff(want, changes()); d != "" {
+		t.Errorf("changes (-want +got):\n%s", d)
+	}
+	for id, text := range want {
+		if d := cmp.Diff(map[string]string{id: text}, changes(engine.WithMutantIDs(id))); d != "" {
+			t.Errorf("change of %s selected by ID (-want +got):\n%s", id, d)
+		}
 	}
 }

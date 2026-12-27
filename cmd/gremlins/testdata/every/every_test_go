@@ -29,6 +29,12 @@ func TestEven(t *testing.T) {
 	}
 }
 
+func TestHas(t *testing.T) {
+	if !Has(map[string]int{"a": 1}, "a") {
+		t.Fatal("a is there")
+	}
+}
+
 // TestScaled leaves the comparison unchecked, so its mutants live.
 func TestScaled(t *testing.T) {
 	if n, m, _ := Scaled(255); n != 13 || m != 7 {

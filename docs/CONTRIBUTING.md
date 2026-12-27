@@ -91,7 +91,8 @@ of [`--schemata`](https://gremlins.dev/latest/usage/commands/unleash/schemata/).
 1. **The plain mutant**: what `Apply` writes, which the per-mutant runner tests. A mutator that swaps one operator is an
    entry in `internal/engine/mappings.go`. One that changes a statement is a case in `StatementMutations`, in
    `internal/engine/statements.go`: it lists the edits to the statement's source, and both runners make the mutant from
-   that list.
+   that list. If the edits can leave a variable or an import unused, give `Fallback` edits that do the same and always
+   compile.
 2. **Its schemata form**, in `internal/schemata`: code that does what the source does, or what the plain mutant does
    when the mutant is switched on. Where the mutant takes effect, the form calls the generated `Reached`, which is how
    Gremlins tells a mutant that lived from one no test ran; the helpers do it themselves. A site the form can't handle

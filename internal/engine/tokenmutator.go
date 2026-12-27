@@ -56,6 +56,10 @@ type TokenMutator struct {
 
 	// edits, when set, are the mutation in place of a swap of the token.
 	edits []mutator.Edit
+	// schemaEdits make the same mutation where the original statement stays in
+	// the code too, as in the schema: edits may keep an expression only so that
+	// nothing goes unused.
+	schemaEdits []mutator.Edit
 
 	origSnippet    []byte
 	mutatedSnippet []byte
@@ -83,8 +87,10 @@ func newStatementMutant(pkg string, set *token.FileSet, file *ast.File, sm State
 		fs:         set,
 		file:       file,
 		tokenNode:  &NodeToken{TokPos: sm.Pos, TokEnd: sm.End},
-		edits:      sm.Edits,
 		mutantType: sm.Type,
+
+		edits:       sm.Edits,
+		schemaEdits: sm.Edits,
 	}
 }
 
@@ -148,9 +154,10 @@ func (m *TokenMutator) Pos() token.Pos {
 	return m.tokenNode.TokPos
 }
 
-// Edits returns the source edits of a statement mutant, nil for a token's.
+// Edits returns the source edits of a statement mutant in the schema, nil for a
+// token's.
 func (m *TokenMutator) Edits() []mutator.Edit {
-	return m.edits
+	return m.schemaEdits
 }
 
 // Pkg returns the package name to which the mutant belongs.

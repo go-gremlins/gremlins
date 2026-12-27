@@ -2,6 +2,8 @@
 // place a return stands in and per shape of what it returns.
 package returns
 
+import "strings"
+
 type flags struct{ on bool }
 
 func Greater(a, b int) bool { return a > b }
@@ -90,6 +92,40 @@ func Inside(a int) bool {
 }
 
 func Generic[T int | string](a, b T) bool { return a < b }
+
+// The next functions return the last use of a variable or an import, which a
+// constant alone would leave unused.
+
+func LastUse(m map[string]int, k string) bool {
+	_, ok := m[k]
+	return ok
+}
+
+func LastImport(s string) bool { return strings.HasPrefix(s, "a") }
+
+func LastCall(f func() bool) bool {
+	g := f
+	return g()
+}
+
+func LastLines(a, b int) bool {
+	low, high := a > 1, b > 2
+	return low || // either
+		high
+}
+
+func LastGlued(a int) bool {
+	ok := a > 2
+	return(ok)
+}
+
+func LastNested(a int) bool {
+	n := a % 4
+	return func(x int) bool {
+		m := x + n
+		return m > 4
+	}(a)
+}
 
 func (f flags) isOn() bool { return f.on }
 

@@ -46,8 +46,8 @@ the result compiles also depends on things the token does not carry:
 
 Gremlins type-checks each candidate mutant's whole package before emitting it. A package that does
 not load and type-check as it stands is not checked: its mutants are generated and left to the
-compiler, and a line naming the package says so. A mutant selected with `--mutant` is not checked
-either, so its mutant ID always resolves.
+compiler, and a line naming the package says so. A mutant selected with `--mutant` is generated
+whatever the check says, so its mutant ID always resolves.
 
 [//]: # (@formatter:off)
 !!! note "`go vet` is not the compiler"

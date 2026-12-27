@@ -273,8 +273,9 @@ type Mutator interface {
 	// Pos returns the token.Pos of the Mutator.
 	Pos() token.Pos
 
-	// Edits returns the source edits that make the mutant of a statement, in
-	// source order, or nil for the mutant that swaps the token at Position.
+	// Edits returns the source edits that make the mutant of a statement in the
+	// schema, which keeps the original statement beside it. They are in source
+	// order, and nil for the mutant that swaps the token at Position.
 	Edits() []Edit
 
 	// Pkg returns the package where the Mutator is fount.

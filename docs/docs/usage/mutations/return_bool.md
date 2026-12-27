@@ -46,7 +46,29 @@ returns are its own: a `func() bool` inside a function that returns an `int`
 is mutated, and the returns of a `func() int` inside a `bool` function are
 not.
 
-A constant can leave a variable or an import unused, which the compiler
-rejects. Gremlins type-checks the package with the edit, as for the
-[other mutants](index.md#mutants-gremlins-does-not-generate), and does not
-generate those.
+## Last use of a variable or an import
+
+Alone, a constant can leave a variable or an import unused, which the compiler
+rejects. Gremlins type-checks the package with the edit, and where it doesn't
+compile, the expression stays after the constant. It is never evaluated, so the
+mutant returns the same constant.
+
+=== "Original"
+
+    ```go
+    func has(m map[string]int, k string) bool {
+        _, ok := m[k]
+        return ok
+    }
+    ```
+
+=== "Mutated"
+
+    ```go
+    func has(m map[string]int, k string) bool {
+        _, ok := m[k]
+        return true || (ok)
+    }
+    ```
+
+The other mutant is `return false && (ok)`.

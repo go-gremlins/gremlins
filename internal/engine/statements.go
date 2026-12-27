@@ -19,6 +19,7 @@ package engine
 import (
 	"go/ast"
 	"go/token"
+	"slices"
 
 	"github.com/go-gremlins/gremlins/internal/mutator"
 )
@@ -29,7 +30,11 @@ type StatementMutation struct {
 	// Edits are the change, in source order. Both runners make the mutant from
 	// them.
 	Edits []mutator.Edit
-	Type  mutator.Type
+	// Fallback makes the same mutant for the per-mutant runner where Edits
+	// don't type-check, in code that always does. The schema keeps the original
+	// statement, so Edits compile there. It is nil when there is no such code.
+	Fallback []mutator.Edit
+	Type     mutator.Type
 	// Pos and End are the stretch of source the mutant is reported at, from the
 	// statement's first token to its last edit.
 	Pos, End token.Pos
@@ -53,8 +58,16 @@ func StatementMutations(file *token.File, root ast.Node) map[ast.Node][]Statemen
 	return mutations
 }
 
+// boolConstant is true or false, with the source that makes Go skip the
+// expression after it, up to the closing parenthesis.
+type boolConstant struct{ name, skip string }
+
+var boolConstants = []boolConstant{{"true", " || ("}, {"false", " && ("}}
+
 // boolReturns makes each expression a function whose one result is a bool
-// returns into true, and into false, unless it already is that constant.
+// returns into true, and into false, unless it already is that constant. Where
+// a constant alone would leave a variable or an import unused, the expression
+// stays after it, never evaluated: return true || (ok).
 func boolReturns(mutations map[ast.Node][]StatementMutation, file *token.File, fn *ast.FuncType, body *ast.BlockStmt) {
 	if body == nil || !returnsOneBool(fn) {
 		return
@@ -70,14 +83,21 @@ func boolReturns(mutations map[ast.Node][]StatementMutation, file *token.File, f
 				break
 			}
 			expr := n.Results[0]
-			for _, constant := range []string{"true", "false"} {
-				if id, ok := expr.(*ast.Ident); ok && id.Name == constant {
+			id, _ := expr.(*ast.Ident)
+			returned := func(c boolConstant) bool { return id != nil && id.Name == c.name }
+			for _, to := range boolConstants {
+				if returned(to) {
 					continue
 				}
-				mutations[n] = append(mutations[n], StatementMutation{
-					Type: mutator.ReturnBool, Pos: n.Pos(), End: expr.End(),
-					Edits: []mutator.Edit{replaced(file, expr, n.Return, token.RETURN, constant)},
-				})
+				plain := replaced(file, expr, n.Return, token.RETURN, to.name)
+				sm := StatementMutation{Type: mutator.ReturnBool, Pos: n.Pos(), End: expr.End(), Edits: []mutator.Edit{plain}}
+				if !slices.ContainsFunc(boolConstants, returned) {
+					sm.Fallback = []mutator.Edit{
+						{Text: plain.Text + to.skip, From: plain.From, To: plain.From},
+						{Text: ")", From: plain.To, To: plain.To},
+					}
+				}
+				mutations[n] = append(mutations[n], sm)
 			}
 		}
 
