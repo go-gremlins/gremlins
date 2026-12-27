@@ -109,6 +109,9 @@ type rewriter struct {
 	// exposed holds the local variables a call may change, built by the first
 	// call of shared.
 	exposed map[types.Object]bool
+	// uses counts the uses of each object, as Go counts them, built by the
+	// first call of onlyUse.
+	uses map[types.Object]int
 }
 
 func (r *rewriter) rewrite(s Site, inner func(ast.Node) string) (string, error) {

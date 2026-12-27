@@ -71,8 +71,10 @@ func TestSARIFReport(t *testing.T) {
 	survivor.change.File = "a #1.go"
 	survivor.change.Old, survivor.change.New = token.GEQ, token.GTR
 	repo := t.TempDir()
-	if err := os.Mkdir(filepath.Join(repo, ".git"), 0o750); err != nil {
-		t.Fatal(err)
+	for _, dir := range []string{".git", filepath.Join("services", "api")} {
+		if err := os.MkdirAll(filepath.Join(repo, dir), 0o750); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for name, tc := range map[string]struct{ root, wantDir string }{
 		"paths start at the repository root":                {root: filepath.Join(repo, "services", "api"), wantDir: "services/api/calc"},

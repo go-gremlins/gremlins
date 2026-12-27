@@ -40,7 +40,6 @@ const (
 	UnleashDryRunKey             = "unleash.dry-run"
 	UnleashOutputStatusesKey     = "unleash.output-statuses"
 	UnleashOutputKey             = "unleash.output"
-	UnleashOutputFormatKey       = "unleash.output-format"
 	UnleashCIOutputKey           = "unleash.ci-output"
 	UnleashTagsKey               = "unleash.tags"
 	UnleashCoverPkgKey           = "unleash.coverpkg"

@@ -18,3 +18,12 @@ package coverage
 
 // MapWorkersOf is how many tests c's test map runs at once.
 func MapWorkersOf(c *Coverage) int { return c.mapWorkers }
+
+// WithMapWorkers sets how many tests the test map runs at once, at least 1.
+func WithMapWorkers(n int) Option {
+	return func(c *Coverage) *Coverage {
+		c.mapWorkers = max(n, 1)
+
+		return c
+	}
+}

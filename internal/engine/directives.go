@@ -70,12 +70,6 @@ type directiveIndex struct {
 	blocks     []blockDirective
 }
 
-func (idx *directiveIndex) isSuppressed(pos token.Position, mt mutator.Type) bool {
-	_, ok := idx.suppression(pos, mt)
-
-	return ok
-}
-
 // suppression returns the note of the directive that suppresses the pair, if any.
 func (idx *directiveIndex) suppression(pos token.Position, mt mutator.Type) (string, bool) {
 	if idx == nil {

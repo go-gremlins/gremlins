@@ -179,3 +179,23 @@ func TestTypeString(t *testing.T) {
 		})
 	}
 }
+
+// Every type has a name and is listed once, so readers that enumerate them
+// miss none and count none twice.
+func TestEveryTypeIsDescribed(t *testing.T) {
+	for i := range mutator.Types {
+		mt := mutator.Type(i)
+		if mt.String() == "" {
+			t.Errorf("type %d has no name", i)
+		}
+		listed := 0
+		for _, l := range mutator.Types {
+			if l == mt {
+				listed++
+			}
+		}
+		if listed != 1 {
+			t.Errorf("want %s in Types once, got %d", mt, listed)
+		}
+	}
+}

@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -61,10 +62,11 @@ func spelledByJJ(files []*gitdiff.File, root, target, prefix string) string {
 		return prefix
 	}
 	for _, f := range files {
-		if len(f.NewName) < len(prefix) || !strings.EqualFold(f.NewName[:len(prefix)], prefix) { //nomutant:conditionals-boundary a path as long as the prefix would end in "/", never a file
+		name := cmp.Or(f.NewName, f.OldName)
+		if len(name) < len(prefix) || !strings.EqualFold(name[:len(prefix)], prefix) { //nomutant:conditionals-boundary a path as long as the prefix would end in "/", never a file
 			continue
 		}
-		spelled := f.NewName[:len(prefix)]
+		spelled := name[:len(prefix)]
 		if got, err := os.Stat(filepath.Join(root, filepath.FromSlash(spelled))); err == nil && os.SameFile(got, want) {
 			return spelled
 		}
@@ -73,16 +75,24 @@ func spelledByJJ(files []*gitdiff.File, root, target, prefix string) string {
 	return prefix
 }
 
+// underPrefix keeps the files under prefix, named from there, as git's
+// --relative does: one moved out of it is gone, and one moved in is new.
 func underPrefix(files []*gitdiff.File, prefix string) []*gitdiff.File {
 	if prefix == "" {
 		return files
 	}
 	var kept []*gitdiff.File
 	for _, f := range files {
-		if name, ok := strings.CutPrefix(f.NewName, prefix); ok {
-			f.NewName = name
-			kept = append(kept, f)
+		oldName, had := strings.CutPrefix(f.OldName, prefix)
+		newName, has := strings.CutPrefix(f.NewName, prefix)
+		gone := had && !has && (f.IsDelete || f.IsRename)
+		if !has && !gone {
+			continue
 		}
+		f.OldName, f.NewName = oldName, newName
+		f.IsRename = f.IsRename && had && has
+		f.IsDelete = gone
+		kept = append(kept, f)
 	}
 
 	return kept

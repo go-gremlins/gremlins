@@ -263,12 +263,11 @@ func fixtureMain(t *testing.T, sites []site) (string, [][]int) {
 }
 
 // goCmd runs the go tool in dir with a clean module environment.
-func goCmd(t *testing.T, dir string, env []string, args ...string) ([]byte, error) {
+func goCmd(t *testing.T, dir string, args ...string) ([]byte, error) {
 	t.Helper()
 	cmd := exec.Command("go", args...) //nolint:gosec // G204: the args are this test's own literals
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=", "GREMLINS_MUTANT=")
-	cmd.Env = append(cmd.Env, env...)
 
 	return cmd.CombinedOutput()
 }
@@ -303,7 +302,7 @@ func TestHelpersMatchTokenMutations(t *testing.T) {
 	// With the platform's suffix: Windows runs a program named without an
 	// extension only as name.exe, which go build -o does not add.
 	bin := filepath.Join(dir, "fixture"+exeSuffix())
-	if out, err := goCmd(t, dir, nil, "build", "-o", bin, "."); err != nil {
+	if out, err := goCmd(t, dir, "build", "-o", bin, "."); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 	maxID := 0
@@ -350,7 +349,7 @@ func TestActivePanicsOnAValueThatIsNoMutantID(t *testing.T) {
 	main := "package main\n\nfunc main() { println(" + testPrefix + "Xor(1, true)) }\n"
 	dir := writeModule(t, map[string][]byte{"main.go": []byte(main), "helpers.go": helperFile(t, h, "main", testPrefix)})
 	bin := filepath.Join(dir, "fixture"+exeSuffix())
-	if out, err := goCmd(t, dir, nil, "build", "-o", bin, "."); err != nil {
+	if out, err := goCmd(t, dir, "build", "-o", bin, "."); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 	for _, v := range []string{"x1", "7\n", "-1"} {
@@ -374,7 +373,7 @@ func TestReachedSaysWhenItCannotRecord(t *testing.T) {
 		testPrefix + "Xor(1, true)\n\t" + testPrefix + "Xor(1, true)\n}\n"
 	dir := writeModule(t, map[string][]byte{"main.go": []byte(main), "helpers.go": helperFile(t, h, "main", testPrefix)})
 	bin := filepath.Join(dir, "fixture"+exeSuffix())
-	if out, err := goCmd(t, dir, nil, "build", "-o", bin, "."); err != nil {
+	if out, err := goCmd(t, dir, "build", "-o", bin, "."); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 	for name, tc := range map[string]struct {
@@ -497,7 +496,7 @@ func TestHelperFileCompilesWithOnlyUsedHelpers(t *testing.T) {
 				files["user.go"] = []byte(tc.user)
 			}
 			dir := writeModule(t, files)
-			if out, err := goCmd(t, dir, nil, "vet", "."); err != nil {
+			if out, err := goCmd(t, dir, "vet", "."); err != nil {
 				t.Errorf("go vet: %v\n%s\n%s", err, out, src)
 			}
 		})
@@ -621,7 +620,7 @@ func TestHelpersDoNotEscape(t *testing.T) {
 				"main.go":    []byte(escapeFixture(set)),
 				"helpers.go": helpers,
 			})
-			out, err := goCmd(t, dir, nil, "build", "-gcflags=-m=1", "-o", filepath.Join(dir, "fixture"), ".")
+			out, err := goCmd(t, dir, "build", "-gcflags=-m=1", "-o", filepath.Join(dir, "fixture"), ".")
 			if err != nil {
 				t.Fatalf("build: %v\n%s\n%s", err, out, escapeFixture(set))
 			}
@@ -630,7 +629,7 @@ func TestHelpersDoNotEscape(t *testing.T) {
 			}
 			// Active runs once, at init: its panic on a bad value may allocate.
 			first, last := declLines(t, helpers, testPrefix+"Active")
-			got := slices.DeleteFunc(allocations(string(out), "helpers.go", "main.go"), func(line string) bool {
+			got := slices.DeleteFunc(allocations(string(out)), func(line string) bool {
 				_, rest, ok := strings.Cut(line, "helpers.go:")
 				n, err := strconv.Atoi(strings.SplitN(rest, ":", 2)[0])
 
@@ -661,7 +660,7 @@ func TestHelpersInline(t *testing.T) {
 				"main.go":    []byte(escapeFixture(set)),
 				"helpers.go": helperFile(t, h, "main", testPrefix),
 			})
-			out, err := goCmd(t, dir, nil, "build", "-gcflags=-m=2", "-o", filepath.Join(dir, "fixture"), ".")
+			out, err := goCmd(t, dir, "build", "-gcflags=-m=2", "-o", filepath.Join(dir, "fixture"), ".")
 			if err != nil {
 				t.Fatalf("build: %v\n%s", err, out)
 			}
@@ -713,11 +712,11 @@ func TestEscapeCheckSeesAnAllocation(t *testing.T) {
 	helpers := "package main\n\nfunc " + testPrefix + "Leak(x int) *int { return &x }\n"
 	main := "package main\n\nimport \"os\"\n\nvar sink *int\n\nfunc main() { sink = " + testPrefix + "Leak(len(os.Args)) }\n"
 	dir := writeModule(t, map[string][]byte{"main.go": []byte(main), "helpers.go": []byte(helpers)})
-	out, err := goCmd(t, dir, nil, "build", "-gcflags=-m=1", "-o", filepath.Join(dir, "fixture"), ".")
+	out, err := goCmd(t, dir, "build", "-gcflags=-m=1", "-o", filepath.Join(dir, "fixture"), ".")
 	if err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
-	got := allocations(string(out), "helpers.go", "main.go")
+	got := allocations(string(out))
 	if len(got) == 0 || !strings.Contains(got[0], "helpers.go") || !strings.Contains(got[0], "moved to heap: x") {
 		t.Errorf("allocations = %q, want the moved parameter x first, in helpers.go\n%s", got, out)
 	}
@@ -734,11 +733,11 @@ func TestEscapeCheckSeesALeakedPointer(t *testing.T) {
 	helpers := "package main\n\nvar " + testPrefix + "Sink *int\n\nfunc " + testPrefix + "LeakPtr(id int, p *int) { " + testPrefix + "Sink = p }\n"
 	main := "package main\n\nimport \"os\"\n\nfunc main() {\n\tn := len(os.Args)\n\t" + testPrefix + "LeakPtr(0, &n)\n}\n"
 	dir := writeModule(t, map[string][]byte{"main.go": []byte(main), "helpers.go": []byte(helpers)})
-	out, err := goCmd(t, dir, nil, "build", "-gcflags=-m=1", "-o", filepath.Join(dir, "fixture"), ".")
+	out, err := goCmd(t, dir, "build", "-gcflags=-m=1", "-o", filepath.Join(dir, "fixture"), ".")
 	if err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
-	got := strings.Join(allocations(string(out), "helpers.go", "main.go"), "\n")
+	got := strings.Join(allocations(string(out)), "\n")
 	for _, want := range []string{"helpers.go", "leaking param: p", "main.go", "moved to heap: n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("flagged lines lack %q:\n%s\nfull output:\n%s", want, got, out)

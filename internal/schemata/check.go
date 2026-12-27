@@ -372,7 +372,7 @@ func typeCheck(ctx context.Context, dir string, overlay map[string][]byte, tags 
 		Dir:        dir,
 		Tests:      true,
 		Overlay:    overlay,
-		BuildFlags: append(NoListCoverage(), "-tags="+tags),
+		BuildFlags: append(NoListCoverage(), tagsFlag(tags)...),
 	}
 	pkgs, err := packages.Load(cfg, ".")
 	if err != nil {

@@ -19,6 +19,7 @@ package coverage_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -347,6 +348,39 @@ func TestCoverageFingerprintCoversWhatTheRunDependsOn(t *testing.T) {
 			},
 			wantErr: "fingerprint",
 		},
+		"build tags changed in GOFLAGS": {
+			change: func(t *testing.T, _, _ string) {
+				t.Helper()
+				t.Setenv("GOFLAGS", "-tags=other")
+			},
+			wantErr: "fingerprint",
+		},
+		"CGO_ENABLED changed": {
+			change: func(t *testing.T, _, _ string) {
+				t.Helper()
+				t.Setenv("CGO_ENABLED", "1")
+			},
+			wantErr: "fingerprint",
+		},
+		"saved by a version that did not record the build settings": {
+			change: func(t *testing.T, root, profile string) {
+				t.Helper()
+				tree, err := coverage.TreeHash(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeFile(t, profile+".gremlins.json",
+					`{"tree":"`+tree+`","settings":"tags= coverpkg= paths=./...","elapsed":"1s"}`)
+			},
+			wantErr: "fingerprint",
+		},
+		"build settings unreadable": {
+			change: func(t *testing.T, _, _ string) {
+				t.Helper()
+				t.Setenv("PATH", "")
+			},
+			wantErr: "cannot read the build settings",
+		},
 		"fingerprint unreadable": {
 			change: func(t *testing.T, _, profile string) {
 				t.Helper()
@@ -357,6 +391,8 @@ func TestCoverageFingerprintCoversWhatTheRunDependsOn(t *testing.T) {
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
+			// Off, so that a case can turn it on with or without a C compiler.
+			t.Setenv("CGO_ENABLED", "0")
 			root := writeModule(t)
 			t.Chdir(root)
 			mod := gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."}
@@ -386,6 +422,33 @@ func TestCoverageFingerprintCoversWhatTheRunDependsOn(t *testing.T) {
 	}
 }
 
+// Gremlins can start in another module's directory, whose go.mod can ask for
+// another Go version: the build settings are those of the module under test.
+func TestCoverageSavedProfileUsesTheBuildSettingsOfItsModule(t *testing.T) {
+	root := writeModule(t)
+	t.Chdir(root)
+	mod := gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."}
+	saved := filepath.Join(t.TempDir(), "coverage.out")
+	viper.Set(configuration.UnleashCoverageProfileOutKey, saved)
+	defer viper.Reset()
+	if _, err := coverage.New(t.TempDir(), mod).Run(); err != nil {
+		t.Fatal(err)
+	}
+	viper.Reset()
+	viper.Set(configuration.UnleashCoverageProfileKey, saved)
+
+	// go env fails here, since this Go version can't be fetched.
+	other := t.TempDir()
+	writeFile(t, filepath.Join(other, "go.mod"), "module example.org\n\ngo 1.999.0\n")
+	t.Setenv("GOTOOLCHAIN", "auto")
+	t.Setenv("GOPROXY", "off")
+	t.Chdir(other)
+
+	if _, err := coverage.New(t.TempDir(), mod).Run(); err != nil {
+		t.Errorf("want the profile accepted from another module's directory, got %v", err)
+	}
+}
+
 // --coverage-profile-out has a config key, so a config file may set it.
 func TestCoverageProfileOutIsAKnownConfigKey(t *testing.T) {
 	defer viper.Reset()
@@ -394,5 +457,58 @@ func TestCoverageProfileOutIsAKnownConfigKey(t *testing.T) {
 
 	if err := configuration.Init([]string{file}); err != nil {
 		t.Errorf("a config setting coverage-profile-out is refused: %v", err)
+	}
+}
+
+// WithAroundSave runs in place of the write of --coverage-profile-out: the
+// hook is called once, and the profile is saved when it calls save.
+func TestCoverageProfileOutIsSavedThroughAroundSave(t *testing.T) {
+	root := writeModule(t)
+	t.Chdir(root)
+	mod := gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."}
+	saved := filepath.Join(t.TempDir(), "coverage.out")
+	viper.Set(configuration.UnleashCoverageProfileOutKey, saved)
+	defer viper.Reset()
+
+	calls := 0
+	cov := coverage.New(t.TempDir(), mod, coverage.WithAroundSave(func(save func() error) error {
+		calls++
+
+		return save()
+	}))
+	if _, err := cov.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Errorf("the hook ran %d times, want once", calls)
+	}
+	if _, err := os.Stat(saved); err != nil {
+		t.Errorf("the profile was not saved inside the hook: %v", err)
+	}
+}
+
+// A hook that fails without saving turns the run into an error naming the
+// profile, and nothing is saved.
+func TestCoverageProfileOutSaveFailure(t *testing.T) {
+	root := writeModule(t)
+	t.Chdir(root)
+	mod := gomodule.GoModule{Name: "example.com", Root: root, CallingDir: "."}
+	saved := filepath.Join(t.TempDir(), "coverage.out")
+	viper.Set(configuration.UnleashCoverageProfileOutKey, saved)
+	defer viper.Reset()
+
+	refused := errors.New("the tests wrote here")
+	cov := coverage.New(t.TempDir(), mod, coverage.WithAroundSave(func(func() error) error {
+		return refused
+	}))
+	_, err := cov.Run()
+	if !errors.Is(err, refused) {
+		t.Fatalf("want the hook's error wrapped, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "impossible to save the coverage profile") {
+		t.Errorf("want the save failure named, got %v", err)
+	}
+	if _, err := os.Stat(saved); !os.IsNotExist(err) {
+		t.Errorf("a profile was saved by a hook that refused: %v", err)
 	}
 }

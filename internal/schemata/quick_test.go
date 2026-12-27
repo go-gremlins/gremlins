@@ -42,6 +42,18 @@ import (
 // dropped one keeps its place.
 func TestRewritePackageTypeChecksWithTheTags(t *testing.T) {
 	t.Parallel()
+	rewriteTagged(t, "schematag")
+}
+
+// TestRewritePackageTypeChecksWithTheTagsInGOFLAGS is the same with the tag in
+// GOFLAGS alone.
+func TestRewritePackageTypeChecksWithTheTagsInGOFLAGS(t *testing.T) {
+	t.Setenv("GOFLAGS", "-tags=schematag")
+	rewriteTagged(t, "")
+}
+
+func rewriteTagged(t *testing.T, tags string) {
+	t.Helper()
 	dir := t.TempDir()
 	for name, content := range map[string]string{
 		"go.mod": "module tagged\n\ngo 1.21\n",
@@ -60,7 +72,7 @@ func TestRewritePackageTypeChecksWithTheTags(t *testing.T) {
 	if err != nil || len(pkgs) != 1 || len(pkgs[0].Errors) > 0 {
 		t.Fatalf("load: %v %v", err, pkgs)
 	}
-	_, placed, dropped := schemata.RewritePackageWith(context.Background(), pkgs[0], pkgSites(pkgs[0]), "schematag", breakTok(token.ADD))
+	_, placed, dropped := schemata.RewritePackageWith(context.Background(), pkgs[0], pkgSites(pkgs[0]), tags, breakTok(token.ADD))
 	if len(placed) != 1 || placed[0].Tok != token.SUB || len(dropped) != 1 || !strings.Contains(dropped[0].Err.Error(), "undefined: _gremlinsNope") {
 		t.Errorf("placed %v, dropped %v; want the - placed and the broken + dropped for its type error", placed, dropped)
 	}

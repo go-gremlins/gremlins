@@ -19,9 +19,11 @@ package cmd
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"runtime/debug"
+	"strings"
 
 	"github.com/go-gremlins/gremlins/internal/report"
 )
@@ -58,4 +60,15 @@ func gremlinsVersion(info *debug.BuildInfo, ok bool) string {
 	}
 
 	return cmp.Or(info.Main.Version, "(devel)")
+}
+
+// checkOverlay refuses an -overlay in goFlags. The go command takes only one,
+// so the one that puts a mutant in place would replace it, and the mutants
+// would be tested on other files than the coverage run.
+func checkOverlay(goFlags string) error {
+	if strings.Contains(goFlags, "-overlay=") {
+		return errors.New("GOFLAGS has an -overlay, which Gremlins can't apply to the mutants it tests: remove it from GOFLAGS")
+	}
+
+	return nil
 }

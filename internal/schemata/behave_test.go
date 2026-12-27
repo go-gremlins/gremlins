@@ -274,7 +274,7 @@ func buildFixture(t *testing.T, files map[string][]byte) string {
 	t.Helper()
 	dir := writeModule(t, files)
 	bin := filepath.Join(dir, "fixture.test")
-	if out, err := goCmd(t, dir, nil, "test", "-c", "-o", bin, "."); err != nil {
+	if out, err := goCmd(t, dir, "test", "-c", "-o", bin, "."); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 

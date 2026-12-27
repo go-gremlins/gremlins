@@ -18,9 +18,14 @@ package report
 
 import "io"
 
-// NewStreamTo returns a Stream that writes w.
-func NewStreamTo(w io.WriteCloser) *Stream {
-	return &Stream{open: func() (io.WriteCloser, error) { return w, nil }}
+// NewStreamTo returns a Stream that writes each of ws.
+func NewStreamTo(ws ...io.WriteCloser) *Stream {
+	s := &Stream{}
+	for _, w := range ws {
+		s.files = append(s.files, &streamFile{open: func() (io.WriteCloser, error) { return w, nil }})
+	}
+
+	return s
 }
 
 // SetStdout points an --output of "-" at w until the returned func runs.

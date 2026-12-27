@@ -32,8 +32,12 @@ func findRepo(dir string) (repo, error) {
 }
 
 // RepoDir returns dir as a path from the root of the git or jj repository that
-// holds it.
+// holds it. A symbolic link stands for the directory it points to.
 func RepoDir(dir string) (string, error) {
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
 	r, err := findRepo(dir)
 	if err != nil {
 		return "", err

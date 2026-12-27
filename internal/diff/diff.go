@@ -28,6 +28,16 @@ func newDiff(files []*gitdiff.File) Diff {
 	for _, file := range files {
 		name, changes := newChanges(file)
 
+		// The old name of a file that is gone from there, unless another
+		// file took its place.
+		if old := FileName(file.OldName); file.IsDelete || file.IsRename {
+			if _, ok := result[old]; !ok {
+				result[old] = nil
+			}
+		}
+		if file.IsDelete {
+			continue
+		}
 		result[name] = changes
 	}
 
@@ -83,6 +93,20 @@ func (d Diff) ChangedGoFiles() []string {
 		n := string(name)
 		if len(changes) > 0 && filepath.Ext(n) == ".go" && !strings.HasSuffix(n, "_test.go") {
 			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+
+	return names
+}
+
+// TouchedGoFiles returns the sorted names of every Go file in the diff: those
+// of ChangedGoFiles, tests, and files that only lost lines or are gone.
+func (d Diff) TouchedGoFiles() []string {
+	var names []string
+	for name := range d {
+		if filepath.Ext(string(name)) == ".go" {
+			names = append(names, string(name))
 		}
 	}
 	slices.Sort(names)

@@ -46,7 +46,9 @@ type schemaExecutor struct {
 	build  *schemata.Build
 	tally  *schemaTally
 	root   string
-	id     int
+	// testFlags are the ones GOFLAGS sets for the test binaries.
+	testFlags []string
+	id        int
 }
 
 // goBadMutantID starts what a schema binary prints when it refuses the
@@ -219,7 +221,7 @@ func (s *schemaExecutor) runOne(overlay string, tests []string, r binaryRun) run
 	timeout := m.runTimeout(r.pkg, tests)
 	ctx, cancel := context.WithTimeout(m.runCtx, timeout+schemaBackstopGrace)
 	defer cancel()
-	cmd := m.execContext(ctx, r.bin, testBinaryArgs(timeout, m.testCPU, tests)...)
+	cmd := m.execContext(ctx, r.bin, testBinaryArgs(s.testFlags, timeout, m.testCPU, tests)...)
 	cmd.Dir = r.dir
 	cmd.Env = append(binaryEnv(m.wdDealer.WorkDir(), r.dir, overlay),
 		"GREMLINS_MUTANT="+strconv.Itoa(s.id),

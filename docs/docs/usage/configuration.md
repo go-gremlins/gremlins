@@ -54,8 +54,7 @@ unleash:
   integration: false
   dry-run: false
   tags: ""
-  output: ""
-  output-format: ""
+  output: []
   ci-output: ""
   diff: ""
   output-statuses: ""
