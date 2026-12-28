@@ -521,7 +521,7 @@ func (c *Coverage) listTests(pkg *testPackage) ([]string, error) {
 		return nil, fmt.Errorf("%w\n%s", err, out)
 	}
 
-	return parseTestNames(string(out)), nil
+	return recoverTestNames(pkg.dir, string(out), parseTestNames(string(out)))
 }
 
 // parseTestNames keeps the test names from `-test.list` output, which also
