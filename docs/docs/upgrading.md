@@ -121,6 +121,10 @@ These names are deprecated and work until 2.0:
   that come from it, can take longer too. A coverage profile saved with `--integration` and no `--coverpkg` no longer
   matches: gather it again. To count only some packages, set
   [`--coverpkg`](usage/commands/unleash/index.md#cover-packages).
+- [`--test-selection`](usage/commands/unleash/index.md#test-selection) now builds its map with the `-short` and `-skip` in
+  `GOFLAGS`, and a `-run` there turns it off. Some statuses were wrong with these flags, so they can change. With
+  `--cross-package` and a `-run`, a mutant that only another package's tests reach is now `NOT COVERED`, unless you set
+  [`--coverpkg`](usage/commands/unleash/index.md#cover-packages).
 
 ## 0.10.0
 
