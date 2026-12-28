@@ -1488,7 +1488,8 @@ mutants, and with `--cross-package` their dependents, whose tests can be selecte
 !!! note
     Selection is used only where the map is complete. A package whose tests cannot all be mapped
     runs its whole suite, as does a mutant the map names no test for. The flag has no effect in
-    [integration mode](#integration-mode). Neither the build ID nor the `testdata` hash sees
+    [integration mode](#integration-mode), and a `-run` in `GOFLAGS` turns it off. The map is built with
+    the `-short` and `-skip` in `GOFLAGS`, and cached apart for each set of them. Neither the build ID nor the `testdata` hash sees
     state outside them, such as a file outside `testdata`, a database or the clock; delete the
     cache directory to force a full re-map.
 [//]: # (@formatter:on)

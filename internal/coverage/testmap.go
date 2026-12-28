@@ -158,7 +158,7 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 	}
 
 	// Without a cache directory the map is still built, just not remembered.
-	cacheDir, err := c.cacheDirPath(cacheKey(c.cacheScope(), c.buildTags))
+	cacheDir, err := c.cacheDirPath(cacheKey(c.cacheScope(), c.buildTags, c.mapFlags...))
 	if err != nil {
 		cacheDir = ""
 	}
@@ -555,11 +555,13 @@ func (c *Coverage) profileForTest(pkg *testPackage, name string) testRun {
 
 	// go test's default, so a hanging test cannot stall the map.
 	timeout := 10 * time.Minute
-	args := []string{
+	// -short and -skip change what a test executes, so the map needs the ones
+	// the mutants' runs get from GOFLAGS.
+	args := slices.Concat(c.mapFlags, []string{
 		"-test.run", "^" + regexp.QuoteMeta(name) + "$",
 		"-test.timeout", timeout.String(),
 		"-test.coverprofile", file,
-	}
+	})
 	if c.mapWorkers > 1 {
 		args = append(args, "-test.v")
 	}

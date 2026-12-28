@@ -36,6 +36,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/log"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
+	"github.com/go-gremlins/gremlins/internal/goflags"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 )
 
@@ -100,6 +101,8 @@ type Coverage struct {
 	diffScoped bool
 	// mapWorkers is how many of a package's tests the test map runs at once.
 	mapWorkers int
+	// mapFlags are the test flags from GOFLAGS that change what a test executes.
+	mapFlags []string
 
 	// When profilePath is set, Run parses that pre-computed profile instead
 	// of gathering coverage itself, and reports profileElapsed as the test
@@ -132,6 +135,16 @@ type Option func(c *Coverage) *Coverage
 func WithTestMapCacheDir(dir string) Option {
 	return func(c *Coverage) *Coverage {
 		c.cacheDir = dir
+
+		return c
+	}
+}
+
+// WithGoFlags gives the value of GOFLAGS, so that the test map runs each test
+// with the -short and -skip its mutants' runs get.
+func WithGoFlags(goFlags string) Option {
+	return func(c *Coverage) *Coverage {
+		c.mapFlags = goflags.TestFlags(goFlags, "short", "skip")
 
 		return c
 	}
