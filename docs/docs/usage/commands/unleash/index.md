@@ -423,6 +423,7 @@ gremlins unleash --cross-package
     A line executed only by another package's tests is `NOT COVERED` and never tested. Add
     [`--coverpkg`](#cover-packages) with your module's packages so the coverage run counts it,
     or keep [`--test-selection`](#test-selection) on (the default), whose map sees those lines.
+    A `-run` in `GOFLAGS` turns the selection off, so there is no map: set `--coverpkg` then.
 [//]: # (@formatter:on)
 
 ### Detect equivalent
