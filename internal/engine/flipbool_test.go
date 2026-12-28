@@ -54,14 +54,16 @@ func TestFlipBooleans(t *testing.T) {
 			flips[m.Position().Line] = m.Change().Text
 		}
 	}
-	if wantFlips := map[int]string{18: "true", 23: "false", 27: "true"}; !maps.Equal(flips, wantFlips) {
+	if wantFlips := map[int]string{18: "true", 23: "false", 27: "true", 34: "false"}; !maps.Equal(flips, wantFlips) {
 		t.Errorf("want flipped literals %v, got %v", wantFlips, flips)
 	}
 	slices.Sort(got)
 
 	// 18: the struct field value. 23: the argument. 27: the false assigned to the
 	// shadowing variable; the variable's own uses resolve to it and get none.
-	want := []int{18, 23, 27}
+	// 34: the only key of a map literal. The two keys of line 33 would repeat
+	// each other once flipped, and the key of a named struct literal is a field.
+	want := []int{18, 23, 27, 34}
 	if !slices.Equal(got, want) {
 		t.Errorf("want %s mutants on lines %v, got %v", mutator.FlipBooleans, want, got)
 	}

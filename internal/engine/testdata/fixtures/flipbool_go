@@ -28,3 +28,9 @@ func shadow() bool {
 
 	return true
 }
+
+func keys() {
+	_ = map[bool]int{true: 1, false: 2}
+	_ = map[bool]int{true: 1}
+	_ = holder{true: 1}
+}
