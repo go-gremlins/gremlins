@@ -2666,7 +2666,8 @@ the whole module.</p>
 <p class="admonition-title">Tip</p>
 <p>A line executed only by another package's tests is <code>NOT COVERED</code> and never tested. Add
 <a href="#cover-packages"><code>--coverpkg</code></a> with your module's packages so the coverage run counts it,
-or keep <a href="#test-selection"><code>--test-selection</code></a> on (the default), whose map sees those lines.</p>
+or keep <a href="#test-selection"><code>--test-selection</code></a> on (the default), whose map sees those lines.
+A <code>-run</code> in <code>GOFLAGS</code> turns the selection off, so there is no map: set <code>--coverpkg</code> then.</p>
 </div>
 <h3 id="detect-equivalent">Detect equivalent<a class="headerlink" href="#detect-equivalent" title="Permanent link">&para;</a></h3>
 <p><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg></span> <code>--detect-equivalent</code> · <span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 12H3.5L6 9.5 3.5 7H11V3l1-1 1 1v4h5l2.5 2.5L18 12h-5v8a2 2 0 0 1 2 2H9a2 2 0 0 1 2-2z"/></svg></span> Default: <code>false</code></p>
@@ -3580,7 +3581,8 @@ mutants, and with <code>--cross-package</code> their dependents, whose tests can
 <p class="admonition-title">Note</p>
 <p>Selection is used only where the map is complete. A package whose tests cannot all be mapped
 runs its whole suite, as does a mutant the map names no test for. The flag has no effect in
-<a href="#integration-mode">integration mode</a>. Neither the build ID nor the <code>testdata</code> hash sees
+<a href="#integration-mode">integration mode</a>, and a <code>-run</code> in <code>GOFLAGS</code> turns it off. The map is built with
+the <code>-short</code> and <code>-skip</code> in <code>GOFLAGS</code>, and cached apart for each set of them. Neither the build ID nor the <code>testdata</code> hash sees
 state outside them, such as a file outside <code>testdata</code>, a database or the clock; delete the
 cache directory to force a full re-map.</p>
 </div>

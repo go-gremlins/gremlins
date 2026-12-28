@@ -2112,6 +2112,10 @@ release. A run that uses it prints a warning on the standard error that names th
   that come from it, can take longer too. A coverage profile saved with <code>--integration</code> and no <code>--coverpkg</code> no longer
   matches: gather it again. To count only some packages, set
   <a href="../usage/commands/unleash/#cover-packages"><code>--coverpkg</code></a>.</li>
+<li><a href="../usage/commands/unleash/#test-selection"><code>--test-selection</code></a> now builds its map with the <code>-short</code> and <code>-skip</code> in
+  <code>GOFLAGS</code>, and a <code>-run</code> there turns it off. Some statuses were wrong with these flags, so they can change. With
+  <code>--cross-package</code> and a <code>-run</code>, a mutant that only another package's tests reach is now <code>NOT COVERED</code>, unless you set
+  <a href="../usage/commands/unleash/#cover-packages"><code>--coverpkg</code></a>.</li>
 </ul>
 <h2 id="0100">0.10.0<a class="headerlink" href="#0100" title="Permanent link">&para;</a></h2>
 <h3 id="your-scores-may-change_1">Your scores may change<a class="headerlink" href="#your-scores-may-change_1" title="Permanent link">&para;</a></h3>
