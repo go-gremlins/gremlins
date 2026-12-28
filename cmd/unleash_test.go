@@ -835,7 +835,7 @@ func TestTestSelection(t *testing.T) {
 			defer viper.Reset()
 
 			c := coverage.New(t.TempDir(), mod, coverage.WithTestMapCacheDir(t.TempDir()))
-			opt, covered, err := testSelection(c, given)
+			opt, covered, err := testSelection(c, "", given)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -881,7 +881,7 @@ func TestTestSelectionInIntegrationModeSpeaksOnlyWhenAsked(t *testing.T) {
 			viper.Set(configuration.UnleashIntegrationMode, true)
 
 			c := coverage.New(t.TempDir(), gomodule.GoModule{Root: t.TempDir()})
-			if _, _, err := testSelection(c, coverage.Profile{}); err != nil {
+			if _, _, err := testSelection(c, "", coverage.Profile{}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -889,6 +889,22 @@ func TestTestSelectionInIntegrationModeSpeaksOnlyWhenAsked(t *testing.T) {
 				t.Errorf("said it %d times, want %d:\n%s", said, tc.want, out.String())
 			}
 		})
+	}
+}
+
+// Selecting tests would replace the user's own -run, so nothing is mapped: a map
+// outside a module would fail.
+func TestTestSelectionIsOffWithARunInGOFLAGS(t *testing.T) {
+	viper.Set(configuration.UnleashTestSelectionKey, true)
+	defer viper.Reset()
+	c := coverage.New(t.TempDir(), gomodule.GoModule{Root: t.TempDir()})
+	given := coverage.Profile{"a.go": nil}
+	testMap, covered, err := testSelection(c, "-short -run=TestA", given)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if testMap != nil || !cmp.Equal(covered, given) {
+		t.Errorf("got map %v and profile %v, want no map and the profile unchanged", testMap, covered)
 	}
 }
 
@@ -903,7 +919,7 @@ func TestTestSelectionFailsOutsideAModule(t *testing.T) {
 	// Registered after the temp dirs, so it runs first: Windows cannot remove
 	// the directory a test is still in.
 	t.Cleanup(func() { _ = os.Chdir(wd) })
-	_, _, err = testSelection(c, coverage.Profile{})
+	_, _, err = testSelection(c, "", coverage.Profile{})
 	if err == nil || !strings.Contains(err.Error(), "map tests") {
 		t.Errorf("want an error about mapping tests, got %v", err)
 	}
@@ -1018,7 +1034,7 @@ func TestRunIgnoresTheCoverageProfileItSaves(t *testing.T) {
 			log.Init(out, out)
 			defer log.Reset()
 
-			if _, err := run(context.Background(), mod, t.TempDir(), mutantSelection{}); err != nil {
+			if _, err := run(context.Background(), mod, t.TempDir(), "", mutantSelection{}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -1061,7 +1077,7 @@ func TestRunTestsTheModulesMutants(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	results, err := run(context.Background(), mod, t.TempDir(), mutantSelection{})
+	results, err := run(context.Background(), mod, t.TempDir(), "", mutantSelection{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1106,7 +1122,7 @@ func TestExcludeCallsSkipsMutantsInTheRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	results, err := run(context.Background(), mod, t.TempDir(), mutantSelection{})
+	results, err := run(context.Background(), mod, t.TempDir(), "", mutantSelection{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1120,7 +1136,7 @@ func TestExcludeCallsSkipsMutantsInTheRun(t *testing.T) {
 	}
 
 	viper.Set(configuration.UnleashExcludeCalls, []string{"log"})
-	if _, err := run(context.Background(), mod, t.TempDir(), mutantSelection{}); err == nil || !strings.Contains(err.Error(), "exclude-calls") {
+	if _, err := run(context.Background(), mod, t.TempDir(), "", mutantSelection{}); err == nil || !strings.Contains(err.Error(), "exclude-calls") {
 		t.Errorf("want an exclude-calls error, got %v", err)
 	}
 }
@@ -1364,7 +1380,7 @@ func TestRunCreatesTheTestMapCacheDirBeforeTheTests(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := run(context.Background(), mod, t.TempDir(), mutantSelection{}); err != nil {
+	if _, err := run(context.Background(), mod, t.TempDir(), "", mutantSelection{}); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(cache)
