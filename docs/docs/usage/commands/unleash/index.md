@@ -1053,7 +1053,9 @@ The JSON report has the following structure:
     `excluded_call` for one SKIPPED by [`--exclude-calls`](#exclude-calls), with the function in `reason_detail`;
     `not_in_diff` for one SKIPPED because `--diff` did not change its line; `cached` for one whose status came from
     the [verdict cache](#cache-dir), with no run to time; `not_reached` for one whose tests ran with
-    [`--schemata`](#schemata) and never reached its code: NOT COVERED when they passed, ERRORED when they failed.
+    [`--schemata`](#schemata) and never reached its code: NOT COVERED when they passed, ERRORED when they failed;
+    `no_difference` for a LIVED mutant whose code ran with [`--schemata`](#schemata) and always gave the original's
+    result: see [A mutant that never made a difference](schemata.md#a-mutant-that-never-made-a-difference).
     `reason_detail` otherwise holds the signal, the memory used, the error, the tests that failed or the first line
     of go's output.
 21. Present only when the status comes from a second run, after the first

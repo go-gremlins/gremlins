@@ -323,9 +323,22 @@ func Mutant(m mutator.Mutator) {
 	}
 	log.Infof("%s%s %s at %s%s\n", padding(m.Status()), status, m.Type(), m.Position(), id)
 	reportTestsRun(m)
+	if m.Status() == mutator.Lived && m.Outcome().Reason == mutator.ReasonNoDifference {
+		log.Infof("%s  %s\n", padding(m.Status()), noDifference(m.Type()))
+	}
 	if m.Status() == mutator.NotCovered && m.CoverageReason() != "" {
 		log.Infof("%s  %s\n", padding(m.Status()), m.CoverageReason())
 	}
+}
+
+// noDifference says what the tests of a mutant with ReasonNoDifference lack.
+// A boundary comparison differs from the original only at the boundary.
+func noDifference(mt mutator.Type) string {
+	if mt == mutator.ConditionalsBoundary {
+		return "its tests ran this comparison, but never with two equal values"
+	}
+
+	return "its tests ran this code, but only with values that give the same result either way"
 }
 
 // maxReportedTests bounds the list; a count stands in for the rest.

@@ -335,6 +335,10 @@ func (m reportedMutant) Type() mutator.Type     { return m.typ }
 func (m reportedMutant) TestsRun() []string     { return m.mutation.TestsRun }
 func (m reportedMutant) CoverageReason() string { return m.mutation.CoverageReason }
 
+func (m reportedMutant) Outcome() mutator.Outcome {
+	return mutator.Outcome{Reason: mutator.Reason(m.mutation.Reason), Detail: m.mutation.ReasonDetail}
+}
+
 func (m reportedMutant) Position() token.Position {
 	return token.Position{Filename: m.file, Line: m.mutation.Line, Column: m.mutation.Column}
 }

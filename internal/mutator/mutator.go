@@ -107,7 +107,7 @@ func (ms Status) String() string {
 // Reason says why a mutant ended in its status when the status alone does not.
 type Reason string
 
-// The reasons a mutant reached no verdict, or was not run.
+// The reasons a mutant reached no verdict, was not run, or lived.
 const (
 	ReasonTimeout       Reason = "timeout"
 	ReasonMemoryLimit   Reason = "memory_limit"
@@ -121,6 +121,9 @@ const (
 	ReasonNotInDiff     Reason = "not_in_diff"
 	ReasonCached        Reason = "cached"
 	ReasonNotReached    Reason = "not_reached"
+	// ReasonNoDifference is a LIVED mutant's: its code ran, and gave the
+	// original's result every time.
+	ReasonNoDifference Reason = "no_difference"
 )
 
 // Outcome is what testing a mutant found besides its status.

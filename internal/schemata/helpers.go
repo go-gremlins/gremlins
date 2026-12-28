@@ -34,7 +34,7 @@ import (
 const BadMutantPanic = "gremlins: GREMLINS_MUTANT="
 
 // ReachNotRecorded starts the line a schema binary prints on its standard error
-// when the mutant's code ran but the file that records it can't be created.
+// when the mutant's code ran but the file that records it can't be written.
 const ReachNotRecorded = "gremlins: GREMLINS_REACHED: "
 
 // ErrUnknownHelper is the panic value of HelperSet.Use for a name that is not
@@ -46,6 +46,12 @@ var ErrUnknownHelper = errors.New("schemata: unknown helper")
 const (
 	numberHelper  = "Number"
 	integerHelper = "Integer"
+)
+
+// The two helpers that record whether a mutant's result is the original's.
+const (
+	compareHelper = "Compare"
+	differHelper  = "Differ"
 )
 
 // helperDef is one generated declaration. Its template is executed with the
@@ -71,7 +77,9 @@ func def(name string, public bool, needs, imports []string, src string) helperDe
 // A helper's id is 0 when that mutant is absent. Mutant IDs start at 1 and
 // Active is never 0, so one comparison tells. The compiler must be able to
 // inline them (but for op= on a map, where the map costs more than the call),
-// and the call that records reach takes most of its budget: keep to one.
+// and the call that records reach takes most of its budget: keep to one. A
+// helper whose mutant can give the original's result makes that call to a
+// function of its own, <name>Mutant, which compares the two.
 var helperDefs = slices.Concat([]helperDef{
 	def("Active", true, nil, []string{"os", "strconv"}, `
 // {{.}}Active is the mutant this process runs: GREMLINS_MUTANT, or -1
@@ -96,22 +104,58 @@ var {{.}}ReachedFile = {{.}}os.Getenv("GREMLINS_REACHED")
 
 var {{.}}ReachedErr = {{.}}os.Stderr
 
-var {{.}}ReachedOnce {{.}}sync.Once
+var {{.}}RanOnce, {{.}}ReachedOnce {{.}}sync.Once
 
-// {{.}}Reached records that the active mutant's code ran, once per process, by
-// creating {{.}}ReachedFile. A test can make that impossible, with a chroot or by
-// using up the file descriptors: Gremlins then reads it from the output.
+// {{.}}Reached records, once per process, that the active mutant's code ran and
+// may have done something the original does not: {{.}}ReachedFile is not empty.
 func {{.}}Reached() {
-	{{.}}ReachedOnce.Do(func() {
-		if p := {{.}}ReachedFile; p != "" {
-			f, err := {{.}}os.OpenFile(p, {{.}}os.O_CREATE|{{.}}os.O_WRONLY, 0o600)
-			if err != nil {
-				_, _ = {{.}}ReachedErr.WriteString("\ngremlins: GREMLINS_REACHED: cannot create the file\n")
-				return
-			}
-			_ = f.Close()
+	{{.}}ReachedOnce.Do(func() { {{.}}Record(true) })
+}
+
+// {{.}}Record creates {{.}}ReachedFile, and writes to it if differs. A test can make that impossible,
+// with a chroot or by using up the file descriptors: Gremlins then reads from
+// the output that the code ran.
+func {{.}}Record(differs bool) {
+	p := {{.}}ReachedFile
+	if p == "" {
+		return
+	}
+	f, err := {{.}}os.OpenFile(p, {{.}}os.O_CREATE|{{.}}os.O_WRONLY|{{.}}os.O_APPEND, 0o600)
+	if err == nil {
+		if differs {
+			_, err = f.WriteString("differs")
 		}
-	})
+		_ = f.Close()
+	}
+	if err != nil {
+		_, _ = {{.}}ReachedErr.WriteString("\ngremlins: GREMLINS_REACHED: cannot write the file\n")
+	}
+}
+`),
+	def(compareHelper, false, nil, nil, `
+// {{.}}Compare records that the active mutant's code ran, by creating
+// {{.}}ReachedFile, and calls {{.}}Reached if its result is not the original's.
+// differs evaluates both: a panic in either counts as a difference.
+func {{.}}Compare(differs func() bool) {
+	{{.}}RanOnce.Do(func() { {{.}}Record(false) })
+	defer func() {
+		if recover() != nil {
+			{{.}}Reached()
+		}
+	}()
+	if differs() {
+		{{.}}Reached()
+	}
+}
+`),
+	def(differHelper, false, nil, nil, `
+// {{.}}Differ reports whether a program can tell a from b. A NaN differs from
+// everything, and so does a zero that is not an integer, whose sign == ignores.
+// The sign of a zero that is one part of a complex number goes unseen.
+func {{.}}Differ[T {{.}}Number](a, b T) bool {
+	one := T(1)
+
+	return a != b || a == 0 && one/(one+one) != 0
 }
 `),
 	def("ReachedAs", false, nil, nil, `
@@ -158,40 +202,55 @@ type {{.}}Integer interface {
 }
 `),
 	arith("ADD", numberHelper, "+", "-"),
-	def("SUB", true, []string{numberHelper}, nil, `
+	def("SUB", true, []string{numberHelper, compareHelper, differHelper}, nil, `
 // {{.}}SUB is binary minus. The engine discovers both ARITHMETIC_BASE (idA)
 // and INVERT_NEGATIVES (idN) at a binary -, and both rewrite l - r to l + r.
 func {{.}}SUB[T {{.}}Number](idA, idN int, l, r T) T {
 	if {{.}}Active == idA || {{.}}Active == idN {
-		{{.}}Reached()
-		return l + r
+		return {{.}}SUBMutant(l, r)
 	}
 	return l - r
+}
+
+//go:noinline
+func {{.}}SUBMutant[T {{.}}Number](l, r T) T {
+	{{.}}Compare(func() bool { return {{.}}Differ(l+r, l-r) })
+	return l + r
 }
 `),
 	arith("MUL", numberHelper, "*", "/"),
 	arith("QUO", numberHelper, "/", "*"),
 	arith("REM", integerHelper, "%", "*"),
-	def("NEG", true, []string{numberHelper}, nil, `
+	def("NEG", true, []string{numberHelper, compareHelper, differHelper}, nil, `
 // {{.}}NEG is unary minus; ARITHMETIC_BASE (idA) and INVERT_NEGATIVES (idN)
 // both rewrite -x to +x. Every numeric type, unsigned included: -u is legal
 // Go and wraps.
 func {{.}}NEG[T {{.}}Number](idA, idN int, x T) T {
 	if {{.}}Active == idA || {{.}}Active == idN {
-		{{.}}Reached()
-		return +x
+		return {{.}}NEGMutant(x)
 	}
 	return -x
 }
+
+//go:noinline
+func {{.}}NEGMutant[T {{.}}Number](x T) T {
+	{{.}}Compare(func() bool { return {{.}}Differ(+x, -x) })
+	return +x
+}
 `),
-	def("POS", true, []string{numberHelper}, nil, `
+	def("POS", true, []string{numberHelper, compareHelper, differHelper}, nil, `
 // {{.}}POS is unary plus; ARITHMETIC_BASE rewrites +x to -x.
 func {{.}}POS[T {{.}}Number](id int, x T) T {
 	if {{.}}Active == id {
-		{{.}}Reached()
-		return -x
+		return {{.}}POSMutant(x)
 	}
 	return +x
+}
+
+//go:noinline
+func {{.}}POSMutant[T {{.}}Number](x T) T {
+	{{.}}Compare(func() bool { return {{.}}Differ(-x, +x) })
+	return -x
 }
 `),
 	def("IncDec", true, []string{numberHelper}, nil, `
@@ -300,16 +359,23 @@ func (s assignSpec) def(onMap bool) helperDef {
 // ordered is a comparison helper: idB is CONDITIONALS_BOUNDARY, idN is
 // CONDITIONALS_NEGATION, either 0 when that mutant is absent.
 func ordered(name, op, boundary, negation string) helperDef {
-	return def(name, true, []string{"ReachedAs"}, []string{"cmp"}, `
+	return def(name, true, []string{compareHelper}, []string{"cmp"}, `
 func {{.}}`+name+`[T {{.}}cmp.Ordered](idB, idN int, l, r T) bool {
 	switch {{.}}Active {
 	case idB, idN:
-		if {{.}}ReachedAs(idB) {
-			return l `+boundary+` r
-		}
-		return l `+negation+` r
+		return {{.}}`+name+`Mutant(idB, l, r)
 	}
 	return l `+op+` r
+}
+
+//go:noinline
+func {{.}}`+name+`Mutant[T {{.}}cmp.Ordered](idB int, l, r T) bool {
+	mutated := l `+negation+` r
+	if {{.}}Active == idB {
+		mutated = l `+boundary+` r
+	}
+	{{.}}Compare(func() bool { return mutated != (l `+op+` r) })
+	return mutated
 }
 `)
 }
@@ -317,13 +383,23 @@ func {{.}}`+name+`[T {{.}}cmp.Ordered](idB, idN int, l, r T) bool {
 // arith is the helper of a binary operator with one mutant at its sites:
 // ARITHMETIC_BASE, or INVERT_BITWISE for a bitwise operator.
 func arith(name, constraint, op, mutated string) helperDef {
-	return def(name, true, []string{constraint}, nil, `
+	needs, differ := []string{constraint, compareHelper}, "l "+mutated+" r != l "+op+" r"
+	if constraint == numberHelper {
+		needs, differ = append(needs, differHelper), "{{.}}Differ(l "+mutated+" r, l "+op+" r)"
+	}
+
+	return def(name, true, needs, nil, `
 func {{.}}`+name+`[T {{.}}`+constraint+`](id int, l, r T) T {
 	if {{.}}Active == id {
-		{{.}}Reached()
-		return l `+mutated+` r
+		return {{.}}`+name+`Mutant(l, r)
 	}
 	return l `+op+` r
+}
+
+//go:noinline
+func {{.}}`+name+`Mutant[T {{.}}`+constraint+`](l, r T) T {
+	{{.}}Compare(func() bool { return `+differ+` })
+	return l `+mutated+` r
 }
 `)
 }
@@ -331,13 +407,18 @@ func {{.}}`+name+`[T {{.}}`+constraint+`](id int, l, r T) T {
 // shift is an INVERT_BITWISE helper for a shift, whose count may be of any
 // integer type.
 func shift(name, op, mutated string) helperDef {
-	return def(name, true, []string{integerHelper}, nil, `
+	return def(name, true, []string{integerHelper, compareHelper}, nil, `
 func {{.}}`+name+`[T {{.}}Integer, U {{.}}Integer](id int, l T, r U) T {
 	if {{.}}Active == id {
-		{{.}}Reached()
-		return l `+mutated+` r
+		return {{.}}`+name+`Mutant(l, r)
 	}
 	return l `+op+` r
+}
+
+//go:noinline
+func {{.}}`+name+`Mutant[T {{.}}Integer, U {{.}}Integer](l T, r U) T {
+	{{.}}Compare(func() bool { return l `+mutated+` r != l `+op+` r })
+	return l `+mutated+` r
 }
 `)
 }

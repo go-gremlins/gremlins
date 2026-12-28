@@ -142,6 +142,9 @@ Not every mutant that isn't KILLED needs a test:
   `reason` is `not_reached`: then a test failed before it got to the mutant, and that test is worth reporting.
 - `FLAKY` is a kill that didn't repeat: the test is flaky, and that's worth reporting.
 - `NOT VIABLE` mutants don't compile, and `SKIPPED` ones are out of scope. Leave both alone.
+- `LIVED` with the `reason` `no_difference`: the mutant's code ran, but gave the original's result every time. Don't
+  add an assertion to those tests: write one with a value that tells the two apart, such as two equal ones for a
+  `CONDITIONALS_BOUNDARY`. If there is none, it's equivalent.
 - A mutant that behaves like the original for every input is probably equivalent, and no test can kill it. In
   `if a > b { return a }; return b`, turning `>` into `>=` changes nothing, since `a == b` returns the same value
   either way. Leave it, or silence it with a `//nomutant:` directive and the reason. With
