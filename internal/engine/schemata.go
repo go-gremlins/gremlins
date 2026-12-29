@@ -23,7 +23,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,6 +30,7 @@ import (
 	"time"
 
 	"github.com/go-gremlins/gremlins/internal/engine/workerpool"
+	"github.com/go-gremlins/gremlins/internal/goflags"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -334,10 +334,6 @@ func binaryEnv(workDir, dir, overlay string) []string {
 	)
 }
 
-// goFlagsEntry is one flag of GOFLAGS, as the go command splits it: quotes
-// hold a whole flag, and nothing inside them is escaped.
-var goFlagsEntry = regexp.MustCompile(`'([^']*)'|"([^"]*)"|([^ \t\r\n]+)`)
-
 // passedTestFlags are the flags go test passes on to the test binary that
 // change which tests it runs, or how. The others set what the per-mutant runner
 // always sets itself, only change the output or write profiles. -fuzz is left
@@ -354,16 +350,8 @@ func goTestFlags(root string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("cannot read GOFLAGS: %w", err)
 	}
-	var flags []string
-	for _, m := range goFlagsEntry.FindAllStringSubmatch(string(out), -1) {
-		// The go command takes -short, --short and -test.short.
-		flag := strings.TrimPrefix(strings.TrimLeft(m[1]+m[2]+m[3], "-"), "test.")
-		if name, _, _ := strings.Cut(flag, "="); slices.Contains(passedTestFlags, name) {
-			flags = append(flags, "-test."+flag)
-		}
-	}
 
-	return flags, nil
+	return goflags.TestFlags(string(out), passedTestFlags...), nil
 }
 
 // testBinaryArgs are a schema test binary's flags: the ones the go test of a

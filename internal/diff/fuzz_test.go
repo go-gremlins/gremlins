@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"bytes"
 	"go/token"
 	"os"
 	"path/filepath"
@@ -19,6 +20,21 @@ const maxCheckedLine = 100_000
 
 // linesBeyondLastFragment checks that lines past the last hunk are unmarked.
 const linesBeyondLastFragment = 3
+
+// maxGitHeader bounds the header line of a file. gitdiff takes quadratic time to
+// split two unquoted names, so a line of 300 kB hangs the worker. Two paths of
+// PATH_MAX, 4096 bytes on Linux, fit in it.
+const maxGitHeader = 10_000
+
+func hasLongGitHeader(raw []byte) bool {
+	for line := range bytes.Lines(raw) {
+		if len(line) > maxGitHeader && bytes.HasPrefix(line, []byte("diff --git ")) {
+			return true
+		}
+	}
+
+	return false
+}
 
 func addSeedDiffs(f *testing.F) {
 	f.Helper()
@@ -106,6 +122,10 @@ func FuzzDiffMarksAddedLines(f *testing.F) {
 	addSeedDiffs(f)
 
 	f.Fuzz(func(t *testing.T, raw []byte) {
+		if hasLongGitHeader(raw) {
+			t.Skip()
+		}
+
 		files, err := parse(raw)
 		if err != nil || hasDuplicateNewNames(files) {
 			t.Skip()

@@ -46,6 +46,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/engine/workdir"
 	"github.com/go-gremlins/gremlins/internal/exclusion"
 	"github.com/go-gremlins/gremlins/internal/execution"
+	"github.com/go-gremlins/gremlins/internal/goflags"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -244,7 +245,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		wg.Add(1)
 		var results report.Results
 		go runWithCancel(ctx, wg, func(c context.Context) {
-			results, err = run(c, mod, workDir, sel, engine.WithJudged(stream.Mutant), engine.WithShard(share, tree))
+			results, err = run(c, mod, workDir, env.GoFlags, sel, engine.WithJudged(stream.Mutant), engine.WithShard(share, tree))
 		})
 		wg.Wait()
 		// An interrupted run has judged only part of the module, so it must not pass.
@@ -602,9 +603,9 @@ func moduleSnapshot(root, workDir, cacheDir string) gomodule.Snapshot {
 	return gomodule.TakeSnapshot(root, skip...)
 }
 
-func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantSelection, engineOpts ...engine.Option) (report.Results, error) {
+func run(ctx context.Context, mod gomodule.GoModule, workDir, goFlags string, sel mutantSelection, engineOpts ...engine.Option) (report.Results, error) {
 	var fDiff diff.Diff
-	var covOpts []coverage.Option
+	covOpts := []coverage.Option{coverage.WithGoFlags(goFlags)}
 	var opts []engine.ExecutorDealerOption
 	if len(sel.ids) > 0 {
 		// Selected mutants skip the coverage run and --diff, and map only their
@@ -672,7 +673,7 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 	if graph != nil {
 		opts = append(opts, engine.WithDependents(graph))
 	}
-	testMap, covered, err := testSelection(c, cProfile.Profile)
+	testMap, covered, err := testSelection(c, goFlags, cProfile.Profile)
 	if err != nil {
 		return report.Results{}, err
 	}
@@ -824,7 +825,7 @@ func mapsAll(testMap *coverage.TestMap, mod gomodule.GoModule, dirs []string) bo
 
 // testSelection builds the test map when --test-selection is on and returns it
 // with the profile widened by what the map saw.
-func testSelection(c *coverage.Coverage, profile coverage.Profile) (*coverage.TestMap, coverage.Profile, error) {
+func testSelection(c *coverage.Coverage, goFlags string, profile coverage.Profile) (*coverage.TestMap, coverage.Profile, error) {
 	if !configuration.Get[bool](configuration.UnleashTestSelectionKey) {
 		return nil, profile, nil
 	}
@@ -834,6 +835,12 @@ func testSelection(c *coverage.Coverage, profile coverage.Profile) (*coverage.Te
 		if configuration.IsSet(configuration.UnleashTestSelectionKey) {
 			log.Infoln("test-selection has no effect in integration mode: every mutant runs the whole module")
 		}
+
+		return nil, profile, nil
+	}
+	if len(goflags.TestFlags(goFlags, "run")) > 0 {
+		// Selecting tests would replace it: the go command takes only one -run.
+		log.Infoln("a -run in GOFLAGS turns test-selection off")
 
 		return nil, profile, nil
 	}
