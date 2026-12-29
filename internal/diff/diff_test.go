@@ -64,6 +64,34 @@ func TestDiff_IsChanged(t *testing.T) {
 	}
 }
 
+func TestDiffAnyChanged(t *testing.T) {
+	d := Diff{"test": {{StartLine: 10, EndLine: 12}, {StartLine: 20, EndLine: 20}}}
+	for name, tc := range map[string]struct {
+		file        string
+		first, last int
+		want        bool
+	}{
+		"ends before":           {"test", 7, 9, false},
+		"ends at the start":     {"test", 7, 10, true},
+		"inside":                {"test", 11, 11, true},
+		"around":                {"test", 9, 13, true},
+		"starts at the end":     {"test", 12, 15, true},
+		"between two":           {"test", 13, 19, false},
+		"reaches the second":    {"test", 13, 20, true},
+		"starts after":          {"test", 21, 25, false},
+		"in a file not changed": {"other", 7, 25, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := d.AnyChanged(token.Position{Filename: tc.file, Line: tc.first}, tc.last); got != tc.want {
+				t.Errorf("AnyChanged() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	if !Diff(nil).AnyChanged(token.Position{Filename: "test", Line: 1}, 2) {
+		t.Error("without a diff every line counts as changed")
+	}
+}
+
 func Test_newDiff(t *testing.T) {
 	fragments := []*gitdiff.TextFragment{fragment(21, 1)}
 

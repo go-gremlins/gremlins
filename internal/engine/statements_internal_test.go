@@ -203,6 +203,47 @@ func TestStatementMutantEditsTheSourceInPlace(t *testing.T) {
 	}
 }
 
+// A return over several lines becomes one line, and the snippets of both ends
+// must still end at the same place in the source.
+func TestSnippetsOfAMultiLineReturn(t *testing.T) {
+	t.Parallel()
+	const head, tail = "package a\n\nfunc F(a, b, c bool) bool {\n", "\n}\n\nfunc G() int { return 1 }\n\nfunc H() int { return 2 }\n\nfunc I() int { return 3 }\n"
+	const src = head + "\treturn a &&\n\t\tb &&\n\t\tc" + tail
+	const after = "\n}\n\nfunc G() int { return 1 }"
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	set := token.NewFileSet()
+	file, err := parser.ParseFile(set, "a.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sms := range StatementMutations(set.File(file.Pos()), file) {
+		m := newStatementMutant("example.com/a", set, file, sms[0])
+		m.SetWorkdir(dir)
+		if _, err := m.Apply(t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(head+"\treturn a &&\n\t\tb &&\n\t\tc"+after, string(m.OrigSnippet())); diff != "" {
+			t.Errorf("original snippet (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff(head+"\treturn true"+after, string(m.MutatedSnippet())); diff != "" {
+			t.Errorf("mutated snippet (-want +got):\n%s", diff)
+		}
+		m.edits = sms[0].Fallback
+		if _, err := m.Apply(t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(head+"\treturn true || (a &&\n\t\tb &&\n\t\tc)"+after, string(m.MutatedSnippet())); diff != "" {
+			t.Errorf("mutated snippet of the fallback (-want +got):\n%s", diff)
+		}
+
+		return
+	}
+	t.Fatal("no mutant found")
+}
+
 func TestTypeViabilityJudgesEdits(t *testing.T) {
 	t.Parallel()
 	const src = "package a\n\nimport \"strings\"\n\nfunc F(x int) bool {\n\ty := x > 0\n\treturn y\n}\n\n" +
@@ -222,9 +263,10 @@ func TestTypeViabilityJudgesEdits(t *testing.T) {
 		return mutator.Edit{Text: text, From: from, To: from + len(old)}
 	}
 	for name, tc := range map[string]struct {
-		file  string
-		edits []mutator.Edit
-		want  bool
+		file    string
+		edits   []mutator.Edit
+		want    bool
+		unknown bool
 	}{
 		"legal":                       {edits: []mutator.Edit{replace("x > 0", "true")}, want: true},
 		"absolute file":               {file: filepath.Join(root, file), edits: []mutator.Edit{replace("return y", "return true")}},
@@ -233,18 +275,18 @@ func TestTypeViabilityJudgesEdits(t *testing.T) {
 		"no Go":                       {edits: []mutator.Edit{replace("x > 0", "x >")}},
 		"two edits, each illegal":     {edits: []mutator.Edit{replace("y := x > 0", "z := x > 0"), replace("return y", "return z")}, want: true},
 		"at the end, unused variable": {edits: []mutator.Edit{{Text: "func X() { y := 1 }\n", From: len(src), To: len(src)}}},
-		"past the end":                {edits: []mutator.Edit{{Text: "true", From: 1, To: len(src) + 1}}, want: true},
-		"missing file":                {file: "missing/m.go", edits: []mutator.Edit{{Text: "true"}}, want: true},
+		"past the end":                {edits: []mutator.Edit{{Text: "true", From: 1, To: len(src) + 1}}, want: true, unknown: true},
+		"missing file":                {file: "missing/m.go", edits: []mutator.Edit{{Text: "true"}}, want: true, unknown: true},
 		"file of a //line directive":  {file: "line/line.go", edits: []mutator.Edit{{Text: "1", From: yAt, To: yAt + 1}}},
-		"file outside the build":      {file: "a/ignored.go", edits: []mutator.Edit{{Text: "false"}}, want: true},
+		"file outside the build":      {file: "a/ignored.go", edits: []mutator.Edit{{Text: "false"}}, want: true, unknown: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			if tc.file == "" {
 				tc.file = file
 			}
-			if got := v.ViableEdits(tc.file, tc.edits); got != tc.want {
-				t.Errorf("got %v, want %v", got, tc.want)
+			if got, known := v.ViableEdits(tc.file, tc.edits); got != tc.want || known == tc.unknown {
+				t.Errorf("got %v, known %v, want %v, known %v", got, known, tc.want, !tc.unknown)
 			}
 		})
 	}

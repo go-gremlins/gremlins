@@ -154,6 +154,20 @@ func (m *TokenMutator) Pos() token.Pos {
 	return m.tokenNode.TokPos
 }
 
+// changedLines returns where the mutant starts to change the source, and the
+// last line it changes: more than one line for the edits of a statement.
+func (m *TokenMutator) changedLines() (token.Position, int) {
+	if m.edits == nil {
+		return m.Position(), m.Position().Line
+	}
+	file := m.fs.File(m.file.Pos())
+	from, to := file.Pos(m.edits[0].From), file.Pos(m.edits[len(m.edits)-1].To)
+	first := file.Position(from)
+
+	// Counted in the file itself: a //line directive can move the end elsewhere.
+	return first, first.Line + file.Line(to) - file.Line(from)
+}
+
 // Edits returns the source edits of a statement mutant in the schema, nil for a
 // token's.
 func (m *TokenMutator) Edits() []mutator.Edit {
@@ -191,14 +205,15 @@ func (m *TokenMutator) Apply(dir string) (string, error) {
 	// printer realigns comments and reindents, which would show lines the
 	// mutant never touched.
 	edits := m.swapEdits(orig)
-	// Edits never add a newline, so one line range fits both snippets, and it
-	// reaches any parenthesis the swap adds lines away from the token.
-	first, last := lineOf(orig, edits[0].From), lineOf(orig, edits[len(edits)-1].To)
-	m.origSnippet = extractSnippet(orig, first, last, 3)
-	m.mutatedSnippet = extractSnippet(mutator.ApplyEdits(orig, edits), first, last, 3)
-
 	// A statement's edits leave the rest of the source as it was.
 	payload := mutator.ApplyEdits(orig, edits)
+	// The range reaches any parenthesis the swap adds lines away from the token.
+	// Edits can remove lines, and the mutated source's range is that much shorter.
+	first, last := lineOf(orig, edits[0].From), lineOf(orig, edits[len(edits)-1].To)
+	removed := lineOf(orig, len(orig)) - lineOf(payload, len(payload))
+	m.origSnippet = extractSnippet(orig, first, last, 3)
+	m.mutatedSnippet = extractSnippet(payload, first, last-removed, 3)
+
 	if m.edits == nil {
 		payload = m.mutatedFile()
 	}

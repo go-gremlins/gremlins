@@ -51,7 +51,8 @@ not.
 Alone, a constant can leave a variable or an import unused, which the compiler
 rejects. Gremlins type-checks the package with the edit, and where it doesn't
 compile, the expression stays after the constant. It is never evaluated, so the
-mutant returns the same constant.
+mutant returns the same constant. Where Gremlins can't type-check the file, as
+one with `import "C"`, the expression always stays.
 
 === "Original"
 

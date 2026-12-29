@@ -106,6 +106,19 @@ func sarifRule(mt mutator.Type) sarifObject {
 	}
 }
 
+// sarifSource is source code as the text of a message shows it: on one line,
+// and escaped where SARIF would read a placeholder, as in T{0}, or a link, as in
+// f[i](x).
+func sarifSource(src string) string {
+	src = strings.Join(strings.Fields(src), " ")
+	src = strings.NewReplacer("{", "{{", "}", "}}").Replace(src)
+	if strings.Contains(src, "](") {
+		src = strings.NewReplacer("[", `\[`, "]", `\]`).Replace(src)
+	}
+
+	return src
+}
+
 // sarifResult is m as the SARIF report writes it.
 func sarifResult(dir string, m mutator.Mutator) any {
 	if r, ok := m.(reportedMutant); ok {
@@ -118,8 +131,7 @@ func sarifResult(dir string, m mutator.Mutator) any {
 	before, after := change.Old.String(), change.New.String()
 	if change.Old == token.ILLEGAL {
 		from, to = change.From, change.To
-		// On one line, as the message is.
-		before, after = strings.Join(strings.Fields(string(change.Source[from:to])), " "), strings.TrimSpace(change.Text)
+		before, after = sarifSource(string(change.Source[from:to])), sarifSource(change.Text)
 	}
 	start, end := elementsPosition(change.Source, from), elementsPosition(change.Source, to)
 	uri := url.URL{Path: filepath.ToSlash(filepath.Join(dir, change.File))}

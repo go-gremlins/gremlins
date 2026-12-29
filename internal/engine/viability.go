@@ -44,8 +44,9 @@ type Viability interface {
 	// the compiler adjudicates the mutant as before.
 	Viable(pos token.Position, mutated token.Token) bool
 	// ViableEdits reports whether edits to the source of file leave its package
-	// type-correct, as Viable does for a token.
-	ViableEdits(file string, edits []mutator.Edit) bool
+	// type-correct, as Viable does for a token. known is false when it cannot
+	// tell, and viable is then true.
+	ViableEdits(file string, edits []mutator.Edit) (viable, known bool)
 }
 
 // TypeViability answers Viable by type-checking the token's whole package with
@@ -139,7 +140,7 @@ func (v *TypeViability) Viable(pos token.Position, mutated token.Token) bool {
 // ViableEdits implements Viability. The edited file is parsed again and
 // type-checked in place of the original: an edit can leave a variable or an
 // import unused, which no token swap can.
-func (v *TypeViability) ViableEdits(file string, edits []mutator.Edit) bool {
+func (v *TypeViability) ViableEdits(file string, edits []mutator.Edit) (bool, bool) {
 	if !filepath.IsAbs(file) {
 		file = filepath.Join(v.root, file)
 	}
@@ -149,7 +150,7 @@ func (v *TypeViability) ViableEdits(file string, edits []mutator.Edit) bool {
 
 	pkg := v.packageFor(file)
 	if pkg == nil {
-		return true
+		return true, false
 	}
 	i := slices.IndexFunc(pkg.files, func(f *ast.File) bool {
 		return pkg.fset.PositionFor(f.Pos(), false).Filename == file
@@ -159,16 +160,16 @@ func (v *TypeViability) ViableEdits(file string, edits []mutator.Edit) bool {
 	if i < 0 || err != nil || edits[len(edits)-1].To > len(src) {
 		v.unchecked(file, "the loaded package does not hold the file as the engine read it")
 
-		return true
+		return true, false
 	}
 	f, err := parser.ParseFile(pkg.fset, file, mutator.ApplyEdits(src, edits), parser.SkipObjectResolution)
 	if err != nil {
-		return false
+		return false, true
 	}
 	files := slices.Clone(pkg.files)
 	files[i] = f
 
-	return pkg.typeChecksFiles(files)
+	return pkg.typeChecksFiles(files), true
 }
 
 // packageFor returns the package owning file, loading it unless it is held,

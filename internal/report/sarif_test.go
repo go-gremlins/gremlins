@@ -131,6 +131,32 @@ func TestSARIFReportOfAReplacedExpression(t *testing.T) {
 	}
 }
 
+// A SARIF message reads a[i](x) as a link and {0} as a placeholder.
+func TestSARIFReportEscapesTheSource(t *testing.T) {
+	for name, tc := range map[string]struct{ expr, text, want string }{
+		"link":                {"preds[i](x)", "true", `preds\[i\](x) to true`},
+		"brackets, no link":   {"xs[i]", "true", "xs[i] to true"},
+		"braces":              {"has(T{0})", "false", "has(T{{0}}) to false"},
+		"both sides, 2 lines": {"p[i](\n\t\tT{})", "true || (p[i](\n\t\tT{}))", `p\[i\]( T{{}}) to true || (p\[i\]( T{{}}))`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			survivor := changing("package calc\n\nfunc F() bool { return "+tc.expr+" }\n", tc.expr, tc.text, stubMutant{
+				status: mutator.Lived, mutantType: mutator.ReturnBool, position: fakePosition,
+			})
+
+			results, _ := sarifRun(t, report.Results{Mutants: []mutator.Mutator{survivor}})["results"].([]any)
+
+			if len(results) != 1 {
+				t.Fatalf("want one result, got %v", results)
+			}
+			got, _ := results[0].(map[string]any)
+			if diff := cmp.Diff(map[string]any{"text": "Tests passed after changing " + tc.want + "."}, got["message"]); diff != "" {
+				t.Errorf("message (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 // SARIF asks for an empty array when nothing was found, and null means no analysis.
 func TestSARIFReportWithoutSurvivors(t *testing.T) {
 	run := sarifRun(t, report.Results{})

@@ -118,6 +118,11 @@ func (d Diff) TouchedGoFiles() []string {
 // A nil Diff means no diff was requested and returns true for all positions;
 // an empty one means nothing changed and returns false.
 func (d Diff) IsChanged(pos token.Position) bool {
+	return d.AnyChanged(pos, pos.Line)
+}
+
+// AnyChanged is IsChanged for any of the lines from pos to the line last.
+func (d Diff) AnyChanged(pos token.Position, last int) bool {
 	if d == nil {
 		return true
 	}
@@ -125,7 +130,7 @@ func (d Diff) IsChanged(pos token.Position) bool {
 	fileDiff := d[FileName(pos.Filename)]
 
 	for _, change := range fileDiff {
-		if pos.Line >= change.StartLine && pos.Line <= change.EndLine {
+		if last >= change.StartLine && pos.Line <= change.EndLine {
 			return true
 		}
 	}

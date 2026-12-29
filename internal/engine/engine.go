@@ -425,12 +425,19 @@ func (mu *Engine) findStatementMutation(fileName string, src []byte, set *token.
 	tm.SetSource(src)
 	mu.emit(tm, evaluated, reasons, directives, calls, ids, func(status mutator.Status) bool {
 		if sm.Fallback == nil {
-			return !mu.judges(status) || mu.viability.ViableEdits(tm.sourceFile(), sm.Edits)
+			if !mu.judges(status) {
+				return true
+			}
+			viable, _ := mu.viability.ViableEdits(tm.sourceFile(), sm.Edits)
+
+			return viable
 		}
 		// Asked for a mutant selected by ID too, so that it is the one its ID
 		// stands for in a full run.
-		if mu.viability != nil && status != mutator.Skipped && !mu.viability.ViableEdits(tm.sourceFile(), sm.Edits) {
-			tm.edits = sm.Fallback
+		if mu.viability != nil && status != mutator.Skipped {
+			if viable, known := mu.viability.ViableEdits(tm.sourceFile(), sm.Edits); !viable || !known {
+				tm.edits = sm.Fallback
+			}
 		}
 
 		return true
@@ -456,7 +463,7 @@ func (mu *Engine) emit(tm *TokenMutator, evaluated []span, reasons []reasonSpan,
 	} else {
 		// A selected mutant with no coverage to consult is tested.
 		unknown := mu.mutantIDs != nil && mu.codeData.Cov == nil
-		tm.SetStatus(mu.mutationStatus(pos, unknown || inSpans(evaluated, tm.Pos())))
+		tm.SetStatus(mu.mutationStatus(tm, unknown || inSpans(evaluated, tm.Pos())))
 		if tm.Status() == mutator.Skipped {
 			tm.SetOutcome(mutator.Outcome{Reason: mutator.ReasonNotInDiff})
 		}
@@ -535,14 +542,14 @@ func normalisePkgPath(pkg string) string {
 	return strings.ReplaceAll(pkg, sep, "/")
 }
 
-func (mu *Engine) mutationStatus(pos token.Position, evaluated bool) mutator.Status {
+func (mu *Engine) mutationStatus(tm *TokenMutator, evaluated bool) mutator.Status {
 	var status mutator.Status
 
-	if evaluated || mu.codeData.Cov.IsCovered(pos) {
+	if evaluated || mu.codeData.Cov.IsCovered(tm.Position()) {
 		status = mutator.Runnable
 	}
 
-	if !mu.codeData.Diff.IsChanged(pos) {
+	if !mu.codeData.Diff.AnyChanged(tm.changedLines()) {
 		status = mutator.Skipped
 	}
 
