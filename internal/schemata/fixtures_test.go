@@ -104,7 +104,7 @@ func pkgSites(pkg *packages.Package) []schemata.Site {
 	next := 0
 	for _, f := range pkg.Syntax {
 		found := 0
-		for _, s := range discover(f) {
+		for _, s := range discover(pkg.Fset.File(f.Pos()), f) {
 			found += len(s.Muts)
 			for i := range s.Muts {
 				s.Muts[i].ID += next

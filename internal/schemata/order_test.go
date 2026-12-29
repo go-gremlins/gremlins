@@ -212,7 +212,7 @@ func TestNewRewriterKeepsTheOrder(t *testing.T) {
 			mark := strings.Index(src, "/**/") + len("/**/")
 			fset := token.NewFileSet()
 			f, info := typeCheck(t, fset, "p.go", []byte(src))
-			for _, s := range discover(f) {
+			for _, s := range discover(fset.File(f.Pos()), f) {
 				tn, _ := engine.NewTokenNode(s.Node)
 				if fset.Position(tn.TokPos).Offset != mark {
 					continue

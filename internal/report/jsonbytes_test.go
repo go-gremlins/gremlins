@@ -114,17 +114,17 @@ func TestReportNamesEveryCount(t *testing.T) {
 
 	wantLog := "\n" +
 		"Mutation testing completed in 1 minute\n" +
-		"Killed: 71, Lived: 4, Not covered: 1\n" +
+		"Killed: 83, Lived: 4, Not covered: 1\n" +
 		"Timed out: 7, Run timed out: 9, Not viable: 6, Skipped: 3, Errored: 8, Flaky: 10, Equivalent: 11\n" +
-		"Test efficacy: 94.67% (71/75)\n" +
-		"Mutator coverage: 98.85% (86/87)\n"
+		"Test efficacy: 95.40% (83/87)\n" +
+		"Mutator coverage: 98.99% (98/99)\n"
 	if diff := cmp.Diff(wantLog, gotLog); diff != "" {
 		t.Errorf("log mismatch (-want +got):\n%s", diff)
 	}
-	wantCI := "test-efficacy=94.67\n" +
-		"mutations-coverage=98.85\n" +
-		"mutants-total=132\n" +
-		"mutants-killed=71\n" +
+	wantCI := "test-efficacy=95.40\n" +
+		"mutations-coverage=98.99\n" +
+		"mutants-total=144\n" +
+		"mutants-killed=83\n" +
 		"mutants-lived=4\n" +
 		"mutants-not-covered=1\n" +
 		"mutants-not-viable=6\n" +

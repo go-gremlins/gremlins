@@ -449,6 +449,8 @@ func (stubMutant) Apply(_ string) (string, error) {
 	panic("implement me")
 }
 
+func (stubMutant) Edits() []mutator.Edit { return nil }
+
 func (s stubMutant) OrigSnippet() []byte {
 	return s.originSnippet
 }

@@ -222,15 +222,17 @@ func TestShortReason(t *testing.T) {
 	}
 }
 
-// fakeMutant is a mutant with only a position, a type and a package.
+// fakeMutant is a mutant with only a position, a type and edits.
 type fakeMutant struct {
 	mutator.Mutator
-	pos token.Position
-	typ mutator.Type
+	pos   token.Position
+	typ   mutator.Type
+	edits []mutator.Edit
 }
 
 func (m fakeMutant) Position() token.Position { return m.pos }
 func (m fakeMutant) Type() mutator.Type       { return m.typ }
+func (m fakeMutant) Edits() []mutator.Edit    { return m.edits }
 
 // TestSitesKeepsGoingAfterAMutantItCannotPlace checks that a mutant at no
 // operator, a mutant moved by a line directive and a second mutant at one

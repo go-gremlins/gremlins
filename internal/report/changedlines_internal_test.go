@@ -27,6 +27,8 @@ type snippetMutant struct {
 	orig, mutated string
 }
 
+func (snippetMutant) Edits() []mutator.Edit { return nil }
+
 func (m snippetMutant) OrigSnippet() []byte    { return []byte(m.orig) }
 func (m snippetMutant) MutatedSnippet() []byte { return []byte(m.mutated) }
 

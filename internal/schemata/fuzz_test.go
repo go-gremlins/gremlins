@@ -220,7 +220,7 @@ func compiling(fset *token.FileSet, info *types.Info, file *ast.File) []schemata
 	stdImporterMu.Lock()
 	defer stdImporterMu.Unlock()
 	files := []*ast.File{file}
-	sites := discover(file)
+	sites := discover(fset.File(file.Pos()), file)
 	sites, _ = schemata.DropFailing(info, files, sites, func() error {
 		_, err := (&types.Config{Importer: stdImporter}).Check("p", fset, files, nil)
 

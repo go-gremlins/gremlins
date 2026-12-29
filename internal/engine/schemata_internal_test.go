@@ -48,7 +48,7 @@ import (
 // package's tests: a pop that hangs would hang every later test that runs
 // the engine, and this one bounds its wait.
 func TestQueuePopReturnsAWaitingMutantWhileTheWalkGoesOn(t *testing.T) {
-	q := &mutantQueue{cond: sync.NewCond(&sync.Mutex{})}
+	q := &mutantQueue{ready: make(chan struct{}, 1)}
 	q.push(schemaTestMutant(t))
 	got := make(chan bool, 1)
 	go func() {

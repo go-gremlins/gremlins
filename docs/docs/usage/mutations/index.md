@@ -10,7 +10,7 @@ groups are called _mutation types_. Gremlins supports various _mutation types_, 
 When Gremlins scans the source code under test, it looks for mutations and for each found mutation creates a _mutant_.
 A _mutant_ is the "gremlin" that actually changes the source code.
 
-Each _mutant type_ can be enabled or disabled, and all of them are enabled by default.
+Each _mutant type_ can be enabled or disabled. The Default column says which ones are enabled by default.
 The Schemata and Per-mutant columns say which [runners](../commands/unleash/schemata.md#which-mutants-run-against-the-build)
 can test a type's mutants. A schemata mutant can still fall back to the per-mutant runner at a
 [site the rewrite can't place](../commands/unleash/schemata.md#sites-the-rewrite-cant-place-yet).
@@ -28,6 +28,7 @@ can test a type's mutants. A schemata mutant can still fall back to the per-muta
 | [INVERT BITWISE ](invert_bitwise.md)                        |   YES   |   YES    |    YES     |
 | [INVERT BITWISE ASSIGNMENTS](invert_bitwise_assignments.md) |   YES   |   YES    |    YES     |
 | [REMOVE_SELF_ASSIGNMENTS ](remove_self_assignments.md)      |   YES   |   YES    |    YES     |
+| [RETURN BOOL](return_bool.md)                               |  FALSE  |   YES    |    YES     |
 
 ## Mutants Gremlins does not generate
 
@@ -45,8 +46,8 @@ the result compiles also depends on things the token does not carry:
 
 Gremlins type-checks each candidate mutant's whole package before emitting it. A package that does
 not load and type-check as it stands is not checked: its mutants are generated and left to the
-compiler, and a line naming the package says so. A mutant selected with `--mutant` is not checked
-either, so its mutant ID always resolves.
+compiler, and a line naming the package says so. A mutant selected with `--mutant` is generated
+whatever the check says, so its mutant ID always resolves.
 
 [//]: # (@formatter:off)
 !!! note "`go vet` is not the compiler"

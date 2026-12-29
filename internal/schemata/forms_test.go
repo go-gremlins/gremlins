@@ -327,9 +327,10 @@ func TestNewRewriterConstants(t *testing.T) {
 func TestGroupConstantSites(t *testing.T) {
 	t.Parallel()
 	src := []byte("package p\n\nfunc f(x int) (int, int) { return x + (2*3 - 1), x - 4/2 }\n\nconst c = 1 + 2\n")
-	f, info := typeCheck(t, token.NewFileSet(), "p.go", src)
+	fset := token.NewFileSet()
+	f, info := typeCheck(t, fset, "p.go", src)
 	var got []string
-	for _, s := range discoverGrouped(f, info) {
+	for _, s := range discoverGrouped(fset.File(f.Pos()), f, info) {
 		got = append(got, fmt.Sprintf("%s %d %d", s.Tok, len(s.Members), len(s.Muts)))
 	}
 	if want := []string{"+ 0 1", "ILLEGAL 2 3", "- 0 2", "ILLEGAL 1 1", "+ 0 1"}; !slices.Equal(got, want) {
@@ -461,7 +462,7 @@ func TestNewRewriterRefusesMutantIDZero(t *testing.T) {
 			src := []byte("package p\n\nfunc f(a, b int) int { return " + sum + " }\n")
 			fset := token.NewFileSet()
 			f, info := typeCheck(t, fset, "p.go", src)
-			sites := discoverGrouped(f, info)
+			sites := discoverGrouped(fset.File(f.Pos()), f, info)
 			for _, s := range slices.Concat(sites, sites[0].Members) {
 				for i := range s.Muts {
 					s.Muts[i].ID = 0
@@ -498,7 +499,7 @@ func TestNewRewriterAfterKeyword(t *testing.T) {
 	src := []byte("package A\nfunc X2z() {\na :=1\n  if+a !=000{ }} ")
 	fset := token.NewFileSet()
 	f, info := typeCheck(t, fset, "p.go", src)
-	sites := discoverGrouped(f, info)
+	sites := discoverGrouped(fset.File(f.Pos()), f, info)
 	h := &schemata.HelperSet{}
 	out, errs := schemata.Render(fset, fset.File(f.Pos()), src, sites, schemata.NewRewriter(info, []*ast.File{f}, testPrefix, h))
 	if len(errs) != 0 {

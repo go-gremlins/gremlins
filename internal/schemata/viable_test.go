@@ -119,7 +119,7 @@ func TestRewritePackageDropsWhatDoesNotCompile(t *testing.T) {
 			pkg := loadPkg(t, writeModule(t, map[string][]byte{
 				"p.go": []byte("package p\n\nimport \"strings\"\n\nvar _ = strings.ToUpper\n\nfunc F(x int) int {\n" + tc.body + "\n}\n"),
 			}), ".")
-			sites := discover(pkg.Syntax[0])
+			sites := discover(pkg.Fset.File(pkg.Syntax[0].Pos()), pkg.Syntax[0])
 
 			_, placed, dropped := schemata.RewritePackage(context.Background(), pkg, sites, "")
 
@@ -153,13 +153,14 @@ func TestRewritePackageDropsWhatDoesNotCompile(t *testing.T) {
 func TestDropFailingChecksFew(t *testing.T) {
 	t.Parallel()
 	src := "package p\n\nvar g int\n\nfunc F(x int) (r int) {\n\tn := 0\n\tn += 1\n\tn += 1\n\tg += 1\n\tx += 1\n\tr += 1\n\n\treturn\n}\n"
-	files, info, err := checkPackage(token.NewFileSet(), map[string][]byte{"p.go": []byte(src)})
+	fset := token.NewFileSet()
+	files, info, err := checkPackage(fset, map[string][]byte{"p.go": []byte(src)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	checks := 0
 
-	schemata.DropFailing(info, files, discover(files[0]), func() error {
+	schemata.DropFailing(info, files, discover(fset.File(files[0].Pos()), files[0]), func() error {
 		checks++
 
 		return nil

@@ -51,6 +51,8 @@ func TestRewritePackage(t *testing.T) {
 		dropped []token.Token
 		helper  string // base name of the helper file
 	}
+	// The return of a bool is a site of its own.
+	const statement = token.ILLEGAL
 	testCases := map[string]struct {
 		dir, pattern string
 		factory      schemata.RewriterFactory
@@ -62,19 +64,19 @@ func TestRewritePackage(t *testing.T) {
 		},
 		"prefix_taken_by_a_test_file": {
 			dir: "testdata/prefixclash", pattern: ".",
-			want: want{placed: []token.Token{token.ADD, token.LSS}, helper: "0-_gremlins2_schema.go"},
+			want: want{placed: []token.Token{token.ADD, statement, token.LSS}, helper: "0-_gremlins2_schema.go"},
 		},
 		"nested_site_that_does_not_type_check_is_dropped_alone": {
 			dir: "testdata/twopkgs", pattern: "./bad", factory: breakTok(token.MUL),
 			want: want{
-				placed: []token.Token{token.ADD, token.LSS}, helper: "0-_gremlins_schema.go",
+				placed: []token.Token{token.ADD, statement, token.LSS}, helper: "0-_gremlins_schema.go",
 				dropped: []token.Token{token.MUL}, reason: "undefined: _gremlinsNope",
 			},
 		},
 		"outer_site_that_does_not_type_check_is_dropped_alone": {
 			dir: "testdata/twopkgs", pattern: "./bad", factory: breakTok(token.ADD),
 			want: want{
-				placed: []token.Token{token.MUL, token.LSS}, helper: "0-_gremlins_schema.go",
+				placed: []token.Token{token.MUL, statement, token.LSS}, helper: "0-_gremlins_schema.go",
 				dropped: []token.Token{token.ADD}, reason: "undefined: _gremlinsNope",
 			},
 		},
@@ -84,14 +86,14 @@ func TestRewritePackage(t *testing.T) {
 		"nested_site_blamed_for_its_parents_error_is_retried": {
 			dir: "testdata/twopkgs", pattern: "./bad", factory: blameChild(token.ADD),
 			want: want{
-				placed: []token.Token{token.MUL, token.LSS}, helper: "0-_gremlins_schema.go",
+				placed: []token.Token{token.MUL, statement, token.LSS}, helper: "0-_gremlins_schema.go",
 				dropped: []token.Token{token.ADD}, reason: "cannot use",
 			},
 		},
 		"refused_site_is_dropped_with_its_error": {
 			dir: "testdata/twopkgs", pattern: "./bad", factory: refuseTok(token.LSS),
 			want: want{
-				placed: []token.Token{token.ADD, token.MUL}, helper: "0-_gremlins_schema.go",
+				placed: []token.Token{token.ADD, token.MUL, statement}, helper: "0-_gremlins_schema.go",
 				dropped: []token.Token{token.LSS}, reason: schemata.ErrUnsupported.Error(),
 			},
 		},

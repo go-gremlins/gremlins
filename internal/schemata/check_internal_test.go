@@ -150,7 +150,7 @@ func TestRemoveSite(t *testing.T) {
 			t.Parallel()
 			before := slices.Clone(tc.sites)
 			got := removeSite(tc.sites, tc.drop)
-			if !slices.EqualFunc(tc.sites, before, func(a, b Site) bool { return a.Node == b.Node && a.Muts[0] == b.Muts[0] }) {
+			if !slices.EqualFunc(tc.sites, before, func(a, b Site) bool { return a.Node == b.Node && a.Muts[0].ID == b.Muts[0].ID }) {
 				t.Error("removeSite changed its input")
 			}
 			ids := []int{}

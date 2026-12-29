@@ -107,6 +107,7 @@ func runWithCache(t *testing.T, dir, cacheDir string, set map[string]any) cacheR
 		// Only the two conditionals mutants of Big.
 		configuration.MutantTypeEnabledKey(mutator.ArithmeticBase):  false,
 		configuration.MutantTypeEnabledKey(mutator.InvertNegatives): false,
+		configuration.MutantTypeEnabledKey(mutator.ReturnBool):      false,
 	}
 	for k, v := range set {
 		settings[k] = v
