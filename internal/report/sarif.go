@@ -105,7 +105,7 @@ func sarifResult(dir string, m mutator.Mutator) sarifObject {
 	start := elementsPosition(change.Source, m.Position().Offset)
 	uri := url.URL{Path: filepath.ToSlash(filepath.Join(dir, change.File))}
 	oldText, newText := change.Old.String(), change.New.String()
-	if change.Old == token.ILLEGAL && change.From >= 0 && change.From <= change.To && change.To <= len(change.Source) {
+	if change.Old == token.ILLEGAL {
 		// A literal has no operator: the texts come from the source and the change.
 		oldText, newText = string(change.Source[change.From:change.To]), change.Text
 	}

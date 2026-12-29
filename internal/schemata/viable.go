@@ -29,8 +29,6 @@ import (
 	"slices"
 
 	"golang.org/x/tools/go/packages"
-
-	"github.com/go-gremlins/gremlins/internal/mutator"
 )
 
 // errNotViable drops a mutant that does not compile on its own.
@@ -116,30 +114,23 @@ func dropFailing(info *types.Info, files []*ast.File, sites []Site, check func()
 // place, a key of a map literal can repeat another, which Go refuses for
 // constants and the schema hides. Go accepts a repeated boolean case.
 func (r *rewriter) dropFailingFlip(s Site, id *ast.Ident, check func() error) (Site, []SiteError) {
-	if !boolLiteral(id) || !r.repeatable(id) {
+	if !r.repeatable(id) {
 		return s, nil
 	}
-	var muts []Mutant
-	var dropped []SiteError
-	for _, m := range s.Muts {
-		if m.Type != mutator.FlipBooleans {
-			muts = append(muts, m)
-
-			continue
-		}
-		name := id.Name
-		id.Name = flippedBool(name)
-		err := check()
-		id.Name = name
-		if err != nil {
-			alone := Site{Node: s.Node, Tok: s.Tok, Muts: []Mutant{m}}
-			dropped = append(dropped, SiteError{Site: alone, Err: fmt.Errorf("%w: %w", errNotViable, err)})
-
-			continue
-		}
-		muts = append(muts, m)
+	// Every mutant at a true or false flips it, so one check tells for all.
+	name := id.Name
+	id.Name = flippedBool(name)
+	err := check()
+	id.Name = name
+	if err == nil {
+		return s, nil
 	}
-	s.Muts = muts
+	dropped := make([]SiteError, 0, len(s.Muts))
+	for _, m := range s.Muts {
+		alone := Site{Node: s.Node, Tok: s.Tok, Muts: []Mutant{m}}
+		dropped = append(dropped, SiteError{Site: alone, Err: fmt.Errorf("%w: %w", errNotViable, err)})
+	}
+	s.Muts = nil
 
 	return s, dropped
 }

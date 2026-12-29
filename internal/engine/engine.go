@@ -429,12 +429,10 @@ func nonValueIdents(node ast.Node) []*ast.Ident {
 func nonValueKeys(lit *ast.CompositeLit) []*ast.Ident {
 	var keys []*ast.Ident
 	for _, el := range lit.Elts {
-		kv, ok := el.(*ast.KeyValueExpr)
-		if !ok {
-			continue
-		}
-		if id, ok := kv.Key.(*ast.Ident); ok && (id.Name == "true" || id.Name == "false") {
-			keys = append(keys, id)
+		if kv, ok := el.(*ast.KeyValueExpr); ok {
+			if id, ok := kv.Key.(*ast.Ident); ok && (id.Name == trueName || id.Name == falseName) {
+				keys = append(keys, id)
+			}
 		}
 	}
 	switch lit.Type.(type) {
@@ -443,12 +441,9 @@ func nonValueKeys(lit *ast.CompositeLit) []*ast.Ident {
 	case *ast.MapType:
 		var skipped []*ast.Ident
 		for _, k := range keys {
-			for _, other := range keys {
-				if other != k && other.Name != k.Name {
-					skipped = append(skipped, k)
-
-					break
-				}
+			// The other literal is the one the flip would repeat.
+			if slices.ContainsFunc(keys, func(other *ast.Ident) bool { return other.Name != k.Name }) {
+				skipped = append(skipped, k)
 			}
 		}
 

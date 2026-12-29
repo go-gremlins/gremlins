@@ -188,9 +188,9 @@ func constMutants(s Site) ([]constMutant, error) {
 				return nil, fmt.Errorf("%w: mutant ID %d, but IDs start at 1", ErrUnsupported, mu.ID)
 			}
 			to, ok := constMutation(mu.Type, m.Tok)
-			if id, isIdent := m.Node.(*ast.Ident); isIdent {
+			if _, isIdent := m.Node.(*ast.Ident); isIdent {
 				// FLIP_BOOLEANS has no operator: mutatedOperation flips the name.
-				ok = mu.Type == mutator.FlipBooleans && boolLiteral(id)
+				ok = mu.Type == mutator.FlipBooleans
 			}
 			if !ok {
 				return nil, fmt.Errorf("%w: no form for %s at %s", ErrUnsupported, mu.Type, m.Tok)
