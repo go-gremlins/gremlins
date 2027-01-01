@@ -36,6 +36,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/log"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
+	"github.com/go-gremlins/gremlins/internal/goflags"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 )
 
@@ -100,6 +101,8 @@ type Coverage struct {
 	diffScoped bool
 	// mapWorkers is how many of a package's tests the test map runs at once.
 	mapWorkers int
+	// mapFlags are the test flags from GOFLAGS that change what a test executes.
+	mapFlags []string
 
 	// When profilePath is set, Run parses that pre-computed profile instead
 	// of gathering coverage itself, and reports profileElapsed as the test
@@ -109,6 +112,7 @@ type Coverage struct {
 	// profileOut is where a green coverage run saves its profile, with a
 	// fingerprint of the tree, for a later --coverage-profile to reuse.
 	profileOut string
+	aroundSave func(save func() error) error
 	// root is the module root made absolute, for the fingerprint.
 	root string
 
@@ -131,6 +135,16 @@ type Option func(c *Coverage) *Coverage
 func WithTestMapCacheDir(dir string) Option {
 	return func(c *Coverage) *Coverage {
 		c.cacheDir = dir
+
+		return c
+	}
+}
+
+// WithGoFlags gives the value of GOFLAGS, so that the test map runs each test
+// with the -short and -skip its mutants' runs get.
+func WithGoFlags(goFlags string) Option {
+	return func(c *Coverage) *Coverage {
+		c.mapFlags = goflags.TestFlags(goFlags, "short", "skip")
 
 		return c
 	}
@@ -202,6 +216,17 @@ func mapWorkersFrom(n int) int {
 	}
 
 	return max(n, 1)
+}
+
+// WithAroundSave runs f in place of the write of --coverage-profile-out, so
+// the caller can tell Gremlins' own files from the ones the tests write. f has
+// to call save.
+func WithAroundSave(f func(save func() error) error) Option {
+	return func(c *Coverage) *Coverage {
+		c.aroundSave = f
+
+		return c
+	}
 }
 
 // NewWithCmd instantiates a Coverage element given a custom execContext.
@@ -297,7 +322,13 @@ func (c *Coverage) Run() (Result, error) {
 			len(unread), strings.Join(unread, ", "))
 	}
 	if c.profileOut != "" {
-		if err := c.saveProfile(elapsed, pkgElapsed); err != nil {
+		save := func() error { return c.saveProfile(elapsed, pkgElapsed) }
+		if c.aroundSave != nil {
+			err = c.aroundSave(save)
+		} else {
+			err = save()
+		}
+		if err != nil {
 			return Result{}, fmt.Errorf("impossible to save the coverage profile: %w", err)
 		}
 	}

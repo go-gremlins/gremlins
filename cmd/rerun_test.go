@@ -634,17 +634,6 @@ func TestUnleashStreamsJSONLines(t *testing.T) {
 	}
 }
 
-func TestUnleashRejectsAnUnknownOutputFormat(t *testing.T) {
-	defer viper.Reset()
-	viper.Set(configuration.UnleashOutputFormatKey, "xml")
-
-	err := runUnleash(context.Background())(nil, []string{t.TempDir()})
-
-	if err == nil || !strings.Contains(err.Error(), "--output-format") {
-		t.Errorf("want --output-format refused before the run, got %v", err)
-	}
-}
-
 // A mutant's package is where its file is, not where a //line directive points.
 func TestSelectMutantsLooksWhereTheFileIs(t *testing.T) {
 	root := rerunModule(t)

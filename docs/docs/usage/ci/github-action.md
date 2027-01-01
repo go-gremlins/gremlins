@@ -178,6 +178,9 @@ jobs:
 The `if` uploads the report also when a threshold fails the step, and skips the upload when Gremlins wrote no report.
 With `workdir`, the report is in that directory, so put it in both paths, as in `test/dir/mutants.sarif`.
 
+If you split the run with `--shard`, upload the report of
+[`gremlins merge`](../commands/merge.md#in-github-actions) instead.
+
 ## Caching the test map
 
 With [`--test-selection`](../commands/unleash/index.md#test-selection) on (the default), Gremlins builds a map of

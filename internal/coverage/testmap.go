@@ -158,7 +158,7 @@ func (c *Coverage) BuildTestMap() (*TestMap, error) {
 	}
 
 	// Without a cache directory the map is still built, just not remembered.
-	cacheDir, err := c.cacheDirPath(cacheKey(c.cacheScope(), c.buildTags))
+	cacheDir, err := c.cacheDirPath(cacheKey(c.cacheScope(), c.buildTags, c.mapFlags...))
 	if err != nil {
 		cacheDir = ""
 	}
@@ -330,8 +330,7 @@ func (c *Coverage) mapPackage(pkg *testPackage, tm *TestMap, cacheDir string) ma
 // equal the ones it was mapped under. The binary would then differ from the one
 // the entry was mapped from only in what neither print sees: a toolchain edited
 // in place under the same GOVERSION, a module cache dependency edited in place
-// (-modcacherw), the files a GOFLAGS -overlay names (only its text is hashed),
-// or the flags compileTests passes, which change only with cacheVersion. A print that could not be read (see sourceOf)
+// (-modcacherw), or the flags compileTests passes, which change only with cacheVersion. A print that could not be read (see sourceOf)
 // is a change.
 func unchanged(cached cachedPackage, now sourcePrint) bool {
 	was := cached.Source
@@ -556,11 +555,13 @@ func (c *Coverage) profileForTest(pkg *testPackage, name string) testRun {
 
 	// go test's default, so a hanging test cannot stall the map.
 	timeout := 10 * time.Minute
-	args := []string{
+	// -short and -skip change what a test executes, so the map needs the ones
+	// the mutants' runs get from GOFLAGS.
+	args := slices.Concat(c.mapFlags, []string{
 		"-test.run", "^" + regexp.QuoteMeta(name) + "$",
 		"-test.timeout", timeout.String(),
 		"-test.coverprofile", file,
-	}
+	})
 	if c.mapWorkers > 1 {
 		args = append(args, "-test.v")
 	}

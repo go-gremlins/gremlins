@@ -20,7 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/go-gremlins/gremlins/internal/configuration"
@@ -62,16 +62,28 @@ func (r *reportStatus) ciOutputLines() (string, error) {
 	fmt.Fprintf(&b, "mutants-equivalent=%d\n", r.counts[mutator.Equivalent])
 	fmt.Fprintf(&b, "mutants-skipped=%d\n", r.counts[mutator.Skipped])
 	fmt.Fprintf(&b, "mutants-runnable=%d\n", r.counts[mutator.Runnable])
-	if output := configuration.Get[string](configuration.UnleashOutputKey); output != "" && output != Stdout {
-		// Absolute, because the caller may read it from another working directory.
-		abs, err := filepath.Abs(output)
-		if err != nil {
-			return "", err
-		}
-		fmt.Fprintf(&b, "report=%s\n", abs)
+	outputs, err := Outputs()
+	if err != nil {
+		return "", err
+	}
+	if path := reportToRead(outputs); path != "" {
+		fmt.Fprintf(&b, "report=%s\n", path)
 	}
 
 	return b.String(), nil
+}
+
+// reportToRead is the file a later CI step gets: the first of Gremlins' own
+// formats, which say the most, or else the first of any. It is empty when no
+// output is a file.
+func reportToRead(outputs []Output) string {
+	files := slices.DeleteFunc(slices.Clone(outputs), func(o Output) bool { return o.Path == Stdout })
+	if len(files) == 0 {
+		return ""
+	}
+	own := slices.IndexFunc(files, func(o Output) bool { return !o.showsOnlyMutants() })
+
+	return files[max(own, 0)].Path
 }
 
 // appendFile appends, never truncates: a file such as $GITHUB_OUTPUT may

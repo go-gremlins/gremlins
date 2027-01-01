@@ -22,7 +22,8 @@ If the module build requires tags
 gremlins unleash --tags "tag1,tag2"
 ```
 
-Gremlins mutates only the files the `go` command compiles with these tags on the current `GOOS` and `GOARCH`. A file
+Gremlins mutates only the files the `go` command compiles with these tags, or with the ones in `GOFLAGS` when you give
+none, and with the `GOOS`, `GOARCH` and `CGO_ENABLED` that `go env` shows. A file
 whose `//go:build` line is false there, or whose name ends in another platform's `_GOOS` or `_GOARCH` suffix (such as
 `proc_windows.go` on Linux), is left out of the run: no test run there can reach its code, so its mutants would
 only count as not covered. To test such a file, run Gremlins where it is built, or with the tag that builds it.
@@ -53,8 +54,8 @@ See [What stays stable](../../../stability.md#exit-codes).
 
 `gremlins unleash --help` lists the same codes, for the version installed.
 
-Gremlins could not run (1): an invalid flag or configuration, no Go module, a coverage run that failed, or a
-`--mutant` ID that matches no mutant or several.
+Gremlins could not run (1): an invalid flag or configuration, no Go module, an `-overlay` in `GOFLAGS`, a coverage run
+that failed, or a `--mutant` ID that matches no mutant or several.
 
 Code 19 is returned whatever `--fail-on` says, and before a threshold failure.
 
@@ -260,8 +261,9 @@ report=/path/to/report.json
 `mutants-total` counts every mutant, whatever its status, and the other
 `mutants-*` keys, one per status, add up to it.
 
-`report` is written only when [`--output`](#output) is set, and holds the
-absolute path of that file. The lines are written even when a threshold fails
+`report` is the absolute path of the [`--output`](#output) file. With several,
+it is the first in `json` or `jsonl`, or the first of all when none is. It is
+left out when no report goes to a file. The lines are written even when a threshold fails
 the run, but not when Gremlins fails before reporting or when no mutant is in
 scope. `--output` and `--silent` work as they do without this flag.
 
@@ -342,7 +344,9 @@ checks the profile instead:
 - A profile saved by [`--coverage-profile-out`](#coverage-profile-out) carries a
   fingerprint of the tree and settings of the green run that produced it. It is
   refused if any Go file, `go.mod`, `go.sum` or `testdata` file has changed
-  since, or if the build tags, cover packages or paths differ. The baseline is
+  since, or if the build tags, cover packages, paths or build settings differ.
+  The build settings are the Go version and the `go env` variables that change a
+  build, such as `GOFLAGS`, `CGO_ENABLED`, `GOOS` and `GOARCH`. The baseline is
   verified.
 - Any other profile is refused if it names a file the module does not hold, or
   a block past the end of its file. Nothing shows that the suite it came from
@@ -419,6 +423,7 @@ gremlins unleash --cross-package
     A line executed only by another package's tests is `NOT COVERED` and never tested. Add
     [`--coverpkg`](#cover-packages) with your module's packages so the coverage run counts it,
     or keep [`--test-selection`](#test-selection) on (the default), whose map sees those lines.
+    A `-run` in `GOFLAGS` turns the selection off, so there is no map: set `--coverpkg` then.
 [//]: # (@formatter:on)
 
 ### Detect equivalent
@@ -859,11 +864,23 @@ gremlins unleash --output - | jq '.files[].mutations[] | select(.status == "LIVE
 
 To write to a file that is itself named `-`, give it a path: `--output ./-`.
 
-A file whose name ends in `.html` gets a [page to open in a browser](#html), one whose name ends in `.sarif` gets a
-[SARIF report](#sarif), and one whose name ends in `.jsonl` gets [JSON Lines](#json-lines), one line per mutant as it
-finishes. See [Output format](#output-format).
+To write several reports in one run, repeat the flag:
 
-The output file in JSON format and has the following structure:
+```shell
+gremlins unleash -o report.json -o mutants.sarif -o elements=mutation.json
+```
+
+The file's extension picks the [format](#output-format), or a type before a `=` names it, as in `elements=mutation.json`.
+Only one report can go to standard output, and two can't go to the same file. To write to a file
+with a `=` in its name, give it a path: `--output ./a=b.json`.
+
+If one report can't be written, the others still are, and the run exits 1. The `verdict` in those is still the one of the
+mutants and can say `"pass": true`, so rely on the [exit code](#exit-codes).
+
+In the [configuration file](../../configuration.md), `unleash.output` takes one value or a list. The flag replaces that
+list, so `--output=` writes no report. The `GREMLINS_UNLEASH_OUTPUT` variable holds one output only.
+
+The JSON report has the following structure:
 
 [//]: # (@formatter:off)
 
@@ -907,7 +924,7 @@ The output file in JSON format and has the following structure:
   //(15)
   "package_timeouts": {"github.com/go-gremlins/gremlins": 12.5},
   //(23)
-  "shard": {"index": 2, "count": 5, "digest": "9f86d081884c7d65..."},
+  "shard": {"index": 2, "count": 5, "digest": "9f86d081884c7d65...", "sarif": {}},
   //(24)
   "environment": {"os": "linux", "arch": "amd64", "go": "go1.27.5", "gremlins": "v0.11.0", "goflags": "", "cgo_enabled": "1"},
   //(25)
@@ -1024,8 +1041,10 @@ The output file in JSON format and has the following structure:
     because the unmutated tests failed. A run removes the report an earlier run left at the same path before it checks
     its settings, so a missing report always means a failure. So does a [JSON Lines](#output-format) report without its
     final `run` line: that run didn't finish. Only a command line or a configuration file Gremlins cannot read stops it
-    sooner, with exit code 1. A directory as `--output` stops the run before it starts; a link or a device such as
-    `/dev/stdout` is written through and never removed.
+    sooner, with exit code 1 and the old reports left in place. An unknown `--output` type and two outputs with the same
+    file count as such. A directory as `--output` stops the run before it starts; a link or a device such as
+    `/dev/stdout` is written through and never removed. When one of several reports can't be written, the run exits 1,
+    but the verdict in the others is still the one of the mutants and can say `"pass": true`.
 15. The longest any mutant's tests were allowed, in seconds: the whole run's timeout. A mutant whose packages
     all have their own time from the coverage run gets a shorter one, in `timeout_used`. See
     [Timeout coefficient](#timeout-coefficient).
@@ -1063,7 +1082,8 @@ The output file in JSON format and has the following structure:
     shortens the first run. Absent when one fixed timeout holds for every mutant, which `timeout` then gives: with
     `--mutant` and in [integration mode](#integration-mode).
 24. Only with [`--shard`](#shard): the share of the mutants this report holds. `digest` covers the module's code and
-    the mutants of every shard, so shards of the same run have the same one. A shard isn't judged, so its report has no
+    the mutants of every shard, so shards of the same run have the same one. `sarif` has the [SARIF](#sarif) result of
+    each LIVED mutant, by its ID, for `merge` to write that format. A shard isn't judged, so its report has no
     `verdict`, unless the shard itself failed: that of the [merged report](../merge.md) is the run's.
 25. What the run tested with: the platform, the Go version, `GOFLAGS` and `CGO_ENABLED`, as `go env` gives them in the
     module, and the version of Gremlins, `(devel)` for a build that recorded none.
@@ -1075,12 +1095,10 @@ The output file in JSON format and has the following structure:
 
 ### Output format
 
-:material-flag: `--output-format` · :material-sign-direction: Default: empty - by the extension of `--output`
+The type before the `=` in [`--output`](#output) names the format of the report, as in `--output json=report.txt`.
+Without a type the file's extension selects it, and standard output gets `json`.
 
-The format of the [`--output`](#output) report. Without this flag the file's extension selects it, and standard output
-gets `json`.
-
-| Format     | Extension       | What it is                                                                   |
+| Type       | Extension       | What it is                                                                   |
 |------------|-----------------|------------------------------------------------------------------------------|
 | `json`     | any other       | The report described in [Output](#output)                                    |
 | `jsonl`    | `.jsonl`        | The same report as [JSON Lines](#json-lines), written while the run goes on  |
@@ -1088,13 +1106,21 @@ gets `json`.
 | `html`     | `.html`, `.htm` | A [page](#html) that shows each mutant in the source                         |
 | `elements` | none            | The [JSON format](#mutation-testing-elements) of Stryker and its dashboard   |
 
+A [shard](#shard) and [`merge`](../merge.md) can't write every type:
+
+| Type               | Run without `--shard` | Shard | `merge` |
+|--------------------|-----------------------|-------|---------|
+| `json`, `jsonl`    | Yes                   | Yes   | Yes     |
+| `sarif`            | Yes                   | No    | Yes     |
+| `html`, `elements` | Yes                   | No    | No      |
+
 #### JSON Lines
 
 With `jsonl`, Gremlins writes one line for each mutant as soon as it has its final status, so a script or an agent can
 act on the first survivors while the run goes on:
 
 ```shell
-gremlins unleash --output - --output-format jsonl | jq -c 'select(.status == "LIVED") | {id, original, mutated}'
+gremlins unleash --output jsonl=- | jq -c 'select(.status == "LIVED") | {id, original, mutated}'
 ```
 
 Each line is a JSON object whose `event` says what it holds:
@@ -1155,7 +1181,7 @@ both out. Its colors change at 60 and 80, whatever the thresholds of the run.
 #### mutation-testing-elements
 
 ```shell
-gremlins unleash --output mutation.json --output-format elements
+gremlins unleash --output elements=mutation.json
 ```
 
 The data behind the HTML page, in the
@@ -1293,7 +1319,8 @@ edit moves only the mutants whose ID it changes.
 A shard sees too few mutants to be judged, so it exits 0 whatever its scores and the statuses in
 [`--fail-on`](#fail-on). Once every shard is done, [`gremlins merge`](../merge.md) combines their reports into the
 report of the whole run, checks the thresholds the shards were given and exits with the run's code. A shard therefore
-needs [`--output`](#output), except in a [dry run](#dry-run). It can't be combined with [`--mutant`](#mutant).
+needs [`--output`](#output), except in a [dry run](#dry-run), and can write only `json` and `jsonl`; `merge` can write
+[more types](#output-format). It can't be combined with [`--mutant`](#mutant).
 
 `--shard` is a flag only: the configuration file and the environment can't set it, because a run that is always a shard
 would always pass.
@@ -1305,7 +1332,7 @@ Each shard gathers coverage and builds the test map for itself. See
 
 :material-flag: `--tags`/`-t` · :material-sign-direction: Default: empty
 
-Sets the `go` command build tags.
+Sets the `go` command build tags. They replace the ones in `GOFLAGS`, which count when you leave this flag out.
 
 ```shell
 gremlins unleash --tags "tag1,tag2"
@@ -1429,10 +1456,9 @@ under its `testdata` directory
 changes. On an unchanged tree the map costs one `go env` and two `go list` for the run, then a
 parse of each package's files and a hash of its in-module dependencies, embedded files and
 `testdata`, with no compile and no test runs. Under `--cross-package` or `--coverpkg` each
-package is still compiled, and reused only when its test binary's build ID is unchanged. Three
-edits made in place are not seen: to the Go toolchain under the same version, to a dependency in
-the module cache (made writable with `-modcacherw`), and to the files an `-overlay` in `GOFLAGS`
-points at, since only the flag's text is hashed. Clear the map after one. When a package's
+package is still compiled, and reused only when its test binary's build ID is unchanged. Two
+edits made in place are not seen: to the Go toolchain under the same version, and to a dependency
+in the module cache (made writable with `-modcacherw`). Clear the map after one. When a package's
 own functions change, only the tests that executed a changed function, and the changed tests
 themselves, are re-mapped. Any other change re-maps the whole package: to a constant, variable,
 type, import or test helper, to a method's or init's presence, receiver or signature, to a new
@@ -1474,7 +1500,8 @@ mutants, and with `--cross-package` their dependents, whose tests can be selecte
 !!! note
     Selection is used only where the map is complete. A package whose tests cannot all be mapped
     runs its whole suite, as does a mutant the map names no test for. The flag has no effect in
-    [integration mode](#integration-mode). Neither the build ID nor the `testdata` hash sees
+    [integration mode](#integration-mode), and a `-run` in `GOFLAGS` turns it off. The map is built with
+    the `-short` and `-skip` in `GOFLAGS`, and cached apart for each set of them. Neither the build ID nor the `testdata` hash sees
     state outside them, such as a file outside `testdata`, a database or the clock; delete the
     cache directory to force a full re-map.
 [//]: # (@formatter:on)

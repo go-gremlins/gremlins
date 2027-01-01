@@ -73,6 +73,10 @@ type Shard struct {
 	// Digest is the same in every shard of a run: it covers the module's code
 	// and the mutants of all of them.
 	Digest string `json:"digest,omitempty"`
+	// SARIF is the SARIF result of each LIVED mutant, by the mutant's ID, for a
+	// merge to write without the code. It is there also when it is empty: a
+	// report without it comes from a Gremlins that could not write it.
+	SARIF map[string]any `json:"sarif"`
 }
 
 // Environment is the platform and the versions a run tested with.

@@ -23,12 +23,14 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/MakeNowJust/heredoc"
@@ -44,6 +46,7 @@ import (
 	"github.com/go-gremlins/gremlins/internal/engine/workdir"
 	"github.com/go-gremlins/gremlins/internal/exclusion"
 	"github.com/go-gremlins/gremlins/internal/execution"
+	"github.com/go-gremlins/gremlins/internal/goflags"
 	"github.com/go-gremlins/gremlins/internal/gomodule"
 	"github.com/go-gremlins/gremlins/internal/log"
 	"github.com/go-gremlins/gremlins/internal/mutator"
@@ -68,7 +71,6 @@ const (
 	paramOutputStatuses     = "output-statuses"
 	paramOutputDiffStatuses = "output-diff-statuses"
 	paramOutput             = "output"
-	paramOutputFormat       = "output-format"
 	paramCIOutput           = "ci-output"
 	paramIntegrationMode    = "integration"
 	paramExcludeFiles       = "exclude-files"
@@ -149,7 +151,7 @@ func longExplainer() string {
 func exitCodesHelp() string {
 	return "\nExit codes:\n" +
 		"    0  the run passed, or no mutant was in scope, so nothing was tested; with --mutant, every mutant was KILLED; with --shard, whatever the scores\n" +
-		"    1  Gremlins could not run: an invalid flag or configuration, no Go module, a failed coverage run, or a --mutant ID that matches no mutant or several\n" +
+		"    1  Gremlins could not run: an invalid flag or configuration, no Go module, an -overlay in GOFLAGS, a failed coverage run, or a --mutant ID that matches no mutant or several\n" +
 		execution.Explain() +
 		"  130  the run was interrupted by SIGINT or SIGTERM\n"
 }
@@ -157,7 +159,8 @@ func exitCodesHelp() string {
 func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) error {
 	return func(_ *cobra.Command, args []string) error {
 		// Before any check that can fail, so no failure leaves an old report.
-		if err := clearOutput(); err != nil {
+		outputs, err := clearOutputs()
+		if err != nil {
 			return err
 		}
 		if err := checkTimeoutBounds(); err != nil {
@@ -181,7 +184,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if configuration.Get[int](configuration.UnleashTestCPUKey) < 0 {
 			return errors.New("--test-cpu: want 0 or more CPUs")
 		}
-		share, err := runShard()
+		share, err := runShard(outputs)
 		if err != nil {
 			return err
 		}
@@ -189,16 +192,11 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if err != nil {
 			return err
 		}
-		if configuration.Get[string](configuration.UnleashOutputKey) == report.Stdout {
-			log.InfoToErr()
-		}
+		reserveStdout(outputs)
 		if err := resolveOutputs(); err != nil {
 			return err
 		}
-		stream, err := report.NewStream()
-		if err != nil {
-			return err
-		}
+		stream := report.NewStream(outputs)
 		defer func() { _ = stream.Close() }()
 		log.Infoln("Starting...")
 		if memoryLimit != 0 && !engine.MemoryLimitEnforced { //nomutant:conditionals-negation only Windows gets here, and its tests kill it
@@ -221,15 +219,18 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		if err := resolveCacheDir(mod.Root); err != nil {
 			return err
 		}
+		env, tree, err := origin(mod.Root, share)
+		if err != nil {
+			return err
+		}
+		if err := checkOverlay(env.GoFlags); err != nil {
+			return err
+		}
 		prefixes, err := mutantPrefixes()
 		if err != nil {
 			return err
 		}
 		mod, sel, err := selectMutants(mod, prefixes)
-		if err != nil {
-			return err
-		}
-		env, tree, err := origin(mod.Root, share)
 		if err != nil {
 			return err
 		}
@@ -244,7 +245,7 @@ func runUnleash(ctx context.Context) func(cmd *cobra.Command, args []string) err
 		wg.Add(1)
 		var results report.Results
 		go runWithCancel(ctx, wg, func(c context.Context) {
-			results, err = run(c, mod, workDir, sel, engine.WithJudged(stream.Mutant), engine.WithShard(share, tree))
+			results, err = run(c, mod, workDir, env.GoFlags, sel, engine.WithJudged(stream.Mutant), engine.WithShard(share, tree))
 		})
 		wg.Wait()
 		// An interrupted run has judged only part of the module, so it must not pass.
@@ -279,7 +280,7 @@ func checkStatuses() error {
 
 // runShard reads --shard. A shard passes whatever its scores, so one whose
 // report nobody can merge is refused.
-func runShard() (shard.Shard, error) {
+func runShard(outputs []report.Output) (shard.Shard, error) {
 	s, err := shard.Parse(configuration.Get[string](configuration.UnleashShardKey))
 	if err != nil {
 		return s, fmt.Errorf("--%s: %w", paramShard, err)
@@ -290,11 +291,11 @@ func runShard() (shard.Shard, error) {
 	if configuration.Get[string](configuration.UnleashMutantKey) != "" {
 		return s, fmt.Errorf("--%s cannot split the mutants --%s picks: use one or the other", paramShard, paramMutant)
 	}
-	if configuration.Get[string](configuration.UnleashOutputKey) == "" && !configuration.Get[bool](configuration.UnleashDryRunKey) {
+	if len(outputs) == 0 && !configuration.Get[bool](configuration.UnleashDryRunKey) {
 		return s, fmt.Errorf("--%s needs --%s: 'gremlins %s' checks the thresholds over the shards' reports", paramShard, paramOutput, mergeName)
 	}
 
-	return s, report.CheckSplitFormat()
+	return s, report.CheckShardFormat(outputs)
 }
 
 // origin is what the run tests with and, for a shard, the hash of the code it
@@ -322,7 +323,7 @@ func warnDeprecated(fs *pflag.FlagSet, table []configuration.Renamed) {
 }
 
 // resolveOutputs checks the files the run writes besides --output, which
-// clearOutput checks.
+// clearOutputs checks.
 func resolveOutputs() error {
 	if err := resolveCIOutput(); err != nil {
 		return err
@@ -381,21 +382,54 @@ func makeOutputDir(param, path string) error {
 	return nil
 }
 
-// clearOutput makes --output absolute, since the coverage run changes
-// directory, and removes the report an earlier run left there. A run that
-// fails before it reports then leaves no file, rather than a stale one that
-// may say the run passed. A directory is refused before the run, since the
-// report could not be written there, and a missing parent directory is made.
-func clearOutput() error {
-	output := configuration.Get[string](configuration.UnleashOutputKey)
-	if output == "" || output == report.Stdout {
-		return nil
+// reserveStdout keeps the run's own messages off standard output when a report
+// goes there. A reader that closes the pipe then ends the run, unless there are
+// other outputs: those are still written.
+func reserveStdout(outputs []report.Output) {
+	if !slices.ContainsFunc(outputs, func(o report.Output) bool { return o.Path == report.Stdout }) {
+		return
 	}
-	abs, err := filepath.Abs(output)
+	log.InfoToErr()
+	if outliveStdout(outputs) {
+		// Caught, the signal becomes a write error. signal.Ignore would do that
+		// too, but the test processes would inherit it.
+		signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+	}
+}
+
+// outliveStdout reports whether outputs, one of them on standard output, has
+// others to write once its reader is gone.
+func outliveStdout(outputs []report.Output) bool {
+	return len(outputs) > 1
+}
+
+// clearOutputs returns the reports to write, once it has made --output absolute,
+// since the coverage run changes directory, and removed the reports an earlier
+// run left there. A run that fails before it reports then leaves no file, rather
+// than a stale one that may say the run passed. An output it refuses doesn't
+// keep it from clearing the others.
+func clearOutputs() ([]report.Output, error) {
+	outputs, err := report.Outputs()
 	if err != nil {
-		return fmt.Errorf("cannot resolve --%s: %w", paramOutput, err)
+		return nil, err
 	}
-	configuration.Set(configuration.UnleashOutputKey, abs)
+	values := make([]string, 0, len(outputs))
+	var errs []error
+	for _, o := range outputs {
+		values = append(values, o.String())
+		if o.Path != report.Stdout {
+			errs = append(errs, clearOutputFile(o.Path))
+		}
+	}
+	configuration.Set(configuration.UnleashOutputKey, values)
+
+	return outputs, errors.Join(errs...)
+}
+
+// clearOutputFile removes the report at abs. A directory is refused before the
+// run, since the report could not be written there, and a missing parent
+// directory is made.
+func clearOutputFile(abs string) error {
 	info, err := os.Lstat(abs)
 	if errors.Is(err, fs.ErrNotExist) {
 		return makeOutputDir(paramOutput, abs)
@@ -569,9 +603,9 @@ func moduleSnapshot(root, workDir, cacheDir string) gomodule.Snapshot {
 	return gomodule.TakeSnapshot(root, skip...)
 }
 
-func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantSelection, engineOpts ...engine.Option) (report.Results, error) {
+func run(ctx context.Context, mod gomodule.GoModule, workDir, goFlags string, sel mutantSelection, engineOpts ...engine.Option) (report.Results, error) {
 	var fDiff diff.Diff
-	var covOpts []coverage.Option
+	covOpts := []coverage.Option{coverage.WithGoFlags(goFlags)}
 	var opts []engine.ExecutorDealerOption
 	if len(sel.ids) > 0 {
 		// Selected mutants skip the coverage run and --diff, and map only their
@@ -607,6 +641,18 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		covOpts = append(covOpts, coverage.WithMapPackages(diffPackages(mod, fDiff.ChangedGoFiles(), graph)...),
 			coverage.WithCoverageOf(diffPackages(mod, fDiff.TouchedGoFiles(), graph)...))
 	}
+	// The workers share the module, so a suite that writes into it could
+	// collide with itself. Saving --coverage-profile-out is Gremlins writing,
+	// so it falls between two comparisons.
+	var before gomodule.Snapshot
+	var changed []string
+	covOpts = append(covOpts, coverage.WithAroundSave(func(save func() error) error {
+		changed = before.Changed(moduleSnapshot(mod.Root, workDir, cacheDir))
+		err := save()
+		before = moduleSnapshot(mod.Root, workDir, cacheDir)
+
+		return err
+	}))
 	c := coverage.New(workDir, mod, covOpts...)
 
 	exclude, err := exclusion.New()
@@ -618,9 +664,7 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		return report.Results{}, err
 	}
 
-	// The workers share the module, so a suite that writes into it could
-	// collide with itself.
-	before := moduleSnapshot(mod.Root, workDir, cacheDir)
+	before = moduleSnapshot(mod.Root, workDir, cacheDir)
 	cProfile, err := c.Run()
 	if err != nil {
 		return report.Results{}, fmt.Errorf("failed to gather coverage: %w", err)
@@ -629,7 +673,7 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 	if graph != nil {
 		opts = append(opts, engine.WithDependents(graph))
 	}
-	testMap, covered, err := testSelection(c, cProfile.Profile)
+	testMap, covered, err := testSelection(c, goFlags, cProfile.Profile)
 	if err != nil {
 		return report.Results{}, err
 	}
@@ -641,7 +685,9 @@ func run(ctx context.Context, mod gomodule.GoModule, workDir string, sel mutantS
 		// mutants' tests reach, so each is tested.
 		covered = nil
 	}
-	guardWorkers(before.Changed(moduleSnapshot(mod.Root, workDir, cacheDir)))
+	changed = append(changed, before.Changed(moduleSnapshot(mod.Root, workDir, cacheDir))...)
+	slices.Sort(changed)
+	guardWorkers(slices.Compact(changed))
 
 	wdDealer := workdir.NewCachedDealer(workDir)
 	defer wdDealer.Clean()
@@ -779,7 +825,7 @@ func mapsAll(testMap *coverage.TestMap, mod gomodule.GoModule, dirs []string) bo
 
 // testSelection builds the test map when --test-selection is on and returns it
 // with the profile widened by what the map saw.
-func testSelection(c *coverage.Coverage, profile coverage.Profile) (*coverage.TestMap, coverage.Profile, error) {
+func testSelection(c *coverage.Coverage, goFlags string, profile coverage.Profile) (*coverage.TestMap, coverage.Profile, error) {
 	if !configuration.Get[bool](configuration.UnleashTestSelectionKey) {
 		return nil, profile, nil
 	}
@@ -789,6 +835,12 @@ func testSelection(c *coverage.Coverage, profile coverage.Profile) (*coverage.Te
 		if configuration.IsSet(configuration.UnleashTestSelectionKey) {
 			log.Infoln("test-selection has no effect in integration mode: every mutant runs the whole module")
 		}
+
+		return nil, profile, nil
+	}
+	if len(goflags.TestFlags(goFlags, "run")) > 0 {
+		// Selecting tests would replace it: the go command takes only one -run.
+		log.Infoln("a -run in GOFLAGS turns test-selection off")
 
 		return nil, profile, nil
 	}
@@ -822,8 +874,7 @@ func setFlagsOnCmd(cmd *cobra.Command) error {
 		{Name: paramCoverageElapsed, CfgKey: configuration.UnleashCoverageElapsedKey, DefaultV: "", Usage: "how long the test run that produced --coverage-profile took, e.g. '2m42s'; read from the profile's fingerprint when Gremlins saved it"},
 		{Name: paramCoverageProfileOut, CfgKey: configuration.UnleashCoverageProfileOutKey, DefaultV: "", Usage: "save the coverage profile of a green run here, with a fingerprint of the tree, for a later --coverage-profile"},
 		{Name: paramDiff, CfgKey: configuration.UnleashDiffRef, Shorthand: "D", DefaultV: "", Usage: "diff base: a git ref, or a jj revision in a jj repository"},
-		{Name: paramOutput, CfgKey: configuration.UnleashOutputKey, Shorthand: "o", DefaultV: "", Usage: "set the output file for machine readable results, - for stdout"},
-		{Name: paramOutputFormat, CfgKey: configuration.UnleashOutputFormatKey, DefaultV: "", Usage: "the format of --output, allowed values - 'json', 'jsonl' for one line per mutant as it finishes, 'elements' for the mutation-testing-elements JSON that Stryker uses, 'html' for a page to open in a browser, 'sarif' for the LIVED mutants as SARIF 2.1.0; empty means by the file's extension, .jsonl, .html or .sarif, json for any other"},
+		{Name: paramOutput, CfgKey: configuration.UnleashOutputKey, Shorthand: "o", DefaultV: []string{}, Usage: "write a machine readable report to this file, or to standard output with -; repeat the flag for several. The extension picks the format, .jsonl, .html or .sarif, and json for any other; type=file names it, allowed types - 'json', 'jsonl' for one line per mutant as it finishes, 'elements' for the mutation-testing-elements JSON that Stryker uses, 'html' for a page to open in a browser, 'sarif' for the LIVED mutants as SARIF 2.1.0"},
 		{Name: paramCIOutput, CfgKey: configuration.UnleashCIOutputKey, DefaultV: "", Usage: "append the results as key=value lines to this file; meant for gremlins-action, which passes $GITHUB_OUTPUT"},
 		{Name: paramIntegrationMode, CfgKey: configuration.UnleashIntegrationMode, Shorthand: "i", DefaultV: false, Usage: "makes Gremlins run the complete test suite for each mutation; code in a function is covered when any test in the module runs it"},
 		{Name: paramExcludeFiles, CfgKey: configuration.UnleashExcludeFiles, Shorthand: "E", DefaultV: []string{}, Usage: "leave out the files whose path from the module root matches this regexp; repeat the flag for several"},

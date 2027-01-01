@@ -19,6 +19,7 @@ package engine
 import (
 	"bytes"
 	"go/ast"
+	"go/build"
 	"go/parser"
 	"go/printer"
 	"go/token"
@@ -52,6 +53,7 @@ func discoverMutants(t testing.TB, src []byte) ([]*TokenMutator, bool) {
 	fsys := fstest.MapFS{fuzzSourcePath: {Data: src}}
 	mod := gomodule.GoModule{Name: "example.com", Root: ".", CallingDir: "."}
 	eng := New(mod, CodeData{}, nil, WithDirFs(fsys), WithViability(nil))
+	eng.build = defaultBuild
 	found, err := eng.Discover()
 	if err != nil {
 		t.Fatal(err)
@@ -67,6 +69,10 @@ func discoverMutants(t testing.TB, src []byte) ([]*TokenMutator, bool) {
 
 	return mutants, true
 }
+
+// defaultBuild is a build context that starts no go command, which would slow
+// down every fuzz iteration.
+func defaultBuild() build.Context { return build.Default }
 
 // resetConfiguration restores the configuration the package's tests start
 // from: every mutant type enabled, nothing else set.

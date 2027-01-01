@@ -53,9 +53,11 @@ type cachedPackage struct {
 }
 
 // cacheKey covers what changes every entry at once: what the mappings were
-// measured against and the build tags.
-func cacheKey(scope, buildTags string) string {
-	sum := sha256.Sum256([]byte(scope + "\x00" + buildTags))
+// measured against, the build tags and the test flags from GOFLAGS, which the
+// build ID of a test binary doesn't cover.
+func cacheKey(scope, buildTags string, testFlags ...string) string {
+	key := strings.Join(append([]string{scope, buildTags}, testFlags...), "\x00")
+	sum := sha256.Sum256([]byte(key))
 
 	return hex.EncodeToString(sum[:])
 }

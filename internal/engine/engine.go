@@ -61,7 +61,7 @@ type Engine struct {
 	module       gomodule.GoModule
 	logger       report.MutantLogger
 	// build decides which files the go command compiles here; the others are not mutated.
-	build build.Context
+	build func() build.Context
 	// mutantIDs, when set, restricts the run to the mutants with these IDs.
 	mutantIDs []string
 	// viability, when set, drops the mutants the compiler would reject.
@@ -104,7 +104,7 @@ func New(mod gomodule.GoModule, codeData CodeData, jDealer ExecutorDealer, opts 
 		codeData:      codeData,
 		fs:            os.DirFS(dir),
 		logger:        report.NewLogger(),
-		build:         buildContext(tags),
+		build:         sync.OnceValue(func() build.Context { return buildContext(mod.Root, tags) }),
 		viability:     types,
 		excludedCalls: newCallExcluder(codeData.ExcludedCalls, types),
 		progress:      noProgress{},

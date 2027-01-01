@@ -270,11 +270,14 @@ type goEnvironment struct {
 	settings string
 }
 
-// goEnv asks the toolchain once per run.
+// goEnv asks the toolchain once per run. It asks from the module root, since
+// the go.mod there can pick another Go version than the current directory's.
 func (c *Coverage) goEnv() (goEnvironment, bool) {
 	c.envOnce.Do(func() {
 		args := append([]string{"env", "-json", "GOROOT", "GOMODCACHE", "GOVERSION"}, buildEnvVars...)
-		out, err := c.cmdContext("go", args...).Output()
+		cmd := c.cmdContext("go", args...)
+		cmd.Dir = c.root
+		out, err := cmd.Output()
 		vars := map[string]string{}
 		if err != nil || json.Unmarshal(out, &vars) != nil {
 			return

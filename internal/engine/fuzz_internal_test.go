@@ -92,7 +92,7 @@ func FuzzMutantIDsSurviveGofmt(f *testing.F) {
 func fuzzSourceBuilds(src []byte) bool {
 	eng := Engine{
 		fs:    fstest.MapFS{fuzzSourcePath: {Data: src}},
-		build: buildContext(""),
+		build: defaultBuild,
 	}
 
 	return eng.builds(fuzzSourcePath)

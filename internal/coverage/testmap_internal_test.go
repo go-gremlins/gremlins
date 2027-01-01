@@ -213,6 +213,9 @@ func TestCacheKeyChangesWithWhatItCovers(t *testing.T) {
 	if cacheKey("./internal/...", "") == base {
 		t.Error("a different coverage scope must not share a cache")
 	}
+	if cacheKey("./...", "", "-test.short") == base {
+		t.Error("the test flags must change the key")
+	}
 	if cacheKey("./...", "integration") == base {
 		t.Error("different build tags must not share a cache")
 	}

@@ -346,11 +346,16 @@ func TestUnleashWithCoverageInGOFLAGS(t *testing.T) {
 // Both runners leave out the tests that GOFLAGS leaves out, here the only one
 // that kills the mutant, and run the one that its -tags brings in.
 func TestUnleashWithTestFlagsInGOFLAGS(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the gremlins binary")
+	}
 	for goflags, status := range map[string]string{
 		"":                    "KILLED",
 		"-short":              "LIVED",
 		"-skip=TestSlow":      "LIVED",
 		"-short -tags=tagged": "KILLED",
+		"-run=TestRuns":       "LIVED",
+		"-run=TestSlow":       "KILLED",
 	} {
 		for _, runner := range []string{"--schemata=false", "--schemata"} {
 			t.Run(goflags+runner, func(t *testing.T) {
@@ -371,6 +376,38 @@ func TestUnleashWithTestFlagsInGOFLAGS(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A test that reaches the mutant only under the flags in GOFLAGS is selected
+// for it, also when the test map of a run without them is cached.
+func TestUnleashMapsTheTestsWithTheFlagsInGOFLAGS(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the gremlins binary")
+	}
+	for _, runner := range []string{"--schemata=false", "--schemata"} {
+		t.Run(runner, func(t *testing.T) {
+			t.Parallel()
+			dir, cache := copyFixture(t, "mapflags"), t.TempDir()
+			for _, tc := range []struct{ goflags, status string }{
+				{goflags: "", status: "LIVED"},
+				{goflags: "-short", status: "KILLED"},
+				{goflags: "-skip=TestQuick/slow", status: "KILLED"},
+				{goflags: "", status: "LIVED"},
+			} {
+				out := filepath.Join(t.TempDir(), "results.json")
+				cmd := exec.Command(gremlinsBin, "unleash", "--test-map-dir", cache, "--output", out, runner, ".") //nolint:gosec // the binary this test built
+				cmd.Dir = dir
+				cmd.Env = append(fixtureEnv(), "GOFLAGS="+tc.goflags)
+				log, err := cmd.CombinedOutput()
+				if err != nil {
+					t.Fatalf("running gremlins: %v\n%s", err, log)
+				}
+				if got, want := mutantStatuses(t, out), []string{"sum.go:5:11 ARITHMETIC_BASE " + tc.status}; !slices.Equal(got, want) {
+					t.Errorf("GOFLAGS=%q: mutants:\n got %q\nwant %q", tc.goflags, got, want)
+				}
+			}
+		})
 	}
 }
 
@@ -521,7 +558,7 @@ func TestMain(m *testing.M) {
 
 func runTests(m *testing.M) int {
 	if testing.Short() {
-		return m.Run()
+		return runWithoutGoFlags(m)
 	}
 	dir, err := os.MkdirTemp("", "gremlins-e2e-")
 	if err != nil {
@@ -540,6 +577,15 @@ func runTests(m *testing.M) int {
 
 		return 1
 	}
+
+	return runWithoutGoFlags(m)
+}
+
+// runWithoutGoFlags runs the tests with no GOFLAGS: when Gremlins tests itself
+// with --schemata, it has an -overlay, which the runs they start would refuse.
+// The build of gremlinsBin needs it, to compile the mutated code.
+func runWithoutGoFlags(m *testing.M) int {
+	_ = os.Unsetenv("GOFLAGS")
 
 	return m.Run()
 }
