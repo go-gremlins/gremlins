@@ -1,0 +1,42 @@
+// Package flipbool is the fixture for the FLIP_BOOLEANS form: a true or false
+// in the places a constant of a boolean type can stand, of bool and of a named
+// type.
+package flipbool
+
+// Flag is a named boolean type, which a literal takes from its context.
+type Flag bool
+
+// Either has a literal on each side of a logical operator.
+func Either(a, b bool) bool {
+	return a == true || b != false
+}
+
+// Named returns a literal of type Flag from each branch.
+func Named(f Flag) Flag {
+	if f {
+		return false
+	}
+
+	return true
+}
+
+// Not has a literal inside a constant expression, which the schema rewrites whole.
+func Not(a bool) bool {
+	return a && !false
+}
+
+// Defaults has literals assigned, in a composite literal and passed on.
+func Defaults(n int) []bool {
+	done := false
+	out := []bool{true}
+	for i := 0; i < n && i < 4; i++ {
+		out = append(out, done)
+		done = !done
+	}
+
+	return append(out, keep(false))
+}
+
+func keep(b bool) bool {
+	return b
+}

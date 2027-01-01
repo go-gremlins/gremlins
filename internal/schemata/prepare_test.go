@@ -79,8 +79,8 @@ func TestPrepare(t *testing.T) {
 	g := byPkg(plan)
 	placed, netted, reasons := g.placed, g.netted, g.reasons
 	a, b, c := prepareMod+"/a", prepareMod+"/b", prepareMod+"/c"
-	if got := strings.Join(placed[a], ","); got != "ARITHMETIC_BASE" {
-		t.Errorf("placed in a = %s, want ARITHMETIC_BASE (retried null run passes)", got)
+	if got := strings.Join(placed[a], ","); got != "ARITHMETIC_BASE,FLIP_BOOLEANS,FLIP_BOOLEANS" {
+		t.Errorf("placed in a = %s, want ARITHMETIC_BASE and Bump's two FLIP_BOOLEANS (retried null run passes)", got)
 	}
 	if got := strings.Join(netted[a], ","); got != "INVERT_ASSIGNMENTS,REMOVE_SELF_ASSIGNMENTS" {
 		t.Errorf("netted in a = %s, want the unsupported += mutants", got)
@@ -594,8 +594,8 @@ func TestARedNullRunNamesItsTestsAndOverridesOtherReasons(t *testing.T) {
 				e.Mutator.Type(), e.Mutator.Position(), e.Reason, e.Red, a)
 		}
 	}
-	if n != 3 {
-		t.Errorf("netted %d of a's mutants, want all 3", n)
+	if n != 5 {
+		t.Errorf("netted %d of a's mutants, want all 5", n)
 	}
 	if !strings.Contains(eOut.String(), "--- FAIL: TestAdd") {
 		t.Errorf("the log does not name the failing test:\n%s", eOut.String())

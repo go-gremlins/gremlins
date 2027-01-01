@@ -107,6 +107,35 @@ func TestSARIFReport(t *testing.T) {
 	}
 }
 
+// A literal has no operator: a surviving FLIP_BOOLEANS mutant names the literal and
+// its flip, and its region spans the literal.
+func TestSARIFReportOfASurvivingFlip(t *testing.T) {
+	src := "package calc\n\nfunc F() (string, bool) { return \"é🐦\", false }\n"
+	survivor := changing(src, "false", "true", stubMutant{
+		id: "calc/a.go:F:FLIP_BOOLEANS#1", status: mutator.Lived, mutantType: mutator.FlipBooleans,
+		position: token.Position{Filename: "a.go", Offset: strings.Index(src, "false"), Line: 3},
+	})
+	if survivor.change.Old != token.ILLEGAL || survivor.change.New != token.ILLEGAL {
+		t.Fatalf("want a change without operators, got %s to %s", survivor.change.Old, survivor.change.New)
+	}
+
+	run := sarifRun(t, report.Results{Root: t.TempDir(), CallingDir: "calc", Mutants: []mutator.Mutator{survivor}})
+
+	// é is one UTF-16 unit and the bird two, so false starts at column 41.
+	want := []any{map[string]any{
+		"ruleId":              "FLIP_BOOLEANS",
+		"message":             map[string]any{"text": "Tests passed after changing false to true."},
+		"partialFingerprints": map[string]any{"primaryLocationLineHash": "calc/a.go:F:FLIP_BOOLEANS#1"},
+		"locations": []any{map[string]any{"physicalLocation": map[string]any{
+			"artifactLocation": map[string]any{"uri": "calc/a.go"},
+			"region":           map[string]any{"startLine": 3.0, "startColumn": 41.0, "endLine": 3.0, "endColumn": 46.0},
+		}}},
+	}}
+	if diff := cmp.Diff(want, run["results"]); diff != "" {
+		t.Errorf("SARIF results (-want +got):\n%s", diff)
+	}
+}
+
 // SARIF asks for an empty array when nothing was found, and null means no analysis.
 func TestSARIFReportWithoutSurvivors(t *testing.T) {
 	run := sarifRun(t, report.Results{})

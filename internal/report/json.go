@@ -218,6 +218,7 @@ func (r *reportStatus) outputMutatorStatistics() internal.MutatorType {
 		InvertLoopControl:        r.typeCounts[mutator.InvertLoopControl],
 		InvertNegatives:          r.typeCounts[mutator.InvertNegatives],
 		RemoveSelfAssignments:    r.typeCounts[mutator.RemoveSelfAssignments],
+		FlipBooleans:             r.typeCounts[mutator.FlipBooleans],
 	}
 }
 

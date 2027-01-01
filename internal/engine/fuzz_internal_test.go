@@ -126,6 +126,20 @@ func sortedUniqueIDs(t *testing.T, src []byte) []string {
 // printing as original.
 func checkMutant(t *testing.T, src []byte, original string, m *TokenMutator) {
 	t.Helper()
+	if m.Type() == mutator.FlipBooleans {
+		if got := string(src[m.Position().Offset:m.EndPosition().Offset]); got != "true" && got != "false" {
+			t.Fatalf("%s mutant at %s spans %q, not a boolean", m.Type(), m.Position(), got)
+		}
+		tested := m.mutatedFile()
+		if after := printed(m); after != original {
+			t.Fatalf("%s mutant at %s left the tree changed:\n%s", m.Type(), m.Position(), after)
+		}
+		if _, err := parser.ParseFile(token.NewFileSet(), "p.go", tested, 0); err != nil {
+			t.Fatalf("%s mutant at %s does not parse: %v\n%s", m.Type(), m.Position(), err, tested)
+		}
+
+		return
+	}
 	tok := m.tokenNode.Tok()
 	if got := string(src[m.Position().Offset:m.EndPosition().Offset]); got != tok.String() {
 		t.Fatalf("%s mutant at %s spans %q, not %q", m.Type(), m.Position(), got, tok)

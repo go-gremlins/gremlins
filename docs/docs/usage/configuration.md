@@ -98,6 +98,8 @@ mutants:
     enabled: true
   conditionals-negation:
     enabled: true
+  flip-booleans:
+    enabled: false
   increment-decrement:
     enabled: true
   invert-assignments:

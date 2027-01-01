@@ -45,6 +45,20 @@ func TestRewritePackageDropsWhatDoesNotCompile(t *testing.T) {
 			body:    "return map[int]int{-1: 3, 1: 4}[x]",
 			dropped: []string{"INVERT_NEGATIVES: duplicate key 1", "ARITHMETIC_BASE: duplicate key 1"},
 		},
+		// Go refuses a repeated integer, float or string case, not a repeated boolean one.
+		"repeated_bool_case": {
+			body:   "switch x > 0 {\ncase true:\n\treturn 1\ncase false:\n\treturn 2\n}\nreturn 0",
+			placed: []string{"CONDITIONALS_BOUNDARY", "CONDITIONALS_NEGATION", "FLIP_BOOLEANS", "FLIP_BOOLEANS"},
+		},
+		"duplicate_bool_map_key": {
+			body:    "return map[bool]int{true: 3, (false): 4}[x > 0]",
+			dropped: []string{"FLIP_BOOLEANS: duplicate key", "FLIP_BOOLEANS: duplicate key"},
+			placed:  []string{"CONDITIONALS_BOUNDARY", "CONDITIONALS_NEGATION"},
+		},
+		"bool_value_of_a_map": {
+			body:   "if map[int]bool{1: true, 2: true}[x] == false {\n\treturn 1\n}\nreturn 0",
+			placed: []string{"FLIP_BOOLEANS", "FLIP_BOOLEANS", "CONDITIONALS_NEGATION", "FLIP_BOOLEANS"},
+		},
 		"division_by_zero": {
 			body:    "return x / (4 | 1)",
 			dropped: []string{"INVERT_BITWISE: invalid operation: division by zero"},
@@ -76,7 +90,7 @@ func TestRewritePackageDropsWhatDoesNotCompile(t *testing.T) {
 		"assignment_by_zero_outside_a_block": {
 			body:    "if x *= 0; true {\n\treturn 1\n}\nreturn x",
 			dropped: []string{"INVERT_ASSIGNMENTS: invalid operation: division by zero"},
-			placed:  []string{"REMOVE_SELF_ASSIGNMENTS"},
+			placed:  []string{"REMOVE_SELF_ASSIGNMENTS", "FLIP_BOOLEANS"},
 		},
 		"shift_count_overflows": {
 			body:    "y := int8(x)\ny <<= 128\nreturn int(y)",
@@ -86,7 +100,7 @@ func TestRewritePackageDropsWhatDoesNotCompile(t *testing.T) {
 		"shift_count_overflows_outside_a_block": {
 			body:    "y := uint8(x)\nif y >>= 300; true {\n\treturn 1\n}\nreturn int(y)",
 			dropped: []string{"REMOVE_SELF_ASSIGNMENTS: cannot use 300"},
-			placed:  []string{"INVERT_BITWISE_ASSIGNMENTS"},
+			placed:  []string{"INVERT_BITWISE_ASSIGNMENTS", "FLIP_BOOLEANS"},
 		},
 		"unused_variable": {
 			body:    "n := 0\nn += 1\nreturn x",
@@ -96,7 +110,7 @@ func TestRewritePackageDropsWhatDoesNotCompile(t *testing.T) {
 		"unused_variable_outside_a_block": {
 			body:    "n := 0\nif (n) |= 1; true {\n\treturn 1\n}\nreturn x",
 			dropped: []string{"REMOVE_SELF_ASSIGNMENTS: declared and not used: n"},
-			placed:  []string{"INVERT_BITWISE_ASSIGNMENTS"},
+			placed:  []string{"INVERT_BITWISE_ASSIGNMENTS", "FLIP_BOOLEANS"},
 		},
 		"unused_variable_assigned_elsewhere": {
 			body:    "n := 0\nn, m := 1, 2\n(n) = m\nfor n = range x {\n}\nfor _, n = range []int{} {\n}\nn += 1\nreturn x",

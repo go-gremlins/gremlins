@@ -90,7 +90,8 @@ make clean
 
 - Defines mutation types and their interface
 - Types: `ArithmeticBase`, `ConditionalsBoundary`,
-  `ConditionalsNegation`, `IncrementDecrement`, `InvertAssignments`,
+  `ConditionalsNegation`, `FlipBooleans` (off by default),
+  `IncrementDecrement`, `InvertAssignments`,
   `InvertBitwise`, `InvertBitwiseAssignments`, `InvertLogical`,
   `InvertLoopControl`, `InvertNegatives`, `RemoveSelfAssignments`
 - Status values: `NotCovered`, `Runnable`, `Skipped`, `Lived`,

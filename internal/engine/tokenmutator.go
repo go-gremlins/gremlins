@@ -261,6 +261,9 @@ func isGeneric(fn *ast.FuncDecl) bool {
 // swapEdits are the edits swappedSource makes to src, in source order.
 func (m *TokenMutator) swapEdits(src []byte) []edit {
 	start, end := m.Position().Offset, m.EndPosition().Offset
+	if id := m.tokenNode.ident; id != nil {
+		return []edit{{flipped(id.Name), start, end}}
+	}
 	mutated := tokenMutations[m.Type()][m.tokenNode.Tok()]
 	edits := append(m.regroup(mutated), edit{unglued(src, start, end, mutated.String()), start, end})
 	// A parenthesis closed right before the token goes before it.
@@ -327,15 +330,42 @@ func (m *TokenMutator) parenthesize(edits []edit, n ast.Node) []edit {
 
 // mutatedFile prints the file with the token mutated, and puts the token back.
 func (m *TokenMutator) mutatedFile() []byte {
+	if id := m.tokenNode.ident; id != nil {
+		name := id.Name
+		id.Name = flipped(name)
+		defer func() { id.Name = name }()
+
+		return m.print()
+	}
 	actual := m.tokenNode.Tok()
 	m.tokenNode.SetTok(tokenMutations[m.Type()][actual])
 	defer m.tokenNode.SetTok(actual)
 
+	return m.print()
+}
+
+// print prints the file as the AST stands.
+func (m *TokenMutator) print() []byte {
 	// The printer fails only on its writer, and a bytes.Buffer never does.
 	w := &bytes.Buffer{}
 	_ = printer.Fprint(w, m.fs, m.file)
 
 	return w.Bytes()
+}
+
+// The names of the predeclared boolean constants, which FLIP_BOOLEANS swaps.
+const (
+	trueName  = "true"
+	falseName = "false"
+)
+
+// flipped is the boolean literal that is not name.
+func flipped(name string) string {
+	if name == trueName {
+		return falseName
+	}
+
+	return trueName
 }
 
 // writeOverlay writes into dir the go command overlay file that replaces
